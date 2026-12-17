@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Control plane core: SQLite (WAL, embedded forward-only migrations with checksums), durable
+  job queue with leases, retries, per-kind concurrency and schedules.
+- Single administrator: Argon2id passwords, `__Host-` session cookie (HttpOnly, Secure,
+  SameSite=Strict) with idle and absolute timeouts, CSRF tokens bound to the session, strict
+  Origin checks, per-address and global login throttling, one-time setup code, password change
+  ending every session, session list and revocation.
+- Panel host lock with trusted-proxy aware `X-Forwarded-*` handling; no CORS; CSP and security
+  headers; size-limited strict JSON bodies; API errors as translatable codes.
+- Secrets encrypted at rest with XChaCha20-Poly1305 under `ZEROSTACK_SECRET_KEY`.
+- Audit log with retention; `zerostack admin create|reset-password|gen-key|key-id`.
+- Sign-in and first-run setup screens (English, Turkish).
 - Static origin (`zerostack origin`): serves every site from the publication manifest and
   the per-site content-addressed store; GET/HEAD only, host-based routing (unknown hosts
   fail closed), `www` alias redirects, suspended sites answer `503` with a small no-store

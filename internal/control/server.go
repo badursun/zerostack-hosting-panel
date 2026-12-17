@@ -1,34 +1,131 @@
-// Package control is the control-plane HTTP server: panel UI and API.
-// Authentication, host lock, CSRF and the database arrive in phase P2.
+// Package control is the control-plane HTTP server: panel UI and API, reachable only on the
+// panel host. Every state-changing request needs a strict Origin; authenticated ones also
+// need the session's CSRF token.
 package control
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/audit"
+	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
+	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
+	"github.com/badursun/zerostack-hosting-panel/internal/netx"
+	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 	"github.com/badursun/zerostack-hosting-panel/internal/webui"
 )
 
-// Server is the control-plane HTTP server.
+// DBPath returns the control database path for a data directory.
+func DBPath(dataDir string) string { return filepath.Join(dataDir, "control", "zerostack.db") }
+
+// Server is the control plane.
 type Server struct {
-	cfg *config.Config
-	log *slog.Logger
+	cfg     *config.Config
+	log     *slog.Logger
+	db      *db.DB
+	auth    *auth.Store
+	limiter *auth.Limiter
+	audit   *audit.Log
+	secrets *secrets.Box
+	jobs    *jobs.Runner
+	proxies netx.Proxies
+	setup   *auth.SetupToken
+	routes  []route
 }
 
-func New(cfg *config.Config, log *slog.Logger) *Server { return &Server{cfg: cfg, log: log} }
+type route struct {
+	method, path string
+	auth         bool
+	handler      http.HandlerFunc
+}
+
+// New opens the database and prepares the server.
+func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, error) {
+	key, err := secrets.ParseKey(cfg.SecretKey.Reveal())
+	if err != nil {
+		return nil, err
+	}
+	proxies, err := netx.ParseProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, fmt.Errorf("ZEROSTACK_TRUSTED_PROXIES: %w", err)
+	}
+	d, err := db.Open(ctx, DBPath(cfg.DataDir))
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		cfg: cfg, log: log, db: d, proxies: proxies,
+		auth:    auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
+		limiter: auth.NewLimiter(),
+		audit:   audit.New(d.W, d.R),
+		secrets: secrets.NewBox(key, d.W, d.R),
+		jobs:    jobs.NewRunner(d.W, d.R, log),
+	}
+	s.registerJobs()
+	if has, err := s.auth.HasAdmin(ctx); err != nil {
+		d.Close()
+		return nil, err
+	} else if !has {
+		s.setup = auth.NewSetupToken(30 * time.Minute)
+		log.Warn("no administrator exists: open the panel and use this one-time setup token (valid 30 minutes), "+
+			"or run `zerostack admin create`", "setup_code", s.setup.Value())
+	}
+	log.Info("control ready", "secret_key_id", secrets.KeyID(key), "schema_version", db.SchemaVersion())
+	s.routes = s.apiRoutes()
+	return s, nil
+}
+
+// Close releases the database.
+func (s *Server) Close() error { return s.db.Close() }
+
+func (s *Server) registerJobs() {
+	s.jobs.Register(jobs.Kind{Name: "maintenance.sessions", Handler: func(ctx context.Context, _ json.RawMessage) error {
+		_, err := s.auth.PruneSessions(ctx)
+		return err
+	}})
+	s.jobs.Register(jobs.Kind{Name: "maintenance.audit", Handler: func(ctx context.Context, _ json.RawMessage) error {
+		_, err := s.audit.Prune(ctx, s.cfg.AuditRetention)
+		return err
+	}})
+	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: func(ctx context.Context, _ json.RawMessage) error {
+		_, err := s.jobs.Prune(ctx, 30*24*time.Hour)
+		return err
+	}})
+}
+
+func (s *Server) apiRoutes() []route {
+	return []route{
+		{http.MethodGet, "/api/health", false, s.health},
+		{http.MethodGet, "/api/session", false, s.getSession},
+		{http.MethodPost, "/api/session", false, s.login},
+		{http.MethodDelete, "/api/session", true, s.logout},
+		{http.MethodPost, "/api/setup", false, s.createAdmin},
+		{http.MethodPost, "/api/account/password", true, s.changePassword},
+		{http.MethodGet, "/api/account/sessions", true, s.listSessions},
+		{http.MethodDelete, "/api/account/sessions", true, s.endOtherSessions},
+		{http.MethodGet, "/api/audit", true, s.listAudit},
+	}
+}
 
 // Handler builds the full HTTP handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", s.health)
-	mux.Handle("GET /api/", http.NotFoundHandler())
+	for _, rt := range s.routes {
+		mux.Handle(rt.method+" "+rt.path, s.guard(rt))
+	}
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "request.not_found", nil)
+	})
 	ui := webui.Handler()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -38,34 +135,31 @@ func (s *Server) Handler() http.Handler {
 		}
 		ui.ServeHTTP(w, r)
 	})
-	return securityHeaders(mux)
+	return s.securityHeaders(s.hostLock(mux))
 }
 
-func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": buildinfo.Version})
-}
-
-const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
-	"font-src 'self'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; " +
-	"frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Content-Security-Policy", csp)
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
-		next.ServeHTTP(w, r)
-	})
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	if err := s.db.R.PingContext(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": buildinfo.Version})
 }
 
 // Run serves until ctx is cancelled, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
+	jobCtx, stopJobs := context.WithCancel(ctx)
+	jobsDone := make(chan struct{})
+	go func() {
+		s.jobs.Run(jobCtx)
+		close(jobsDone)
+	}()
+	s.jobs.RunSchedules(jobCtx, []jobs.Schedule{
+		{Kind: "maintenance.sessions", Every: time.Hour},
+		{Kind: "maintenance.audit", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
+		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
+	})
+
 	srv := &http.Server{
 		Addr:              s.cfg.ControlAddr,
 		Handler:           s.Handler(),
@@ -74,6 +168,7 @@ func (s *Server) Run(ctx context.Context) error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	errc := make(chan error, 1)
@@ -81,19 +176,21 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Info("control listening", "addr", s.cfg.ControlAddr, "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
 		errc <- srv.ListenAndServe()
 	}()
+	var runErr error
 	select {
-	case err := <-errc:
-		return err
+	case runErr = <-errc:
 	case <-ctx.Done():
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownIn)
 	defer cancel()
 	s.log.Info("control shutting down")
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+	if err := srv.Shutdown(shutdownCtx); err != nil && runErr == nil {
+		runErr = err
 	}
-	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	stopJobs()
+	<-jobsDone
+	if runErr != nil && !errors.Is(runErr, http.ErrServerClosed) {
+		return runErr
 	}
 	return nil
 }

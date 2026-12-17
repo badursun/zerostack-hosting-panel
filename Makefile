@@ -34,7 +34,7 @@ build: web ## Build bin/zerostack with the embedded UI
 .PHONY: dev
 dev: ## Run control on 127.0.0.1:8080 (run `pnpm --dir web dev` alongside for the UI)
 	ZEROSTACK_DATA_DIR=$${ZEROSTACK_DATA_DIR:-./data} ZEROSTACK_PANEL_HOST=$${ZEROSTACK_PANEL_HOST:-localhost} \
-	ZEROSTACK_SECRET_KEY=$${ZEROSTACK_SECRET_KEY:-dev-only-not-a-secret} ZEROSTACK_LOG_FORMAT=text \
+	ZEROSTACK_SECRET_KEY=$${ZEROSTACK_SECRET_KEY:-ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=} ZEROSTACK_LOG_FORMAT=text ZEROSTACK_DEV=true \
 	go run ./cmd/zerostack control
 
 .PHONY: go-check

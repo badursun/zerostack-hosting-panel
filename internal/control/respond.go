@@ -1,0 +1,54 @@
+package control
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+)
+
+// apiError is the API's error shape: a stable code the UI translates, plus parameters.
+type apiError struct {
+	Code   string         `json:"code"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code string, params map[string]any) {
+	writeJSON(w, status, map[string]apiError{"error": {Code: code, Params: params}})
+}
+
+// maxJSONBody caps request bodies of JSON endpoints.
+const maxJSONBody = 1 << 20
+
+// readJSON decodes a JSON body strictly (known fields only, single value, size-limited).
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	ct := r.Header.Get("Content-Type")
+	if !strings.HasPrefix(ct, "application/json") {
+		writeError(w, http.StatusUnsupportedMediaType, "request.content_type", nil)
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", nil)
+		} else {
+			writeError(w, http.StatusBadRequest, "request.invalid_json", nil)
+		}
+		return false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "request.invalid_json", nil)
+		return false
+	}
+	return true
+}

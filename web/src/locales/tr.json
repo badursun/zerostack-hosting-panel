@@ -6,5 +6,36 @@
   "language.label": "Dil",
   "language.en": "English",
   "language.tr": "Türkçe",
-  "sites.count": { "one": "{count} site", "other": "{count} site" }
+  "sites.count": {
+    "one": "{count} site",
+    "other": "{count} site"
+  },
+  "common.retry": "Tekrar dene",
+  "shell.logout": "Çıkış yap",
+  "shell.signedInAs": "{username} olarak giriş yapıldı",
+  "login.title": "Giriş yap",
+  "login.username": "Kullanıcı adı",
+  "login.password": "Parola",
+  "login.submit": "Giriş yap",
+  "setup.title": "Yöneticiyi oluşturun",
+  "setup.intro": "Bu kurulumda henüz yönetici yok. Kurulum anahtarı, kontrol servisi başlarken loglara yazıldı.",
+  "setup.token": "Kurulum anahtarı",
+  "setup.tokenHint": "30 dakika ve yalnızca bir kez geçerlidir. Alternatif: zerostack admin create",
+  "setup.password": "Parola",
+  "setup.passwordHint": "En az {min} karakter.",
+  "setup.repeat": "Parolayı tekrarlayın",
+  "setup.mismatch": "Parolalar eşleşmiyor.",
+  "setup.submit": "Yöneticiyi oluştur",
+  "errors.generic": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
+  "errors.network": "Panele ulaşılamıyor. Bağlantınızı kontrol edin.",
+  "errors.auth.invalid_credentials": "Kullanıcı adı veya parola hatalı.",
+  "errors.auth.rate_limited": {
+    "one": "Çok fazla deneme. {retry_after} saniye sonra tekrar deneyin.",
+    "other": "Çok fazla deneme. {retry_after} saniye sonra tekrar deneyin."
+  },
+  "errors.auth.weak_password": "Parola {min} ile {max} karakter arasında olmalı.",
+  "errors.setup.invalid_token": "Kurulum anahtarı hatalı ya da süresi dolmuş. Yenisi için kontrol servisini yeniden başlatın.",
+  "errors.setup.invalid_username": "3–64 harf, rakam, nokta, tire veya alt çizgi kullanın.",
+  "errors.setup.already_done": "Zaten bir yönetici var. Giriş yapın.",
+  "errors.request.origin": "İstek bu panelden gelmediği için engellendi."
 }
