@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -219,6 +220,10 @@ func (p *Publisher) commit(ctx context.Context, site string, prevGen int64, c ch
 		site, gen, reason, now); err != nil {
 		return 0, err
 	}
+	if err := p.clearStaleIndex(ctx, site, prevGen, gen); err != nil {
+		p.db.W.ExecContext(context.WithoutCancel(ctx), `UPDATE publications SET state = 'failed' WHERE site_id = ? AND generation = ?`, site, gen)
+		return 0, err
+	}
 	if err := p.store.WriteIndex(ix); err != nil {
 		p.db.W.ExecContext(context.WithoutCancel(ctx), `UPDATE publications SET state = 'failed' WHERE site_id = ? AND generation = ?`, site, gen)
 		return 0, err
@@ -246,6 +251,32 @@ func (p *Publisher) commit(ctx context.Context, site string, prevGen int64, c ch
 		return 0, err
 	}
 	return gen, p.WriteManifest(ctx, site)
+}
+
+// clearStaleIndex removes an index file for gen that an interrupted publication left behind (a
+// crash between WriteIndex and the commit, or a failed cleanup); without this the site could
+// never be published again because generations are written only once. The caller holds the
+// site lock; the database must still be at prevGen, so the file can never be the live index.
+func (p *Publisher) clearStaleIndex(ctx context.Context, site string, prevGen, gen int64) error {
+	var cur int64
+	err := p.db.W.QueryRowContext(ctx, `SELECT current_generation FROM sites WHERE id = ?`, site).Scan(&cur)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if prevGen != 0 {
+			return refuse("site.conflict", nil)
+		}
+	case err != nil:
+		return err
+	case cur != prevGen:
+		return refuse("site.conflict", nil)
+	}
+	stale := filepath.Join(p.contentDir, filepath.FromSlash(content.IndexPath(site, gen)))
+	if err := os.Remove(stale); err == nil {
+		p.log.Warn("removed index left by an interrupted publication", "site", site, "generation", gen)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // pruneDirs keeps only folders that have no file below them.
@@ -326,6 +357,10 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		m.Sites[id] = manifest.Site{State: state, Index: gen}
 	}
 	rows.Close()
+	// An interrupted iteration must not publish a manifest that silently lacks sites.
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	drows, err := p.db.W.QueryContext(ctx, `SELECT d.domain, d.site_id, d.redirect, (SELECT p.domain FROM site_domains p WHERE p.site_id = d.site_id AND p.is_primary = 1)
 		FROM site_domains d`)
 	if err != nil {
@@ -349,6 +384,9 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		m.Hosts[domain] = h
 	}
 	drows.Close()
+	if err := drows.Err(); err != nil {
+		return err
+	}
 	path := filepath.Join(p.contentDir, manifest.FileName)
 	if prev, err := manifest.Read(path); err == nil {
 		m.Serial = prev.Serial + 1
