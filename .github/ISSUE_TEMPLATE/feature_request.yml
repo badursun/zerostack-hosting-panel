@@ -1,0 +1,44 @@
+name: Feature request
+description: Propose an improvement that fits ZeroStack's scope.
+title: "feat: "
+labels: ["type: feature", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ZeroStack deliberately stays small. Please check the **Not in scope** list in the README first:
+        CMS, server-side code, site databases, FTP, mail server, customer accounts, billing, multi-tenancy,
+        Git deploys and version history will not be added.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and why is it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: The simplest change that would solve it.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Static origin / serving, Panel UI, Sites / ZIP / files, Proxy / domains / TLS, E-mail / reminders, Backup / restore, Updates, Translations, Deployment / docs, Other]
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This is not in the "Not in scope" list.
+          required: true
+        - label: I am willing to help test or implement it.

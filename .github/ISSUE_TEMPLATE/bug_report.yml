@@ -1,0 +1,82 @@
+name: Bug report
+description: Something does not work as documented.
+title: "bug: "
+labels: ["type: bug", "status: triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please remove secrets, real domains and personal data from anything you paste.
+        Security problems go to **Security → Report a vulnerability**, not here.
+  - type: input
+    id: version
+    attributes:
+      label: ZeroStack version
+      description: Shown in the panel footer or by `zerostack version`.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation method
+      options: [Docker Compose, systemd / binary, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: proxy
+    attributes:
+      label: Reverse proxy
+      options: [Caddy, Traefik, None / manual]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Static origin / serving, Panel UI, Sites / ZIP / files, Proxy / domains / TLS, E-mail / reminders, Backup / restore, Updates, Translations, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: A clear description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a site with ...
+        2. Open ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or HTTP responses
+      description: Redact secrets and personal data. Will be formatted as code.
+      render: shell
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "Ubuntu 24.04, amd64, Docker 27, Caddy 2.10"
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed secrets and personal data from this report.
+          required: true

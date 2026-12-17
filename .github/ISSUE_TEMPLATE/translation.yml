@@ -1,0 +1,33 @@
+name: Translation
+description: Add a new language or fix a translation.
+title: "i18n: "
+labels: ["type: translation", "status: triage"]
+body:
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      description: Name and BCP 47 tag.
+      placeholder: "German (de)"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Request type
+      options: [New language, Fix existing translation, Missing strings]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: For fixes, quote the current text, the proposed text and where it appears.
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I can provide or review this translation myself.

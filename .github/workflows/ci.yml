@@ -1,0 +1,40 @@
+# Tests only. Nothing is built for distribution here: images are built on `main` (build.yml).
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Scan for private data
+        run: scripts/scan-private.sh
+
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Detect code
+        id: detect
+        run: |
+          if [ -f Makefile ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+      - name: No code yet
+        if: steps.detect.outputs.present != 'true'
+        run: echo "No Makefile yet (pre-P0); nothing to test."
+      - name: make check
+        if: steps.detect.outputs.present == 'true'
+        run: make ci-check

@@ -1,0 +1,29 @@
+# Private planning material (kept local, never published)
+.project/
+docs/
+CLAUDE.md
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Build output
+/bin/
+/dist/
+coverage.out
+*.test
+
+# Runtime data and secrets
+/data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+
+# Web
+web/node_modules/
+web/dist/
+node_modules/
