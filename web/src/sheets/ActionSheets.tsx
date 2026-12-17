@@ -1,159 +1,104 @@
-import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
-import { StackableSheet } from '@/components/sheets'
+import { useQuery } from '@tanstack/react-query'
 import { siteApi } from '@/api/hooks'
 import type { Site } from '@/api/types'
-import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatDate } from '@/lib/format'
-import { ErrorAlert, Field } from '@/ui/form'
+import { ConfirmDialog } from '@/ui/confirm'
 import { useSheetNav } from '@/ui/nav'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
 
-type Props = { site: Site; open: boolean; onClose: () => void }
+type Props = { site: Site; open: boolean; onOpenChange: (open: boolean) => void }
 
-export function ExtendSheet({ site, open, onClose }: Props) {
+function primaryOf(site: Site) {
+  return site.domains.find((d) => d.primary)?.display ?? site.name
+}
+
+export function ExtendDialog({ site, open, onOpenChange }: Props) {
   const { t, lang } = useI18n()
   const toast = useToast()
   const refresh = useRefreshSite(site.id)
   // The server computes the new date (calendar year, 29 Feb → 28 Feb) before anything changes.
-  const preview = useQuery({
-    queryKey: ['extend', site.id, site.expires_on],
-    queryFn: () => siteApi.extend(site.id, true),
-    enabled: open,
-  })
-  const apply = useMutation({
-    mutationFn: () => siteApi.extend(site.id, false),
-    onSuccess: async (r) => {
-      await refresh()
-      toast(t('extend.done', { date: formatDate(lang, r.extension.to) }))
-      onClose()
-    },
-  })
+  const preview = useQuery({ queryKey: ['extend', site.id, site.expires_on], queryFn: () => siteApi.extend(site.id, true), enabled: open })
   const ext = preview.data?.extension
   return (
-    <StackableSheet
+    <ConfirmDialog
       open={open}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={onOpenChange}
       title={t('site.extend')}
-      size="sm"
-      loading={preview.isPending}
-      footer={
+      confirmLabel={t('extend.confirm')}
+      description={
         <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button disabled={!ext || apply.isPending} onClick={() => apply.mutate()}>
-            {t('extend.confirm')}
-          </Button>
+          <p>{ext ? t('extend.explain', { from: formatDate(lang, ext.from), to: formatDate(lang, ext.to) }) : t('sheet.loading')}</p>
+          <p>{t('extend.noBilling')}</p>
         </>
       }
-    >
-      {ext && (
-        <div className="grid gap-3 text-sm">
-          <p>{t('extend.explain', { from: formatDate(lang, ext.from), to: formatDate(lang, ext.to) })}</p>
-          <p className="text-muted-foreground">{t('extend.noBilling')}</p>
-        </div>
-      )}
-      <ErrorAlert message={apply.isError ? errorMessage(t, apply.error) : preview.isError ? errorMessage(t, preview.error) : ''} />
-    </StackableSheet>
+      onConfirm={async () => {
+        const r = await siteApi.extend(site.id, false)
+        await refresh()
+        toast(t('extend.done', { date: formatDate(lang, r.extension.to) }))
+      }}
+    />
   )
 }
 
-export function StateSheet({ site, open, onClose }: Props) {
+export function StateDialog({ site, open, onOpenChange }: Props) {
   const { t } = useI18n()
   const toast = useToast()
   const refresh = useRefreshSite(site.id)
-  const next = site.state === 'active' ? 'suspended' : 'active'
-  const apply = useMutation({
-    mutationFn: () => siteApi.setState(site.id, next),
-    onSuccess: async () => {
-      await refresh()
-      toast(next === 'active' ? t('state.resumed') : t('state.suspended'))
-      onClose()
-    },
-  })
+  const suspending = site.state === 'active'
   return (
-    <StackableSheet
+    <ConfirmDialog
       open={open}
-      onOpenChange={(o) => !o && onClose()}
-      title={next === 'active' ? t('site.resume') : t('site.suspend')}
-      size="sm"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button variant={next === 'suspended' ? 'destructive' : 'default'} disabled={apply.isPending} onClick={() => apply.mutate()}>
-            {next === 'active' ? t('site.resume') : t('site.suspend')}
-          </Button>
-        </>
-      }
-    >
-      <div className="grid gap-3 text-sm">
-        <p>{next === 'suspended' ? t('state.suspendExplain') : t('state.resumeExplain')}</p>
-        <ErrorAlert message={apply.isError ? errorMessage(t, apply.error) : ''} />
-      </div>
-    </StackableSheet>
+      onOpenChange={onOpenChange}
+      title={suspending ? t('site.suspend') : t('site.resume')}
+      confirmLabel={suspending ? t('site.suspend') : t('site.resume')}
+      destructive={suspending}
+      requireText={suspending ? primaryOf(site) : undefined}
+      description={<p>{suspending ? t('state.suspendExplain') : t('state.resumeExplain')}</p>}
+      onConfirm={async () => {
+        await siteApi.setState(site.id, suspending ? 'suspended' : 'active')
+        await refresh()
+        toast(suspending ? t('state.suspended') : t('state.resumed'))
+      }}
+    />
   )
 }
 
-export function DeleteSheet({ site, open, onClose }: Props) {
+export function DeleteDialog({ site, open, onOpenChange, onNeedSuspend }: Props & { onNeedSuspend: () => void }) {
   const { t } = useI18n()
   const toast = useToast()
-  const { close, open: go } = useSheetNav()
+  const { close } = useSheetNav()
   const refresh = useRefreshSite(site.id)
-  const [confirm, setConfirm] = useState('')
-  const primary = site.domains.find((d) => d.primary)?.display ?? ''
-  const remove = useMutation({
-    mutationFn: () => siteApi.remove(site.id, confirm),
-    onSuccess: async () => {
-      await refresh()
-      toast(t('delete.done', { name: site.name }))
-      close('site')
-    },
-  })
-  const active = site.state === 'active'
+  const domain = primaryOf(site)
+  if (site.state === 'active') {
+    return (
+      <ConfirmDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={t('site.delete')}
+        confirmLabel={t('site.suspend')}
+        description={<p>{t('delete.suspendFirst')}</p>}
+        onConfirm={async () => onNeedSuspend()}
+      />
+    )
+  }
   return (
-    <StackableSheet
+    <ConfirmDialog
       open={open}
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={onOpenChange}
       title={t('site.delete')}
-      size="sm"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          {active ? (
-            <Button onClick={() => go({ panel: 'state' })}>{t('site.suspend')}</Button>
-          ) : (
-            <Button variant="destructive" disabled={!confirm.trim() || remove.isPending} onClick={() => remove.mutate()}>
-              {t('site.delete')}
-            </Button>
-          )}
-        </>
-      }
-    >
-      <div className="grid gap-4 text-sm">
-        {active ? (
-          <p>{t('delete.suspendFirst')}</p>
-        ) : (
-          <>
-            <p>{t('delete.explain')}</p>
-            <Field
-              id="delete-confirm"
-              label={t('delete.typeName', { name: site.name, domain: primary })}
-              autoComplete="off"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-            />
-          </>
-        )}
-        <ErrorAlert message={remove.isError ? errorMessage(t, remove.error) : ''} />
-      </div>
-    </StackableSheet>
+      confirmLabel={t('site.delete')}
+      destructive
+      requireText={domain}
+      alsoAccept={[site.name, site.domains.find((d) => d.primary)?.name ?? '']}
+      description={<p>{t('delete.explain')}</p>}
+      onConfirm={async () => {
+        await siteApi.remove(site.id, domain)
+        await refresh()
+        toast(t('delete.done', { name: site.name }))
+        close('site')
+      }}
+    />
   )
 }

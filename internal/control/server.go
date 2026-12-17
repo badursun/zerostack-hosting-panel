@@ -107,7 +107,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		log.Warn("no administrator exists: open the panel and use this one-time setup token (valid 30 minutes), "+
 			"or run `zerostack admin create`", "setup_code", s.setup.Value())
 	}
-	log.Info("control ready", "secret_key_id", secrets.KeyID(key), "schema_version", db.SchemaVersion())
+	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
 	s.routes = append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...)
 	return s, nil
 }

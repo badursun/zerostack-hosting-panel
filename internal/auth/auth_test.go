@@ -188,14 +188,17 @@ func TestAuthenticateTimingIsUsernameIndependent(t *testing.T) {
 	s.Params = DefaultParams
 	ctx := context.Background()
 	s.CreateAdmin(ctx, "admin", "long enough password")
-	measure := func(user string) time.Duration {
+	// The fastest of several alternating runs per case filters scheduler noise on busy machines.
+	one := func(user string) time.Duration {
 		start := time.Now()
-		for range 3 {
-			s.Authenticate(ctx, user, "wrong password here")
-		}
+		s.Authenticate(ctx, user, "wrong password here")
 		return time.Since(start)
 	}
-	known, unknown := measure("admin"), measure("nobody")
+	known, unknown := time.Hour, time.Hour
+	for range 5 {
+		known = min(known, one("admin"))
+		unknown = min(unknown, one("nobody"))
+	}
 	ratio := float64(known) / float64(unknown)
 	if ratio < 0.5 || ratio > 2 {
 		t.Fatalf("wrong-user and wrong-password timings differ too much: %v vs %v", known, unknown)

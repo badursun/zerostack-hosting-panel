@@ -8,6 +8,7 @@ import { SheetStackProvider } from './components/sheets'
 import { TooltipProvider } from './components/ui/tooltip'
 import { resetLayerStack } from './components/sheets/layer-stack'
 import { I18nProvider } from './i18n/provider'
+import { ThemeProvider } from './theme/provider'
 import { ToastProvider } from './ui/toast'
 
 type Handler = (init: RequestInit | undefined) => { status: number; body: unknown }
@@ -40,6 +41,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 function renderApp(path = '/') {
   render(
+    <ThemeProvider>
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter initialEntries={[path]}>
@@ -54,7 +56,8 @@ function renderApp(path = '/') {
           </SessionProvider>
         </MemoryRouter>
       </QueryClientProvider>
-    </I18nProvider>,
+    </I18nProvider>
+    </ThemeProvider>,
   )
 }
 

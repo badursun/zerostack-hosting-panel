@@ -11,12 +11,14 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Site } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSheetNav } from '@/ui/nav'
+import { DeleteDialog, ExtendDialog, StateDialog } from './ActionSheets'
 import { DomainBadge, domainDetail, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
 
 const accent = {
@@ -68,15 +70,22 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
+type Dialog = 'extend' | 'state' | 'delete' | null
+
 export function SiteOverview({ site }: { site: Site }) {
   const { t, lang } = useI18n()
   const { open } = useSheetNav()
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const dialogProps = (name: Exclude<Dialog, null>) => ({ site, open: dialog === name, onOpenChange: (o: boolean) => setDialog(o ? name : null) })
   const primary = site.domains.find((d) => d.primary)
   const go = (panel: string, extra: Record<string, string> = {}) => open({ panel, ...extra })
   const active = site.state === 'active'
 
   return (
     <div className="grid gap-7">
+      <ExtendDialog {...dialogProps('extend')} />
+      <StateDialog {...dialogProps('state')} />
+      <DeleteDialog {...dialogProps('delete')} onNeedSuspend={() => setTimeout(() => setDialog('state'), 0)} />
       {/* Identity and quick actions */}
       <div className="bg-muted/40 grid gap-4 rounded-xl border p-4">
         <div className="flex items-start gap-3">
@@ -113,7 +122,7 @@ export function SiteOverview({ site }: { site: Site }) {
             <FolderOpen aria-hidden="true" />
             {t('site.files')}
           </Button>
-          <Button size="sm" variant="outline" onClick={() => go('state')}>
+          <Button size="sm" variant="outline" onClick={() => setDialog('state')}>
             <Power aria-hidden="true" />
             {active ? t('site.suspend') : t('site.resume')}
           </Button>
@@ -146,16 +155,16 @@ export function SiteOverview({ site }: { site: Site }) {
           color="emerald"
           title={t('site.extend')}
           description={t('site.extend.desc', { date: formatDate(lang, site.expires_on) })}
-          onClick={() => go('extend')}
+          onClick={() => setDialog('extend')}
         />
         <Tile
           icon={Power}
           color="amber"
           title={active ? t('site.suspend') : t('site.resume')}
           description={active ? t('site.suspend.desc') : t('site.resume.desc')}
-          onClick={() => go('state')}
+          onClick={() => setDialog('state')}
         />
-        <Tile icon={Trash2} color="red" title={t('site.delete')} description={t('site.delete.desc')} onClick={() => go('delete')} />
+        <Tile icon={Trash2} color="red" title={t('site.delete')} description={t('site.delete.desc')} onClick={() => setDialog('delete')} />
       </Group>
 
       <section className="grid gap-2.5">

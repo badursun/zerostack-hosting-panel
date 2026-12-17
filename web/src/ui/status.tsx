@@ -3,10 +3,11 @@ import { useI18n } from '@/i18n/provider'
 import type { MessageKey } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 
+// Status colours come from CSS variables so the colour-blind-safe palette can replace them.
 const tone = {
-  ok: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 [--dot:var(--color-emerald-500)]',
-  warn: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 [--dot:var(--color-amber-500)]',
-  bad: 'bg-red-500/10 text-red-700 dark:text-red-400 [--dot:var(--color-red-500)]',
+  ok: 'bg-[color-mix(in_oklab,var(--status-ok)_13%,transparent)] text-[var(--status-ok-fg)] [--dot:var(--status-ok)]',
+  warn: 'bg-[color-mix(in_oklab,var(--status-warn)_16%,transparent)] text-[var(--status-warn-fg)] [--dot:var(--status-warn)]',
+  bad: 'bg-[color-mix(in_oklab,var(--status-bad)_13%,transparent)] text-[var(--status-bad-fg)] [--dot:var(--status-bad)]',
   info: 'bg-primary/10 text-primary [--dot:var(--primary)]',
   muted: 'bg-muted text-muted-foreground [--dot:var(--muted-foreground)]',
 } as const

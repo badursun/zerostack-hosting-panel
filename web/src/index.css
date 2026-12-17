@@ -3,7 +3,8 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Neutral zinc surfaces with one blue accent. Dark mode follows the system. */
+/* Neutral zinc surfaces with one accent colour. The theme provider sets .dark, data-accent,
+   data-contrast and data-status on <html> (system, light or dark; see src/theme). */
 :root {
   --radius: 0.625rem;
   --background: oklch(0.985 0.002 247);
@@ -32,10 +33,16 @@
   --sidebar-accent-foreground: oklch(0.21 0.006 286);
   --sidebar-border: oklch(0.92 0.004 286.3);
   --sidebar-ring: oklch(0.623 0.214 259.8);
+  --status-ok: oklch(0.627 0.17 149.2);
+  --status-ok-fg: oklch(0.448 0.119 151.3);
+  --status-warn: oklch(0.769 0.165 70.1);
+  --status-warn-fg: oklch(0.555 0.146 49);
+  --status-bad: oklch(0.637 0.208 25.3);
+  --status-bad-fg: oklch(0.505 0.19 27.5);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
+.dark {
+    color-scheme: dark;
     --background: oklch(0.16 0.005 285.8);
     --foreground: oklch(0.96 0.002 286);
     --card: oklch(0.2 0.006 285.9);
@@ -62,8 +69,61 @@
     --sidebar-accent-foreground: oklch(0.96 0.002 286);
     --sidebar-border: oklch(1 0 0 / 9%);
     --sidebar-ring: oklch(0.623 0.214 259.8);
-  }
+    --status-ok-fg: oklch(0.792 0.153 152.5);
+    --status-warn-fg: oklch(0.837 0.164 84.4);
+    --status-bad-fg: oklch(0.75 0.153 22.7);
 }
+
+/* Accent colours (light, then dark adjustments). */
+[data-accent="violet"] { --primary: oklch(0.541 0.247 293); --ring: oklch(0.606 0.25 292.7); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
+[data-accent="emerald"] { --primary: oklch(0.527 0.137 150); --ring: oklch(0.627 0.17 149.2); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
+[data-accent="orange"] { --primary: oklch(0.553 0.195 38.4); --ring: oklch(0.705 0.187 47.6); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
+[data-accent="rose"] { --primary: oklch(0.514 0.222 16.9); --ring: oklch(0.645 0.246 16.4); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
+[data-accent="slate"] { --primary: oklch(0.279 0.041 260); --ring: oklch(0.554 0.046 257.4); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
+.dark[data-accent="violet"] { --primary: oklch(0.606 0.25 292.7); }
+.dark[data-accent="emerald"] { --primary: oklch(0.627 0.17 149.2); }
+.dark[data-accent="orange"] { --primary: oklch(0.646 0.222 41.1); }
+.dark[data-accent="rose"] { --primary: oklch(0.645 0.246 16.4); }
+.dark[data-accent="slate"] { --primary: oklch(0.869 0.022 252.9); --primary-foreground: oklch(0.21 0.006 286); }
+
+/* High contrast: stronger text, borders and focus rings. */
+:root:not(.dark)[data-contrast="high"] {
+  --foreground: oklch(0 0 0);
+  --muted-foreground: oklch(0.32 0.01 286);
+  --border: oklch(0.45 0.01 286);
+  --input: oklch(0.45 0.01 286);
+  --sidebar-foreground: oklch(0.15 0 0);
+  --sidebar-border: oklch(0.45 0.01 286);
+}
+.dark[data-contrast="high"] {
+  --background: oklch(0 0 0);
+  --card: oklch(0.12 0 0);
+  --foreground: oklch(1 0 0);
+  --muted-foreground: oklch(0.88 0.005 286);
+  --border: oklch(0.75 0.005 286);
+  --input: oklch(0.75 0.005 286);
+  --sidebar: oklch(0.08 0 0);
+  --sidebar-foreground: oklch(0.97 0 0);
+  --sidebar-border: oklch(0.75 0.005 286);
+}
+[data-contrast="high"] :focus-visible { outline: 3px solid var(--ring) !important; outline-offset: 2px; }
+
+/* Colour-blind-safe status colours (Okabe-Ito blue / orange / vermilion). Badges also carry
+   text, so no state is shown by colour alone. */
+[data-status="cvd"] {
+  --status-ok: oklch(0.537 0.128 247.6);
+  --status-ok-fg: oklch(0.45 0.12 247.6);
+  --status-warn: oklch(0.76 0.155 74.6);
+  --status-warn-fg: oklch(0.52 0.13 60);
+  --status-bad: oklch(0.611 0.178 41.5);
+  --status-bad-fg: oklch(0.5 0.16 40);
+}
+.dark[data-status="cvd"] {
+  --status-ok-fg: oklch(0.77 0.1 247.6);
+  --status-warn-fg: oklch(0.85 0.14 80);
+  --status-bad-fg: oklch(0.78 0.14 45);
+}
+
 
 @theme {
   --animate-sheet-progress: sheet-progress 1.2s ease-in-out infinite;
@@ -109,6 +169,16 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* Everything clickable looks clickable. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="menuitem"],
+  [role="radio"],
+  summary,
+  label:has(input:not(:disabled)),
+  select:not(:disabled) {
+    cursor: pointer;
   }
   body {
     @apply bg-background text-foreground antialiased;

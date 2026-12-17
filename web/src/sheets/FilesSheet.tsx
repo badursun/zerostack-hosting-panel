@@ -10,6 +10,7 @@ import { uploadForm } from '@/api/upload'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes } from '@/lib/format'
+import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { useToast } from '@/ui/toast'
@@ -89,10 +90,8 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
   const remove = useMutation({
     mutationFn: (path: string) => siteApi.removeFile(site.id, path),
     onSuccess: async () => {
-      setDeleting(null)
       await done(t('files.deleted'))
     },
-    onError: fail,
   })
 
   async function upload(list: FileList | null) {
@@ -177,6 +176,16 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
             </Button>
           </form>
         )}
+        <ConfirmDialog
+          open={deleting !== null}
+          onOpenChange={(o) => !o && setDeleting(null)}
+          title={t('files.deleteTitle')}
+          confirmLabel={t('common.delete')}
+          destructive
+          requireText={deleting?.split('/').pop() ?? ''}
+          description={<p>{t('files.deleteExplain', { path: deleting ?? '' })}</p>}
+          onConfirm={() => remove.mutateAsync(deleting ?? '')}
+        />
         <ul className="divide-y rounded-lg border">
           {entries.map((e) => (
             <li key={e.path} className="flex min-h-11 items-center gap-2 px-2 py-1.5 text-sm">
@@ -196,16 +205,6 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
                     {t('common.cancel')}
                   </Button>
                 </form>
-              ) : deleting === e.path ? (
-                <div className="flex flex-1 flex-wrap items-center gap-2">
-                  <span className="flex-1">{t('files.confirmDelete', { name: e.name })}</span>
-                  <Button size="sm" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(e.path)}>
-                    {t('common.delete')}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setDeleting(null)}>
-                    {t('common.cancel')}
-                  </Button>
-                </div>
               ) : (
                 <>
                   <button
