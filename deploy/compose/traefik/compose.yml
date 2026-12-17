@@ -1,0 +1,48 @@
+# ZeroStack behind an existing Traefik that uses a file provider directory
+# (see README.md in this folder).
+name: zerostack
+
+x-zerostack: &zerostack
+  image: ghcr.io/badursun/zerostack:edge
+  env_file: .env
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  networks: [proxy]
+
+services:
+  control:
+    <<: *zerostack
+    command: ["control"]
+    environment:
+      ZEROSTACK_PROXY: traefik
+      ZEROSTACK_TRAEFIK_DIR: /traefik
+      ZEROSTACK_ORIGIN_UPSTREAM: http://origin:8081
+      ZEROSTACK_PROBE_ADDR: traefik:443
+    volumes:
+      - control:/var/lib/zerostack/control
+      - content:/var/lib/zerostack/content
+      - releases:/var/lib/zerostack/releases
+      # The directory Traefik's file provider watches (host path shared with Traefik).
+      - ${TRAEFIK_DYNAMIC_DIR:?set TRAEFIK_DYNAMIC_DIR}/zerostack:/traefik
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512M}
+
+  origin:
+    <<: *zerostack
+    command: ["origin"]
+    volumes:
+      - content:/var/lib/zerostack/content:ro
+      - releases:/var/lib/zerostack/releases:ro
+
+volumes:
+  control:
+  content:
+  releases:
+
+networks:
+  proxy:
+    external: true

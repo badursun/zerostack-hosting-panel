@@ -1,6 +1,7 @@
 package origin
 
 import (
+	"crypto/subtle"
 	"errors"
 	"io"
 	"io/fs"
@@ -55,6 +56,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s := ref.site
+	if s != nil && snap.probeToken != "" {
+		if t := r.Header.Get(manifest.ProbeHeader); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(snap.probeToken)) == 1 {
+			w.Header().Set(manifest.SiteHeader, s.id)
+		}
+	}
 	if s == nil || s.index == nil || s.state != manifest.StateActive {
 		h.pages.write(w, r, pageUnavailable, snap.publicLang)
 		return

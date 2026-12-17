@@ -17,8 +17,14 @@ hits=$(echo "$files" | xargs grep -nIEo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za
   | grep -vE ':[^:]*@(v[0-9]|[0-9a-f]{40})' || true)
 [ -n "$hits" ] && report "e-mail addresses found" "$hits"
 
-# Public IPv4 addresses (private, loopback and documentation ranges are allowed).
-hits=$(echo "$files" | xargs grep -nIEo '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' 2>/dev/null \
+# Public IPv4 addresses (private, loopback and documentation ranges are allowed). Lines with
+# the marker "scan-private:allow" hold published third-party data (e.g. Cloudflare ranges).
+hits=$(echo "$files" | xargs grep -nIE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' 2>/dev/null \
+  | grep -v 'scan-private:allow' \
+  | while IFS= read -r line; do
+      loc=$(echo "$line" | cut -d: -f1-2)
+      echo "$line" | cut -d: -f3- | grep -oE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' | sed "s#^#$loc:#"
+    done \
   | grep -vE ':(0\.0\.0\.0|127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|255\.)' \
   | awk -F: '{split($NF,o,"."); if (o[1]<=255&&o[2]<=255&&o[3]<=255&&o[4]<=255) print}' || true)
 [ -n "$hits" ] && report "public IPv4 addresses found" "$hits"

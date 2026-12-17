@@ -343,6 +343,11 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 	if err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'public_pages_language'`).Scan(&lang); err == nil && lang != "" {
 		m.PublicLang = lang
 	}
+	token, err := p.ProbeToken(ctx)
+	if err != nil {
+		return err
+	}
+	m.ProbeToken = token
 	rows, err := p.db.W.QueryContext(ctx, `SELECT id, state, current_generation FROM sites WHERE deleted_at IS NULL AND current_generation > 0`)
 	if err != nil {
 		return err
@@ -400,6 +405,25 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		p.OnChange(changedSite)
 	}
 	return nil
+}
+
+// ProbeToken returns the installation's routing-probe token, creating it on first use.
+func (p *Publisher) ProbeToken(ctx context.Context) (string, error) {
+	var token string
+	err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'probe_token'`).Scan(&token)
+	if err == nil && token != "" {
+		return token, nil
+	}
+	b := make([]byte, 24)
+	rand.Read(b)
+	token = hex.EncodeToString(b)
+	_, err = p.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES ('probe_token', ?, ?)
+		ON CONFLICT(key) DO NOTHING`, token, p.now().UnixMilli())
+	if err != nil {
+		return "", err
+	}
+	err = p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'probe_token'`).Scan(&token)
+	return token, err
 }
 
 // Recover runs at startup: interrupted publications are marked failed (their partial files

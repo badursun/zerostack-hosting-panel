@@ -28,6 +28,13 @@ const (
 	StateSuspended = "suspended"
 )
 
+// Headers of the routing probe: origin answers with SiteHeader only when ProbeHeader carries
+// the manifest's probe token.
+const (
+	ProbeHeader = "X-ZeroStack-Probe"
+	SiteHeader  = "X-ZeroStack-Site"
+)
+
 // Site is one site's published state.
 type Site struct {
 	State string `json:"state"`
@@ -43,12 +50,15 @@ type Host struct {
 
 // Manifest is the complete published state.
 type Manifest struct {
-	Version     int             `json:"version"`
-	Serial      int64           `json:"serial"`
-	GeneratedAt time.Time       `json:"generated_at"`
-	PublicLang  string          `json:"public_pages_language,omitempty"` // "en", "tr", ... or "auto"
-	Sites       map[string]Site `json:"sites"`
-	Hosts       map[string]Host `json:"hosts"`
+	Version     int       `json:"version"`
+	Serial      int64     `json:"serial"`
+	GeneratedAt time.Time `json:"generated_at"`
+	PublicLang  string    `json:"public_pages_language,omitempty"` // "en", "tr", ... or "auto"
+	// ProbeToken lets the control plane ask origin, through the proxy, which site answers
+	// for a domain (see ProbeHeader). Never sent to visitors.
+	ProbeToken string          `json:"probe_token,omitempty"`
+	Sites      map[string]Site `json:"sites"`
+	Hosts      map[string]Host `json:"hosts"`
 }
 
 // ValidHost reports whether h is a normalized host name (lowercase ASCII/punycode, no port,

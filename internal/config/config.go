@@ -66,6 +66,17 @@ type Config struct {
 	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" default:"8760h" help:"How long audit log entries are kept."`
 	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
 	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
+	Proxy                  string        `env:"ZEROSTACK_PROXY" default:"none" help:"Reverse proxy integration: caddy, traefik or none (routes managed by hand)."`
+	OriginUpstream         string        `env:"ZEROSTACK_ORIGIN_UPSTREAM" default:"http://127.0.0.1:8081" help:"Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081."`
+	CaddyAdmin             string        `env:"ZEROSTACK_CADDY_ADMIN" help:"Caddy Admin API URL on a private network, e.g. http://caddy:2019."`
+	CaddyServer            string        `env:"ZEROSTACK_CADDY_SERVER" default:"srv0" help:"Name of the Caddy HTTP server (the one listening on :443) that gets ZeroStack's routes."`
+	TraefikDir             string        `env:"ZEROSTACK_TRAEFIK_DIR" help:"Directory watched by Traefik's file provider (shared with ZeroStack)."`
+	TraefikEntryPoints     string        `env:"ZEROSTACK_TRAEFIK_ENTRYPOINTS" default:"websecure" help:"Comma-separated Traefik entry points for site routers."`
+	TraefikCertResolver    string        `env:"ZEROSTACK_TRAEFIK_CERT_RESOLVER" help:"Traefik ACME certificate resolver; leave empty when certificates come from elsewhere."`
+	TraefikAPI             string        `env:"ZEROSTACK_TRAEFIK_API" help:"Optional Traefik API URL used to confirm routers were loaded."`
+	PublicIPs              string        `env:"ZEROSTACK_PUBLIC_IPS" help:"Comma-separated public IPs the sites' DNS should point to (used to report DNS state)."`
+	ProbeAddr              string        `env:"ZEROSTACK_PROBE_ADDR" help:"host:port of the proxy's HTTPS listener as reachable from control, used to check TLS and routing (e.g. caddy:443)."`
+	ProbeCAFile            string        `env:"ZEROSTACK_PROBE_CA_FILE" help:"Extra PEM root certificates trusted when checking TLS (for internal CAs)."`
 	BusinessTZ             string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
 	LogFormat              string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
 	LogLevel               string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
@@ -230,6 +241,11 @@ func (c *Config) validate() []error {
 	}
 	if c.SessionIdle <= 0 || c.SessionMax < c.SessionIdle {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_SESSION_IDLE must be positive and not longer than ZEROSTACK_SESSION_MAX"))
+	}
+	switch c.Proxy {
+	case "none", "caddy", "traefik":
+	default:
+		errs = append(errs, fmt.Errorf("ZEROSTACK_PROXY must be caddy, traefik or none"))
 	}
 	if c.OriginAccessLogSample < 0 || c.OriginAccessLogSample > 1 {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE must be between 0 and 1"))
