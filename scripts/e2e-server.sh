@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Starts control + origin on a fresh data directory for the browser tests (Playwright
+# webServer). Uses a development key and the dev-mode panel host "localhost".
+set -euo pipefail
+BIN=${BIN:-./bin/zerostack}
+WORK=$(mktemp -d)
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
+export ZEROSTACK_DATA_DIR="$WORK/data"
+export ZEROSTACK_PANEL_HOST=localhost
+export ZEROSTACK_DEV=true
+export ZEROSTACK_SECRET_KEY=ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=
+export ZEROSTACK_CONTROL_ADDR=127.0.0.1:${E2E_CONTROL_PORT:-18580}
+export ZEROSTACK_ORIGIN_ADDR=127.0.0.1:${E2E_ORIGIN_PORT:-18581}
+export ZEROSTACK_ORIGIN_ADMIN_ADDR=127.0.0.1:18591
+export ZEROSTACK_ORIGIN_RELOAD=200ms
+export ZEROSTACK_LOG_FORMAT=text
+printf '%s\n' "${E2E_PASSWORD:-e2e test password}" | "$BIN" admin create --username admin --password-stdin >/dev/null
+"$BIN" origin &
+"$BIN" control &
+wait

@@ -18,8 +18,8 @@ const walk = (dir) => {
 walk(root)
 
 const letters = /\p{L}{2,}/u
-// `(?<![=-])` skips arrows (`=> Promise<void>`), which are TypeScript, not JSX.
-const jsxText = /(?<![=-])>\s*([^<>{}]*\p{L}[^<>{}]*?)\s*</gu
+// `(?<![=\s-])` skips arrows (`=> Promise<void>`) and comparisons (`a > b`), which are not JSX.
+const jsxText = /(?<![=\s-])>\s*([^<>{}]*\p{L}[^<>{}]*?)\s*</gu
 const attrs = /\b(?:title|placeholder|aria-label|alt|label)="([^"]*\p{L}[^"]*)"/gu
 
 let problems = 0

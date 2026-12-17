@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { api, setCsrfToken } from '@/api/client'
+import { api, setCsrfToken, setUnauthorizedHandler } from '@/api/client'
 
 export type SessionInfo = {
   authenticated: boolean
@@ -35,6 +35,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       setLoadError(true)
     }
+  }, [apply])
+
+  // A 401 from any call means the session ended (timeout, password change elsewhere).
+  useEffect(() => {
+    setUnauthorizedHandler(() => apply({ authenticated: false }))
   }, [apply])
 
   useEffect(() => {

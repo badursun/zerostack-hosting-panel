@@ -72,6 +72,10 @@ check: hygiene go-check web-check ## Everything CI runs
 itest: ## Integration tests against real Caddy and Traefik containers (needs Docker)
 	go test -tags integration -count=1 ./internal/proxy/...
 
+.PHONY: e2e
+e2e: build ## Browser tests (Playwright) against the real binary
+	$(PNPM) exec playwright test
+
 .PHONY: smoke
 smoke: build ## End-to-end smoke test of the real binary (control + origin)
 	scripts/smoke-api.sh

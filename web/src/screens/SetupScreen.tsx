@@ -37,8 +37,7 @@ export function SetupScreen() {
   }
 
   return (
-    <AuthLayout title={t('setup.title')}>
-      <p className="text-muted-foreground mb-6 text-sm">{t('setup.intro')}</p>
+    <AuthLayout title={t('setup.title')} description={t('setup.intro')}>
       <form onSubmit={submit} className="grid gap-4">
         {error && (
           <Alert variant="destructive" role="alert">

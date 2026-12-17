@@ -1,16 +1,29 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { SessionProvider } from './auth/session'
+import { SheetStackProvider } from './components/sheets'
+import { TooltipProvider } from './components/ui/tooltip'
+import { resetLayerStack } from './components/sheets/layer-stack'
 import { I18nProvider } from './i18n/provider'
+import { ToastProvider } from './ui/toast'
 
 type Handler = (init: RequestInit | undefined) => { status: number; body: unknown }
 let routes: Record<string, Handler>
 let calls: { key: string; init: RequestInit | undefined }[]
 
+const site = {
+  id: 's_1', name: 'Alpha', state: 'active', opens_on: '2026-01-01', expires_on: '2026-12-20', renewal: 'due_soon', days_left: 3,
+  generation: 1, created_at: 1, updated_at: 1,
+  domains: [{ name: 'alpha.example.com', display: 'alpha.example.com', primary: true, redirect: false, proxy_state: 'applied', tls_state: 'ready' }],
+}
+
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('zerostack.language', 'en')
+  resetLayerStack()
   calls = []
   vi.stubGlobal(
     'fetch',
@@ -25,18 +38,28 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function renderApp() {
+function renderApp(path = '/') {
   render(
     <I18nProvider>
-      <SessionProvider>
-        <App />
-      </SessionProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}>
+          <SessionProvider>
+            <ToastProvider>
+              <TooltipProvider>
+                <SheetStackProvider>
+                  <App />
+                </SheetStackProvider>
+              </TooltipProvider>
+            </ToastProvider>
+          </SessionProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
     </I18nProvider>,
   )
 }
 
-describe('authentication screens', () => {
-  it('signs in, sends the CSRF token on logout and switches language', async () => {
+describe('panel', () => {
+  it('signs in, lists sites, opens a site sheet and signs out with the CSRF token', async () => {
     routes = {
       'GET /api/session': () => ({ status: 200, body: { authenticated: false } }),
       'POST /api/session': (init) => {
@@ -45,6 +68,8 @@ describe('authentication screens', () => {
           ? { status: 200, body: { authenticated: true, username: 'admin', csrf_token: 'tok123' } }
           : { status: 401, body: { error: { code: 'auth.invalid_credentials' } } }
       },
+      'GET /api/sites': () => ({ status: 200, body: { sites: [site] } }),
+      'GET /api/sites/s_1': () => ({ status: 200, body: { site } }),
       'DELETE /api/session': () => ({ status: 200, body: { authenticated: false } }),
     }
     renderApp()
@@ -53,20 +78,29 @@ describe('authentication screens', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong username or password.')
 
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'right password!' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(await screen.findByText('Signed in as admin')).toBeInTheDocument()
-
+    // Switch the language on the sign-in screen; it stays for the panel.
     fireEvent.click(screen.getByRole('button', { name: 'Türkçe' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Çıkış yap' }))
+    fireEvent.change(await screen.findByLabelText('Parola'), { target: { value: 'right password!' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Giriş yap' }))
+    expect(await screen.findByRole('heading', { name: 'Siteler' })).toBeInTheDocument()
+    expect((await screen.findAllByText('3 gün kaldı')).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Alpha/ })[0]!)
+    const sheet = await screen.findByRole('dialog', { name: 'Alpha' })
+    expect(within(sheet).getAllByText('Yayında').length).toBeGreaterThan(0)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Alpha' })).toBeNull())
+
+    // Sign out from the account menu.
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Hesap menüsü' }), { button: 0, ctrlKey: false })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Çıkış yap' }))
     await waitFor(() => expect(calls.some((c) => c.key === 'DELETE /api/session')).toBe(true))
-    const logout = calls.find((c) => c.key === 'DELETE /api/session')
-    const headers = logout?.init?.headers as Record<string, string> | undefined
+    const headers = calls.find((c) => c.key === 'DELETE /api/session')?.init?.headers as Record<string, string> | undefined
     expect(headers?.['X-CSRF-Token']).toBe('tok123')
     expect(await screen.findByRole('button', { name: 'Giriş yap' })).toBeInTheDocument()
   })
 
-  it('shows the setup form on a fresh installation and a pluralized lockout message', async () => {
+  it('shows the setup form on a fresh installation', async () => {
     routes = {
       'GET /api/session': () => ({ status: 200, body: { authenticated: false, setup_required: true } }),
       'POST /api/setup': () => ({ status: 403, body: { error: { code: 'setup.invalid_token' } } }),
@@ -81,5 +115,14 @@ describe('authentication screens', () => {
     fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: 'long enough pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create administrator' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('setup token is wrong')
+  })
+
+  it('an expired session returns to the sign-in screen', async () => {
+    routes = {
+      'GET /api/session': () => ({ status: 200, body: { authenticated: true, username: 'admin', csrf_token: 't' } }),
+      'GET /api/sites': () => ({ status: 401, body: { error: { code: 'auth.required' } } }),
+    }
+    renderApp()
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   })
 })

@@ -108,7 +108,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			"or run `zerostack admin create`", "setup_code", s.setup.Value())
 	}
 	log.Info("control ready", "secret_key_id", secrets.KeyID(key), "schema_version", db.SchemaVersion())
-	s.routes = append(s.apiRoutes(), s.siteRoutes()...)
+	s.routes = append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...)
 	return s, nil
 }
 
@@ -161,7 +161,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 	})
-	ui := webui.Handler()
+	ui := webui.Handler(pageCSP)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")

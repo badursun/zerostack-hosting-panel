@@ -1,0 +1,132 @@
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { StackableSheet } from '@/components/sheets'
+import { ApiError } from '@/api/client'
+import { keys, type CreateResult } from '@/api/hooks'
+import { uploadForm } from '@/api/upload'
+import { domainSuggestion, errorMessage } from '@/i18n/errors'
+import { useI18n } from '@/i18n/provider'
+import { addYearISO, todayISO } from '@/lib/format'
+import { ErrorAlert, Field } from '@/ui/form'
+import { useSheetNav } from '@/ui/nav'
+import { Progress, ReportView, ZipPicker } from './upload'
+
+// Name → Domain → Expiry → ZIP → Create. The opening date is today unless changed.
+export function NewSiteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useI18n()
+  return (
+    <StackableSheet open={open} onOpenChange={(o) => !o && onClose()} title={t('new.title')} size="md" stackId="new">
+      {open && <NewSiteForm onClose={onClose} />}
+    </StackableSheet>
+  )
+}
+
+function NewSiteForm({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const { open } = useSheetNav()
+  const [name, setName] = useState('')
+  const [domain, setDomain] = useState('')
+  const [expires, setExpires] = useState(addYearISO(todayISO()))
+  const [opens, setOpens] = useState(todayISO())
+  const [changeOpens, setChangeOpens] = useState(false)
+  const [file, setFile] = useState<File | null>(null)
+  const [progress, setProgress] = useState<number | null | undefined>(undefined)
+  const [error, setError] = useState<unknown>(null)
+  const [result, setResult] = useState<CreateResult | null>(null)
+  const busy = progress !== undefined
+  const domainErr = error instanceof ApiError && error.code.startsWith('domain.') ? errorMessage(t, error) : ''
+  const suggestion = domainSuggestion(error)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!file) return
+    setError(null)
+    setProgress(0)
+    const form = new FormData()
+    form.set('name', name)
+    form.set('domain', domain)
+    form.set('expires_on', expires)
+    if (changeOpens) form.set('opens_on', opens)
+    form.set('file', file)
+    try {
+      const r = await uploadForm<CreateResult>('/api/sites', form, (f) => setProgress(f < 1 ? f : null))
+      setResult(r)
+      await qc.invalidateQueries({ queryKey: keys.sites })
+    } catch (err) {
+      setError(err)
+    } finally {
+      setProgress(undefined)
+    }
+  }
+
+  if (result) {
+    return (
+      <div className="grid gap-6">
+        <p className="font-medium">{t('new.created', { name: result.site.name })}</p>
+        <ReportView report={result.report} />
+        <p className="text-muted-foreground text-sm">{t('new.dnsHint')}</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.done')}
+          </Button>
+          <Button onClick={() => open({ new: '', site: result.site.id }, true)}>{t('new.openSite')}</Button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <form className="grid gap-5" onSubmit={(e) => void submit(e)}>
+      <ErrorAlert message={error && !domainErr ? errorMessage(t, error) : ''} />
+      <Field id="site-name" label={t('new.name')} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+      <div className="grid gap-1.5">
+        <Field
+          id="site-domain"
+          label={t('new.domain')}
+          hint={t('new.domainHint')}
+          error={domainErr}
+          required
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={domain}
+          onChange={(e) => setDomain(e.target.value)}
+          disabled={busy}
+        />
+        {suggestion && (
+          <Button type="button" variant="link" className="h-auto w-fit p-0" onClick={() => setDomain(suggestion)}>
+            {t('new.useSuggestion', { domain: suggestion })}
+          </Button>
+        )}
+      </div>
+      <Field id="site-expires" type="date" label={t('new.expires')} required value={expires} onChange={(e) => setExpires(e.target.value)} disabled={busy} />
+      {changeOpens ? (
+        <Field id="site-opens" type="date" label={t('sites.col.opens')} required value={opens} onChange={(e) => setOpens(e.target.value)} disabled={busy} />
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          {t('new.opensToday')}{' '}
+          <Button type="button" variant="link" className="h-auto p-0" onClick={() => setChangeOpens(true)}>
+            {t('new.changeOpens')}
+          </Button>
+        </p>
+      )}
+      <div className="grid gap-1.5">
+        <span className="text-sm font-medium">{t('new.zip')}</span>
+        <ZipPicker id="site-zip" file={file} onFile={setFile} />
+        <p className="text-muted-foreground text-xs">{t('new.zipHint')}</p>
+      </div>
+      {busy && <Progress value={progress ?? null} label={progress === null ? t('upload.publishing') : t('upload.uploading')} />}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
+          {t('common.cancel')}
+        </Button>
+        <Button type="submit" disabled={busy || !file}>
+          {t('new.create')}
+        </Button>
+      </div>
+    </form>
+  )
+}

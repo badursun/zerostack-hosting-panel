@@ -14,13 +14,13 @@ describe('negotiate', () => {
 describe('translator', () => {
   it('interpolates parameters', () => {
     const t = createTranslator('tr', tr as Catalog)
-    expect(t('shell.version', { version: '0.1.0' })).toBe('Sürüm 0.1.0')
+    expect(t('new.useSuggestion', { domain: 'example.com' })).toBe('example.com kullan')
   })
 
   it('selects plural forms by CLDR rules', () => {
     const t = createTranslator('en', en as Catalog)
-    expect(t('sites.count', { count: 1 })).toBe('1 site')
-    expect(t('sites.count', { count: 3 })).toBe('3 sites')
+    expect(t('site.renewal.dueSoon', { count: 1 })).toBe('Expires in 1 day')
+    expect(t('site.renewal.dueSoon', { count: 3 })).toBe('Expires in 3 days')
   })
 
   it('falls back to English for keys missing in a catalog', () => {

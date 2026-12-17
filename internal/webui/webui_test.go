@@ -3,6 +3,7 @@ package webui
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -13,7 +14,7 @@ func TestHandler(t *testing.T) {
 		"assets/app-abc.js": {Data: []byte("js")},
 		"favicon.svg":       {Data: []byte("<svg/>")},
 	}
-	h := handler(fsys)
+	h := handler(fsys, func(n string) string { return "style-src 'nonce-" + n + "'" })
 	cases := []struct {
 		path, cache string
 		code        int
@@ -34,5 +35,21 @@ func TestHandler(t *testing.T) {
 		if c.cache != "" && rec.Header().Get("Cache-Control") != c.cache {
 			t.Errorf("%s: cache %q, want %q", c.path, rec.Header().Get("Cache-Control"), c.cache)
 		}
+	}
+}
+
+func TestIndexNonce(t *testing.T) {
+	fsys := fstest.MapFS{"index.html": {Data: []byte(`<meta name="csp-nonce" content="%CSP_NONCE%">`)}}
+	h := handler(fsys, func(n string) string { return "style-src 'nonce-" + n + "'" })
+	seen := map[string]bool{}
+	for range 3 {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		csp := rec.Header().Get("Content-Security-Policy")
+		nonce := strings.TrimSuffix(strings.TrimPrefix(csp, "style-src 'nonce-"), "'")
+		if nonce == "" || !strings.Contains(rec.Body.String(), `content="`+nonce+`"`) || seen[nonce] {
+			t.Fatalf("nonce not fresh or not in page: %q %q", csp, rec.Body.String())
+		}
+		seen[nonce] = true
 	}
 }

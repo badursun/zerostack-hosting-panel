@@ -197,7 +197,7 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 	if err != nil {
 		return nil, err
 	}
-	var out []Site
+	out := []Site{}
 	idx := map[string]int{}
 	today := p.today()
 	for rows.Next() {

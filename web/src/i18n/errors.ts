@@ -1,23 +1,20 @@
 import { ApiError } from '@/api/client'
 import type { MessageKey, Translate } from './i18n'
+import en from '@/locales/en.json'
 
-const known: Record<string, MessageKey> = {
-  'auth.invalid_credentials': 'errors.auth.invalid_credentials',
-  'auth.rate_limited': 'errors.auth.rate_limited',
-  'auth.weak_password': 'errors.auth.weak_password',
-  'setup.invalid_token': 'errors.setup.invalid_token',
-  'setup.invalid_username': 'errors.setup.invalid_username',
-  'setup.already_done': 'errors.setup.already_done',
-  'request.origin': 'errors.request.origin',
-  network: 'errors.network',
-}
-
-/** Translates an API error code; unknown codes get a generic message. */
+/** Translates an API error code: `errors.<code>` when the catalog has it, a generic message otherwise. */
 export function errorMessage(t: Translate, err: unknown): string {
   if (err instanceof ApiError) {
-    const key = known[err.code]
-    // Plural forms are chosen by `count`; the rate-limit message counts seconds.
-    if (key) return t(key, { count: Number(err.params.retry_after ?? 0), ...err.params })
+    const key = `errors.${err.code}`
+    if (key in en) {
+      // Plural forms are chosen by `count`; the rate-limit message counts seconds.
+      return t(key as MessageKey, { count: Number(err.params.retry_after ?? 0), ...err.params })
+    }
   }
   return t('errors.generic')
+}
+
+/** The suggestion the server offered for a refused domain, if any. */
+export function domainSuggestion(err: unknown): string | null {
+  return err instanceof ApiError && typeof err.params.suggestion === 'string' ? err.params.suggestion : null
 }
