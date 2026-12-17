@@ -1,0 +1,109 @@
+package config
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func env(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+func TestLoadReportsEveryMissingRequiredValue(t *testing.T) {
+	_, err := Load(ModeControl, env(nil), "")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{"ZEROSTACK_DATA_DIR", "ZEROSTACK_PANEL_HOST", "ZEROSTACK_SECRET_KEY"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %s: %v", want, err)
+		}
+	}
+}
+
+func TestOriginDoesNotNeedControlValues(t *testing.T) {
+	cfg, err := Load(ModeOrigin, env(map[string]string{"ZEROSTACK_DATA_DIR": "/data"}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OriginAddr != "127.0.0.1:8081" || cfg.Location == nil {
+		t.Fatalf("defaults not applied: %+v", cfg)
+	}
+}
+
+func TestSecretFromFileAndRedaction(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "key")
+	if err := os.WriteFile(keyFile, []byte("canary-secret-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(ModeControl, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/data", "ZEROSTACK_PANEL_HOST": "panel.example.com",
+		"ZEROSTACK_SECRET_KEY_FILE": keyFile,
+	}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SecretKey.Reveal() != "canary-secret-value" {
+		t.Fatalf("secret not read from file")
+	}
+	var buf bytes.Buffer
+	cfg.Print(&buf)
+	if strings.Contains(buf.String(), "canary") {
+		t.Fatalf("secret leaked in Print output:\n%s", buf.String())
+	}
+	if s := strings.Join([]string{cfg.SecretKey.String(), cfg.SecretKey.GoString()}, ""); strings.Contains(s, "canary") {
+		t.Fatal("secret leaked through String/GoString")
+	}
+}
+
+func TestSecretAndFileBothSetIsAnError(t *testing.T) {
+	_, err := Load(ModeControl, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "x", "ZEROSTACK_SECRET_KEY_FILE": "/nope",
+	}), "")
+	if err == nil || !strings.Contains(err.Error(), "both set") {
+		t.Fatalf("want both-set error, got %v", err)
+	}
+}
+
+func TestEnvFileAndEnvironmentPrecedence(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "zerostack.env")
+	content := "# comment\nZEROSTACK_DATA_DIR=/from-file\nZEROSTACK_LOG_FORMAT=\"text\"\n"
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(ModeOrigin, env(map[string]string{"ZEROSTACK_DATA_DIR": "/from-env"}), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DataDir != "/from-env" || cfg.LogFormat != "text" {
+		t.Fatalf("precedence wrong: %+v", cfg)
+	}
+}
+
+func TestValidation(t *testing.T) {
+	_, err := Load(ModeOrigin, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_BUSINESS_TZ": "Mars/Olympus",
+		"ZEROSTACK_LOG_FORMAT": "xml", "ZEROSTACK_LOG_LEVEL": "loud", "ZEROSTACK_PANEL_HOST": "https://x",
+	}), "")
+	if err == nil {
+		t.Fatal("expected errors")
+	}
+	for _, want := range []string{"BUSINESS_TZ", "LOG_FORMAT", "LOG_LEVEL", "PANEL_HOST"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %s in %v", want, err)
+		}
+	}
+}
+
+func TestFieldsDescribeEveryVariable(t *testing.T) {
+	for _, f := range Fields() {
+		if f.Help == "" {
+			t.Errorf("%s has no help text", f.Env)
+		}
+	}
+}

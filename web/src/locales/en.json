@@ -1,0 +1,10 @@
+{
+  "app.name": "ZeroStack",
+  "shell.placeholder.title": "Panel",
+  "shell.placeholder.body": "The admin panel is being built. Sites, files, backups and settings will appear here.",
+  "shell.version": "Version {version}",
+  "language.label": "Language",
+  "language.en": "English",
+  "language.tr": "Türkçe",
+  "sites.count": { "one": "{count} site", "other": "{count} sites" }
+}

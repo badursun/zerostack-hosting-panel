@@ -1,0 +1,247 @@
+// Package config loads ZeroStack's configuration from the environment and an optional env file.
+//
+// Every field is described by struct tags so the same definition drives loading, validation,
+// redacted printing and (later) the generated configuration reference:
+//
+//	env:"NAME"           variable name
+//	default:"value"      default when unset
+//	required:"a,b"       modes in which the value is required
+//	secret:"true"        value is a Secret; NAME_FILE may point to a file holding it
+//	help:"text"          one-line description
+package config
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Mode is the subcommand the configuration is validated for.
+type Mode string
+
+const (
+	ModeControl Mode = "control"
+	ModeOrigin  Mode = "origin"
+)
+
+// Secret holds a sensitive value. It never prints or logs its content.
+type Secret struct{ value string }
+
+func NewSecret(v string) Secret               { return Secret{value: v} }
+func (s Secret) Reveal() string               { return s.value }
+func (s Secret) IsSet() bool                  { return s.value != "" }
+func (s Secret) String() string               { return redacted(s.IsSet()) }
+func (s Secret) GoString() string             { return redacted(s.IsSet()) }
+func (s Secret) MarshalText() ([]byte, error) { return []byte(redacted(s.IsSet())), nil }
+
+func redacted(set bool) string {
+	if set {
+		return "[redacted]"
+	}
+	return ""
+}
+
+// Config is the complete runtime configuration.
+type Config struct {
+	DataDir     string        `env:"ZEROSTACK_DATA_DIR" required:"control,origin" help:"Directory holding the database, content store and releases."`
+	PanelHost   string        `env:"ZEROSTACK_PANEL_HOST" required:"control" help:"The only host name that serves the admin panel, e.g. panel.example.com."`
+	ControlAddr string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
+	OriginAddr  string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
+	SecretKey   Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
+	BusinessTZ  string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
+	LogFormat   string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
+	LogLevel    string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
+	ShutdownIn  time.Duration `env:"ZEROSTACK_SHUTDOWN_TIMEOUT" default:"20s" help:"Graceful shutdown timeout."`
+
+	Location *time.Location `env:"-"`
+}
+
+// Field describes one configuration variable (used for docs and printing).
+type Field struct {
+	Env, Default, Help string
+	Required           []Mode
+	Secret             bool
+}
+
+// Fields lists the configuration variables in declaration order.
+func Fields() []Field {
+	t := reflect.TypeFor[Config]()
+	var out []Field
+	for i := range t.NumField() {
+		f := t.Field(i)
+		env := f.Tag.Get("env")
+		if env == "" || env == "-" {
+			continue
+		}
+		var req []Mode
+		if r := f.Tag.Get("required"); r != "" {
+			for m := range strings.SplitSeq(r, ",") {
+				req = append(req, Mode(strings.TrimSpace(m)))
+			}
+		}
+		out = append(out, Field{Env: env, Default: f.Tag.Get("default"), Help: f.Tag.Get("help"), Required: req, Secret: f.Tag.Get("secret") == "true"})
+	}
+	return out
+}
+
+// Load reads configuration for mode. lookup is normally os.LookupEnv; values from envFile
+// (KEY=value lines) are used only for variables not set in the environment.
+// All problems are returned together.
+func Load(mode Mode, lookup func(string) (string, bool), envFile string) (*Config, error) {
+	fileVals := map[string]string{}
+	if envFile != "" {
+		var err error
+		if fileVals, err = readEnvFile(envFile); err != nil {
+			return nil, err
+		}
+	}
+	get := func(name string) (string, bool) {
+		if v, ok := lookup(name); ok {
+			return v, true
+		}
+		v, ok := fileVals[name]
+		return v, ok
+	}
+
+	var cfg Config
+	var errs []error
+	v := reflect.ValueOf(&cfg).Elem()
+	t := v.Type()
+	for i := range t.NumField() {
+		f := t.Field(i)
+		env := f.Tag.Get("env")
+		if env == "" || env == "-" {
+			continue
+		}
+		raw, ok := get(env)
+		if f.Tag.Get("secret") == "true" {
+			if path, fok := get(env + "_FILE"); fok && path != "" {
+				if ok && raw != "" {
+					errs = append(errs, fmt.Errorf("%s and %s_FILE are both set; use one", env, env))
+					continue
+				}
+				b, err := os.ReadFile(path)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%s_FILE: %w", env, err))
+					continue
+				}
+				raw, ok = strings.TrimRight(string(b), "\r\n"), true
+			}
+		}
+		if !ok || raw == "" {
+			raw = f.Tag.Get("default")
+		}
+		if raw == "" {
+			if slices.Contains(strings.Split(f.Tag.Get("required"), ","), string(mode)) {
+				errs = append(errs, fmt.Errorf("%s is required for %s", env, mode))
+			}
+			continue
+		}
+		if err := setField(v.Field(i), raw); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", env, err))
+		}
+	}
+	errs = append(errs, cfg.validate()...)
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return &cfg, nil
+}
+
+func setField(f reflect.Value, raw string) error {
+	switch f.Interface().(type) {
+	case string:
+		f.SetString(raw)
+	case Secret:
+		f.Set(reflect.ValueOf(NewSecret(raw)))
+	case time.Duration:
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return err
+		}
+		f.SetInt(int64(d))
+	case int:
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return err
+		}
+		f.SetInt(int64(n))
+	case bool:
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return err
+		}
+		f.SetBool(b)
+	default:
+		return fmt.Errorf("unsupported field type %s", f.Type())
+	}
+	return nil
+}
+
+func (c *Config) validate() []error {
+	var errs []error
+	if c.BusinessTZ != "" {
+		loc, err := time.LoadLocation(c.BusinessTZ)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ZEROSTACK_BUSINESS_TZ: unknown time zone %q", c.BusinessTZ))
+		}
+		c.Location = loc
+	}
+	if c.LogFormat != "json" && c.LogFormat != "text" {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_LOG_FORMAT must be json or text, got %q", c.LogFormat))
+	}
+	switch c.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		errs = append(errs, fmt.Errorf("ZEROSTACK_LOG_LEVEL must be debug, info, warn or error, got %q", c.LogLevel))
+	}
+	if c.PanelHost != "" && strings.ContainsAny(c.PanelHost, ":/ ") {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_PANEL_HOST must be a bare host name such as panel.example.com"))
+	}
+	return errs
+}
+
+func readEnvFile(path string) (map[string]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("config file: %w", err)
+	}
+	defer f.Close()
+	out := map[string]string{}
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, val, ok := strings.Cut(line, "=")
+		if !ok {
+			return nil, fmt.Errorf("config file %s:%d: expected KEY=value", path, n)
+		}
+		val = strings.TrimSpace(val)
+		if len(val) >= 2 && (val[0] == '"' && val[len(val)-1] == '"' || val[0] == '\'' && val[len(val)-1] == '\'') {
+			val = val[1 : len(val)-1]
+		}
+		out[strings.TrimSpace(k)] = val
+	}
+	return out, sc.Err()
+}
+
+// Print writes every variable with its effective value; secrets are redacted.
+func (c *Config) Print(w interface{ Write([]byte) (int, error) }) {
+	v := reflect.ValueOf(c).Elem()
+	t := v.Type()
+	for i := range t.NumField() {
+		env := t.Field(i).Tag.Get("env")
+		if env == "" || env == "-" {
+			continue
+		}
+		fmt.Fprintf(w, "%s=%v\n", env, v.Field(i).Interface())
+	}
+}
