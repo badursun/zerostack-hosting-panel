@@ -28,6 +28,7 @@ type Mode string
 const (
 	ModeControl Mode = "control"
 	ModeOrigin  Mode = "origin"
+	ModeAdmin   Mode = "admin"
 )
 
 // Secret holds a sensitive value. It never prints or logs its content.
@@ -49,7 +50,7 @@ func redacted(set bool) string {
 
 // Config is the complete runtime configuration.
 type Config struct {
-	DataDir               string        `env:"ZEROSTACK_DATA_DIR" required:"control,origin" help:"Directory holding the database, content store and releases."`
+	DataDir               string        `env:"ZEROSTACK_DATA_DIR" required:"control,origin,admin" help:"Directory holding the database, content store and releases."`
 	PanelHost             string        `env:"ZEROSTACK_PANEL_HOST" required:"control" help:"The only host name that serves the admin panel, e.g. panel.example.com."`
 	ControlAddr           string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
 	OriginAddr            string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
@@ -57,6 +58,12 @@ type Config struct {
 	OriginReload          time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
 	OriginAccessLogSample float64       `env:"ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE" default:"0" help:"Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged."`
 	SecretKey             Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
+	TrustedProxies        string        `env:"ZEROSTACK_TRUSTED_PROXIES" default:"127.0.0.1/32,::1/128" help:"Comma-separated CIDRs of reverse proxies whose X-Forwarded-* headers are trusted."`
+	SessionIdle           time.Duration `env:"ZEROSTACK_SESSION_IDLE" default:"2h" help:"Panel session idle timeout."`
+	SessionMax            time.Duration `env:"ZEROSTACK_SESSION_MAX" default:"12h" help:"Panel session absolute lifetime."`
+	HSTS                  bool          `env:"ZEROSTACK_HSTS" default:"true" help:"Send Strict-Transport-Security on panel responses."`
+	DevMode               bool          `env:"ZEROSTACK_DEV" default:"false" help:"Development only: accept http:// origins for a localhost panel host. Refused for any other host."`
+	AuditRetention        time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" default:"8760h" help:"How long audit log entries are kept."`
 	BusinessTZ            string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
 	LogFormat             string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
 	LogLevel              string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
@@ -209,6 +216,12 @@ func (c *Config) validate() []error {
 	case "debug", "info", "warn", "error":
 	default:
 		errs = append(errs, fmt.Errorf("ZEROSTACK_LOG_LEVEL must be debug, info, warn or error, got %q", c.LogLevel))
+	}
+	if c.DevMode && c.PanelHost != "" && c.PanelHost != "localhost" && c.PanelHost != "127.0.0.1" {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_DEV is only allowed with ZEROSTACK_PANEL_HOST=localhost"))
+	}
+	if c.SessionIdle <= 0 || c.SessionMax < c.SessionIdle {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_SESSION_IDLE must be positive and not longer than ZEROSTACK_SESSION_MAX"))
 	}
 	if c.OriginAccessLogSample < 0 || c.OriginAccessLogSample > 1 {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE must be between 0 and 1"))

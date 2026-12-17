@@ -6,5 +6,36 @@
   "language.label": "Language",
   "language.en": "English",
   "language.tr": "Türkçe",
-  "sites.count": { "one": "{count} site", "other": "{count} sites" }
+  "sites.count": {
+    "one": "{count} site",
+    "other": "{count} sites"
+  },
+  "common.retry": "Try again",
+  "shell.logout": "Sign out",
+  "shell.signedInAs": "Signed in as {username}",
+  "login.title": "Sign in",
+  "login.username": "Username",
+  "login.password": "Password",
+  "login.submit": "Sign in",
+  "setup.title": "Create the administrator",
+  "setup.intro": "This installation has no administrator yet. The setup token was printed in the control service log when it started.",
+  "setup.token": "Setup token",
+  "setup.tokenHint": "Valid for 30 minutes and only once. Alternatively run: zerostack admin create",
+  "setup.password": "Password",
+  "setup.passwordHint": "At least {min} characters.",
+  "setup.repeat": "Repeat password",
+  "setup.mismatch": "The passwords do not match.",
+  "setup.submit": "Create administrator",
+  "errors.generic": "Something went wrong. Please try again.",
+  "errors.network": "The panel cannot be reached. Check your connection.",
+  "errors.auth.invalid_credentials": "Wrong username or password.",
+  "errors.auth.rate_limited": {
+    "one": "Too many attempts. Try again in {retry_after} second.",
+    "other": "Too many attempts. Try again in {retry_after} seconds."
+  },
+  "errors.auth.weak_password": "The password must be {min} to {max} characters long.",
+  "errors.setup.invalid_token": "The setup token is wrong or has expired. Restart the control service for a new one.",
+  "errors.setup.invalid_username": "Use 3–64 letters, digits, dots, dashes or underscores.",
+  "errors.setup.already_done": "An administrator already exists. Sign in instead.",
+  "errors.request.origin": "The request was blocked because it did not come from this panel."
 }

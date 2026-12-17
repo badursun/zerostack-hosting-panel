@@ -25,7 +25,7 @@ const usage = `ZeroStack Hosting Panel
 Usage:
   zerostack control [--config FILE] [--print-config]   run the panel and API
   zerostack origin  [--config FILE] [--print-config]   run the static origin
-  zerostack admin   ...                                administrative commands
+  zerostack admin   create|reset-password|gen-key|key-id administrative commands
   zerostack restore ...                                disaster recovery from a backup
   zerostack version                                    print version information
 
@@ -53,7 +53,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return serve(config.ModeControl, rest, stdout, stderr)
 	case "origin":
 		return serve(config.ModeOrigin, rest, stdout, stderr)
-	case "admin", "restore":
+	case "admin":
+		return admin(rest, os.Stdin, stdout, stderr)
+	case "restore":
 		fmt.Fprintf(stderr, "zerostack %s: not implemented in this build\n", cmd)
 		return exitNotImplemented
 	default:
@@ -88,7 +90,13 @@ func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 	var runErr error
 	switch mode {
 	case config.ModeControl:
-		runErr = control.New(cfg, log).Run(ctx)
+		srv, err := control.New(ctx, cfg, log)
+		if err != nil {
+			log.Error("control setup failed", "error", err)
+			return 1
+		}
+		defer srv.Close()
+		runErr = srv.Run(ctx)
 	case config.ModeOrigin:
 		srv, err := origin.New(cfg, log)
 		if err != nil {

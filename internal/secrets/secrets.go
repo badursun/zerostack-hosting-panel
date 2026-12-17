@@ -1,0 +1,127 @@
+// Package secrets encrypts settings such as SMTP passwords and API keys at rest with
+// XChaCha20-Poly1305 under ZEROSTACK_SECRET_KEY. The key never enters the database or backups.
+package secrets
+
+import (
+	"context"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"golang.org/x/crypto/chacha20poly1305"
+)
+
+// KeySize is the length of ZEROSTACK_SECRET_KEY after base64 decoding.
+const KeySize = 32
+
+// ErrNotFound means no secret is stored under the name.
+var ErrNotFound = errors.New("secret not set")
+
+// ParseKey decodes a base64 (standard or URL, padded or not) 32-byte key.
+func ParseKey(s string) ([]byte, error) {
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(s); err == nil {
+			if len(b) != KeySize {
+				return nil, fmt.Errorf("ZEROSTACK_SECRET_KEY must decode to %d bytes, got %d (generate one with `zerostack admin gen-key`)", KeySize, len(b))
+			}
+			return b, nil
+		}
+	}
+	return nil, errors.New("ZEROSTACK_SECRET_KEY is not valid base64 (generate one with `zerostack admin gen-key`)")
+}
+
+// GenerateKey returns a new random key, base64-encoded.
+func GenerateKey() string {
+	b := make([]byte, KeySize)
+	rand.Read(b)
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// Derive returns a purpose-specific subkey, so the master key is never used directly for
+// more than one thing (secrets, CSRF tokens, backups).
+func Derive(master []byte, purpose string) []byte {
+	k, err := hkdf.Key(sha256.New, master, nil, "zerostack/"+purpose, 32)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+// KeyID identifies a master key without revealing it (shown to operators to verify the
+// key they stored offline).
+func KeyID(master []byte) string {
+	sum := sha256.Sum256(Derive(master, "key-id"))
+	return hex.EncodeToString(sum[:6])
+}
+
+// Box encrypts and stores secrets in the `secrets` table.
+type Box struct {
+	key   []byte
+	keyID string
+	w, r  *sql.DB
+}
+
+// NewBox creates a Box for the master key.
+func NewBox(master []byte, w, r *sql.DB) *Box {
+	return &Box{key: Derive(master, "secrets"), keyID: KeyID(master), w: w, r: r}
+}
+
+// Set encrypts value under name (the name is bound as associated data).
+func (b *Box) Set(ctx context.Context, name, value string) error {
+	aead, err := chacha20poly1305.NewX(b.key)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	rand.Read(nonce)
+	ct := aead.Seal(nil, nonce, []byte(value), []byte(name))
+	_, err = b.w.ExecContext(ctx, `INSERT INTO secrets (name, key_id, nonce, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO UPDATE SET key_id = excluded.key_id, nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`,
+		name, b.keyID, nonce, ct, time.Now().UnixMilli())
+	return err
+}
+
+// Get decrypts the secret stored under name.
+func (b *Box) Get(ctx context.Context, name string) (string, error) {
+	var keyID string
+	var nonce, ct []byte
+	err := b.r.QueryRowContext(ctx, `SELECT key_id, nonce, ciphertext FROM secrets WHERE name = ?`, name).Scan(&keyID, &nonce, &ct)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if keyID != b.keyID {
+		return "", fmt.Errorf("secret %q was encrypted with another key (%s); the configured key is %s", name, keyID, b.keyID)
+	}
+	aead, err := chacha20poly1305.NewX(b.key)
+	if err != nil {
+		return "", err
+	}
+	pt, err := aead.Open(nil, nonce, ct, []byte(name))
+	if err != nil {
+		return "", fmt.Errorf("secret %q could not be decrypted", name)
+	}
+	return string(pt), nil
+}
+
+// Hint returns a masked form for display: "••••" plus the last 4 characters of long values.
+func Hint(value string) string {
+	if len(value) < 12 {
+		return "••••"
+	}
+	return "••••" + value[len(value)-4:]
+}
+
+// Delete removes a secret.
+func (b *Box) Delete(ctx context.Context, name string) error {
+	_, err := b.w.ExecContext(ctx, `DELETE FROM secrets WHERE name = ?`, name)
+	return err
+}

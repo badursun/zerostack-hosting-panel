@@ -35,7 +35,8 @@
     {
       "files": [
         "src/components/ui/**",
-        "src/i18n/provider.tsx"
+        "src/i18n/provider.tsx",
+        "src/auth/session.tsx"
       ],
       "rules": {
         "react/only-export-components": "off"
