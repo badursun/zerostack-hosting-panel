@@ -12,7 +12,7 @@ files=$(git ls-files -z | xargs -0 -I{} sh -c 'case "{}" in LICENSE|*.png|*.jpg|
 report() { echo "scan-private: $1"; echo "$2" | sed 's/^/  /'; status=1; }
 
 # E-mail addresses other than documentation/noreply ones.
-hits=$(echo "$files" | xargs grep -nIEo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' 2>/dev/null \
+hits=$(echo "$files" | xargs grep -HnIEo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' 2>/dev/null \
   | grep -vE '@(example\.(com|org|net)|users\.noreply\.github\.com|localhost)' \
   | grep -vE ':[^:]*@(v[0-9]|[0-9a-f]{40})' || true)
 [ -n "$hits" ] && report "e-mail addresses found" "$hits"
@@ -38,7 +38,7 @@ if [ -f .project/private-patterns.txt ]; then
   while IFS= read -r pattern; do
     [ -z "$pattern" ] && continue
     case "$pattern" in \#*) continue;; esac
-    hits=$(echo "$files" | xargs grep -nIiE "$pattern" 2>/dev/null || true)
+    hits=$(echo "$files" | xargs grep -HnIiE "$pattern" 2>/dev/null || true)
     [ -n "$hits" ] && report "private pattern matched" "$hits"
   done < .project/private-patterns.txt
 fi
