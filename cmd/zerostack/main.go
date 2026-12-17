@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/launcher"
 	"github.com/badursun/zerostack-hosting-panel/internal/logging"
+	"github.com/badursun/zerostack-hosting-panel/internal/origin"
 )
 
 const usage = `ZeroStack Hosting Panel
@@ -49,7 +51,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "control":
 		return serve(config.ModeControl, rest, stdout, stderr)
-	case "origin", "admin", "restore":
+	case "origin":
+		return serve(config.ModeOrigin, rest, stdout, stderr)
+	case "admin", "restore":
 		fmt.Fprintf(stderr, "zerostack %s: not implemented in this build\n", cmd)
 		return exitNotImplemented
 	default:
@@ -81,8 +85,20 @@ func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := control.New(cfg, log).Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		log.Error("control stopped", "error", err)
+	var runErr error
+	switch mode {
+	case config.ModeControl:
+		runErr = control.New(cfg, log).Run(ctx)
+	case config.ModeOrigin:
+		srv, err := origin.New(cfg, log)
+		if err != nil {
+			log.Error("origin setup failed", "error", err)
+			return 1
+		}
+		runErr = srv.Run(ctx)
+	}
+	if runErr != nil && !errors.Is(runErr, context.Canceled) && !errors.Is(runErr, http.ErrServerClosed) {
+		log.Error("stopped", "mode", mode, "error", runErr)
 		return 1
 	}
 	return 0

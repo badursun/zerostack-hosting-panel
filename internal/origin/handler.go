@@ -1,0 +1,245 @@
+package origin
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"unicode/utf8"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+	"github.com/badursun/zerostack-hosting-panel/internal/policy"
+)
+
+// maxNotFoundPage caps a site's own 404.html, which is read into memory.
+const maxNotFoundPage = 512 << 10
+
+// Handler serves every site from the current snapshot.
+type Handler struct {
+	snap   atomic.Pointer[snapshot]
+	files  *content.Reader
+	pages  *pages
+	log    *slog.Logger
+	counts counters
+}
+
+func (h *Handler) current() *snapshot {
+	if s := h.snap.Load(); s != nil {
+		return s
+	}
+	return emptySnapshot
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	snap := h.current()
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.pages.write(w, r, pageMethodNotAllowed, snap.publicLang)
+		return
+	}
+	host, ok := normalizeHost(r.Host)
+	ref, found := snap.hosts[host]
+	if !ok || !found {
+		h.pages.write(w, r, pageNotFound, snap.publicLang)
+		return
+	}
+	if ref.redirectTo != "" {
+		redirect(w, r, "https://"+ref.redirectTo+r.URL.RequestURI(), http.StatusMovedPermanently)
+		return
+	}
+	s := ref.site
+	if s == nil || s.index == nil || s.state != manifest.StateActive {
+		h.pages.write(w, r, pageUnavailable, snap.publicLang)
+		return
+	}
+
+	p, canonical, ok := cleanPath(r)
+	if !ok {
+		h.pages.write(w, r, pageBadRequest, snap.publicLang)
+		return
+	}
+	if p != canonical {
+		redirect(w, r, withQuery(canonical, r.URL.RawQuery), http.StatusMovedPermanently)
+		return
+	}
+	if rule, ok := s.redirects[p]; ok {
+		target := rule.To
+		if !strings.Contains(target, "?") {
+			target = withQuery(target, r.URL.RawQuery)
+		}
+		redirect(w, r, target, rule.Code)
+		return
+	}
+
+	files := s.index.Files
+	lookup := p
+	if strings.HasSuffix(p, "/") {
+		lookup = p + "index.html"
+	}
+	if e, ok := files[lookup]; ok {
+		h.serveEntry(w, r, s, e, http.StatusOK, snap.publicLang)
+		return
+	}
+	if !strings.HasSuffix(p, "/") {
+		if _, ok := files[p+"/index.html"]; ok {
+			redirect(w, r, withQuery(p+"/", r.URL.RawQuery), http.StatusMovedPermanently)
+			return
+		}
+	}
+	if e, ok := files["/404.html"]; ok && e.Size <= maxNotFoundPage {
+		h.serveEntry(w, r, s, e, http.StatusNotFound, snap.publicLang)
+		return
+	}
+	h.pages.write(w, r, pageNotFound, snap.publicLang)
+}
+
+// normalizeHost lowercases, strips the port and a trailing dot. ok is false for hosts that
+// cannot be a published domain (IP literals, garbage).
+func normalizeHost(hostport string) (string, bool) {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	return host, manifest.ValidHost(host)
+}
+
+// cleanPath validates the request path. It returns the decoded path, its canonical form
+// and ok=false for requests that must be rejected (traversal, NUL, backslash, encoded
+// slashes, invalid UTF-8, control characters).
+func cleanPath(r *http.Request) (decoded, canonical string, ok bool) {
+	raw := r.URL.EscapedPath()
+	lower := strings.ToLower(raw)
+	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%00") {
+		return "", "", false
+	}
+	p := r.URL.Path
+	if p == "" || p[0] != '/' || !utf8.ValidString(p) || strings.ContainsRune(p, '\\') {
+		return "", "", false
+	}
+	for _, c := range p {
+		if c < 0x20 || c == 0x7f {
+			return "", "", false
+		}
+	}
+	for seg := range strings.SplitSeq(p, "/") {
+		if seg == ".." {
+			return "", "", false
+		}
+	}
+	c := path.Clean(p)
+	if strings.HasSuffix(p, "/") && c != "/" {
+		c += "/"
+	}
+	return p, c, true
+}
+
+func withQuery(target, rawQuery string) string {
+	if rawQuery == "" {
+		return target
+	}
+	return target + "?" + rawQuery
+}
+
+func redirect(w http.ResponseWriter, r *http.Request, location string, code int) {
+	h := w.Header()
+	h.Set("Location", location)
+	h.Set("Cache-Control", "no-cache")
+	h.Set("Content-Length", "0")
+	w.WriteHeader(code)
+}
+
+func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e *content.Entry, status int, lang string) {
+	hdr := w.Header()
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	hdr.Set("X-Frame-Options", "SAMEORIGIN")
+	if len(e.Enc) > 0 {
+		hdr.Set("Vary", "Accept-Encoding")
+	}
+
+	// Ranges are only offered on the identity representation.
+	enc := ""
+	if r.Header.Get("Range") == "" {
+		enc = chooseEncoding(r.Header.Get("Accept-Encoding"), e.Enc)
+	}
+	// A matching If-None-Match is answered from the index alone, without opening the file.
+	if status == http.StatusOK {
+		tag := e.ETag()
+		if enc != "" {
+			tag = e.EncodedETag(enc)
+		}
+		if inm := r.Header.Get("If-None-Match"); inm != "" && etagMatches(inm, tag) {
+			hdr.Set("ETag", tag)
+			hdr.Set("Cache-Control", policy.CacheControl(e.Cache))
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+
+	var f *os.File
+	var err error
+	if enc != "" {
+		if f, err = h.files.OpenDerived(s.id, e, enc); err != nil {
+			h.log.Warn("derivative unavailable, serving identity", "site", s.id, "sha256", e.SHA256, "enc", enc, "error", err)
+			enc = ""
+		}
+	}
+	if enc == "" {
+		if f, err = h.files.OpenObject(s.id, e); err != nil {
+			h.log.Error("object unavailable", "site", s.id, "sha256", e.SHA256, "error", err)
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, content.ErrMismatch) {
+				h.pages.write(w, r, pageUnavailable, lang)
+				return
+			}
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
+	}
+	defer f.Close()
+
+	hdr.Set("Content-Type", e.Type)
+	if enc != "" {
+		hdr.Set("Content-Encoding", enc)
+		hdr.Set("ETag", e.EncodedETag(enc))
+		// http.ServeContent leaves Content-Length to the caller for encoded content.
+		hdr.Set("Content-Length", strconv.FormatInt(e.Enc[enc], 10))
+	} else {
+		hdr.Set("ETag", e.ETag())
+	}
+
+	if status != http.StatusOK {
+		size := e.Size
+		if enc != "" {
+			size = e.Enc[enc]
+		}
+		hdr.Set("Cache-Control", "no-cache")
+		hdr.Set("Content-Length", strconv.FormatInt(size, 10))
+		w.WriteHeader(status)
+		if r.Method != http.MethodHead {
+			_, _ = io.Copy(w, f)
+		}
+		return
+	}
+	hdr.Set("Cache-Control", policy.CacheControl(e.Cache))
+	http.ServeContent(w, r, "", e.MTime, f)
+}
+
+// etagMatches implements the weak comparison of If-None-Match (RFC 9110 §13.1.2).
+func etagMatches(header, etag string) bool {
+	want := strings.TrimPrefix(etag, "W/")
+	for part := range strings.SplitSeq(header, ",") {
+		t := strings.TrimSpace(part)
+		if t == "*" || strings.TrimPrefix(t, "W/") == want {
+			return true
+		}
+	}
+	return false
+}

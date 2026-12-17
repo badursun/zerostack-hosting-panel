@@ -1,0 +1,89 @@
+package origin
+
+import (
+	"log/slog"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+)
+
+// site is one published site as origin serves it. Immutable once built.
+type site struct {
+	id        string
+	state     string
+	gen       int64
+	index     *content.Index // nil if no valid generation could be loaded
+	redirects map[string]content.Redirect
+}
+
+type hostRef struct {
+	site       *site
+	redirectTo string
+}
+
+// snapshot is everything a request needs, swapped atomically on manifest change.
+type snapshot struct {
+	serial     int64
+	publicLang string
+	hosts      map[string]hostRef
+	sites      int
+}
+
+// emptySnapshot serves 404 for everything (no manifest yet: fail closed).
+var emptySnapshot = &snapshot{hosts: map[string]hostRef{}, publicLang: "en"}
+
+type indexLoader interface {
+	LoadIndex(site string, generation int64) (*content.Index, error)
+}
+
+// buildSnapshot turns a manifest into a snapshot, reusing already-loaded indexes from prev.
+// A site whose new index cannot be loaded keeps its previous generation if there was one;
+// otherwise it is served as unavailable.
+func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log *slog.Logger) *snapshot {
+	previous := map[string]*site{}
+	if prev != nil {
+		for _, h := range prev.hosts {
+			if h.site != nil {
+				previous[h.site.id] = h.site
+			}
+		}
+	}
+	sites := make(map[string]*site, len(m.Sites))
+	for id, ms := range m.Sites {
+		s := &site{id: id, state: ms.State, gen: ms.Index}
+		if old, ok := previous[id]; ok && old.gen == ms.Index && old.index != nil {
+			s.index, s.redirects = old.index, old.redirects
+		} else if ix, err := loader.LoadIndex(id, ms.Index); err == nil {
+			s.index, s.redirects = ix, redirectMap(ix)
+		} else {
+			log.Error("site index unavailable", "site", id, "generation", ms.Index, "error", err)
+			if old, ok := previous[id]; ok && old.index != nil {
+				log.Warn("keeping previous generation", "site", id, "generation", old.gen)
+				s.index, s.redirects, s.gen = old.index, old.redirects, old.gen
+			}
+		}
+		sites[id] = s
+	}
+	lang := m.PublicLang
+	if lang == "" {
+		lang = "en"
+	}
+	snap := &snapshot{serial: m.Serial, publicLang: lang, hosts: make(map[string]hostRef, len(m.Hosts)), sites: len(sites)}
+	for h, target := range m.Hosts {
+		snap.hosts[h] = hostRef{site: sites[target.Site], redirectTo: target.RedirectTo}
+	}
+	return snap
+}
+
+func redirectMap(ix *content.Index) map[string]content.Redirect {
+	if len(ix.Redirects) == 0 {
+		return nil
+	}
+	m := make(map[string]content.Redirect, len(ix.Redirects))
+	for _, r := range ix.Redirects {
+		if _, dup := m[r.From]; !dup {
+			m[r.From] = r
+		}
+	}
+	return m
+}

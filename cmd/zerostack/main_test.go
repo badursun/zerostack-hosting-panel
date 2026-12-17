@@ -15,7 +15,7 @@ func TestCommands(t *testing.T) {
 		{[]string{"version"}, 0, "zerostack dev"},
 		{[]string{"help"}, 0, "Usage:"},
 		{nil, 2, "Usage:"},
-		{[]string{"origin"}, exitNotImplemented, "not implemented"},
+		{[]string{"admin"}, exitNotImplemented, "not implemented"},
 		{[]string{"bogus"}, 2, "unknown command"},
 	}
 	for _, c := range cases {

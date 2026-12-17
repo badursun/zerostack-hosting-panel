@@ -1,0 +1,128 @@
+package content
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"sync"
+)
+
+// Reader opens content through os.Root handles, so nothing outside the content directory can
+// be reached even if the store were tampered with (symlinks pointing outside are refused).
+// Handles to each site's objects/ and derived/ directories are cached: serving a file then
+// costs a single openat of the final name instead of a walk through every directory.
+type Reader struct {
+	root *os.Root
+	dirs sync.Map // "sites/<id>/objects" → *os.Root
+}
+
+// OpenReader opens the content root directory.
+func OpenReader(dir string) (*Reader, error) {
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Reader{root: r}, nil
+}
+
+// Close releases every handle.
+func (r *Reader) Close() error {
+	r.dirs.Range(func(k, v any) bool {
+		v.(*os.Root).Close()
+		r.dirs.Delete(k)
+		return true
+	})
+	return r.root.Close()
+}
+
+func (r *Reader) dir(rel string) (*os.Root, error) {
+	if d, ok := r.dirs.Load(rel); ok {
+		return d.(*os.Root), nil
+	}
+	d, err := r.root.OpenRoot(rel)
+	if err != nil {
+		return nil, err
+	}
+	if prev, loaded := r.dirs.LoadOrStore(rel, d); loaded {
+		d.Close()
+		return prev.(*os.Root), nil
+	}
+	return d, nil
+}
+
+// openIn opens name inside the cached directory rel. A stale handle (directory deleted and
+// recreated) is dropped and the open retried once.
+func (r *Reader) openIn(rel, name string, size int64) (*os.File, error) {
+	for attempt := 0; ; attempt++ {
+		d, err := r.dir(rel)
+		if err != nil {
+			return nil, err
+		}
+		f, err := d.Open(name)
+		if err != nil {
+			if attempt == 0 && errors.Is(err, fs.ErrNotExist) {
+				if old, ok := r.dirs.LoadAndDelete(rel); ok {
+					old.(*os.Root).Close()
+				}
+				continue
+			}
+			return nil, err
+		}
+		return checkFile(f, rel+"/"+name, size)
+	}
+}
+
+// LoadIndex reads and validates one index generation.
+func (r *Reader) LoadIndex(site string, generation int64) (*Index, error) {
+	if !ValidSiteID(site) || generation <= 0 {
+		return nil, fmt.Errorf("invalid site %q or generation %d", site, generation)
+	}
+	f, err := r.root.Open(IndexPath(site, generation))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 256<<20))
+	if err != nil {
+		return nil, err
+	}
+	return ParseIndex(b, site, generation)
+}
+
+// ErrMismatch means a file on disk does not match its index entry.
+var ErrMismatch = errors.New("content does not match index")
+
+func checkFile(f *os.File, rel string, size int64) (*os.File, error) {
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() != size {
+		f.Close()
+		return nil, fmt.Errorf("%s: %w", rel, ErrMismatch)
+	}
+	return f, nil
+}
+
+// OpenObject opens the identity bytes of an entry.
+func (r *Reader) OpenObject(site string, e *Entry) (*os.File, error) {
+	if !ValidSiteID(site) || !ValidHash(e.SHA256) {
+		return nil, fs.ErrInvalid
+	}
+	return r.openIn(SiteDir(site)+"/objects", e.SHA256, e.Size)
+}
+
+// OpenDerived opens an encoded representation of an entry.
+func (r *Reader) OpenDerived(site string, e *Entry, enc string) (*os.File, error) {
+	size, ok := e.Enc[enc]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	if !ValidSiteID(site) || !ValidHash(e.SHA256) {
+		return nil, fs.ErrInvalid
+	}
+	return r.openIn(SiteDir(site)+"/derived", e.SHA256+DerivedSuffix[enc], size)
+}

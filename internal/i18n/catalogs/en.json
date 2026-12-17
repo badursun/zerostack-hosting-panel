@@ -2,5 +2,9 @@
   "public.unavailable.title": "Service Unavailable",
   "public.unavailable.body": "This website is temporarily unavailable.",
   "public.notfound.title": "Not Found",
-  "public.notfound.body": "The page you are looking for does not exist."
+  "public.notfound.body": "The page you are looking for does not exist.",
+  "public.badrequest.title": "Bad Request",
+  "public.badrequest.body": "The request could not be understood.",
+  "public.methodnotallowed.title": "Method Not Allowed",
+  "public.methodnotallowed.body": "This method is not supported for this address."
 }

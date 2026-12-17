@@ -49,6 +49,18 @@ go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
 web-check: ## Web lint, i18n, typecheck, tests, build
 	$(PNPM) check
 
+.PHONY: bench
+bench: ## Origin micro-benchmarks
+	go test -run='^$$' -bench=. -benchmem ./internal/origin
+
+.PHONY: fuzz
+fuzz: ## Fuzz the origin path normalizer for 30s
+	go test -run='^$$' -fuzz=FuzzCleanPath -fuzztime=30s ./internal/origin
+
+.PHONY: sample
+sample: ## Write the deterministic sample sites into ./data
+	go run ./tools/samplesite -data ./data
+
 .PHONY: hygiene
 hygiene: ## Scan tracked files for private data
 	scripts/scan-private.sh
