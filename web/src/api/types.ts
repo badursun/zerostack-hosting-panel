@@ -1,0 +1,66 @@
+export type Domain = {
+  name: string
+  display: string
+  primary: boolean
+  redirect: boolean
+  proxy_state: string
+  tls_state: string
+  dns_state?: string
+  dns_detail?: string
+  last_error?: string
+}
+
+export type Site = {
+  id: string
+  name: string
+  state: 'active' | 'suspended'
+  opens_on: string
+  expires_on: string
+  renewal: 'ok' | 'due_soon' | 'expired'
+  days_left: number
+  generation: number
+  domains: Domain[]
+  created_at: number
+  updated_at: number
+}
+
+export type Report = {
+  files: number
+  bytes: number
+  skipped: Record<string, string[]>
+  skipped_total: number
+  root?: string
+}
+
+export type FileInfo = {
+  path: string
+  size: number
+  type: string
+  mtime: string
+  etag: string
+  editable: boolean
+}
+
+export type Listing = { files: FileInfo[]; dirs: string[] }
+
+export type Redirect = { from: string; to: string; code: 301 | 308 }
+
+export type AuditEntry = {
+  id: number
+  at: string
+  actor: string
+  ip: string
+  action: string
+  target: string
+  result: string
+  details: Record<string, unknown>
+}
+
+export type SessionView = {
+  created_at: string
+  last_seen: string
+  expires_at: string
+  ip: string
+  user_agent: string
+  current: boolean
+}

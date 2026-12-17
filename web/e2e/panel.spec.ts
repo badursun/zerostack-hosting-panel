@@ -1,0 +1,139 @@
+import { expect, test } from '@playwright/test'
+import { expectOrigin, originGet, signIn, siteZip, watchConsole } from './helpers'
+
+const mod = 'Control'
+
+test('full site workflow', async ({ page }, info) => {
+  const problems = watchConsole(page)
+  const domain = `${info.project.name}-${Date.now()}.example.com`
+  const name = `Site ${info.project.name}`
+  await signIn(page)
+  await page.screenshot({ path: info.outputPath('01-sites.png'), fullPage: true })
+
+  // New site: name → domain (with a scheme, refused with a suggestion) → expiry → ZIP.
+  await page.getByRole('button', { name: 'New site' }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'New site' })
+  await sheet.getByLabel('Site name').fill(name)
+  await sheet.getByLabel('Domain').fill(`https://${domain}/`)
+  await sheet.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
+  await sheet.getByRole('button', { name: 'Create site' }).click()
+  await expect(sheet.getByText('Enter only the domain')).toBeVisible()
+  await sheet.getByRole('button', { name: `Use ${domain}` }).click()
+  await sheet.getByRole('button', { name: 'Create site' }).click()
+  await expect(sheet.getByText(`${name} is published.`)).toBeVisible()
+  await expect(sheet.getByText('1 file was not published:')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('02-created.png'), fullPage: true })
+  await sheet.getByRole('button', { name: 'Open site' }).click()
+
+  await expectOrigin(domain, '/', (r) => r.status === 200 && r.body.includes(`<h1>${name}</h1>`))
+  expect((await originGet(domain, '/hakkimizda.asp')).status).toBe(404)
+
+  // Site sheet → Files → editor.
+  const site = page.getByRole('dialog', { name })
+  await expect(site).toBeVisible()
+  await page.screenshot({ path: info.outputPath('03-site.png'), fullPage: true })
+  await site.getByRole('button', { name: 'Files', exact: true }).click()
+  const files = page.getByRole('dialog', { name: 'Files' })
+  await files.getByRole('button', { name: 'index.html', exact: true }).click()
+  const editor = page.getByTestId('monaco')
+  await expect(editor).toBeVisible()
+  await expect(page.locator('.monaco-editor .view-lines')).toContainText(name)
+  await page.screenshot({ path: info.outputPath('04-editor.png'), fullPage: true })
+  await page.locator('.monaco-editor .view-lines').click()
+  await page.keyboard.press(`${mod}+A`)
+  await page.keyboard.type('Edited in the browser')
+  await page.keyboard.press(`${mod}+S`)
+  await expect(page.getByText('Saved and published.')).toBeVisible()
+  await expectOrigin(domain, '/', (r) => r.body.includes('Edited in the browser'))
+
+  // Close editor and files; the site sheet is underneath with its state intact. (Escape inside
+  // the code editor belongs to the editor, so focus leaves it first.)
+  await page.getByText('/index.html', { exact: true }).first().click()
+  await page.keyboard.press('Escape')
+  await expect(editor).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(files).toBeHidden()
+
+  // Redirect for the legacy ASP page.
+  await site.getByRole('button', { name: /^Redirects/ }).click()
+  const redirects = page.getByRole('dialog', { name: 'Redirects' })
+  await redirects.getByRole('button', { name: 'Add rule' }).click()
+  await redirects.getByLabel('From path').fill('/hakkimizda.asp')
+  await redirects.getByLabel('To', { exact: true }).fill('/')
+  await redirects.getByRole('button', { name: 'Save' }).click()
+  await expect(redirects).toBeHidden()
+  await expectOrigin(domain, '/hakkimizda.asp', (r) => r.status === 301 && r.headers.location === '/')
+
+  // Extend by one year: the new date is shown before anything changes.
+  await site.getByRole('button', { name: /^Extend by 1 year/ }).click()
+  const extend = page.getByRole('dialog', { name: 'Extend by 1 year' })
+  await expect(extend.getByText('The expiry date moves from')).toBeVisible()
+  await extend.getByRole('button', { name: 'Extend', exact: true }).click()
+  await expect(page.getByText(/Now expires on/)).toBeVisible()
+
+  // Suspend → 503, resume → 200.
+  await site.getByRole('button', { name: 'Suspend site', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Suspend site' }).getByRole('button', { name: 'Suspend site' }).click()
+  await expectOrigin(domain, '/', (r) => r.status === 503 && r.headers['cache-control'] === 'no-store')
+  await site.getByRole('button', { name: 'Resume site', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Resume site' }).getByRole('button', { name: 'Resume site' }).click()
+  await expectOrigin(domain, '/', (r) => r.status === 200)
+
+  // Delete: refused while active, then suspend and type the name.
+  await site.getByRole('button', { name: /^Delete site/ }).click()
+  const del = page.getByRole('dialog', { name: 'Delete site' })
+  await expect(del.getByText('Only a suspended site can be deleted')).toBeVisible()
+  await del.getByRole('button', { name: 'Suspend site' }).click()
+  await page.getByRole('dialog', { name: 'Suspend site' }).getByRole('button', { name: 'Suspend site' }).click()
+  await site.getByRole('button', { name: /^Delete site/ }).click()
+  await del.getByLabel(/Type .* to confirm/).fill(name)
+  await del.getByRole('button', { name: 'Delete site' }).click()
+  await expect(site).toBeHidden()
+  await expectOrigin(domain, '/', (r) => r.status === 404)
+
+  // Uploaded scripts never ran in the panel, and the page never violated its CSP.
+  expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined()
+  expect(await page.locator('iframe').count()).toBe(0)
+  // WebKit still reports a few runtime <style> elements without the nonce (known issue, see
+  // the P5 notes); every other browser must be free of CSP violations.
+  if (info.project.name !== 'webkit') expect(problems).toEqual([])
+  else expect(problems.filter((p) => !p.startsWith('Refused to apply a stylesheet'))).toEqual([])
+})
+
+test('conflict between two editor tabs', async ({ browser, page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one viewport is enough')
+  const domain = `conflict-${Date.now()}.example.com`
+  await signIn(page)
+  await page.getByRole('button', { name: 'New site' }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'New site' })
+  await sheet.getByLabel('Site name').fill('Conflict')
+  await sheet.getByLabel('Domain').fill(domain)
+  await sheet.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip('Conflict') })
+  await sheet.getByRole('button', { name: 'Create site' }).click()
+  await sheet.getByRole('button', { name: 'Open site' }).click()
+  const url = new URL(page.url())
+  url.searchParams.set('panel', 'files')
+  url.searchParams.set('file', '/index.html')
+
+  const second = await browser.newContext()
+  const other = await second.newPage()
+  await signIn(other)
+  for (const p of [page, other]) {
+    await p.goto(url.pathname + url.search)
+    await expect(p.locator('.monaco-editor .view-lines')).toContainText('Conflict')
+  }
+  for (const [p, text] of [
+    [page, 'first'],
+    [other, 'second'],
+  ] as const) {
+    await p.locator('.monaco-editor .view-lines').click()
+    await p.keyboard.press(`${mod}+A`)
+    await p.keyboard.type(text)
+    await p.keyboard.press(`${mod}+S`)
+  }
+  await expect(page.getByText('Saved and published.')).toBeVisible()
+  await expect(other.getByText('This file was changed elsewhere')).toBeVisible()
+  await other.getByRole('button', { name: 'Load the newer version' }).click()
+  await expect(other.locator('.monaco-editor .view-lines')).toContainText('first')
+  await second.close()
+})

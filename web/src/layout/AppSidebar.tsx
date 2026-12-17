@@ -1,0 +1,175 @@
+import { ChevronsUpDown, Globe, Languages, LogOut, Plus, ScrollText, Settings2, ShieldCheck } from 'lucide-react'
+import { Link, useLocation } from 'react-router'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
+} from '@/components/ui/sidebar'
+import { useSites } from '@/api/hooks'
+import { useSession } from '@/auth/session'
+import { isLanguage, LANGUAGES } from '@/i18n/i18n'
+import { useI18n } from '@/i18n/provider'
+import { useSheetNav } from '@/ui/nav'
+import { Logo } from './Logo'
+
+export function AppSidebar() {
+  const { t } = useI18n()
+  const { pathname } = useLocation()
+  const { open } = useSheetNav()
+  const { setOpenMobile } = useSidebar()
+  const sites = useSites()
+  const nav = [
+    { to: '/', label: t('nav.sites'), icon: Globe, badge: sites.data?.length },
+    { to: '/audit', label: t('nav.audit'), icon: ScrollText },
+  ]
+  const item = (to: string, label: string, Icon: typeof Globe, badge?: number) => (
+    <SidebarMenuItem key={to}>
+      <SidebarMenuButton asChild isActive={to === '/' ? pathname === '/' : pathname.startsWith(to)} tooltip={label}>
+        <Link to={to} onClick={() => setOpenMobile(false)}>
+          <Icon />
+          <span>{label}</span>
+        </Link>
+      </SidebarMenuButton>
+      {badge !== undefined && <SidebarMenuBadge>{badge}</SidebarMenuBadge>}
+    </SidebarMenuItem>
+  )
+  return (
+    <Sidebar collapsible="icon" variant="inset">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild>
+              <Link to="/">
+                <Logo />
+                <div className="grid flex-1 text-start text-sm leading-tight">
+                  <span className="truncate font-semibold">{t('app.name')}</span>
+                  <span className="text-muted-foreground truncate text-xs">{t('app.tagline')}</span>
+                </div>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>{t('nav.hosting')}</SidebarGroupLabel>
+          <SidebarMenu>
+            {nav.slice(0, 1).map((n) => item(n.to, n.label, n.icon, n.badge))}
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                tooltip={t('sites.new')}
+                onClick={() => {
+                  setOpenMobile(false)
+                  open({ new: '1' })
+                }}
+              >
+                <Plus />
+                <span>{t('sites.new')}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupLabel>{t('nav.system')}</SidebarGroupLabel>
+          <SidebarMenu>
+            {nav.slice(1).map((n) => item(n.to, n.label, n.icon))}
+            {item('/settings', t('nav.settings'), Settings2)}
+          </SidebarMenu>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <NavUser />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
+
+/** The account menu: who is signed in, account settings, language, sign out. */
+function NavUser() {
+  const { t, lang, setLanguage } = useI18n()
+  const { session, logout } = useSession()
+  const { isMobile } = useSidebar()
+  const name = session?.username ?? ''
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" aria-label={t('account.menu')}>
+              <Avatar className="size-8 rounded-lg">
+                <AvatarFallback className="bg-primary/10 text-primary rounded-lg font-medium">{name.slice(0, 2).toUpperCase()}</AvatarFallback>
+              </Avatar>
+              <div className="grid flex-1 text-start text-sm leading-tight">
+                <span className="truncate font-medium">{name}</span>
+                <span className="text-muted-foreground truncate text-xs">{t('account.role')}</span>
+              </div>
+              <ChevronsUpDown className="ms-auto size-4" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="min-w-56 rounded-lg" side={isMobile ? 'bottom' : 'right'} align="end" sideOffset={4}>
+            <DropdownMenuLabel className="font-normal">
+              <div className="grid text-sm leading-tight">
+                <span className="font-medium">{name}</span>
+                <span className="text-muted-foreground text-xs">{window.location.hostname}</span>
+              </div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem asChild>
+                <Link to="/settings">
+                  <ShieldCheck />
+                  {t('account.security')}
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Languages />
+                  {t('language.label')}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup value={lang} onValueChange={(v) => isLanguage(v) && setLanguage(v)}>
+                    {LANGUAGES.map((code) => (
+                      <DropdownMenuRadioItem key={code} value={code}>
+                        {t(`language.${code}`)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => void logout()}>
+              <LogOut />
+              {t('shell.logout')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}

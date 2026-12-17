@@ -28,7 +28,7 @@ func (s *Server) record(r *http.Request, action, target, result string, details 
 }
 
 func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil && s.auth.Touch(r.Context(), c.Value) == nil {
+	if c, err := r.Cookie(s.cookieName()); err == nil && s.auth.Touch(r.Context(), c.Value) == nil {
 		a, err := s.auth.GetAdmin(r.Context())
 		if err == nil {
 			writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: a.Username, CSRFToken: s.auth.CSRFToken(c.Value)})
@@ -87,7 +87,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	_ = s.auth.EndSession(r.Context(), sessionID(r))
-	clearSessionCookie(w)
+	s.clearSessionCookie(w)
 	s.record(r, "auth.logout", "", audit.OK, nil)
 	writeJSON(w, http.StatusOK, sessionInfo{})
 }

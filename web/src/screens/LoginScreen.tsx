@@ -30,7 +30,7 @@ export function LoginScreen() {
   }
 
   return (
-    <AuthLayout title={t('login.title')}>
+    <AuthLayout title={t('login.title')} description={t('login.subtitle')}>
       <form onSubmit={submit} className="grid gap-4">
         {error && (
           <Alert variant="destructive" role="alert">

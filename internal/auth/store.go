@@ -223,7 +223,7 @@ func (s *Store) Sessions(ctx context.Context, currentID string) ([]Session, erro
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Session
+	out := []Session{}
 	for rows.Next() {
 		var x Session
 		var c, l, e int64

@@ -143,3 +143,29 @@ func TestUploadLimit(t *testing.T) {
 		t.Fatalf("upload limit: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestSettingsPublicLanguage(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"public_pages_language":"xx"}`}); rec.Code != 422 {
+		t.Fatalf("invalid language: %d", rec.Code)
+	}
+	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"public_pages_language":"auto"}`}); rec.Code != 200 {
+		t.Fatalf("set: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "GET", path: "/api/settings", cookie: cookie}); !strings.Contains(rec.Body.String(), `"auto"`) {
+		t.Fatalf("get: %s", rec.Body.String())
+	}
+}
+
+// Empty lists are JSON arrays, never null (the UI relies on it).
+func TestEmptyListsAreArrays(t *testing.T) {
+	e := newEnv(t)
+	cookie, _ := e.login()
+	for _, path := range []string{"/api/sites", "/api/account/sessions", "/api/audit?action=nothing."} {
+		rec := e.do(req{method: "GET", path: path, cookie: cookie})
+		if strings.Contains(rec.Body.String(), "null") {
+			t.Errorf("%s: %s", path, rec.Body.String())
+		}
+	}
+}

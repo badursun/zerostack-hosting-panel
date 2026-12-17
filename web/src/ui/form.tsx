@@ -1,0 +1,69 @@
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
+
+type FieldProps = React.ComponentProps<typeof Input> & { label: string; hint?: string; error?: string }
+
+export function Field({ label, hint, error, id, className, ...props }: FieldProps) {
+  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
+  return (
+    <div className={cn('grid gap-1.5', className)}>
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} aria-describedby={describedBy} aria-invalid={!!error || undefined} {...props} />
+      {hint && (
+        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} className="text-destructive text-xs">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function ErrorAlert({ message }: { message: string }) {
+  if (!message) return null
+  return (
+    <Alert variant="destructive" role="alert">
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  )
+}
+
+export function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <section className="grid gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+export function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="text-end">{children}</span>
+    </div>
+  )
+}
+
+/** A native select styled like the inputs (no injected styles, works on phones). */
+export function Select({ className, ...props }: React.ComponentProps<'select'>) {
+  return (
+    <select
+      className={cn(
+        'border-input bg-background focus-visible:ring-ring/50 h-9 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-[3px]',
+        className,
+      )}
+      {...props}
+    />
+  )
+}

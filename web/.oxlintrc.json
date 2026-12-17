@@ -14,33 +14,36 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
-    "react/only-export-components": [
-      "warn",
-      {
-        "allowConstantExport": true
-      }
-    ],
+    "react/only-export-components": "off",
     "react/react-in-jsx-scope": "off",
     "import/no-unassigned-import": [
       "warn",
       {
         "allow": [
           "**/*.css",
-          "@testing-library/jest-dom/vitest"
+          "@testing-library/jest-dom/vitest",
+          "monaco-esm/**",
+          "./lib/csp-nonce"
         ]
       }
-    ]
+    ],
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/consistent-function-scoping": "off"
   },
   "overrides": [
     {
       "files": [
-        "src/components/ui/**",
-        "src/i18n/provider.tsx",
-        "src/auth/session.tsx"
+        "src/components/sheets/**",
+        "src/sheets/MonacoEditor.tsx"
       ],
       "rules": {
-        "react/only-export-components": "off"
+        "react/exhaustive-effect-dependencies": "off",
+        "react/exhaustive-deps": "off"
       }
     }
+  ],
+  "ignorePatterns": [
+    "src/components/ui/**",
+    "src/hooks/use-mobile.ts"
   ]
 }

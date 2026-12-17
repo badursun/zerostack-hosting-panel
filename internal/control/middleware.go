@@ -12,9 +12,28 @@ import (
 
 const sessionCookie = "__Host-zs_session"
 
+// devSessionCookie is used only with ZEROSTACK_DEV (panel host localhost over plain HTTP):
+// some browsers refuse Secure cookies on http://localhost, and __Host- requires Secure.
+const devSessionCookie = "zs_session_dev"
+
+func (s *Server) cookieName() string {
+	if s.cfg.DevMode {
+		return devSessionCookie
+	}
+	return sessionCookie
+}
+
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
 	"font-src 'self'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; " +
 	"frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+// pageCSP is the policy of the panel page itself: like csp, plus <style> elements carrying
+// the page's nonce and inline style attributes, both needed by the code editor (Monaco renders
+// lines with positioned style attributes and creates its theme styles at runtime). Scripts
+// stay restricted to 'self'; nothing uploaded is ever rendered in the panel.
+func pageCSP(nonce string) string {
+	return strings.Replace(csp, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'; style-src-attr 'unsafe-inline'", 1)
+}
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +118,7 @@ func (s *Server) guard(rt route) http.Handler {
 			return
 		}
 		if rt.auth {
-			c, err := r.Cookie(sessionCookie)
+			c, err := r.Cookie(s.cookieName())
 			if err != nil || s.auth.Touch(r.Context(), c.Value) != nil {
 				writeError(w, http.StatusUnauthorized, "auth.required", nil)
 				return
@@ -116,11 +135,11 @@ func (s *Server) guard(rt route) http.Handler {
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, id string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: id, Path: "/", Secure: true, HttpOnly: true,
+		Name: s.cookieName(), Value: id, Path: "/", Secure: !s.cfg.DevMode, HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(s.cfg.SessionMax.Seconds()),
 	})
 }
 
-func clearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: "", Path: "/", Secure: !s.cfg.DevMode, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 }

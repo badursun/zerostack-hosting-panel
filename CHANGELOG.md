@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Admin panel: collapsible sidebar with an account menu (account and security, language,
+  sign out), site list with search, filters and sort (table on desktop, cards on phones),
+  Plesk-style site page with grouped tool tiles, new-site flow with upload progress and a
+  report of skipped files, file manager, code editor (Monaco, loaded on demand, conflict
+  handling, Ctrl/Cmd+S), redirects, domains, extend, suspend/resume, delete, settings
+  (public page language, password, sessions) and audit log; English and Turkish.
+- Stacked side sheets ported from the author's earlier implementation, addressed by the URL
+  (Back closes the top sheet).
+- Panel page CSP with a per-response nonce for runtime `<style>` elements.
+- Browser tests (Playwright) on desktop, tablet and two phone sizes plus WebKit, in CI.
 - Reverse proxy integration (`ZEROSTACK_PROXY=caddy|traefik|none`): Caddy through its Admin
   API (routes tagged `zerostack-site-<id>`), Traefik through atomically written file-provider
   files (`zerostack-<id>.yml`); other applications' routes are never touched. Routes are

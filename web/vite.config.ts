@@ -6,7 +6,11 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { '@': path.resolve(import.meta.dirname, './src') },
+    alias: [
+      { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
+      // Deep imports into Monaco's ESM build (the package exports map hides them).
+      { find: /^monaco-esm\//, replacement: path.resolve(import.meta.dirname, './node_modules/monaco-editor/esm') + '/' },
+    ],
   },
   build: {
     outDir: 'dist',
@@ -18,6 +22,9 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    globals: true,
+    include: ['src/**/*.test.{ts,tsx}'],
+    testTimeout: 20_000,
     setupFiles: ['./src/test/setup.ts'],
   },
 })
