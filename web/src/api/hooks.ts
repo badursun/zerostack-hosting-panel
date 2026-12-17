@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
-import type { AuditEntry, FileInfo, Listing, Redirect, Report, SessionView, Site } from './types'
+import type { AuditEntry, FileInfo, Listing, Redirect, Release, Report, SessionView, Site } from './types'
 
 export const keys = {
   sites: ['sites'] as const,
@@ -8,6 +8,7 @@ export const keys = {
   files: (id: string) => ['sites', id, 'files'] as const,
   text: (id: string, path: string) => ['sites', id, 'text', path] as const,
   redirects: (id: string) => ['sites', id, 'redirects'] as const,
+  releases: (id: string) => ['sites', id, 'releases'] as const,
 }
 
 export function useSites() {
@@ -54,7 +55,19 @@ export function useRedirects(id: string | null) {
   })
 }
 
+export function useReleases(id: string | null) {
+  return useQuery({
+    queryKey: keys.releases(id ?? ''),
+    queryFn: () => api<{ releases: Release[]; retain: number }>('GET', `/api/sites/${id}/releases`),
+    enabled: !!id,
+    // Any change to the site makes a release: always read the list fresh when it opens.
+    staleTime: 0,
+    refetchOnMount: 'always',
+  })
+}
+
 export const siteApi = {
+  rollback: (id: string, generation: number) => api<{ generation: number }>('POST', `/api/sites/${id}/releases/${generation}/rollback`),
   setState: (id: string, state: Site['state']) => api('POST', `/api/sites/${id}/state`, { state }),
   extend: (id: string, dryRun: boolean) =>
     api<{ extension: { from: string; to: string }; applied: boolean }>('POST', `/api/sites/${id}/extend`, { dry_run: dryRun }),

@@ -6,6 +6,7 @@ import {
   FileCode2,
   FolderOpen,
   Globe,
+  History,
   Power,
   Repeat2,
   Trash2,
@@ -140,6 +141,7 @@ export function SiteOverview({ site }: { site: Site }) {
         />
         <Tile icon={Upload} color="violet" title={t('site.replace')} description={t('site.replace.desc')} onClick={() => go('replace')} />
         <Tile icon={Repeat2} color="violet" title={t('site.redirects')} description={t('site.redirects.desc')} onClick={() => go('redirects')} />
+        <Tile icon={History} color="blue" title={t('site.releases')} description={t('site.releases.desc')} onClick={() => go('releases')} />
       </Group>
 
       <Group title={t('site.group.hosting')}>

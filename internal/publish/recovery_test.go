@@ -25,7 +25,7 @@ func TestOrphanIndexDoesNotBlockPublishing(t *testing.T) {
 	if err := os.WriteFile(orphan, []byte(`{"partial":`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.p.ReplaceContent(ctx, s.ID, f.zip(map[string]string{"index.html": "<h1>After crash</h1>"})); err != nil {
+	if _, err := f.p.ReplaceContent(ctx, s.ID, f.zip(map[string]string{"index.html": "<h1>After crash</h1>"}), "site.zip"); err != nil {
 		t.Fatalf("publish after orphan index: %v", err)
 	}
 	if body := f.get("alpha.example.com", "/").Body.String(); body != "<h1>After crash</h1>" {

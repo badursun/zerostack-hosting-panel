@@ -104,6 +104,7 @@ type CreateInput struct {
 	OpensOn   string // empty: today
 	ExpiresOn string
 	ZipPath   string
+	Source    string // the uploaded file's name, shown in the release list
 }
 
 // Create publishes a new site from a ZIP. Nothing is visible until everything succeeded;
@@ -138,7 +139,7 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 		return Site{}, rep, err
 	}
 	now := p.now().UnixMilli()
-	_, err = p.commit(ctx, id, 0, change{files: files, redirects: &[]content.Redirect{}, reason: "create", tx: func(t *sql.Tx) error {
+	_, err = p.commit(ctx, id, 0, change{files: files, redirects: &[]content.Redirect{}, reason: "create", source: in.Source, tx: func(t *sql.Tx) error {
 		if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at)
 			VALUES (?, ?, 'active', ?, ?, ?, ?)`, id, name, opens.String(), expires.String(), now, now); err != nil {
 			return err
@@ -159,7 +160,7 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 }
 
 // ReplaceContent replaces every file of a site with the archive's content.
-func (p *Publisher) ReplaceContent(ctx context.Context, id, zipPath string) (Report, error) {
+func (p *Publisher) ReplaceContent(ctx context.Context, id, zipPath, source string) (Report, error) {
 	unlock := p.lock(id)
 	defer unlock()
 	_, gen, err := p.CurrentIndex(ctx, id)
@@ -170,7 +171,7 @@ func (p *Publisher) ReplaceContent(ctx context.Context, id, zipPath string) (Rep
 	if err != nil {
 		return rep, err
 	}
-	_, err = p.commit(ctx, id, gen, change{files: files, reason: "replace"})
+	_, err = p.commit(ctx, id, gen, change{files: files, reason: "replace", source: source})
 	return rep, err
 }
 

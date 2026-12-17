@@ -341,5 +341,33 @@
   "theme.status": "Status colours",
   "theme.status.standard": "Standard",
   "theme.status.cvd": "Colour-blind safe",
-  "theme.more": "More appearance settings"
+  "theme.more": "More appearance settings",
+  "site.releases": "Releases",
+  "site.releases.desc": "Every publication; roll back in one click",
+  "releases.retained": {
+    "one": "The newest {count} release is kept",
+    "other": "The newest {count} releases are kept"
+  },
+  "releases.current": "Live",
+  "releases.rollback": "Roll back",
+  "releases.rollbackTitle": "Roll back to release #{n}",
+  "releases.rollbackExplain": "The files, folders and redirects of release #{n} ({date}) go live right away, as a new release. You can undo it the same way.",
+  "releases.rolledBack": "Release #{n} is live again.",
+  "releases.files": {
+    "one": "{count} file",
+    "other": "{count} files"
+  },
+  "releases.empty": "No releases yet.",
+  "release.reason.create": "Site created",
+  "release.reason.replace": "Content replaced (ZIP)",
+  "release.reason.edit": "File edited",
+  "release.reason.upload": "Files uploaded",
+  "release.reason.mkdir": "Folder created",
+  "release.reason.rename": "Renamed",
+  "release.reason.delete": "Deleted",
+  "release.reason.redirects": "Redirects changed",
+  "release.reason.rollback": "Rolled back",
+  "errors.release.not_found": "This release is no longer kept.",
+  "errors.release.current": "This release is already live.",
+  "errors.release.incomplete": "Files of this release are missing; it cannot be restored."
 }
