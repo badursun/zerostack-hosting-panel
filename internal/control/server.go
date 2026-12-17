@@ -21,6 +21,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/netx"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 	"github.com/badursun/zerostack-hosting-panel/internal/webui"
 )
@@ -40,6 +41,7 @@ type Server struct {
 	jobs    *jobs.Runner
 	proxies netx.Proxies
 	setup   *auth.SetupToken
+	pub     *publish.Publisher
 	routes  []route
 }
 
@@ -71,6 +73,14 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		secrets: secrets.NewBox(key, d.W, d.R),
 		jobs:    jobs.NewRunner(d.W, d.R, log),
 	}
+	if s.pub, err = publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log); err != nil {
+		d.Close()
+		return nil, err
+	}
+	if err := s.pub.Recover(ctx); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("recover publications: %w", err)
+	}
 	s.registerJobs()
 	if has, err := s.auth.HasAdmin(ctx); err != nil {
 		d.Close()
@@ -81,7 +91,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			"or run `zerostack admin create`", "setup_code", s.setup.Value())
 	}
 	log.Info("control ready", "secret_key_id", secrets.KeyID(key), "schema_version", db.SchemaVersion())
-	s.routes = s.apiRoutes()
+	s.routes = append(s.apiRoutes(), s.siteRoutes()...)
 	return s, nil
 }
 
@@ -95,6 +105,13 @@ func (s *Server) registerJobs() {
 	}})
 	s.jobs.Register(jobs.Kind{Name: "maintenance.audit", Handler: func(ctx context.Context, _ json.RawMessage) error {
 		_, err := s.audit.Prune(ctx, s.cfg.AuditRetention)
+		return err
+	}})
+	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		st, err := s.pub.GC(ctx, 10*time.Minute, nil)
+		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {
+			s.log.Info("content garbage collected", "indexes", st.Indexes, "objects", st.Objects, "derived", st.Derived, "sites", st.Sites)
+		}
 		return err
 	}})
 	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: func(ctx context.Context, _ json.RawMessage) error {
@@ -156,6 +173,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}()
 	s.jobs.RunSchedules(jobCtx, []jobs.Schedule{
 		{Kind: "maintenance.sessions", Every: time.Hour},
+		{Kind: "content.gc", Every: time.Hour},
 		{Kind: "maintenance.audit", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
 		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 	})

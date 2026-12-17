@@ -68,8 +68,12 @@ hygiene: ## Scan tracked files for private data
 .PHONY: check
 check: hygiene go-check web-check ## Everything CI runs
 
+.PHONY: smoke
+smoke: build ## End-to-end smoke test of the real binary (control + origin)
+	scripts/smoke-api.sh
+
 .PHONY: ci-check
-ci-check: deps check ## CI entry point
+ci-check: deps check smoke ## CI entry point
 
 .PHONY: image
 image: ## Build a local development image (never pushed)

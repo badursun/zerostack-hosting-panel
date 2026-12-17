@@ -68,6 +68,8 @@ type Index struct {
 	CreatedAt  time.Time         `json:"created_at"`
 	Files      map[string]*Entry `json:"files"`
 	Redirects  []Redirect        `json:"redirects,omitempty"`
+	// Dirs lists empty folders created in the file manager (no effect on serving).
+	Dirs []string `json:"dirs,omitempty"`
 }
 
 var (
@@ -130,6 +132,11 @@ func (ix *Index) Validate(site string, generation int64) error {
 					errs = append(errs, fmt.Errorf("%q: invalid encoding %q", p, enc))
 				}
 			}
+		}
+	}
+	for _, d := range ix.Dirs {
+		if !ValidURLPath(d) || d == "/" || strings.HasSuffix(d, "/") {
+			errs = append(errs, fmt.Errorf("invalid dir %q", d))
 		}
 	}
 	for i, r := range ix.Redirects {

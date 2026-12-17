@@ -35,7 +35,7 @@ func newEnv(t *testing.T) *env {
 	cfg := &config.Config{
 		DataDir: t.TempDir(), PanelHost: panelHost, SecretKey: config.NewSecret(secrets.GenerateKey()),
 		TrustedProxies: "10.0.0.0/8", SessionIdle: 2 * time.Hour, SessionMax: 12 * time.Hour,
-		HSTS: true, AuditRetention: time.Hour, Location: time.UTC, ShutdownIn: time.Second,
+		HSTS: true, AuditRetention: time.Hour, Location: time.UTC, ShutdownIn: time.Second, MaxUpload: 64 << 20,
 	}
 	// The production logger, so redaction is exercised too.
 	s, err := New(context.Background(), cfg, logging.New(logs, "json", "info"))

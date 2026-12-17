@@ -97,3 +97,70 @@ func CacheControl(class string) string {
 	}
 	return "public, no-cache"
 }
+
+// Reasons a file is not published.
+const (
+	SkipServerSide  = "server_side" // .asp, .php, ... (source must never be served)
+	SkipSensitive   = "sensitive"   // .env, .git, .htaccess, keys, configs
+	SkipExecutable  = "executable"  // .exe, .sh, ...
+	SkipSystem      = "system"      // .DS_Store, Thumbs.db, __MACOSX
+	SkipHidden      = "hidden"      // other dot-files and dot-directories
+	SkipUnsupported = "unsupported" // extension not in the MIME table
+)
+
+var blockedExt = map[string]string{
+	".asp": SkipServerSide, ".aspx": SkipServerSide, ".asa": SkipServerSide, ".ascx": SkipServerSide,
+	".ashx": SkipServerSide, ".asmx": SkipServerSide, ".cshtml": SkipServerSide, ".vbhtml": SkipServerSide,
+	".php": SkipServerSide, ".phtml": SkipServerSide, ".php5": SkipServerSide, ".inc": SkipServerSide,
+	".cgi": SkipServerSide, ".pl": SkipServerSide, ".py": SkipServerSide, ".rb": SkipServerSide,
+	".jsp": SkipServerSide, ".cfm": SkipServerSide, ".shtml": SkipServerSide, ".vb": SkipServerSide, ".cs": SkipServerSide,
+	".config": SkipSensitive, ".ini": SkipSensitive, ".env": SkipSensitive, ".htaccess": SkipSensitive,
+	".htpasswd": SkipSensitive, ".key": SkipSensitive, ".pem": SkipSensitive, ".crt": SkipSensitive,
+	".p12": SkipSensitive, ".pfx": SkipSensitive, ".sql": SkipSensitive, ".mdb": SkipSensitive,
+	".accdb": SkipSensitive, ".db": SkipSensitive, ".sqlite": SkipSensitive, ".bak": SkipSensitive,
+	".log": SkipSensitive, ".dll": SkipExecutable, ".exe": SkipExecutable, ".bat": SkipExecutable,
+	".cmd": SkipExecutable, ".ps1": SkipExecutable, ".sh": SkipExecutable, ".jar": SkipExecutable,
+	".war": SkipExecutable, ".msi": SkipExecutable, ".com": SkipExecutable, ".scr": SkipExecutable,
+}
+
+var systemNames = map[string]bool{".ds_store": true, "thumbs.db": true, "desktop.ini": true, "__macosx": true}
+
+// Publishable reports whether a site-relative URL path may be published, and why not.
+// Every path segment is checked, so /.git/config and /app_data/x.mdb are both refused.
+func Publishable(p string) (bool, string) {
+	segs := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	for i, seg := range segs {
+		lower := strings.ToLower(seg)
+		if systemNames[lower] {
+			return false, SkipSystem
+		}
+		if strings.HasPrefix(seg, ".") && !(i == 0 && lower == ".well-known") {
+			if lower == ".git" || lower == ".svn" || lower == ".env" || strings.HasPrefix(lower, ".ht") {
+				return false, SkipSensitive
+			}
+			return false, SkipHidden
+		}
+		if lower == "web.config" || lower == "global.asa" || lower == "app_data" || lower == "bin" && i < len(segs)-1 {
+			return false, SkipSensitive
+		}
+	}
+	ext := strings.ToLower(path.Ext(p))
+	if reason, ok := blockedExt[ext]; ok {
+		return false, reason
+	}
+	if MIMEType(p) == "" {
+		return false, SkipUnsupported
+	}
+	return true, ""
+}
+
+// Editable reports whether a file of this type may be opened in the text editor.
+func Editable(contentType string) bool {
+	base, _, _ := strings.Cut(contentType, ";")
+	switch strings.TrimSpace(base) {
+	case "text/html", "text/css", "text/javascript", "application/json", "application/xml",
+		"text/plain", "text/csv", "text/markdown", "image/svg+xml", "application/manifest+json":
+		return true
+	}
+	return false
+}

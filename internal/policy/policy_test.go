@@ -36,3 +36,24 @@ func TestMIMEAndCompressible(t *testing.T) {
 		t.Fatal("compressible table wrong")
 	}
 }
+
+func TestPublishable(t *testing.T) {
+	cases := map[string]string{
+		"/index.html": "", "/css/a.css": "", "/.well-known/security.txt": "", "/img/logo.svg": "",
+		"/hakkimizda.asp": SkipServerSide, "/x/default.ASPX": SkipServerSide, "/form.php": SkipServerSide,
+		"/web.config": SkipSensitive, "/.env": SkipSensitive, "/.git/config": SkipSensitive, "/a/.htaccess": SkipSensitive,
+		"/App_Data/site.mdb": SkipSensitive, "/bin/site.dll": SkipSensitive, "/db/backup.sql": SkipSensitive,
+		"/setup.exe": SkipExecutable, "/deploy.sh": SkipExecutable, "/.DS_Store": SkipSystem,
+		"/__MACOSX/x.html": SkipSystem, "/.hidden/a.css": SkipHidden, "/README": SkipUnsupported,
+		"/x/.well-known/a.txt": SkipHidden, "/data.xyz": SkipUnsupported,
+	}
+	for p, want := range cases {
+		ok, reason := Publishable(p)
+		if ok != (want == "") || reason != want {
+			t.Errorf("%s: ok=%v reason=%q, want %q", p, ok, reason, want)
+		}
+	}
+	if !Editable(MIMEType("/a.html")) || Editable(MIMEType("/a.png")) {
+		t.Fatal("editable")
+	}
+}
