@@ -19,7 +19,7 @@ hits=$(echo "$files" | xargs grep -nIEo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za
 
 # Public IPv4 addresses (private, loopback and documentation ranges are allowed). Lines with
 # the marker "scan-private:allow" hold published third-party data (e.g. Cloudflare ranges).
-hits=$(echo "$files" | xargs grep -nIE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' 2>/dev/null \
+hits=$(echo "$files" | xargs grep -HnIE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' 2>/dev/null \
   | grep -v 'scan-private:allow' \
   | while IFS= read -r line; do
       loc=$(echo "$line" | cut -d: -f1-2)
