@@ -49,15 +49,18 @@ func redacted(set bool) string {
 
 // Config is the complete runtime configuration.
 type Config struct {
-	DataDir     string        `env:"ZEROSTACK_DATA_DIR" required:"control,origin" help:"Directory holding the database, content store and releases."`
-	PanelHost   string        `env:"ZEROSTACK_PANEL_HOST" required:"control" help:"The only host name that serves the admin panel, e.g. panel.example.com."`
-	ControlAddr string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
-	OriginAddr  string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
-	SecretKey   Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
-	BusinessTZ  string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
-	LogFormat   string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
-	LogLevel    string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
-	ShutdownIn  time.Duration `env:"ZEROSTACK_SHUTDOWN_TIMEOUT" default:"20s" help:"Graceful shutdown timeout."`
+	DataDir               string        `env:"ZEROSTACK_DATA_DIR" required:"control,origin" help:"Directory holding the database, content store and releases."`
+	PanelHost             string        `env:"ZEROSTACK_PANEL_HOST" required:"control" help:"The only host name that serves the admin panel, e.g. panel.example.com."`
+	ControlAddr           string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
+	OriginAddr            string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
+	OriginAdminAddr       string        `env:"ZEROSTACK_ORIGIN_ADMIN_ADDR" default:"127.0.0.1:8091" help:"Origin health/metrics listener (keep it private)."`
+	OriginReload          time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
+	OriginAccessLogSample float64       `env:"ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE" default:"0" help:"Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged."`
+	SecretKey             Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
+	BusinessTZ            string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
+	LogFormat             string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
+	LogLevel              string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
+	ShutdownIn            time.Duration `env:"ZEROSTACK_SHUTDOWN_TIMEOUT" default:"20s" help:"Graceful shutdown timeout."`
 
 	Location *time.Location `env:"-"`
 }
@@ -166,6 +169,12 @@ func setField(f reflect.Value, raw string) error {
 			return err
 		}
 		f.SetInt(int64(d))
+	case float64:
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return err
+		}
+		f.SetFloat(n)
 	case int:
 		n, err := strconv.Atoi(raw)
 		if err != nil {
@@ -200,6 +209,12 @@ func (c *Config) validate() []error {
 	case "debug", "info", "warn", "error":
 	default:
 		errs = append(errs, fmt.Errorf("ZEROSTACK_LOG_LEVEL must be debug, info, warn or error, got %q", c.LogLevel))
+	}
+	if c.OriginAccessLogSample < 0 || c.OriginAccessLogSample > 1 {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE must be between 0 and 1"))
+	}
+	if c.OriginReload < 100*time.Millisecond {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_ORIGIN_RELOAD must be at least 100ms"))
 	}
 	if c.PanelHost != "" && strings.ContainsAny(c.PanelHost, ":/ ") {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_PANEL_HOST must be a bare host name such as panel.example.com"))

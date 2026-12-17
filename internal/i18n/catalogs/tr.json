@@ -2,5 +2,9 @@
   "public.unavailable.title": "Hizmet Kullanılamıyor",
   "public.unavailable.body": "Bu web sitesi geçici olarak kullanılamıyor.",
   "public.notfound.title": "Sayfa Bulunamadı",
-  "public.notfound.body": "Aradığınız sayfa mevcut değil."
+  "public.notfound.body": "Aradığınız sayfa mevcut değil.",
+  "public.badrequest.title": "Geçersiz İstek",
+  "public.badrequest.body": "İstek anlaşılamadı.",
+  "public.methodnotallowed.title": "İzin Verilmeyen Yöntem",
+  "public.methodnotallowed.body": "Bu adres için bu yöntem desteklenmiyor."
 }

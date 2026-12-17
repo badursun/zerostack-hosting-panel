@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Static origin (`zerostack origin`): serves every site from the publication manifest and
+  the per-site content-addressed store; GET/HEAD only, host-based routing (unknown hosts
+  fail closed), `www` alias redirects, suspended sites answer `503` with a small no-store
+  page, site redirects (301/308), `index.html` and trailing-slash handling, custom
+  `/404.html`, precompressed Brotli/Gzip with q-value negotiation, per-representation
+  ETags, `304` answered without touching the disk, Range on identity, explicit MIME table,
+  immutable caching only for fingerprinted asset names.
+- Public pages (400/404/405/503) in English and Turkish, fixed or `Accept-Language` based.
+- Manifest reload by polling and SIGHUP; invalid manifests and missing index generations
+  never replace the last good state; origin health and metrics on a private listener.
+- Path confinement through `os.Root`, traversal/encoding rejection, fuzz test.
+- `tools/samplesite` and `make bench`, `make fuzz`, `make sample`.
 - `zerostack` binary skeleton: `version`, `help`, `control` (health endpoint, embedded panel
   shell, security headers, graceful shutdown); `origin`, `admin`, `restore` reserved.
 - Configuration from `ZEROSTACK_*` variables or an env file, `*_FILE` secrets, `--print-config`
