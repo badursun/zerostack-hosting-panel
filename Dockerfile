@@ -26,9 +26,12 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags web
         -X github.com/badursun/zerostack-hosting-panel/internal/buildinfo.Commit=${COMMIT} \
         -X github.com/badursun/zerostack-hosting-panel/internal/buildinfo.Date=${DATE}" \
       -o /out/zerostack ./cmd/zerostack
+# Data directories owned by the runtime user, so fresh named volumes are writable.
+RUN mkdir -p /out/data/control /out/data/content/sites /out/data/releases
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/zerostack /usr/local/bin/zerostack
+COPY --from=build --chown=65532:65532 /out/data /var/lib/zerostack
 USER 65532:65532
 ENV ZEROSTACK_DATA_DIR=/var/lib/zerostack \
     ZEROSTACK_CONTROL_ADDR=0.0.0.0:8080 \

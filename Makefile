@@ -68,6 +68,10 @@ hygiene: ## Scan tracked files for private data
 .PHONY: check
 check: hygiene go-check web-check ## Everything CI runs
 
+.PHONY: itest
+itest: ## Integration tests against real Caddy and Traefik containers (needs Docker)
+	go test -tags integration -count=1 ./internal/proxy/...
+
 .PHONY: smoke
 smoke: build ## End-to-end smoke test of the real binary (control + origin)
 	scripts/smoke-api.sh

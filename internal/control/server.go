@@ -21,6 +21,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/netx"
+	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 	"github.com/badursun/zerostack-hosting-panel/internal/webui"
@@ -31,18 +32,20 @@ func DBPath(dataDir string) string { return filepath.Join(dataDir, "control", "z
 
 // Server is the control plane.
 type Server struct {
-	cfg     *config.Config
-	log     *slog.Logger
-	db      *db.DB
-	auth    *auth.Store
-	limiter *auth.Limiter
-	audit   *audit.Log
-	secrets *secrets.Box
-	jobs    *jobs.Runner
-	proxies netx.Proxies
-	setup   *auth.SetupToken
-	pub     *publish.Publisher
-	routes  []route
+	cfg      *config.Config
+	log      *slog.Logger
+	db       *db.DB
+	auth     *auth.Store
+	limiter  *auth.Limiter
+	audit    *audit.Log
+	secrets  *secrets.Box
+	jobs     *jobs.Runner
+	proxies  netx.Proxies
+	setup    *auth.SetupToken
+	pub      *publish.Publisher
+	provider proxy.Provider
+	checker  *proxy.Checker
+	routes   []route
 }
 
 type route struct {
@@ -77,11 +80,25 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	if s.provider, err = newProvider(cfg); err != nil {
+		d.Close()
+		return nil, err
+	}
+	token, err := s.pub.ProbeToken(ctx)
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	if s.checker, err = newChecker(cfg, token); err != nil {
+		d.Close()
+		return nil, err
+	}
+	s.registerJobs()
+	s.pub.OnChange = func(string) { s.requestReconcile() }
 	if err := s.pub.Recover(ctx); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("recover publications: %w", err)
 	}
-	s.registerJobs()
 	if has, err := s.auth.HasAdmin(ctx); err != nil {
 		d.Close()
 		return nil, err
@@ -107,6 +124,7 @@ func (s *Server) registerJobs() {
 		_, err := s.audit.Prune(ctx, s.cfg.AuditRetention)
 		return err
 	}})
+	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		st, err := s.pub.GC(ctx, 10*time.Minute, nil)
 		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {
@@ -174,6 +192,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.jobs.RunSchedules(jobCtx, []jobs.Schedule{
 		{Kind: "maintenance.sessions", Every: time.Hour},
 		{Kind: "content.gc", Every: time.Hour},
+		{Kind: "proxy.reconcile", Every: 10 * time.Minute},
 		{Kind: "maintenance.audit", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
 		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 	})

@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Reverse proxy integration (`ZEROSTACK_PROXY=caddy|traefik|none`): Caddy through its Admin
+  API (routes tagged `zerostack-site-<id>`), Traefik through atomically written file-provider
+  files (`zerostack-<id>.yml`); other applications' routes are never touched. Routes are
+  reconciled on every change, at startup and every 10 minutes; proxy failures never block
+  publishing and are shown per domain.
+- Observed domain state: DNS (ok, mismatch, missing, Cloudflare-proxied), TLS (ready, pending,
+  error with reason, not checked) and routing (origin confirms the site through the proxy via
+  a private probe token).
+- Docker Compose examples for Caddy and Traefik with read-only, non-root containers and
+  separate control/content volumes; `make itest` runs real Caddy and Traefik in CI.
 - Site lifecycle API: create a site from a ZIP (validated for traversal, absolute paths,
   symlinks, special files, zip bombs and lying headers, duplicates, case conflicts, size,
   depth and file-count limits; single wrapper folder stripped; `index.html` required),

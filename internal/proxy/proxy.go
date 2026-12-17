@@ -1,0 +1,81 @@
+// Package proxy keeps the operator's existing reverse proxy (Caddy or Traefik) routing each
+// site's domains to the static origin. Providers only ever create, change or delete routes
+// that carry ZeroStack's own identifiers; everything else in the proxy is left alone.
+package proxy
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+)
+
+// RoutePrefix starts every route identifier ZeroStack owns.
+const RoutePrefix = "zerostack-site-"
+
+// Route is the desired routing of one site.
+type Route struct {
+	Site    string
+	Domains []string // validated, normalized ASCII host names
+}
+
+// ID is the stable identifier of the route in the proxy.
+func (r Route) ID() string { return RoutePrefix + r.Site }
+
+// Validate re-checks everything that ends up in proxy configuration, so no value can inject
+// configuration even if it slipped past earlier validation.
+func (r Route) Validate() error {
+	if !content.ValidSiteID(r.Site) {
+		return fmt.Errorf("invalid site id %q", r.Site)
+	}
+	if len(r.Domains) == 0 {
+		return fmt.Errorf("site %s has no domains", r.Site)
+	}
+	for _, d := range r.Domains {
+		if !manifest.ValidHost(d) {
+			return fmt.Errorf("invalid domain %q", d)
+		}
+	}
+	return nil
+}
+
+var siteFromID = regexp.MustCompile(`^` + RoutePrefix + `(s_[0-9A-Za-z]{1,64})$`)
+
+// SiteOf returns the site of a ZeroStack route ID, or "" for anything else.
+func SiteOf(id string) string {
+	m := siteFromID.FindStringSubmatch(id)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// Provider manages ZeroStack's routes in one reverse proxy.
+type Provider interface {
+	Name() string
+	// Apply makes the proxy match desired exactly for ZeroStack's routes: creates and updates
+	// the listed ones and removes ZeroStack routes of sites that are not listed. Idempotent.
+	Apply(ctx context.Context, desired []Route) error
+	// Inspect reports whether a site's route exists and matches.
+	Inspect(ctx context.Context, r Route) (bool, error)
+}
+
+// None is used when the operator routes domains by hand.
+type None struct{}
+
+func (None) Name() string                                 { return "none" }
+func (None) Apply(context.Context, []Route) error         { return nil }
+func (None) Inspect(context.Context, Route) (bool, error) { return true, nil }
+
+func sameDomains(a, b []string) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
+}
+
+// SameDomains reports whether two domain lists contain the same names.
+func SameDomains(a, b []string) bool { return sameDomains(a, b) }

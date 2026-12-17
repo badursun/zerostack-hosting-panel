@@ -25,6 +25,7 @@ type hostRef struct {
 type snapshot struct {
 	serial     int64
 	publicLang string
+	probeToken string
 	hosts      map[string]hostRef
 	sites      int
 }
@@ -68,7 +69,7 @@ func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log
 	if lang == "" {
 		lang = "en"
 	}
-	snap := &snapshot{serial: m.Serial, publicLang: lang, hosts: make(map[string]hostRef, len(m.Hosts)), sites: len(sites)}
+	snap := &snapshot{serial: m.Serial, publicLang: lang, probeToken: m.ProbeToken, hosts: make(map[string]hostRef, len(m.Hosts)), sites: len(sites)}
 	for h, target := range m.Hosts {
 		snap.hosts[h] = hostRef{site: sites[target.Site], redirectTo: target.RedirectTo}
 	}

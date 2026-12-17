@@ -1,0 +1,47 @@
+# ZeroStack behind an existing Caddy. Caddy must share the "proxy" network and expose its
+# Admin API on that network only (see README.md in this folder).
+name: zerostack
+
+x-zerostack: &zerostack
+  image: ghcr.io/badursun/zerostack:edge
+  env_file: .env
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  networks: [proxy]
+
+services:
+  control:
+    <<: *zerostack
+    command: ["control"]
+    environment:
+      ZEROSTACK_PROXY: caddy
+      ZEROSTACK_CADDY_ADMIN: http://caddy:2019
+      ZEROSTACK_CADDY_SERVER: srv0
+      ZEROSTACK_ORIGIN_UPSTREAM: http://origin:8081
+      ZEROSTACK_PROBE_ADDR: caddy:443
+    volumes:
+      - control:/var/lib/zerostack/control
+      - content:/var/lib/zerostack/content
+      - releases:/var/lib/zerostack/releases
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512M}
+
+  origin:
+    <<: *zerostack
+    command: ["origin"]
+    volumes:
+      - content:/var/lib/zerostack/content:ro
+      - releases:/var/lib/zerostack/releases:ro
+
+volumes:
+  control:
+  content:
+  releases:
+
+networks:
+  proxy:
+    external: true

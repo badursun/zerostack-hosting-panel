@@ -1,0 +1,331 @@
+//go:build integration
+
+// Integration tests against real Caddy and Traefik containers (`make itest`). Each proxy is
+// started with a pre-existing third-party route that must survive every ZeroStack operation.
+package proxy_test
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
+	"github.com/badursun/zerostack-hosting-panel/internal/proxy/caddy"
+	"github.com/badursun/zerostack-hosting-panel/internal/proxy/traefik"
+)
+
+const (
+	caddyImage   = "caddy:2.10"
+	traefikImage = "traefik:v3.6"
+	token        = "probe-token"
+)
+
+var publicIP = netip.MustParseAddr("203.0.113.10")
+
+// Routing checks only; certificate validity is checked separately by the checker.
+var tlsConfigInsecure = tls.Config{InsecureSkipVerify: true}
+
+// originStub plays origin: it answers for any host and identifies the site to probes.
+func originStub(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(manifest.ProbeHeader) == token {
+			w.Header().Set(manifest.SiteHeader, "s_"+strings.Split(r.Host, ".")[0])
+		}
+		fmt.Fprintf(w, "origin:%s", r.Host)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func freePort(t *testing.T) int {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// docker runs a docker command and returns the last line of its output (e.g. the container
+// id after "docker run -d", which may first print image pull progress).
+func docker(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("docker", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func requireDocker(t *testing.T) {
+	if err := exec.Command("docker", "info").Run(); err != nil {
+		t.Skip("docker not available")
+	}
+}
+
+func eventually(t *testing.T, what string, timeout time.Duration, fn func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if fn() {
+			return
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// through sends a request to the proxy for host (TLS not verified: routing only).
+func through(addr, host string) (int, string) {
+	c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, n, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, n, addr)
+		},
+		TLSClientConfig: &tlsConfigInsecure,
+	}}
+	res, err := c.Get("https://" + host + "/")
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
+func checker(addr string, roots *x509.CertPool) *proxy.Checker {
+	c := proxy.NewChecker([]netip.Addr{publicIP}, addr, roots, token)
+	c.LookupIP = func(context.Context, string) ([]netip.Addr, error) { return []netip.Addr{publicIP}, nil }
+	return c
+}
+
+func TestCaddy(t *testing.T) {
+	requireDocker(t)
+	originPort := originStub(t)
+	adminPort, httpsPort := freePort(t), freePort(t)
+	upstream := fmt.Sprintf("host.docker.internal:%d", originPort)
+	cfg := map[string]any{
+		"admin": map[string]any{"listen": "0.0.0.0:2019", "origins": []string{fmt.Sprintf("127.0.0.1:%d", adminPort)}},
+		"apps": map[string]any{
+			"http": map[string]any{"servers": map[string]any{"srv0": map[string]any{
+				"listen": []string{":443"},
+				"routes": []any{map[string]any{
+					"@id":    "other-app",
+					"match":  []any{map[string]any{"host": []string{"app.example.org"}}},
+					"handle": []any{map[string]any{"handler": "static_response", "body": "third-party app"}},
+				}},
+			}}},
+			"tls": map[string]any{"automation": map[string]any{"policies": []any{map[string]any{
+				"issuers": []any{map[string]any{"module": "internal"}},
+			}}}},
+		},
+	}
+	dir := t.TempDir()
+	b, _ := json.Marshal(cfg)
+	os.WriteFile(filepath.Join(dir, "config.json"), b, 0o644)
+	id := docker(t, "run", "-d", "--rm", "--add-host", "host.docker.internal:host-gateway",
+		"-p", fmt.Sprintf("127.0.0.1:%d:2019", adminPort), "-p", fmt.Sprintf("127.0.0.1:%d:443", httpsPort),
+		"-v", dir+":/cfg:ro", caddyImage, "caddy", "run", "--config", "/cfg/config.json")
+	t.Cleanup(func() { exec.Command("docker", "rm", "-f", id).Run() })
+
+	admin := fmt.Sprintf("http://127.0.0.1:%d", adminPort)
+	eventually(t, "caddy admin", 30*time.Second, func() bool {
+		res, err := http.Get(admin + "/config/")
+		if err == nil {
+			res.Body.Close()
+		}
+		return err == nil && res.StatusCode == 200
+	})
+	thirdParty := func() string {
+		res, err := http.Get(admin + "/id/other-app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return string(b)
+	}
+	before := thirdParty()
+
+	p, err := caddy.New(admin, "srv0", upstream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	httpsAddr := fmt.Sprintf("127.0.0.1:%d", httpsPort)
+	route := proxy.Route{Site: "s_alpha", Domains: []string{"alpha.example.com", "www.alpha.example.com"}}
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := p.Inspect(ctx, route); !ok || err != nil {
+		t.Fatalf("inspect: %v %v", ok, err)
+	}
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}}); err != nil {
+		t.Fatalf("idempotent apply: %v", err)
+	}
+	eventually(t, "alpha routed", 20*time.Second, func() bool {
+		code, body := through(httpsAddr, "alpha.example.com")
+		return code == 200 && body == "origin:alpha.example.com"
+	})
+	if code, body := through(httpsAddr, "app.example.org"); body != "third-party app" {
+		t.Fatalf("third-party route broken: %d %q", code, body)
+	}
+
+	// Real TLS state with Caddy's internal CA as the trusted root.
+	res, _ := http.Get(admin + "/pki/ca/local")
+	var ca struct {
+		Root string `json:"root_certificate"`
+	}
+	json.NewDecoder(res.Body).Decode(&ca)
+	res.Body.Close()
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM([]byte(ca.Root))
+	c := checker(httpsAddr, roots)
+	eventually(t, "TLS ready", 30*time.Second, func() bool {
+		st := c.Check(ctx, "alpha.example.com", "s_alpha")
+		return st.TLS == proxy.TLSReady && st.Routed
+	})
+	if st := checker(httpsAddr, nil).Check(ctx, "alpha.example.com", "s_alpha"); st.TLS != proxy.TLSPending || !st.Routed {
+		t.Fatalf("untrusted CA must report pending, not ready: %+v", st)
+	}
+
+	// Change domains, then remove a site: only ZeroStack's routes change.
+	route.Domains = []string{"alpha.example.net"}
+	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "domain change", 20*time.Second, func() bool {
+		code, _ := through(httpsAddr, "alpha.example.com")
+		code2, body := through(httpsAddr, "alpha.example.net")
+		return code != 200 && code2 == 200 && body == "origin:alpha.example.net"
+	})
+	if code, _ := through(httpsAddr, "beta.example.com"); code == 200 {
+		t.Fatal("removed site still routed")
+	}
+	if after := thirdParty(); after != before {
+		t.Fatalf("third-party route changed:\nbefore %s\nafter  %s", before, after)
+	}
+
+	// Caddy restarted without its runtime changes: reconcile restores the routes.
+	docker(t, "restart", id)
+	eventually(t, "caddy back", 30*time.Second, func() bool {
+		res, err := http.Get(admin + "/config/")
+		if err == nil {
+			res.Body.Close()
+		}
+		return err == nil
+	})
+	if ok, _ := p.Inspect(ctx, route); ok {
+		t.Log("caddy kept the routes across restart (autosave)")
+	}
+	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "restored after restart", 20*time.Second, func() bool {
+		code, _ := through(httpsAddr, "alpha.example.net")
+		return code == 200
+	})
+}
+
+func TestTraefik(t *testing.T) {
+	requireDocker(t)
+	originPort := originStub(t)
+	apiPort, httpsPort := freePort(t), freePort(t)
+	dir := t.TempDir()
+	upstream := fmt.Sprintf("http://host.docker.internal:%d", originPort)
+	third := fmt.Sprintf("http:\n  routers:\n    other-app:\n      rule: \"Host(`app.example.org`)\"\n      entryPoints: [websecure]\n      service: other-app\n      tls: {}\n  services:\n    other-app:\n      loadBalancer:\n        servers:\n          - url: %q\n", upstream)
+	os.WriteFile(filepath.Join(dir, "other-app.yml"), []byte(third), 0o644)
+
+	id := docker(t, "run", "-d", "--rm", "--add-host", "host.docker.internal:host-gateway",
+		"-p", fmt.Sprintf("127.0.0.1:%d:8080", apiPort), "-p", fmt.Sprintf("127.0.0.1:%d:443", httpsPort),
+		"-v", dir+":/dyn", traefikImage,
+		"--providers.file.directory=/dyn", "--providers.file.watch=true",
+		"--entrypoints.websecure.address=:443", "--api.insecure=true", "--log.level=ERROR")
+	t.Cleanup(func() { exec.Command("docker", "rm", "-f", id).Run() })
+	api := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
+	httpsAddr := fmt.Sprintf("127.0.0.1:%d", httpsPort)
+	eventually(t, "traefik api", 30*time.Second, func() bool {
+		res, err := http.Get(api + "/api/http/routers/other-app@file")
+		if err == nil {
+			res.Body.Close()
+		}
+		return err == nil && res.StatusCode == 200
+	})
+
+	p, err := traefik.New(dir, []string{"websecure"}, "", upstream, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	route := proxy.Route{Site: "s_alpha", Domains: []string{"alpha.example.com", "www.alpha.example.com"}}
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "router loaded", 30*time.Second, func() bool { ok, _ := p.Inspect(ctx, route); return ok })
+	eventually(t, "alpha routed", 20*time.Second, func() bool {
+		code, body := through(httpsAddr, "www.alpha.example.com")
+		return code == 200 && body == "origin:www.alpha.example.com"
+	})
+	if code, body := through(httpsAddr, "app.example.org"); code != 200 || body != "origin:app.example.org" {
+		t.Fatalf("third-party router broken: %d %q", code, body)
+	}
+	// Traefik's default certificate is not valid for the domain: pending, but routed.
+	if st := checker(httpsAddr, nil).Check(ctx, "alpha.example.com", "s_alpha"); st.TLS != proxy.TLSPending || !st.Routed {
+		t.Fatalf("state: %+v", st)
+	}
+
+	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "beta removed", 20*time.Second, func() bool { code, _ := through(httpsAddr, "beta.example.com"); return code == 404 })
+	if b, _ := os.ReadFile(filepath.Join(dir, "other-app.yml")); string(b) != third {
+		t.Fatal("third-party file changed")
+	}
+	// A reader that loops while files are rewritten never sees partial JSON.
+	stop := make(chan struct{})
+	bad := make(chan string, 1)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if b, err := os.ReadFile(filepath.Join(dir, "zerostack-s_alpha.yml")); err == nil && !json.Valid(b) {
+				select {
+				case bad <- string(b):
+				default:
+				}
+			}
+		}
+	}()
+	for i := range 50 {
+		route.Domains = []string{fmt.Sprintf("alpha%d.example.com", i)}
+		p.Apply(ctx, []proxy.Route{route})
+	}
+	close(stop)
+	select {
+	case b := <-bad:
+		t.Fatalf("partial file observed: %q", b)
+	default:
+	}
+}

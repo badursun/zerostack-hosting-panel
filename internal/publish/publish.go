@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -219,6 +220,10 @@ func (p *Publisher) commit(ctx context.Context, site string, prevGen int64, c ch
 		site, gen, reason, now); err != nil {
 		return 0, err
 	}
+	if err := p.clearStaleIndex(ctx, site, prevGen, gen); err != nil {
+		p.db.W.ExecContext(context.WithoutCancel(ctx), `UPDATE publications SET state = 'failed' WHERE site_id = ? AND generation = ?`, site, gen)
+		return 0, err
+	}
 	if err := p.store.WriteIndex(ix); err != nil {
 		p.db.W.ExecContext(context.WithoutCancel(ctx), `UPDATE publications SET state = 'failed' WHERE site_id = ? AND generation = ?`, site, gen)
 		return 0, err
@@ -246,6 +251,32 @@ func (p *Publisher) commit(ctx context.Context, site string, prevGen int64, c ch
 		return 0, err
 	}
 	return gen, p.WriteManifest(ctx, site)
+}
+
+// clearStaleIndex removes an index file for gen that an interrupted publication left behind (a
+// crash between WriteIndex and the commit, or a failed cleanup); without this the site could
+// never be published again because generations are written only once. The caller holds the
+// site lock; the database must still be at prevGen, so the file can never be the live index.
+func (p *Publisher) clearStaleIndex(ctx context.Context, site string, prevGen, gen int64) error {
+	var cur int64
+	err := p.db.W.QueryRowContext(ctx, `SELECT current_generation FROM sites WHERE id = ?`, site).Scan(&cur)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if prevGen != 0 {
+			return refuse("site.conflict", nil)
+		}
+	case err != nil:
+		return err
+	case cur != prevGen:
+		return refuse("site.conflict", nil)
+	}
+	stale := filepath.Join(p.contentDir, filepath.FromSlash(content.IndexPath(site, gen)))
+	if err := os.Remove(stale); err == nil {
+		p.log.Warn("removed index left by an interrupted publication", "site", site, "generation", gen)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // pruneDirs keeps only folders that have no file below them.
@@ -312,6 +343,11 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 	if err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'public_pages_language'`).Scan(&lang); err == nil && lang != "" {
 		m.PublicLang = lang
 	}
+	token, err := p.ProbeToken(ctx)
+	if err != nil {
+		return err
+	}
+	m.ProbeToken = token
 	rows, err := p.db.W.QueryContext(ctx, `SELECT id, state, current_generation FROM sites WHERE deleted_at IS NULL AND current_generation > 0`)
 	if err != nil {
 		return err
@@ -326,6 +362,10 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		m.Sites[id] = manifest.Site{State: state, Index: gen}
 	}
 	rows.Close()
+	// An interrupted iteration must not publish a manifest that silently lacks sites.
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	drows, err := p.db.W.QueryContext(ctx, `SELECT d.domain, d.site_id, d.redirect, (SELECT p.domain FROM site_domains p WHERE p.site_id = d.site_id AND p.is_primary = 1)
 		FROM site_domains d`)
 	if err != nil {
@@ -349,6 +389,9 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		m.Hosts[domain] = h
 	}
 	drows.Close()
+	if err := drows.Err(); err != nil {
+		return err
+	}
 	path := filepath.Join(p.contentDir, manifest.FileName)
 	if prev, err := manifest.Read(path); err == nil {
 		m.Serial = prev.Serial + 1
@@ -362,6 +405,25 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		p.OnChange(changedSite)
 	}
 	return nil
+}
+
+// ProbeToken returns the installation's routing-probe token, creating it on first use.
+func (p *Publisher) ProbeToken(ctx context.Context) (string, error) {
+	var token string
+	err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'probe_token'`).Scan(&token)
+	if err == nil && token != "" {
+		return token, nil
+	}
+	b := make([]byte, 24)
+	rand.Read(b)
+	token = hex.EncodeToString(b)
+	_, err = p.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES ('probe_token', ?, ?)
+		ON CONFLICT(key) DO NOTHING`, token, p.now().UnixMilli())
+	if err != nil {
+		return "", err
+	}
+	err = p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'probe_token'`).Scan(&token)
+	return token, err
 }
 
 // Recover runs at startup: interrupted publications are marked failed (their partial files

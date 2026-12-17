@@ -29,13 +29,18 @@ type env struct {
 	logs *bytes.Buffer
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
+
+func newEnvWith(t *testing.T, modify func(*config.Config)) *env {
 	t.Helper()
 	logs := &bytes.Buffer{}
 	cfg := &config.Config{
 		DataDir: t.TempDir(), PanelHost: panelHost, SecretKey: config.NewSecret(secrets.GenerateKey()),
 		TrustedProxies: "10.0.0.0/8", SessionIdle: 2 * time.Hour, SessionMax: 12 * time.Hour,
 		HSTS: true, AuditRetention: time.Hour, Location: time.UTC, ShutdownIn: time.Second, MaxUpload: 64 << 20,
+	}
+	if modify != nil {
+		modify(cfg)
 	}
 	// The production logger, so redaction is exercised too.
 	s, err := New(context.Background(), cfg, logging.New(logs, "json", "info"))
