@@ -9,6 +9,7 @@ import type { FileInfo, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes } from '@/lib/format'
+import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
 import { useToast } from '@/ui/toast'
 
@@ -62,6 +63,7 @@ function EditorBody({
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false)
   const [error, setError] = useState('')
 
   // The newest text, updated synchronously on every keystroke: a save pressed right after
@@ -167,11 +169,21 @@ function EditorBody({
           <Button size="sm" variant="outline" onClick={() => void reload()}>
             {t('editor.reload')}
           </Button>
-          <Button size="sm" variant="destructive" onClick={() => void overwrite()}>
+          <Button size="sm" variant="destructive" onClick={() => setConfirmOverwrite(true)}>
             {t('editor.overwrite')}
           </Button>
         </Bar>
       )}
+      <ConfirmDialog
+        open={confirmOverwrite}
+        onOpenChange={setConfirmOverwrite}
+        title={t('editor.overwrite')}
+        confirmLabel={t('editor.overwrite')}
+        destructive
+        requireText={file.path.split('/').pop() ?? file.path}
+        description={<p>{t('editor.overwriteExplain')}</p>}
+        onConfirm={overwrite}
+      />
       {error && (
         <div className="p-3">
           <ErrorAlert message={error} />

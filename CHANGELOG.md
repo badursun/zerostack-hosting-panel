@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Confirmation dialogs for every destructive or disruptive action, with the domain or file
+  name typed to confirm (suspend, delete, replace content, delete file, overwrite in editor).
+- Appearance settings: system/light/dark, six accent colours, high contrast and colour-blind
+  safe status colours (Okabe-Ito); also in the account menu.
+- Pointer cursor on every clickable element.
 - Admin panel: collapsible sidebar with an account menu (account and security, language,
   sign out), site list with search, filters and sort (table on desktop, cards on phones),
   Plesk-style site page with grouped tool tiles, new-site flow with upload progress and a

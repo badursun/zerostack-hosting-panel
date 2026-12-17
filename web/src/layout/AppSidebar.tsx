@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Globe, Languages, LogOut, Plus, ScrollText, Settings2, ShieldCheck } from 'lucide-react'
+import { ChevronsUpDown, Globe, Languages, LogOut, Monitor, Moon, Palette, Plus, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -34,6 +34,8 @@ import { useSession } from '@/auth/session'
 import { isLanguage, LANGUAGES } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
 import { useSheetNav } from '@/ui/nav'
+import { useTheme } from '@/theme/provider'
+import type { Mode } from '@/theme/theme'
 import { Logo } from './Logo'
 
 export function AppSidebar() {
@@ -114,6 +116,7 @@ function NavUser() {
   const { t, lang, setLanguage } = useI18n()
   const { session, logout } = useSession()
   const { isMobile } = useSidebar()
+  const { theme, setTheme } = useTheme()
   const name = session?.username ?? ''
   return (
     <SidebarMenu>
@@ -159,6 +162,32 @@ function NavUser() {
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Palette />
+                  {t('theme.title')}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup value={theme.mode} onValueChange={(v) => setTheme({ mode: v as Mode })}>
+                    <DropdownMenuRadioItem value="system">
+                      <Monitor />
+                      {t('theme.mode.system')}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="light">
+                      <Sun />
+                      {t('theme.mode.light')}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="dark">
+                      <Moon />
+                      {t('theme.mode.dark')}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link to="/settings">{t('theme.more')}</Link>
+                  </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             </DropdownMenuGroup>

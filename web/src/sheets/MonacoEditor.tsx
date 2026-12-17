@@ -55,12 +55,14 @@ export default function MonacoEditor({
 
   useEffect(() => {
     if (!host.current) return
-    const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches
+    const html = document.documentElement
+    const dark = html.classList.contains('dark')
+    const high = html.dataset.contrast === 'high'
     const narrow = window.matchMedia?.('(max-width: 640px)').matches
     const e = monaco.editor.create(host.current, {
       value: text.current,
       language: languageFor(path),
-      theme: dark ? 'vs-dark' : 'vs',
+      theme: high ? (dark ? 'hc-black' : 'hc-light') : dark ? 'vs-dark' : 'vs',
       automaticLayout: true,
       minimap: { enabled: false },
       wordWrap: narrow ? 'on' : 'off',

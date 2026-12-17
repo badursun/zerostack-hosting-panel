@@ -10,6 +10,8 @@ import { formatDateTime } from '@/lib/format'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ErrorAlert, Field, Select } from '@/ui/form'
 import { PageHeader } from '@/ui/page'
+import { ConfirmDialog } from '@/ui/confirm'
+import { AppearanceCard } from '@/theme/AppearanceCard'
 import { useToast } from '@/ui/toast'
 
 export function SettingsPage() {
@@ -18,6 +20,7 @@ export function SettingsPage() {
     <>
       <PageHeader title={t('settings.title')} description={t('settings.subtitle')} />
       <div className="grid max-w-3xl gap-4">
+        <AppearanceCard />
         <PublicPages />
         <PasswordForm />
         <Sessions />
@@ -129,16 +132,25 @@ function Sessions() {
     },
   })
   const others = (sessions.data ?? []).filter((s) => !s.current).length
+  const [confirm, setConfirm] = useState(false)
   return (
     <SettingsCard
       title={t('settings.sessions')}
       description={t('settings.sessions.hint')}
       action={
-        <Button variant="outline" size="sm" disabled={others === 0 || endOthers.isPending} onClick={() => endOthers.mutate()}>
+        <Button variant="outline" size="sm" disabled={others === 0 || endOthers.isPending} onClick={() => setConfirm(true)}>
           {t('settings.sessions.endOthers')}
         </Button>
       }
     >
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={t('settings.sessions.endOthers')}
+        confirmLabel={t('settings.sessions.endOthers')}
+        description={<p>{t('settings.sessions.endExplain', { count: others })}</p>}
+        onConfirm={() => endOthers.mutateAsync()}
+      />
       <ul className="divide-y rounded-lg border text-sm">
         {(sessions.data ?? []).map((s) => (
           <li key={s.created_at + s.ip} className="grid gap-0.5 px-3 py-2.5">
