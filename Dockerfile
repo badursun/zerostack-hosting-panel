@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+# One image, both modes: `zerostack control` and `zerostack origin`.
+
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web
+WORKDIR /src/web
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web/ ./
+RUN pnpm build
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+COPY --from=web /src/web/dist ./internal/webui/dist
+ARG VERSION=dev
+ARG COMMIT=none
+ARG DATE=unknown
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webui \
+      -ldflags "-s -w \
+        -X github.com/badursun/zerostack-hosting-panel/internal/buildinfo.Version=${VERSION} \
+        -X github.com/badursun/zerostack-hosting-panel/internal/buildinfo.Commit=${COMMIT} \
+        -X github.com/badursun/zerostack-hosting-panel/internal/buildinfo.Date=${DATE}" \
+      -o /out/zerostack ./cmd/zerostack
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/zerostack /usr/local/bin/zerostack
+USER 65532:65532
+ENV ZEROSTACK_DATA_DIR=/var/lib/zerostack \
+    ZEROSTACK_CONTROL_ADDR=0.0.0.0:8080 \
+    ZEROSTACK_ORIGIN_ADDR=0.0.0.0:8081
+EXPOSE 8080 8081
+ENTRYPOINT ["/usr/local/bin/zerostack"]
+CMD ["control"]

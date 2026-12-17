@@ -1,0 +1,89 @@
+// Command zerostack is the single ZeroStack binary. See `zerostack help`.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
+	"github.com/badursun/zerostack-hosting-panel/internal/config"
+	"github.com/badursun/zerostack-hosting-panel/internal/control"
+	"github.com/badursun/zerostack-hosting-panel/internal/launcher"
+	"github.com/badursun/zerostack-hosting-panel/internal/logging"
+)
+
+const usage = `ZeroStack Hosting Panel
+
+Usage:
+  zerostack control [--config FILE] [--print-config]   run the panel and API
+  zerostack origin  [--config FILE] [--print-config]   run the static origin
+  zerostack admin   ...                                administrative commands
+  zerostack restore ...                                disaster recovery from a backup
+  zerostack version                                    print version information
+
+Configuration is read from ZEROSTACK_* environment variables and an optional env file.
+`
+
+// exitNotImplemented is returned by subcommands that later phases implement.
+const exitNotImplemented = 2
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	switch cmd, rest := args[0], args[1:]; cmd {
+	case "version", "--version", "-v":
+		fmt.Fprintln(stdout, buildinfo.String())
+		return 0
+	case "help", "--help", "-h":
+		fmt.Fprint(stdout, usage)
+		return 0
+	case "control":
+		return serve(config.ModeControl, rest, stdout, stderr)
+	case "origin", "admin", "restore":
+		fmt.Fprintf(stderr, "zerostack %s: not implemented in this build\n", cmd)
+		return exitNotImplemented
+	default:
+		fmt.Fprintf(stderr, "zerostack: unknown command %q\n\n%s", cmd, usage)
+		return 2
+	}
+}
+
+func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet(string(mode), flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configFile := fs.String("config", "", "env file with ZEROSTACK_* settings")
+	printConfig := fs.Bool("print-config", false, "print the effective configuration (secrets redacted) and exit")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	cfg, err := config.Load(mode, os.LookupEnv, *configFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "zerostack %s: invalid configuration:\n%v\n", mode, err)
+		return 1
+	}
+	if *printConfig {
+		cfg.Print(stdout)
+		return 0
+	}
+	log := logging.New(stderr, cfg.LogFormat, cfg.LogLevel)
+	decision := launcher.Select(cfg.DataDir)
+	log.Info("starting", "mode", mode, "version", buildinfo.Version, "launcher", decision.Reason)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := control.New(cfg, log).Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		log.Error("control stopped", "error", err)
+		return 1
+	}
+	return 0
+}

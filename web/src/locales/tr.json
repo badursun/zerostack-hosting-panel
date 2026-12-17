@@ -1,0 +1,10 @@
+{
+  "app.name": "ZeroStack",
+  "shell.placeholder.title": "Panel",
+  "shell.placeholder.body": "Yönetim paneli hazırlanıyor. Siteler, dosyalar, yedekler ve ayarlar burada yer alacak.",
+  "shell.version": "Sürüm {version}",
+  "language.label": "Dil",
+  "language.en": "English",
+  "language.tr": "Türkçe",
+  "sites.count": { "one": "{count} site", "other": "{count} site" }
+}

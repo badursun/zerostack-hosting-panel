@@ -1,0 +1,68 @@
+# ZeroStack Hosting Panel — development tasks. Published artifacts are built only by GitHub Actions.
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+MODULE  := github.com/badursun/zerostack-hosting-panel
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -s -w \
+	-X $(MODULE)/internal/buildinfo.Version=$(VERSION) \
+	-X $(MODULE)/internal/buildinfo.Commit=$(COMMIT) \
+	-X $(MODULE)/internal/buildinfo.Date=$(DATE)
+GOFLAGS_BUILD := -trimpath -tags webui -ldflags "$(LDFLAGS)"
+PNPM := pnpm --dir web
+
+.PHONY: help
+help: ## Show this help
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-14s %s\n",$$1,$$2}'
+
+.PHONY: deps
+deps: ## Install web dependencies (frozen lockfile)
+	$(PNPM) install --frozen-lockfile
+
+.PHONY: web
+web: ## Build the panel UI and copy it for embedding
+	$(PNPM) build
+	rm -rf internal/webui/dist
+	cp -R web/dist internal/webui/dist
+
+.PHONY: build
+build: web ## Build bin/zerostack with the embedded UI
+	CGO_ENABLED=0 go build $(GOFLAGS_BUILD) -o bin/zerostack ./cmd/zerostack
+
+.PHONY: dev
+dev: ## Run control on 127.0.0.1:8080 (run `pnpm --dir web dev` alongside for the UI)
+	ZEROSTACK_DATA_DIR=$${ZEROSTACK_DATA_DIR:-./data} ZEROSTACK_PANEL_HOST=$${ZEROSTACK_PANEL_HOST:-localhost} \
+	ZEROSTACK_SECRET_KEY=$${ZEROSTACK_SECRET_KEY:-dev-only-not-a-secret} ZEROSTACK_LOG_FORMAT=text \
+	go run ./cmd/zerostack control
+
+.PHONY: go-check
+go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
+	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
+	go vet ./...
+	go tool staticcheck ./...
+	go test -race -count=1 ./...
+	go tool govulncheck ./...
+
+.PHONY: web-check
+web-check: ## Web lint, i18n, typecheck, tests, build
+	$(PNPM) check
+
+.PHONY: hygiene
+hygiene: ## Scan tracked files for private data
+	scripts/scan-private.sh
+
+.PHONY: check
+check: hygiene go-check web-check ## Everything CI runs
+
+.PHONY: ci-check
+ci-check: deps check ## CI entry point
+
+.PHONY: image
+image: ## Build a local development image (never pushed)
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) -t zerostack:dev .
+
+.PHONY: clean
+clean: ## Remove build output
+	rm -rf bin web/dist internal/webui/dist
