@@ -131,6 +131,48 @@ func Compress(data []byte, brotliQuality int) map[string][]byte {
 	return out
 }
 
+// MaxCompressSize is the largest file that is precompressed (larger text files are rare and
+// would hold a worker for long).
+const MaxCompressSize = 32 << 20
+
+// Derive makes sure the precompressed representations of an object exist and returns their
+// sizes. Existing derivatives (same content in an earlier generation) are reused.
+func (s Store) Derive(site, hash, contentType string, size int64, brotliQuality int) (map[string]int64, error) {
+	if !policy.Compressible(contentType) || size < policy.MinCompressSize || size > MaxCompressSize {
+		return nil, nil
+	}
+	out := map[string]int64{}
+	for enc := range DerivedSuffix {
+		if st, err := os.Stat(s.abs(DerivedPath(site, hash, enc))); err == nil && st.Mode().IsRegular() {
+			out[enc] = st.Size()
+		}
+	}
+	if len(out) == len(DerivedSuffix) {
+		return out, nil
+	}
+	data, err := os.ReadFile(s.abs(ObjectPath(site, hash)))
+	if err != nil {
+		return nil, err
+	}
+	out = map[string]int64{}
+	for enc, b := range Compress(data, brotliQuality) {
+		if err := s.PutDerived(site, hash, enc, b); err != nil {
+			return nil, err
+		}
+		out[enc] = int64(len(b))
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// ObjectFile returns the absolute path of an object (control-plane use only).
+func (s Store) ObjectFile(site, hash string) string { return s.abs(ObjectPath(site, hash)) }
+
+// SiteRoot returns the absolute directory of a site.
+func (s Store) SiteRoot(site string) string { return s.abs(SiteDir(site)) }
+
 // AddFile is a convenience used by tests and simple publishers: it stores data as path in ix,
 // with policy-derived type and cache class, and precompresses it when worthwhile.
 func (s Store) AddFile(ix *Index, urlPath string, data []byte, mtime time.Time) error {

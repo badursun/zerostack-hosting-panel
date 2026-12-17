@@ -30,12 +30,16 @@ const maxJSONBody = 1 << 20
 
 // readJSON decodes a JSON body strictly (known fields only, single value, size-limited).
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return readJSONLimit(w, r, dst, maxJSONBody)
+}
+
+func readJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
 	ct := r.Header.Get("Content-Type")
 	if !strings.HasPrefix(ct, "application/json") {
 		writeError(w, http.StatusUnsupportedMediaType, "request.content_type", nil)
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		var tooBig *http.MaxBytesError

@@ -50,24 +50,26 @@ func redacted(set bool) string {
 
 // Config is the complete runtime configuration.
 type Config struct {
-	DataDir               string        `env:"ZEROSTACK_DATA_DIR" required:"control,origin,admin" help:"Directory holding the database, content store and releases."`
-	PanelHost             string        `env:"ZEROSTACK_PANEL_HOST" required:"control" help:"The only host name that serves the admin panel, e.g. panel.example.com."`
-	ControlAddr           string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
-	OriginAddr            string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
-	OriginAdminAddr       string        `env:"ZEROSTACK_ORIGIN_ADMIN_ADDR" default:"127.0.0.1:8091" help:"Origin health/metrics listener (keep it private)."`
-	OriginReload          time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
-	OriginAccessLogSample float64       `env:"ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE" default:"0" help:"Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged."`
-	SecretKey             Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
-	TrustedProxies        string        `env:"ZEROSTACK_TRUSTED_PROXIES" default:"127.0.0.1/32,::1/128" help:"Comma-separated CIDRs of reverse proxies whose X-Forwarded-* headers are trusted."`
-	SessionIdle           time.Duration `env:"ZEROSTACK_SESSION_IDLE" default:"2h" help:"Panel session idle timeout."`
-	SessionMax            time.Duration `env:"ZEROSTACK_SESSION_MAX" default:"12h" help:"Panel session absolute lifetime."`
-	HSTS                  bool          `env:"ZEROSTACK_HSTS" default:"true" help:"Send Strict-Transport-Security on panel responses."`
-	DevMode               bool          `env:"ZEROSTACK_DEV" default:"false" help:"Development only: accept http:// origins for a localhost panel host. Refused for any other host."`
-	AuditRetention        time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" default:"8760h" help:"How long audit log entries are kept."`
-	BusinessTZ            string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
-	LogFormat             string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
-	LogLevel              string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
-	ShutdownIn            time.Duration `env:"ZEROSTACK_SHUTDOWN_TIMEOUT" default:"20s" help:"Graceful shutdown timeout."`
+	DataDir                string        `env:"ZEROSTACK_DATA_DIR" required:"control,origin,admin" help:"Directory holding the database, content store and releases."`
+	PanelHost              string        `env:"ZEROSTACK_PANEL_HOST" required:"control" help:"The only host name that serves the admin panel, e.g. panel.example.com."`
+	ControlAddr            string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
+	OriginAddr             string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
+	OriginAdminAddr        string        `env:"ZEROSTACK_ORIGIN_ADMIN_ADDR" default:"127.0.0.1:8091" help:"Origin health/metrics listener (keep it private)."`
+	OriginReload           time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
+	OriginAccessLogSample  float64       `env:"ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE" default:"0" help:"Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged."`
+	SecretKey              Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
+	TrustedProxies         string        `env:"ZEROSTACK_TRUSTED_PROXIES" default:"127.0.0.1/32,::1/128" help:"Comma-separated CIDRs of reverse proxies whose X-Forwarded-* headers are trusted."`
+	SessionIdle            time.Duration `env:"ZEROSTACK_SESSION_IDLE" default:"2h" help:"Panel session idle timeout."`
+	SessionMax             time.Duration `env:"ZEROSTACK_SESSION_MAX" default:"12h" help:"Panel session absolute lifetime."`
+	HSTS                   bool          `env:"ZEROSTACK_HSTS" default:"true" help:"Send Strict-Transport-Security on panel responses."`
+	DevMode                bool          `env:"ZEROSTACK_DEV" default:"false" help:"Development only: accept http:// origins for a localhost panel host. Refused for any other host."`
+	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" default:"8760h" help:"How long audit log entries are kept."`
+	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
+	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
+	BusinessTZ             string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
+	LogFormat              string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
+	LogLevel               string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
+	ShutdownIn             time.Duration `env:"ZEROSTACK_SHUTDOWN_TIMEOUT" default:"20s" help:"Graceful shutdown timeout."`
 
 	Location *time.Location `env:"-"`
 }
@@ -182,6 +184,12 @@ func setField(f reflect.Value, raw string) error {
 			return err
 		}
 		f.SetFloat(n)
+	case int64:
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return err
+		}
+		f.SetInt(n)
 	case int:
 		n, err := strconv.Atoi(raw)
 		if err != nil {

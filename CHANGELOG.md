@@ -7,6 +7,19 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Site lifecycle API: create a site from a ZIP (validated for traversal, absolute paths,
+  symlinks, special files, zip bombs and lying headers, duplicates, case conflicts, size,
+  depth and file-count limits; single wrapper folder stripped; `index.html` required),
+  replace content, name/dates/domains (IDN, `www` aliases), "extend 1 year" with leap-day
+  handling and dry run, suspend/resume, typed-confirmation delete of suspended sites.
+- Server-side source, secrets, executables and system files are never published; the ZIP
+  report lists what was skipped.
+- File manager API: list, read/write text with ETag conflict detection, sandboxed download,
+  upload, folders, rename, delete.
+- Per-site 301/308 redirect rules with loop detection; external targets off by default.
+- Every change publishes an atomic generation; startup recovery; hourly garbage collection
+  with a grace period.
+- `scripts/smoke-api.sh` / `make smoke`: end-to-end test of the real binary in CI.
 - Control plane core: SQLite (WAL, embedded forward-only migrations with checksums), durable
   job queue with leases, retries, per-kind concurrency and schedules.
 - Single administrator: Argon2id passwords, `__Host-` session cookie (HttpOnly, Secure,

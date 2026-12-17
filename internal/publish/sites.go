@@ -1,0 +1,478 @@
+package publish
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+	"github.com/badursun/zerostack-hosting-panel/internal/sites"
+)
+
+// Domain is a host name of a site.
+type Domain struct {
+	Name     string `json:"name"`    // ASCII (punycode)
+	Display  string `json:"display"` // Unicode for display
+	Primary  bool   `json:"primary"`
+	Redirect bool   `json:"redirect"` // answers with 301 to the primary domain
+	Proxy    string `json:"proxy_state"`
+	TLS      string `json:"tls_state"`
+	Error    string `json:"last_error,omitempty"`
+}
+
+// Site is a site as the API shows it.
+type Site struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	State       string   `json:"state"`
+	OpensOn     string   `json:"opens_on"`
+	ExpiresOn   string   `json:"expires_on"`
+	Renewal     string   `json:"renewal"`
+	DaysLeft    int      `json:"days_left"`
+	Generation  int64    `json:"generation"`
+	Fingerprint string   `json:"fingerprint"`
+	Domains     []Domain `json:"domains"`
+	CreatedAt   int64    `json:"created_at"`
+	UpdatedAt   int64    `json:"updated_at"`
+}
+
+// PrimaryDomain returns the primary domain name.
+func (s Site) PrimaryDomain() string {
+	for _, d := range s.Domains {
+		if d.Primary {
+			return d.Name
+		}
+	}
+	return ""
+}
+
+func validName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 200 || strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", refuse("site.invalid_name", nil)
+	}
+	return name, nil
+}
+
+func (p *Publisher) normalizeDomain(raw string) (string, error) {
+	d, err := sites.NormalizeDomain(raw, p.panelHost)
+	if err != nil {
+		var de *sites.DomainError
+		if errors.As(err, &de) {
+			params := map[string]any{}
+			if de.Suggestion != "" {
+				params["suggestion"] = de.Suggestion
+			}
+			return "", refuse(de.Code, params)
+		}
+		return "", err
+	}
+	return d, nil
+}
+
+func (p *Publisher) domainTaken(ctx context.Context, domain, exceptSite string) (bool, error) {
+	var site string
+	err := p.db.W.QueryRowContext(ctx, `SELECT site_id FROM site_domains WHERE domain = ?`, domain).Scan(&site)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && site != exceptSite, err
+}
+
+func parseDates(opens, expires string) (sites.Date, sites.Date, error) {
+	o, err := sites.ParseDate(opens)
+	if err != nil {
+		return o, o, refuse("site.invalid_date", map[string]any{"field": "opens_on"})
+	}
+	e, err := sites.ParseDate(expires)
+	if err != nil {
+		return o, e, refuse("site.invalid_date", map[string]any{"field": "expires_on"})
+	}
+	if e.Before(o) {
+		return o, e, refuse("site.expiry_before_opening", nil)
+	}
+	return o, e, nil
+}
+
+// CreateInput is what the new-site flow submits.
+type CreateInput struct {
+	Name      string
+	Domain    string
+	OpensOn   string // empty: today
+	ExpiresOn string
+	ZipPath   string
+}
+
+// Create publishes a new site from a ZIP. Nothing is visible until everything succeeded;
+// on failure the domain stays free and partial objects are garbage-collected.
+func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, error) {
+	name, err := validName(in.Name)
+	if err != nil {
+		return Site{}, Report{}, err
+	}
+	domain, err := p.normalizeDomain(in.Domain)
+	if err != nil {
+		return Site{}, Report{}, err
+	}
+	if in.OpensOn == "" {
+		in.OpensOn = p.today().String()
+	}
+	opens, expires, err := parseDates(in.OpensOn, in.ExpiresOn)
+	if err != nil {
+		return Site{}, Report{}, err
+	}
+	if taken, err := p.domainTaken(ctx, domain, ""); err != nil {
+		return Site{}, Report{}, err
+	} else if taken {
+		return Site{}, Report{}, refuse("domain.taken", nil)
+	}
+
+	id := newSiteID()
+	unlock := p.lock(id)
+	defer unlock()
+	files, rep, err := p.ingest(ctx, id, in.ZipPath)
+	if err != nil {
+		return Site{}, rep, err
+	}
+	now := p.now().UnixMilli()
+	_, err = p.commit(ctx, id, 0, change{files: files, redirects: &[]content.Redirect{}, reason: "create", tx: func(t *sql.Tx) error {
+		if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at)
+			VALUES (?, ?, 'active', ?, ?, ?, ?)`, id, name, opens.String(), expires.String(), now, now); err != nil {
+			return err
+		}
+		if _, err := t.ExecContext(ctx, `INSERT INTO site_domains (domain, site_id, is_primary) VALUES (?, ?, 1)`, domain, id); err != nil {
+			if strings.Contains(err.Error(), "UNIQUE") {
+				return refuse("domain.taken", nil)
+			}
+			return err
+		}
+		return nil
+	}})
+	if err != nil {
+		return Site{}, rep, err
+	}
+	s, err := p.Get(ctx, id)
+	return s, rep, err
+}
+
+// ReplaceContent replaces every file of a site with the archive's content.
+func (p *Publisher) ReplaceContent(ctx context.Context, id, zipPath string) (Report, error) {
+	unlock := p.lock(id)
+	defer unlock()
+	_, gen, err := p.CurrentIndex(ctx, id)
+	if err != nil {
+		return Report{}, err
+	}
+	files, rep, err := p.ingest(ctx, id, zipPath)
+	if err != nil {
+		return rep, err
+	}
+	_, err = p.commit(ctx, id, gen, change{files: files, reason: "replace"})
+	return rep, err
+}
+
+// List returns every site, newest first.
+func (p *Publisher) List(ctx context.Context) ([]Site, error) {
+	return p.query(ctx, `deleted_at IS NULL ORDER BY created_at DESC`)
+}
+
+// Get returns one site.
+func (p *Publisher) Get(ctx context.Context, id string) (Site, error) {
+	list, err := p.query(ctx, `deleted_at IS NULL AND id = ?`, id)
+	if err != nil {
+		return Site{}, err
+	}
+	if len(list) == 0 {
+		return Site{}, ErrNotFound
+	}
+	return list[0], nil
+}
+
+func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Site, error) {
+	rows, err := p.db.W.QueryContext(ctx, `SELECT id, name, state, opens_on, expires_on, current_generation, source_fingerprint, created_at, updated_at
+		FROM sites WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []Site
+	idx := map[string]int{}
+	today := p.today()
+	for rows.Next() {
+		var s Site
+		if err := rows.Scan(&s.ID, &s.Name, &s.State, &s.OpensOn, &s.ExpiresOn, &s.Generation, &s.Fingerprint, &s.CreatedAt, &s.UpdatedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if e, err := sites.ParseDate(s.ExpiresOn); err == nil {
+			s.Renewal, s.DaysLeft = sites.Renewal(today, e)
+		}
+		s.Domains = []Domain{}
+		idx[s.ID] = len(out)
+		out = append(out, s)
+	}
+	rows.Close()
+	if len(out) == 0 {
+		return out, nil
+	}
+	drows, err := p.db.W.QueryContext(ctx, `SELECT domain, site_id, is_primary, redirect, proxy_state, tls_state, last_error FROM site_domains ORDER BY is_primary DESC, domain`)
+	if err != nil {
+		return nil, err
+	}
+	defer drows.Close()
+	for drows.Next() {
+		var d Domain
+		var site string
+		if err := drows.Scan(&d.Name, &site, &d.Primary, &d.Redirect, &d.Proxy, &d.TLS, &d.Error); err != nil {
+			return nil, err
+		}
+		if i, ok := idx[site]; ok {
+			d.Display = sites.DisplayDomain(d.Name)
+			out[i].Domains = append(out[i].Domains, d)
+		}
+	}
+	return out, drows.Err()
+}
+
+// DomainInput is one domain in a details update.
+type DomainInput struct {
+	Name     string `json:"name"`
+	Primary  bool   `json:"primary"`
+	Redirect bool   `json:"redirect"`
+}
+
+// DetailsInput updates a site's details. Nil fields are left unchanged.
+type DetailsInput struct {
+	Name      *string        `json:"name"`
+	OpensOn   *string        `json:"opens_on"`
+	ExpiresOn *string        `json:"expires_on"`
+	Domains   *[]DomainInput `json:"domains"`
+}
+
+// UpdateDetails changes name, dates and domains.
+func (p *Publisher) UpdateDetails(ctx context.Context, id string, in DetailsInput) (Site, error) {
+	unlock := p.lock(id)
+	defer unlock()
+	cur, err := p.Get(ctx, id)
+	if err != nil {
+		return Site{}, err
+	}
+	name, opens, expires := cur.Name, cur.OpensOn, cur.ExpiresOn
+	if in.Name != nil {
+		if name, err = validName(*in.Name); err != nil {
+			return Site{}, err
+		}
+	}
+	if in.OpensOn != nil {
+		opens = *in.OpensOn
+	}
+	if in.ExpiresOn != nil {
+		expires = *in.ExpiresOn
+	}
+	o, e, err := parseDates(opens, expires)
+	if err != nil {
+		return Site{}, err
+	}
+	var domains []DomainInput
+	if in.Domains != nil {
+		primaries := 0
+		seen := map[string]bool{}
+		for _, d := range *in.Domains {
+			n, err := p.normalizeDomain(d.Name)
+			if err != nil {
+				return Site{}, err
+			}
+			if seen[n] {
+				return Site{}, refuse("domain.duplicate", nil)
+			}
+			seen[n] = true
+			if taken, err := p.domainTaken(ctx, n, id); err != nil {
+				return Site{}, err
+			} else if taken {
+				return Site{}, refuse("domain.taken", map[string]any{"domain": n})
+			}
+			if d.Primary {
+				primaries++
+				d.Redirect = false
+			}
+			domains = append(domains, DomainInput{Name: n, Primary: d.Primary, Redirect: d.Redirect})
+		}
+		if primaries != 1 || len(domains) > 20 {
+			return Site{}, refuse("domain.primary_required", nil)
+		}
+	}
+	err = p.db.Tx(ctx, func(t *sql.Tx) error {
+		if _, err := t.ExecContext(ctx, `UPDATE sites SET name = ?, opens_on = ?, expires_on = ?, updated_at = ? WHERE id = ?`,
+			name, o.String(), e.String(), p.now().UnixMilli(), id); err != nil {
+			return err
+		}
+		if domains == nil {
+			return nil
+		}
+		if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {
+			return err
+		}
+		for _, d := range domains {
+			if _, err := t.ExecContext(ctx, `INSERT INTO site_domains (domain, site_id, is_primary, redirect) VALUES (?, ?, ?, ?)`,
+				d.Name, id, d.Primary, d.Redirect); err != nil {
+				if strings.Contains(err.Error(), "UNIQUE") {
+					return refuse("domain.taken", map[string]any{"domain": d.Name})
+				}
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Site{}, err
+	}
+	if domains != nil {
+		if err := p.WriteManifest(ctx, id); err != nil {
+			return Site{}, err
+		}
+	}
+	return p.Get(ctx, id)
+}
+
+// Extension describes the effect of "extend by one year".
+type Extension struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// ExtendOneYear adds one calendar year to the expiry date (dryRun only computes it).
+func (p *Publisher) ExtendOneYear(ctx context.Context, id string, dryRun bool) (Extension, error) {
+	unlock := p.lock(id)
+	defer unlock()
+	cur, err := p.Get(ctx, id)
+	if err != nil {
+		return Extension{}, err
+	}
+	from, err := sites.ParseDate(cur.ExpiresOn)
+	if err != nil {
+		return Extension{}, err
+	}
+	ext := Extension{From: from.String(), To: from.AddYear().String()}
+	if dryRun {
+		return ext, nil
+	}
+	_, err = p.db.W.ExecContext(ctx, `UPDATE sites SET expires_on = ?, updated_at = ? WHERE id = ? AND expires_on = ?`,
+		ext.To, p.now().UnixMilli(), id, ext.From)
+	return ext, err
+}
+
+// SetState suspends or resumes a site. Files, domains and backups are untouched.
+func (p *Publisher) SetState(ctx context.Context, id, state string) error {
+	if state != manifest.StateActive && state != manifest.StateSuspended {
+		return refuse("site.invalid_state", nil)
+	}
+	unlock := p.lock(id)
+	defer unlock()
+	res, err := p.db.W.ExecContext(ctx, `UPDATE sites SET state = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, state, p.now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return p.WriteManifest(ctx, id)
+}
+
+// SetRedirects replaces a site's redirect rules and publishes them atomically with the
+// current files. Loops and chains through other rules are refused.
+func (p *Publisher) SetRedirects(ctx context.Context, id string, rules []content.Redirect, allowExternal bool) error {
+	if len(rules) > 1000 {
+		return refuse("redirect.too_many", map[string]any{"max": 1000})
+	}
+	from := map[string]bool{}
+	for i, r := range rules {
+		if r.Code == 0 {
+			rules[i].Code, r.Code = 301, 301
+		}
+		if err := r.Validate(); err != nil {
+			return refuse("redirect.invalid", map[string]any{"index": i})
+		}
+		if strings.HasPrefix(r.To, "https://") && !allowExternal {
+			return refuse("redirect.external_disabled", map[string]any{"index": i})
+		}
+		if from[r.From] {
+			return refuse("redirect.duplicate", map[string]any{"index": i})
+		}
+		from[r.From] = true
+	}
+	for i, r := range rules {
+		target, _, _ := strings.Cut(r.To, "?")
+		if target == r.From || from[target] {
+			return refuse("redirect.loop", map[string]any{"index": i})
+		}
+	}
+	unlock := p.lock(id)
+	defer unlock()
+	ix, gen, err := p.CurrentIndex(ctx, id)
+	if err != nil {
+		return err
+	}
+	if ix == nil {
+		return ErrNotFound
+	}
+	_, err = p.commit(ctx, id, gen, change{files: ix.Files, dirs: ix.Dirs, redirects: &rules, reason: "redirects", tx: func(t *sql.Tx) error {
+		if _, err := t.ExecContext(ctx, `DELETE FROM site_redirects WHERE site_id = ?`, id); err != nil {
+			return err
+		}
+		for i, r := range rules {
+			if _, err := t.ExecContext(ctx, `INSERT INTO site_redirects (site_id, from_path, to_target, code, position) VALUES (?, ?, ?, ?, ?)`,
+				id, r.From, r.To, r.Code, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}})
+	return err
+}
+
+// Redirects returns a site's rules.
+func (p *Publisher) Redirects(ctx context.Context, id string) ([]content.Redirect, error) {
+	if _, err := p.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	r, err := p.redirects(ctx, id)
+	if r == nil {
+		r = []content.Redirect{}
+	}
+	return r, err
+}
+
+// Delete removes a suspended site after the caller typed its name or primary domain.
+// Content is removed by garbage collection; backups follow their own retention.
+func (p *Publisher) Delete(ctx context.Context, id, confirmation string) error {
+	unlock := p.lock(id)
+	defer unlock()
+	s, err := p.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if s.State != manifest.StateSuspended {
+		return refuse("site.delete_active", nil)
+	}
+	c := strings.TrimSpace(confirmation)
+	primary := s.PrimaryDomain()
+	if c == "" || (c != s.Name && !strings.EqualFold(c, primary) && !strings.EqualFold(c, sites.DisplayDomain(primary))) {
+		return refuse("site.delete_confirmation", nil)
+	}
+	err = p.db.Tx(ctx, func(t *sql.Tx) error {
+		if _, err := t.ExecContext(ctx, `UPDATE sites SET deleted_at = ?, updated_at = ? WHERE id = ?`, p.now().UnixMilli(), p.now().UnixMilli(), id); err != nil {
+			return err
+		}
+		if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {
+			return err
+		}
+		_, err := t.ExecContext(ctx, `DELETE FROM site_redirects WHERE site_id = ?`, id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return p.WriteManifest(ctx, id)
+}
