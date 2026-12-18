@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
   that fails now shows a message and leaves the rest working.
 
 ### Added
+- What is replaced is shown the same way everywhere, line by line: now → after, old in red, new in green. DNS
+  corrections, the record a domain needs and a changed main address use it.
+- The addresses of a site are a list with signs for DNS and SSL. Changing the main address starts from the one
+  there is and is confirmed with what happens to it.
 - GitHub, GitLab and Cloudflare are shown with their own icons.
 - A site shows one compact Cloudflare row: DNS, proxy, SSL and cache as small signs, Fix DNS and Clear
   cache beside them, the rest one click away. Its place is held while Cloudflare is asked.

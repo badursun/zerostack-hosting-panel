@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, ChevronRight, ExternalLink, MoreHorizontal, Pencil, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { ArrowRight, ChevronRight, CornerDownRight, Equal, ExternalLink, MoreHorizontal, Pencil, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -18,17 +18,18 @@ import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
 import { bareDomain, validDomain } from '@/lib/domain'
 import { formatDateTime } from '@/lib/format'
+import { BeforeAfter } from '@/ui/before-after'
 import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { Select } from '@/ui/select'
-import { DomainBadge, domainDetail, Status } from '@/ui/status'
+import { Status } from '@/ui/status'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
 import { CloudflareSitePanel } from './CloudflarePanel'
-import { DnsRecords, SslRow } from './DomainSetup'
+import { DomainState } from './DomainSetup'
 
 type Row = { name: string; primary: boolean; redirect: boolean }
 const rowsOf = (site: Site): Row[] => site.domains.map((d) => ({ name: d.name, primary: d.primary, redirect: d.redirect }))
@@ -109,11 +110,11 @@ function Domains({ site }: { site: Site }) {
           </div>
         }
       >
-        <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        <ul aria-label={t('domains.list')} className="divide-y border">
           {site.domains.map((d) => (
-            <li key={d.name} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border p-4">
-              <div className="grid min-w-0 gap-1.5">
-                <div className="flex flex-wrap items-start gap-2">
+            <li key={d.name} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <Role domain={d} />
                   <a
                     href={`https://${d.name}/`}
                     target="_blank"
@@ -155,30 +156,15 @@ function Domains({ site }: { site: Site }) {
                     )}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-muted-foreground flex items-center gap-1 text-xs">
-                    {d.primary ? (
-                      <>
-                        <Star aria-hidden="true" className="size-3" />
-                        {t('domains.role.primary')}
-                      </>
-                    ) : d.redirect ? (
-                      <>
-                        <ArrowRight aria-hidden="true" className="size-3" />
-                        {t('domains.role.redirect')}
-                      </>
-                    ) : (
-                      t('domains.role.same')
-                    )}
-                  </span>
-                  <DomainBadge domain={d} />
-                </div>
-              </div>
-              {domainDetail(t, d) && <p className="text-muted-foreground text-xs break-words">{domainDetail(t, d)}</p>}
-              <SslRow domain={d} managed={managed} busy={retry.isPending && retry.variables === d.name} onRetry={() => retry.mutate(d.name)} />
-              {(d.dns_state === 'nxdomain' || d.dns_state === 'mismatch') && (
-                <DnsRecords siteId={site.id} domain={d} ips={system.data?.public_ips ?? []} cloudflare={cloudflare.data} />
-              )}
+                <DomainState
+                  siteId={site.id}
+                  domain={d}
+                  ips={system.data?.public_ips ?? []}
+                  managed={managed}
+                  cloudflare={cloudflare.data}
+                  busy={retry.isPending && retry.variables === d.name}
+                  onRetry={() => retry.mutate(d.name)}
+                />
             </li>
           ))}
         </ul>
@@ -202,6 +188,9 @@ function Domains({ site }: { site: Site }) {
             site={site}
             ips={system.data?.public_ips ?? []}
             cloudflare={cloudflare.data}
+            managed={managed}
+            retrying={retry.isPending}
+            onRetry={(name) => retry.mutate(name)}
             checking={check.isPending}
             onCheck={() => check.mutate()}
             onAdd={(row) => apply([...rowsOf(site), row])}
@@ -239,6 +228,19 @@ function Domains({ site }: { site: Site }) {
   )
 }
 
+/** What an address does, as a sign: the main one, forwards to it, or shows the same site. */
+function Role({ domain: d }: { domain: Domain }) {
+  const { t } = useI18n()
+  const text = t(d.primary ? 'domains.role.primary' : d.redirect ? 'domains.role.redirect' : 'domains.role.same')
+  const Icon = d.primary ? Star : d.redirect ? CornerDownRight : Equal
+  return (
+    <span title={text} className={d.primary ? 'text-primary shrink-0' : 'text-muted-foreground shrink-0'}>
+      <Icon aria-hidden="true" className={d.primary ? 'size-4 fill-current' : 'size-4'} />
+      <span className="sr-only">{text}</span>
+    </span>
+  )
+}
+
 /** One line about Cloudflare; the details and actions are in their own sheet. */
 function CloudflareRow({ status, onOpen }: { status: CloudflareSiteStatus; onOpen: () => void }) {
   const { t } = useI18n()
@@ -267,6 +269,9 @@ function AddDomain({
   site,
   ips,
   cloudflare,
+  managed,
+  retrying,
+  onRetry,
   checking,
   onCheck,
   onAdd,
@@ -275,6 +280,9 @@ function AddDomain({
   site: Site
   ips: string[]
   cloudflare?: CloudflareSiteStatus
+  managed: boolean
+  retrying: boolean
+  onRetry: (name: string) => void
   checking: boolean
   onCheck: () => void
   onAdd: (row: Row) => Promise<void>
@@ -311,17 +319,8 @@ function AddDomain({
         <Steps step={2} labels={[t('domains.step.address'), t('domains.step.dns')]} />
         {added && (
           <>
-            <div className="grid gap-1.5">
-              <p className="text-sm font-medium break-all">{t('domains.added', { domain: added.display })}</p>
-              <span>
-                <DomainBadge domain={added} />
-              </span>
-            </div>
-            {added.dns_state === 'ok' || added.dns_state === 'proxied' ? (
-              <p className="text-muted-foreground text-sm">{t('domains.dnsDone')}</p>
-            ) : (
-              <DnsRecords siteId={site.id} domain={added} ips={ips} cloudflare={cloudflare} />
-            )}
+            <p className="text-sm font-medium break-all">{t('domains.added', { domain: added.display })}</p>
+            <DomainState siteId={site.id} domain={added} ips={ips} managed={managed} cloudflare={cloudflare} busy={retrying} onRetry={() => onRetry(added.name)} />
           </>
         )}
         <p className="text-muted-foreground text-xs">{t('domains.later')}</p>
@@ -407,21 +406,29 @@ function AddDomain({
 function ChangeDomain({ site, onApply, onClose }: { site: Site; onApply: (rows: Row[]) => Promise<void>; onClose: () => void }) {
   const { t } = useI18n()
   const old = site.domains.find((d) => d.primary)
-  const [value, setValue] = useState('')
+  const [value, setValue] = useState(old?.display ?? '')
   const [keep, setKeep] = useState(true)
   const [tried, setTried] = useState(false)
+  const [asking, setAsking] = useState(false)
   const name = bareDomain(value)
   const sites = useSites()
   // Another address of this site may become the main one; one of another site may not.
-  const wrong = name === old?.name || name === old?.display ? t('domains.exists', { domain: name }) : domainProblem(t, name, (sites.data ?? []).filter((x) => x.id !== site.id))
-  const change = useMutation({
-    mutationFn: () => {
-      const others = rowsOf(site).filter((r) => !r.primary && r.name !== name)
-      const previous = keep && old ? [{ name: old.name, primary: false, redirect: true }] : []
-      return onApply([{ name, primary: true, redirect: false }, ...previous, ...others])
-    },
-    onSuccess: onClose,
-  })
+  const same = name === old?.name || name === old?.display
+  const wrong = same ? '' : domainProblem(t, name, (sites.data ?? []).filter((x) => x.id !== site.id))
+  async function change() {
+    const others = rowsOf(site).filter((r) => !r.primary && r.name !== name)
+    const previous = keep && old ? [{ name: old.name, primary: false, redirect: true }] : []
+    await onApply([{ name, primary: true, redirect: false }, ...previous, ...others])
+    onClose()
+  }
+  const picture = (
+    <BeforeAfter
+      label={t('domains.change')}
+      before={t('change.now')}
+      after={t('change.after')}
+      rows={[{ key: 'primary', from: <span data-value="">{old?.display}</span>, to: name }]}
+    />
+  )
   return (
     <form
       noValidate
@@ -429,49 +436,53 @@ function ChangeDomain({ site, onApply, onClose }: { site: Site; onApply: (rows: 
       onSubmit={(e) => {
         e.preventDefault()
         setTried(true)
-        if (!wrong) change.mutate()
+        if (!wrong && !same) setAsking(true)
       }}
     >
-      <p className="text-muted-foreground text-sm">{t('domains.changeExplain', { domain: old?.display ?? '' })}</p>
       <DomainInput
         id="new-primary"
-        label={t('domains.newPrimary')}
+        label={t('domains.role.primary')}
         error={tried ? wrong : ''}
         value={value}
         onChange={(next) => {
           if (next === value) return
           setValue(next)
           setTried(false)
-          change.reset()
         }}
         onSettled={() => setTried(true)}
       />
-      <label className="flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
-        <input type="checkbox" className="accent-primary mt-0.5 size-5 shrink-0 pointer-coarse:mt-0" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-        {t('domains.keepOld', { domain: old?.display ?? '' })}
-      </label>
-      {!wrong && (
-        <dl aria-label={t('domains.after')} className="grid gap-3 border p-3 text-sm">
-          {[
-            [name, t('domains.role.primary')],
-            [old?.display ?? '', keep ? t('domains.role.redirect') : t('domains.stops')],
-          ].map(([address, role]) => (
-            <div key={address} className="grid gap-0.5">
-              <dt className="font-medium break-all">{address}</dt>
-              <dd className="text-muted-foreground text-xs">{role}</dd>
-            </div>
-          ))}
-        </dl>
+      {!wrong && !same && (
+        <>
+          {picture}
+          <label className="flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
+            <input type="checkbox" className="accent-primary mt-0.5 size-5 shrink-0 pointer-coarse:mt-0" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            {t('domains.keepOld', { domain: old?.display ?? '' })}
+          </label>
+        </>
       )}
-      <ErrorAlert message={change.isError ? errorMessage(t, change.error) : ''} />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={change.isPending}>
+        <Button type="submit" disabled={same}>
           {t('domains.change')}
         </Button>
-        <Button type="button" variant="ghost" disabled={change.isPending} onClick={onClose}>
+        <Button type="button" variant="ghost" onClick={onClose}>
           {t('common.cancel')}
         </Button>
       </div>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('domains.changeTitle')}
+        confirmLabel={t('domains.change')}
+        destructive
+        description={
+          <>
+            {picture}
+            <p>{t(keep ? 'domains.changeForwards' : 'domains.changeStops', { domain: old?.display ?? '' })}</p>
+            <p>{t('domains.changeDns', { domain: name })}</p>
+          </>
+        }
+        onConfirm={change}
+      />
     </form>
   )
 }

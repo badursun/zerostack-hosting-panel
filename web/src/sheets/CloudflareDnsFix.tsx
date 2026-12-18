@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { RefreshCw } from 'lucide-react'
+import { Check, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { ApiError } from '@/api/client'
@@ -8,104 +8,57 @@ import { cloudflareApi, keys } from '@/api/hooks'
 import type { CloudflareDnsApplyResult, CloudflareDnsChange, CloudflareDnsPreview, CloudflareDnsRecord } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
+import { recordPairs } from '@/lib/domain-state'
+import { BeforeAfter, RecordValue } from '@/ui/before-after'
 import { ErrorAlert } from '@/ui/form'
 
 type Phase = 'preview' | 'applying' | 'result'
-type T = ReturnType<typeof useI18n>['t']
 
 function apiCode(error: unknown): string {
   return error instanceof ApiError ? error.code : ''
 }
 
-function changeText(t: T, change: CloudflareDnsChange): string {
-  if (change.op === 'create') {
-    return t('cloudflare.dns.change.create', { type: change.type, name: change.name, content: change.new?.content ?? '' })
-  }
-  if (change.op === 'update') {
-    return t('cloudflare.dns.change.update', {
-      type: change.type,
-      name: change.name,
-      from: change.old?.content ?? '',
-      to: change.new?.content ?? '',
-    })
-  }
-  if (change.op === 'delete') {
-    return t('cloudflare.dns.change.delete', { type: change.type, name: change.name, content: change.old?.content ?? '' })
-  }
-  return `${change.op} ${change.type} ${change.name}`
-}
-
-/** The records once the changes are made. A corrected record keeps its TTL and proxy setting, so
- * the list of wanted records alone would promise something else. */
-function recordsAfter({ current, changes }: CloudflareDnsPreview): CloudflareDnsRecord[] {
-  const kept = current.flatMap((record) => {
-    const change = changes.find((c) => c.record_id !== undefined && c.record_id === record.id)
-    if (!change) return [record]
-    return change.op === 'update' && change.new ? [change.new] : []
-  })
-  return [...kept, ...changes.flatMap((c) => (c.op === 'create' && c.new ? [c.new] : []))]
+function RecordChanges({ changes, current }: { changes: CloudflareDnsChange[]; current?: CloudflareDnsRecord[] }) {
+  const { t } = useI18n()
+  const value = (r: CloudflareDnsRecord | null) => r && <RecordValue type={r.type} content={r.content} proxied={r.proxied} ttl={r.ttl} />
+  return (
+    <BeforeAfter
+      label={t('cloudflare.dns.changes')}
+      before={t('change.now')}
+      after={t('change.after')}
+      rows={recordPairs(changes, current).map((pair) => ({ key: pair.key, from: value(pair.from), to: value(pair.to), same: pair.same }))}
+    />
+  )
 }
 
 function RecordList({ records }: { records: CloudflareDnsRecord[] }) {
-  const { t } = useI18n()
-  if (records.length === 0) {
-    return <p className="text-muted-foreground border border-dashed p-3 text-xs">{t('cloudflare.dns.none')}</p>
-  }
   return (
-    <ul className="grid gap-2">
-      {records.map((record, index) => (
-        <li key={`${record.id ?? 'new'}:${record.type}:${record.name}:${record.content}:${index}`} className="bg-muted/50 grid gap-1 px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="font-mono font-medium">{record.type}</span>
-            <span className="min-w-0 break-all">{record.name}</span>
-          </div>
-          <code className="font-mono break-all">{record.content}</code>
-          <span className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5">
-            <span>{record.ttl === 1 ? t('cloudflare.dns.ttlAuto') : t('cloudflare.dns.ttl', { ttl: record.ttl })}</span>
-            <span>{record.proxied ? t('cloudflare.dns.proxied') : t('cloudflare.dns.dnsOnly')}</span>
-          </span>
+    <ul className="divide-y border">
+      {records.map((r, i) => (
+        <li key={r.id ?? i} className="px-3 py-2">
+          <RecordValue type={r.type} content={r.content} proxied={r.proxied} ttl={r.ttl} />
         </li>
       ))}
     </ul>
   )
 }
 
-/** The records before and after, and each change in words. */
+/** What each record is and what it becomes. */
 export function DnsPreview({ preview }: { preview: CloudflareDnsPreview }) {
   const { t } = useI18n()
-  if (!preview.has_changes) {
+  if (!preview.has_changes)
     return (
       <div className="grid gap-3 text-sm">
-        <p className="font-medium">{t('cloudflare.dns.noChanges')}</p>
-        <div className="grid gap-2">
-          <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('cloudflare.dns.current')}</h3>
-          <RecordList records={preview.current} />
-        </div>
+        <p className="flex items-center gap-2 font-medium text-[var(--status-ok-fg)]">
+          <Check aria-hidden="true" className="size-4 shrink-0" />
+          {t('cloudflare.dns.noChanges')}
+        </p>
+        <RecordList records={preview.current} />
       </div>
     )
-  }
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid content-start gap-2">
-          <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('cloudflare.dns.before')}</h3>
-          <RecordList records={preview.current} />
-        </div>
-        <div className="grid content-start gap-2">
-          <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('cloudflare.dns.after')}</h3>
-          <RecordList records={recordsAfter(preview)} />
-        </div>
-      </div>
-      <div className="grid gap-2">
-        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('cloudflare.dns.changes')}</h3>
-        <ul className="grid gap-1.5 text-xs">
-          {preview.changes.map((change, index) => (
-            <li key={`${change.op}:${change.type}:${change.name}:${change.record_id ?? index}`} className="break-words">
-              {changeText(t, change)}
-            </li>
-          ))}
-        </ul>
-      </div>
+    <div className="grid gap-3">
+      <RecordChanges changes={preview.changes} current={preview.current} />
       <p className="text-muted-foreground text-xs">{t('cloudflare.dns.applyWarn')}</p>
     </div>
   )
@@ -301,16 +254,7 @@ export function CloudflareDnsFix({
           <div role="status" className="grid gap-3 text-sm">
             <p className="font-medium">{outcome.changed ? t('cloudflare.dns.applied') : t('cloudflare.dns.noApplied')}</p>
             {outcome.changed && outcome.applied.length > 0 && (
-              <div className="grid gap-2">
-                <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('cloudflare.dns.changes')}</h3>
-                <ul className="grid gap-1.5 text-xs">
-                  {outcome.applied.map((change, index) => (
-                    <li key={`${change.op}:${change.type}:${change.name}:${change.record_id ?? index}`} className="break-words">
-                      {changeText(t, change)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <RecordChanges changes={outcome.applied} />
             )}
             {outcome.changed && <p className="text-muted-foreground text-xs">{t('cloudflare.dns.appliedHint')}</p>}
           </div>
