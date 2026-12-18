@@ -14,6 +14,9 @@ CREATE TABLE site_cloudflare (
     -- Hostnames the site had at the last publication/purge, so a removed domain or a deleted
     -- site is still purged once even though it is no longer in site_domains.
     known_hosts       TEXT    NOT NULL DEFAULT '[]',
+    -- Timestamp (ms) of the latest publication change; the purge job checks it to queue a
+    -- follow-up when a change arrived while it was running, and the scheduler debounces it.
+    purge_requested_at INTEGER NOT NULL DEFAULT 0,
     last_purge_at     INTEGER,
     last_purge_status TEXT    NOT NULL DEFAULT '' CHECK (last_purge_status IN ('', 'accepted', 'failed')),
     last_purge_error  TEXT    NOT NULL DEFAULT ''

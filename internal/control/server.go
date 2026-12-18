@@ -62,6 +62,7 @@ type Server struct {
 	mailer      *mail.Service
 	mailTest    windowLimiter
 	cf          *cloudflare.Client
+	cfPurgeMu   sync.Mutex // serializes cloudflare purge job scheduling
 	routes      []route
 }
 
@@ -183,7 +184,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: mail.JobReminders, Handler: s.mailer.RunReminders})
 	s.jobs.Register(jobs.Kind{Name: mail.JobDeliver, MaxAttempts: 5, Lease: 5 * time.Minute, Handler: s.mailer.RunDeliver})
 	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.mailer.RunRetention})
-	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: time.Minute, Handler: s.cfPurgeJob})
+	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfPurgeJob})
 }
 
 func (s *Server) apiRoutes() []route {
