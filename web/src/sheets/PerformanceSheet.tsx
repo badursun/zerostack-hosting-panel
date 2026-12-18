@@ -80,7 +80,7 @@ export function PerformanceSheet({ site, open, onClose }: { site: Site; open: bo
               'images',
               !!data.pending.images,
               data.failed?.images,
-              data.images
+              data.images && (data.images.result.converted > 0 || data.images.result.generation >= site.generation)
                 ? { kind: 'ok', text: data.images.result.converted > 0 ? t('performance.state.saved', { bytes: formatBytes(lang, data.images.result.before_bytes - data.images.result.after_bytes) }) : t('performance.state.optimal') }
                 : undefined,
             )}

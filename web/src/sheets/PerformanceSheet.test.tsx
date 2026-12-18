@@ -124,6 +124,8 @@ beforeEach(() => {
             { path: '/app.js', images: ['/img/a.jpg', '/img/b.png'] },
             { path: '/index.html', images: ['/img/a.jpg'] },
           ],
+          unused: [{ path: '/img/new.jpg', size: 2048, reason: 'unused' }],
+          unused_total: 1,
         }
         return new Response(JSON.stringify(plan), { headers: { 'Content-Type': 'application/json' } })
       }
@@ -291,4 +293,14 @@ it('converts images with the progress line by line and shows what it brought', a
   expect(await s.findByText(`2 pictures converted, ${formatBytes('en', 2 * 1024 * 1024)} less to download.`, undefined, { timeout: 4000 })).toBeInTheDocument()
   expect(s.getByRole('region', { name: 'Pictures per page' })).toHaveTextContent('/index.html')
   expect(s.getByRole('region', { name: 'Left as they are' })).toHaveTextContent('Already small enough1')
+})
+
+it('shows the plan and not an old result when the site changed since, with the pictures no page uses', async () => {
+  state = perf({ images: { finished_at: 1, result: { ...images, generation: 2, used: 0, converted: 0 } } })
+  renderSheet()
+  const s = await tool(/^Images to WebP/, 'Images to WebP')
+  const unused = await s.findByRole('region', { name: 'Not used in the pages' })
+  expect(unused).toHaveTextContent('/img/new.jpg')
+  expect(unused).toHaveTextContent('No page names it')
+  expect(s.queryByText(/Nothing was changed/)).not.toBeInTheDocument()
 })

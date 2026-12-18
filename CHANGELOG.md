@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Images to WebP opened with the result of an earlier run after the site had changed. It now shows the plan for
+  the site as it is, and lists the JPEG and PNG files that no page uses with the reason they are left out.
 - Domains and SSL was a blank page when the Cloudflare token lacked no permission. A part of the panel
   that fails now shows a message and leaves the rest working.
 - Restore points for a site without redirects stored null instead of empty lists for its domains and

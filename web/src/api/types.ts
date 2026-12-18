@@ -551,6 +551,9 @@ export type ImagesPlan = {
   generation: number
   images: { path: string; size: number; files: string[]; reason?: string }[]
   files: { path: string; images: string[]; reason?: string }[]
+  /** JPEG and PNG files no page loads as a picture; the first ones of unused_total. */
+  unused: { path: string; size: number; reason: 'unused' | 'elsewhere' }[]
+  unused_total: number
 }
 export type ImageProgress = { steps: ImageStep[]; next: number; running: boolean }
 export type ImagesResult = {

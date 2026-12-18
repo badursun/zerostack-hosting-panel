@@ -25,6 +25,9 @@ const (
 const (
 	skipInPinned = "pinned" // only named in files that must not change
 	skipChosen   = "chosen" // the person wants to keep it
+	// Why an image is not part of a plan.
+	imageUnused    = "unused"    // no page, style or script has its name
+	imageElsewhere = "elsewhere" // its name is there, but not as a picture: site icon, og:image, comment
 )
 
 // ImageStep is one line of the progress of a conversion.
@@ -91,11 +94,20 @@ type PlannedFile struct {
 	Reason string   `json:"reason,omitempty"` // why it cannot be changed
 }
 
+// UnusedImage is a JPEG or PNG of the site that no page loads as a picture.
+type UnusedImage struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Reason string `json:"reason"` // unused | elsewhere
+}
+
 // ImagesPlan is what a conversion would touch. Making it changes nothing.
 type ImagesPlan struct {
-	Generation int64          `json:"generation"`
-	Images     []PlannedImage `json:"images"`
-	Files      []PlannedFile  `json:"files"`
+	Generation  int64          `json:"generation"`
+	Images      []PlannedImage `json:"images"`
+	Files       []PlannedFile  `json:"files"`
+	Unused      []UnusedImage  `json:"unused"` // the first maxImageResults
+	UnusedTotal int            `json:"unused_total"`
 }
 
 type imageText struct {
@@ -110,6 +122,7 @@ type imageScan struct {
 	texts  []imageText
 	pinned map[string]bool
 	usedIn map[string][]string // image → files
+	named  map[string]bool     // file names with an image ending that appear anywhere in a text
 }
 
 func (s *imageScan) exists(p string) bool { return s.index.Files[p] != nil }
@@ -122,7 +135,7 @@ func (p *Publisher) scanImages(ctx context.Context, site string, reader *content
 	if ix == nil {
 		return nil, ErrNotFound
 	}
-	s := &imageScan{index: ix, gen: gen, pinned: map[string]bool{}, usedIn: map[string][]string{}}
+	s := &imageScan{index: ix, gen: gen, pinned: map[string]bool{}, usedIn: map[string][]string{}, named: map[string]bool{}}
 	var pageDirs []string
 	for pth := range ix.Files {
 		if dir := path.Dir(pth); textKindOf(pth) == kindHTML && !slices.Contains(pageDirs, dir) {
@@ -147,6 +160,9 @@ func (p *Publisher) scanImages(ctx context.Context, site string, reader *content
 				s.pinned[target] = true
 			}
 		}
+		for _, name := range imageNameRe.FindAll(text, -1) {
+			s.named[path.Base(string(name))] = true
+		}
 		refs := findImageRefs(pth, text, pageDirs)
 		for _, ref := range refs {
 			for _, target := range ref.targets {
@@ -164,7 +180,7 @@ func (p *Publisher) scanImages(ctx context.Context, site string, reader *content
 
 // PlanImages tells what ConvertImages would touch.
 func (p *Publisher) PlanImages(ctx context.Context, site string) (ImagesPlan, error) {
-	plan := ImagesPlan{Images: []PlannedImage{}, Files: []PlannedFile{}}
+	plan := ImagesPlan{Images: []PlannedImage{}, Files: []PlannedFile{}, Unused: []UnusedImage{}}
 	reader, err := content.OpenReader(p.contentDir)
 	if err != nil {
 		return plan, err
@@ -184,6 +200,27 @@ func (p *Publisher) PlanImages(ctx context.Context, site string) (ImagesPlan, er
 			img.Reason = imageconv.SkipTooLarge
 		}
 		plan.Images = append(plan.Images, img)
+	}
+	for _, pth := range sortedPaths(s.index.Files) {
+		ext := path.Ext(pth)
+		switch strings.ToLower(ext) {
+		case ".jpg", ".jpeg", ".png":
+		default:
+			continue
+		}
+		// An original whose WebP copy took its place is not news.
+		if s.usedIn[pth] != nil || s.exists(strings.TrimSuffix(pth, ext)+".webp") || s.exists(pth+".webp") {
+			continue
+		}
+		plan.UnusedTotal++
+		if len(plan.Unused) == maxImageResults {
+			continue
+		}
+		img := UnusedImage{Path: pth, Size: s.index.Files[pth].Size, Reason: imageUnused}
+		if s.named[path.Base(pth)] {
+			img.Reason = imageElsewhere
+		}
+		plan.Unused = append(plan.Unused, img)
 	}
 	for _, f := range s.texts {
 		file := PlannedFile{Path: f.path, Images: []string{}}

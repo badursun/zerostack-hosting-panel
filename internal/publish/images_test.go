@@ -207,3 +207,25 @@ func TestPlanThenConvertOnlyWhatWasChosen(t *testing.T) {
 		t.Fatalf("old plan: %v", err)
 	}
 }
+
+func TestPlanNamesImagesNoPageUses(t *testing.T) {
+	f := newFx(t)
+	s, _, err := f.p.Create(context.Background(), CreateInput{Name: "Unused", Domain: "unused.example.com", ExpiresOn: "2027-12-17", ZipPath: f.zip(map[string]string{
+		"index.html": `<link rel="icon" href="icon.png"><img src="a.jpg"><img src="done.webp">`,
+		"a.jpg":      testJPEG(t, 1), "icon.png": "png", "new.JPG": testJPEG(t, 2), "done.jpg": testJPEG(t, 3), "done.webp": "webp",
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := f.p.PlanImages(context.Background(), s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, u := range plan.Unused {
+		got[u.Path] = u.Reason
+	}
+	if len(plan.Images) != 1 || plan.UnusedTotal != 2 || !maps.Equal(got, map[string]string{"/icon.png": "elsewhere", "/new.JPG": "unused"}) {
+		t.Fatalf("%+v", plan)
+	}
+}
