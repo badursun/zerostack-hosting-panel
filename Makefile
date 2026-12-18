@@ -85,6 +85,10 @@ e2e: build ## Browser tests (Playwright) against the real binary
 smoke: build ## End-to-end smoke test of the real binary (control + origin)
 	scripts/smoke-api.sh
 
+.PHONY: install-smoke
+install-smoke: ## From-scratch compose smoke test (Caddy then Traefik, local image, needs Docker)
+	scripts/install-smoke.sh
+
 .PHONY: ci-check
 ci-check: deps check smoke ## CI entry point
 
