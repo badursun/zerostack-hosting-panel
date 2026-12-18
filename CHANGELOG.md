@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The ZeroStack icon in the panel, on the sign-in page and in the browser tab.
 - Optional Cloudflare integration (P11.1-2 backend, ADR-0017): connect one or more scoped API
   tokens (stored encrypted, sent only to api.cloudflare.com with redirects refused), per-site
   status (longest-suffix zone match, proxied flag, SSL mode with a Flexible warning, missing
