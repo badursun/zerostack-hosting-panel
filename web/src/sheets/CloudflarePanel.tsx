@@ -1,9 +1,8 @@
-import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cloudflareApi, keys } from '@/api/hooks'
-import type { CloudflareDomainStatus, CloudflarePurgeResult, CloudflareSiteStatus } from '@/api/types'
+import type { CloudflareDomainStatus, CloudflareSiteStatus } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { accountProblemText, cloudflareErrorText, codeText, permissionLabel, sslModeText, warningText } from '@/lib/cloudflare'
 import { formatDateTime } from '@/lib/format'
@@ -11,6 +10,7 @@ import { BrandIcon } from '@/ui/brand-icon'
 import { ErrorAlert } from '@/ui/form'
 import { Status } from '@/ui/status'
 import { CloudflareCertificate } from './CloudflareCertificate'
+import { useCloudflarePurge } from './useCloudflarePurge'
 
 function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
   const { t } = useI18n()
@@ -48,18 +48,13 @@ function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
 export function CloudflareSitePanel({ siteId, status }: { siteId: string; status: CloudflareSiteStatus }) {
   const { t, lang } = useI18n()
   const qc = useQueryClient()
-  const [result, setResult] = useState<CloudflarePurgeResult | null>(null)
   const auto = useMutation({
     mutationFn: (value: boolean) => cloudflareApi.setAutoPurge(siteId, value),
     onSuccess: (data) => {
       qc.setQueryData<CloudflareSiteStatus>(keys.cloudflareSite(siteId), (old) => (old ? { ...old, auto_purge: data.auto_purge } : old))
     },
   })
-  const purge = useMutation({
-    mutationFn: () => cloudflareApi.purge(siteId),
-    onSuccess: (data) => setResult(data),
-    onSettled: () => void qc.invalidateQueries({ queryKey: keys.cloudflareSite(siteId) }),
-  })
+  const purge = useCloudflarePurge(siteId)
   const matched = status.domains.filter((d) => d.zone_found)
   const hasZones = matched.length > 0
   const showControls = hasZones || status.auto_purge || !!status.last_purge
@@ -107,47 +102,12 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
                 variant="outline"
                 size="sm"
                 disabled={purge.isPending || auto.isPending}
-                onClick={() => {
-                  setResult(null)
-                  purge.mutate()
-                }}
+                onClick={() => purge.mutate()}
               >
                 <RefreshCw aria-hidden="true" className={purge.isPending ? 'animate-spin' : ''} />
                 {purge.isPending ? t('cloudflare.purging') : t('cloudflare.purge')}
               </Button>
               <span className="text-muted-foreground text-xs">{t('cloudflare.purgeHint')}</span>
-            </div>
-          )}
-          {purge.isError && <ErrorAlert message={cloudflareErrorText(t, purge.error)} />}
-          {result && (
-            <div role="status" className="grid gap-1 text-xs">
-              {result.error && (
-                <span className="text-destructive font-medium break-words">
-                  {t('cloudflare.purgeFailed', { error: codeText(t, result.error) })}
-                </span>
-              )}
-              {result.zones.map((zone) => (
-                <span
-                  key={zone.zone_id}
-                  className={
-                    zone.accepted
-                      ? 'font-medium break-words text-[var(--status-ok-fg)]'
-                      : 'text-destructive font-medium break-words'
-                  }
-                >
-                  {zone.accepted
-                    ? t('cloudflare.purgedZone', { zone: zone.zone_name, hosts: zone.hosts.join(', ') })
-                    : t('cloudflare.purgeZoneFailed', { zone: zone.zone_name, error: codeText(t, zone.error ?? 'internal') })}
-                </span>
-              ))}
-              {result.account_problems.map((problem) => (
-                <span key={`${problem.account_id}:${problem.error}`} className="text-destructive font-medium break-words">
-                  {accountProblemText(t, problem)}
-                </span>
-              ))}
-              {result.unmatched.length > 0 && (
-                <span className="text-muted-foreground break-words">{t('cloudflare.unmatched', { hosts: result.unmatched.join(', ') })}</span>
-              )}
             </div>
           )}
           {status.last_purge && (

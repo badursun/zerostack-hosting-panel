@@ -2,10 +2,12 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
 import type { CloudflarePurgeResult, CloudflareSiteStatus, Site } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
 import { formatDateTime } from '@/lib/format'
+import { ToastProvider } from '@/ui/toast'
 import { CloudflareShortcuts } from './CloudflareShortcuts'
 
 const STATUS_TIME = 1_766_000_000_000
@@ -63,6 +65,8 @@ let publicIps: string[]
 let purgeResult: CloudflarePurgeResult
 let purgeCalls: { method: string; path: string; body?: string }[]
 let holdPurge: boolean
+let accounts: { id: string }[]
+let releaseStatus: Promise<void>
 let releasePurge: (() => void) | null
 let previewCalls: number
 
@@ -78,6 +82,8 @@ beforeEach(() => {
   }
   purgeCalls = []
   holdPurge = false
+  accounts = [{ id: 'cf_1' }]
+  releaseStatus = Promise.resolve()
   releasePurge = null
   previewCalls = 0
   vi.stubGlobal(
@@ -86,7 +92,11 @@ beforeEach(() => {
       const url = new URL(input, 'http://localhost')
       const method = init?.method ?? 'GET'
       if (method === 'GET' && url.pathname === '/api/sites/s_1/cloudflare') {
+        await releaseStatus
         return new Response(JSON.stringify(status), { headers: { 'Content-Type': 'application/json' } })
+      }
+      if (method === 'GET' && url.pathname === '/api/cloudflare/accounts') {
+        return new Response(JSON.stringify({ accounts }), { headers: { 'Content-Type': 'application/json' } })
       }
       if (method === 'GET' && url.pathname === '/api/system') {
         return new Response(JSON.stringify({ proxy: 'none', public_ips: publicIps }), { headers: { 'Content-Type': 'application/json' } })
@@ -125,79 +135,104 @@ function renderShortcuts() {
   render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SheetStackProvider>
-          <CloudflareShortcuts site={site} />
-        </SheetStackProvider>
+        <TooltipProvider>
+        <ToastProvider>
+          <SheetStackProvider>
+            <CloudflareShortcuts site={site} />
+          </SheetStackProvider>
+        </ToastProvider>
+        </TooltipProvider>
       </QueryClientProvider>
     </I18nProvider>,
   )
 }
 
-it('is hidden when the main domain is not in a connected Cloudflare account', async () => {
-  status = statusOf({
-    domains: [
-      {
-        domain: 'a.example.com',
-        zone_found: false,
-        proxied: null,
-        ssl_mode: 'unknown',
-        warnings: [],
-      },
-    ],
-  })
-  renderShortcuts()
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Cloudflare' })).toBeNull())
-  expect(screen.queryByText('Clear cache')).toBeNull()
-})
+const light = (section: HTMLElement, name: RegExp) => within(section).getByRole('button', { name })
 
-it('shows proxy, SSL and last clear status, and All opens the Cloudflare sheet', async () => {
+it('holds its place while Cloudflare is asked, then shows the result there', async () => {
+  let answer = () => {}
+  releaseStatus = new Promise((resolve) => (answer = resolve))
   renderShortcuts()
   const section = await screen.findByRole('region', { name: 'Cloudflare' })
-  expect(section).toHaveTextContent('Proxied through Cloudflare')
-  expect(section).toHaveTextContent('SSL: Full (strict)')
-  expect(section).toHaveTextContent(`Last purge: ${formatDateTime('en', STATUS_TIME)}`)
-  expect(section).toHaveTextContent('Accepted')
-  expect(screen.queryByRole('button', { name: /under attack|bot protection/i })).toBeNull()
+  expect(section).toHaveAttribute('aria-busy', 'true')
+  expect(within(section).queryByRole('button')).toBeNull()
+  await act(async () => answer())
+  expect(await within(section).findByRole('button', { name: 'Clear cache' })).toBeInTheDocument()
+  expect(section).toHaveAttribute('aria-busy', 'false')
+})
 
-  fireEvent.click(screen.getByRole('button', { name: 'All' }))
+it('is not there without a Cloudflare account', async () => {
+  accounts = []
+  status = statusOf({ configured: false, domains: [] })
+  renderShortcuts()
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(screen.queryByRole('region', { name: 'Cloudflare' })).toBeNull()
+})
+
+it('says so when the main domain is not in the account', async () => {
+  status = statusOf({ domains: [{ domain: 'a.example.com', zone_found: false, proxied: null, ssl_mode: 'unknown', warnings: [] }] })
+  renderShortcuts()
+  expect(await screen.findByText('The address of this site is not in your Cloudflare account.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Clear cache' })).toBeNull()
+})
+
+it('shows DNS, proxy, SSL and cache as small signs; details open the Cloudflare sheet', async () => {
+  renderShortcuts()
+  const section = await screen.findByRole('region', { name: 'Cloudflare' })
+  await within(section).findByRole('button', { name: 'Clear cache' })
+  expect(light(section, /^DNS: The domain has no DNS records yet/)).toHaveAttribute('data-kind', 'bad')
+  expect(light(section, /^Proxy: Proxied through Cloudflare/)).toHaveAttribute('data-kind', 'ok')
+  expect(light(section, /^SSL: SSL: Full \(strict\)/)).toHaveAttribute('data-kind', 'ok')
+  expect(light(section, /^Cache: Last purge/)).toHaveAccessibleName(`Cache: Last purge: ${formatDateTime('en', STATUS_TIME)}`)
+  fireEvent.click(screen.getByRole('button', { name: 'Cloudflare details' }))
   const dialog = await screen.findByRole('dialog', { name: 'Cloudflare' })
   expect(await within(dialog).findByText('Zone: example.com · Production')).toBeInTheDocument()
 })
 
-it('shows that no cache was cleared yet', async () => {
+it('marks what is off or wrong', async () => {
   status = statusOf({ last_purge: undefined })
+  status.domains[0] = { ...status.domains[0]!, proxied: false, ssl_mode: 'flexible' }
   renderShortcuts()
   const section = await screen.findByRole('region', { name: 'Cloudflare' })
-  expect(section).toHaveTextContent('Not cleared yet.')
+  await within(section).findByRole('button', { name: 'Clear cache' })
+  expect(light(section, /^Proxy:/)).toHaveAttribute('data-kind', 'off')
+  expect(light(section, /^SSL:/)).toHaveAttribute('data-kind', 'bad')
+  expect(light(section, /^Cache: Not cleared yet/)).toHaveAttribute('data-kind', 'off')
 })
 
-it('clears the cache in one click and shows the result in place', async () => {
+it('clears the cache in one click and reports it in a toast', async () => {
   holdPurge = true
+  renderShortcuts()
+  const button = await screen.findByRole('button', { name: 'Clear cache' })
+  fireEvent.click(button)
+  await waitFor(() => expect(button).toBeDisabled())
+  await waitFor(() => expect(purgeCalls).toHaveLength(1))
+  await act(async () => releasePurge?.())
+  const done = await screen.findByRole('status')
+  expect(done).toHaveTextContent('Cache cleared: a.example.com')
+  expect(done).toHaveTextContent('No Cloudflare zone matched: other.example')
+  expect(screen.getByRole('region', { name: 'Cloudflare' })).not.toContainElement(done)
+})
+
+it('reports what was not cleared as a problem', async () => {
   purgeResult = {
-    ...purgeResult,
+    zones: [{ zone_id: 'z1', zone_name: 'example.com', hosts: ['a.example.com'], accepted: false, error: 'cloudflare.token_invalid' }],
+    unmatched: [],
     account_problems: [{ account_id: 'cf_bad', account_label: 'Broken', error: 'cloudflare.token_invalid' }],
   }
   renderShortcuts()
-  await screen.findByRole('region', { name: 'Cloudflare' })
-  fireEvent.click(screen.getByRole('button', { name: 'Clear cache' }))
-  expect(await screen.findByRole('button', { name: 'Purging…' })).toBeDisabled()
-  expect(purgeCalls.some((c) => c.method === 'POST')).toBe(true)
-  await act(async () => {
-    releasePurge?.()
-  })
-  expect(await screen.findByText('example.com: purged a.example.com')).toBeInTheDocument()
-  expect(screen.getByText('No Cloudflare zone matched: other.example')).toBeInTheDocument()
-  expect(screen.getByText('Broken: Cloudflare refused the token. Check that it is a valid API token.')).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear cache' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('example.com')
+  expect(alert).toHaveTextContent('Broken: Cloudflare refused the token.')
+  expect(screen.queryByText(/Cache cleared/)).toBeNull()
 })
 
 it('highlights Fix DNS only when DNS does not point here and opens CloudflareDnsFix', async () => {
   renderShortcuts()
-  const section = await screen.findByRole('region', { name: 'Cloudflare' })
-  const fix = within(section).getByRole('button', { name: 'Fix DNS' })
+  const fix = await screen.findByRole('button', { name: 'Fix DNS' })
   await waitFor(() => expect(fix).toBeEnabled())
   expect(fix).toHaveAttribute('data-variant', 'default')
-  expect(section).toHaveTextContent('DNS does not point to this server yet.')
-
   fireEvent.click(fix)
   const dialog = await screen.findByRole('dialog', { name: 'Fix DNS in Cloudflare' })
   expect(await within(dialog).findByText('Cloudflare DNS records already match this server.')).toBeInTheDocument()
@@ -207,19 +242,17 @@ it('highlights Fix DNS only when DNS does not point here and opens CloudflareDns
 it('keeps Fix DNS secondary when DNS points here', async () => {
   site.domains[0]!.dns_state = 'ok'
   renderShortcuts()
-  const section = await screen.findByRole('region', { name: 'Cloudflare' })
-  expect(within(section).getByRole('button', { name: 'Fix DNS' })).toHaveAttribute('data-variant', 'outline')
-  expect(section).not.toHaveTextContent('DNS does not point to this server yet.')
+  expect(await screen.findByRole('button', { name: 'Fix DNS' })).toHaveAttribute('data-variant', 'outline')
+  expect(screen.getByRole('button', { name: 'DNS: DNS points to this server.' })).toHaveAttribute('data-kind', 'ok')
   site.domains[0]!.dns_state = 'nxdomain'
 })
 
-it('disables Fix DNS and explains why when the server has no public IP', async () => {
+it('says why DNS cannot be fixed when the server has no public IP', async () => {
   publicIps = []
   renderShortcuts()
-  const section = await screen.findByRole('region', { name: 'Cloudflare' })
-  const fix = within(section).getByRole('button', { name: 'Fix DNS' })
-  await waitFor(() => expect(fix).toBeDisabled())
-  expect(section).toHaveTextContent('No public IP address is configured for this server, so DNS cannot be fixed here.')
+  const fix = await screen.findByRole('button', { name: 'Fix DNS' })
+  await waitFor(() => expect(fix).toBeEnabled())
   fireEvent.click(fix)
+  expect(await screen.findByRole('alert')).toHaveTextContent('No public IP address is configured for this server')
   expect(screen.queryByRole('dialog')).toBeNull()
 })
