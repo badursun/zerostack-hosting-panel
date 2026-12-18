@@ -117,9 +117,19 @@ func RenderTemplate(lang, name string, data any) (subject, text, html string, er
 	if err != nil {
 		return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
 	}
-	ht, err := template.New(name + "/html").Parse(string(htmlSrc))
+	// body.html only defines the words of one e-mail; the shared layout draws it.
+	layout, err := fs.ReadFile(i18n.MailFS(), "layout.html")
 	if err != nil {
-		return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
+		return "", "", "", fmt.Errorf("mail layout: %w", err)
+	}
+	ht := template.New(name + "/html").Funcs(template.FuncMap{
+		"lang": func() string { return lang },
+		"t":    func(key string) string { return i18n.Text(lang, key) },
+	})
+	for _, src := range [][]byte{layout, htmlSrc} {
+		if ht, err = ht.Parse(string(src)); err != nil {
+			return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
+		}
 	}
 	var b strings.Builder
 	if err := ht.Execute(&b, data); err != nil {
