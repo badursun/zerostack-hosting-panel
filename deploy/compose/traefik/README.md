@@ -6,7 +6,8 @@ without the `zerostack-` prefix are never touched. Traefik keeps handling TLS an
 
 ## 1. Traefik prerequisites
 
-- File provider watching a directory tree, for example in the static configuration:
+- File provider watching the directory ZeroStack writes into, for example in the static
+  configuration:
 
   ```yaml
   providers:
@@ -15,11 +16,15 @@ without the `zerostack-` prefix are never touched. Traefik keeps handling TLS an
       watch: true
   ```
 
-  ZeroStack's subdirectory `zerostack/` inside it must be writable by UID 65532:
-  `mkdir -p /opt/traefik/dynamic/zerostack && chown 65532:65532 /opt/traefik/dynamic/zerostack`.
+  That directory must be writable by UID 65532 (the control container user), for example
+  `mkdir -p /opt/traefik/dynamic && chown 65532:65532 /opt/traefik/dynamic`. ZeroStack
+  writes only `zerostack-*.yml` files directly into it and never touches files without
+  that prefix. Point `directory` at this exact folder: Traefik's file provider watches new
+  files created directly in the configured directory, not in subdirectories below it.
 - Traefik and ZeroStack share a Docker network (here: `proxy`).
 - The panel route is yours to define once (ZeroStack does not manage it), e.g. in
-  `/opt/traefik/dynamic/panel.yml`:
+  `/opt/traefik/dynamic/panel.yml` in the same watched directory (files without the
+  `zerostack-` prefix are left alone):
 
   ```yaml
   http:

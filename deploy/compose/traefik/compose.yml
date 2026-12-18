@@ -26,7 +26,7 @@ services:
       - content:/var/lib/zerostack/content
       - releases:/var/lib/zerostack/releases
       # The directory Traefik's file provider watches (host path shared with Traefik).
-      - ${TRAEFIK_DYNAMIC_DIR:?set TRAEFIK_DYNAMIC_DIR}/zerostack:/traefik
+      - ${TRAEFIK_DYNAMIC_DIR:?set TRAEFIK_DYNAMIC_DIR}:/traefik
     deploy:
       resources:
         limits: {cpus: "1.0", memory: 512M}
