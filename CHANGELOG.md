@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
   repositories and branches from a list, also when creating a site.
 - Live, sandboxed picture of the home page on the site card.
 - Square corners throughout the panel; only the stacked sheets keep their rounded edge.
+- Mobile pass: 44px touch targets on touch devices, 16px inputs and editor (no focus zoom on
+  iOS), contained overscroll and a smaller toast stack; file upload is reachable from the
+  keyboard; settings sections are borderless with a divided side menu and a two-column
+  heading/content layout on wide screens.
 - Themes with miniature previews (replacing the accent colour); settings have their own side
   menu; line wrapping in the code editor, on by default.
 - Site content from a URL (new site or replace): https only, private and loopback addresses

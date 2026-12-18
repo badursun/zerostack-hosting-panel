@@ -63,6 +63,7 @@ test('full site workflow', async ({ page }, info) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')])
   await chooser.setFiles({ name: 'keyboard.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Keyboard</h1>') })
   await expect(files.getByRole('button', { name: 'keyboard.html', exact: true })).toBeVisible()
+  await expect(page.getByText('1 file uploaded.')).toBeVisible()
   await files.getByRole('button', { name: 'index.html', exact: true }).click()
   const editor = page.getByTestId('monaco')
   await expect(editor).toBeVisible()
@@ -221,7 +222,7 @@ test('full site workflow', async ({ page }, info) => {
   else expect(problems.filter((p) => !p.startsWith('Refused to apply a stylesheet'))).toEqual([])
 })
 
-test('touch inputs stay 16px and pages do not overscroll', async ({ page }) => {
+test('touch inputs stay 16px and pages do not overscroll', async ({ page }, info) => {
   await page.goto('/')
   const viewport = await page.locator('meta[name=viewport]').getAttribute('content')
   expect(viewport).toContain('width=device-width')
@@ -231,6 +232,8 @@ test('touch inputs stay 16px and pages do not overscroll', async ({ page }) => {
   expect(viewport).not.toMatch(/user-scalable\s*=\s*no/i)
   expect(viewport).not.toMatch(/maximum-scale/i)
   const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
+  // The touch projects must really be coarse, so the 16px check below is not skipped.
+  if (['tablet', 'phone-390', 'phone-360'].includes(info.project.name)) expect(coarse).toBe(true)
   expect(
     await page.evaluate(() => [
       getComputedStyle(document.documentElement).overscrollBehaviorY,

@@ -60,7 +60,7 @@ export function SitesPage() {
       <Card className="gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center gap-2 border-b p-3">
           <div className="relative min-w-48 flex-1">
-            <Search aria-hidden="true" className="text-muted-foreground absolute start-2.5 top-2.5 size-4" />
+            <Search aria-hidden="true" className="text-muted-foreground absolute start-2.5 top-1/2 size-4 -translate-y-1/2" />
             <Input
               type="search"
               className="ps-8"
