@@ -63,6 +63,7 @@ test('full site workflow', async ({ page }, info) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')])
   await chooser.setFiles({ name: 'keyboard.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Keyboard</h1>') })
   await expect(files.getByRole('button', { name: 'keyboard.html', exact: true })).toBeVisible()
+  await expect(page.getByText('1 file uploaded.')).toBeVisible()
   await files.getByRole('button', { name: 'index.html', exact: true }).click()
   const editor = page.getByTestId('monaco')
   await expect(editor).toBeVisible()

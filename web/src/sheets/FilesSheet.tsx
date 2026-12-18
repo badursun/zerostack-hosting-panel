@@ -96,13 +96,15 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
   })
 
   async function upload(list: FileList | null) {
-    if (!list?.length) return
+    // Snapshot first: the picker is reset right after choosing, and a live FileList would empty.
+    const files = list ? Array.from(list) : []
+    if (!files.length) return
     const form = new FormData()
-    for (const f of list) form.append('files', f)
+    for (const f of files) form.append('files', f)
     setUploading(true)
     try {
       await uploadForm(`/api/sites/${site.id}/files/upload?dir=${encodeURIComponent(dir)}`, form, () => undefined)
-      await done(t('files.uploaded', { count: list.length }))
+      await done(t('files.uploaded', { count: files.length }))
     } catch (e) {
       fail(e)
     } finally {
