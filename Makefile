@@ -46,8 +46,22 @@ go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
 	go tool govulncheck ./...
 
 .PHONY: web-check
-web-check: ## Web lint, i18n, typecheck, tests, build
+web-check: ## Web lint, i18n, typecheck, tests, build, production dependency audit
+	$(PNPM) audit --prod
 	$(PNPM) check
+
+.PHONY: notices
+notices: ## Regenerate THIRD_PARTY_NOTICES from the Go and web dependencies
+	scripts/third-party-notices.py > THIRD_PARTY_NOTICES.tmp
+	mv THIRD_PARTY_NOTICES.tmp THIRD_PARTY_NOTICES
+
+.PHONY: notices-check
+notices-check: ## Fail if THIRD_PARTY_NOTICES is out of date
+	@scripts/third-party-notices.py | diff -u THIRD_PARTY_NOTICES - || { echo "THIRD_PARTY_NOTICES is stale; run: make notices"; exit 1; }
+
+.PHONY: systemd-check
+systemd-check: ## Verify the systemd units with systemd-analyze (Linux)
+	scripts/systemd-check.sh
 
 .PHONY: bench
 bench: ## Origin micro-benchmarks + local load/soak benchmark report (docs/benchmarks.md)
@@ -71,7 +85,7 @@ hygiene: ## Scan tracked files for private data
 	scripts/scan-private.sh
 
 .PHONY: check
-check: hygiene go-check web-check ## Everything CI runs
+check: hygiene go-check web-check notices-check ## Everything CI runs
 
 .PHONY: itest
 itest: ## Integration tests against real Caddy and Traefik containers (and ZEROSTACK_TEST_S3_* storage, if set) (needs Docker)

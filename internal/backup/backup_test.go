@@ -19,6 +19,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/s3fake"
+	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
 
 var (
@@ -501,11 +502,18 @@ func TestRestoreKeepsRedirectPolicy(t *testing.T) {
 func TestControlSnapshotIsEncrypted(t *testing.T) {
 	f := newFx(t)
 	f.site("a.example.com", "A1")
+	// A plain setting and a stored secret (mail password, cloud token, ...) must both stay
+	// out of every uploaded object in plaintext.
 	f.d.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('canary', 'canary-value-123', 0)`)
+	const secretCanary = "canary-secret-9b2e4d"
+	box := secrets.NewBox(master, f.d.W, f.d.R)
+	if err := box.Set(ctx, "mail.smtp.password", secretCanary); err != nil {
+		t.Fatal(err)
+	}
 	f.backup()
 	for k, b := range f.s3.Objects {
-		if bytes.Contains(b, []byte("canary-value-123")) || bytes.Contains(b, []byte("SQLite format")) {
-			t.Fatalf("%s contains plain database content", k)
+		if bytes.Contains(b, []byte("canary-value-123")) || bytes.Contains(b, []byte(secretCanary)) || bytes.Contains(b, []byte("SQLite format")) {
+			t.Fatalf("%s contains plain database or secret content", k)
 		}
 	}
 }
