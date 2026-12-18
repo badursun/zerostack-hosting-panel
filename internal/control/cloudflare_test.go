@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,22 +20,34 @@ import (
 )
 
 type fakeCFAccount struct {
-	status    string // active, disabled, verify_denied (verify fails but zones works)
-	zones     []cloudflare.Zone
-	sslModes  map[string]string
-	sslFail   map[string]int            // zone id -> HTTP status for settings/ssl
-	dnsFail   map[string]int            // zone id -> HTTP status for dns_records
-	zonesFail int                       // HTTP status for /zones (0 = none)
-	records   map[string][]fakeCFRecord // zone id -> records
-	missing   map[string]bool           // permission keys: zone_read, ssl_read, dns_read, cache_purge
-	purgeFail map[string]int            // zone id -> HTTP status to return
-	onPurge   func(zone string)         // test hook, called without the fake's lock
+	status         string // active, disabled, verify_denied (verify fails but zones works)
+	zones          []cloudflare.Zone
+	sslModes       map[string]string
+	sslFail        map[string]int            // zone id -> HTTP status for settings/ssl
+	dnsFail        map[string]int            // zone id -> HTTP status for dns_records GET
+	zonesFail      int                       // HTTP status for /zones (0 = none)
+	records        map[string][]fakeCFRecord // zone id -> records
+	missing        map[string]bool           // permission keys: zone_read, ssl_read, dns_read, dns_write, cache_purge
+	purgeFail      map[string]int            // zone id -> HTTP status to return
+	dnsWriteStatus int                       // HTTP status for every DNS record write (0 = ok)
+	dnsWriteFailAt int                       // fail the Nth DNS record write (1-based) with 500
+	onPurge        func(zone string)         // test hook, called without the fake's lock
 }
 
 type fakeCFRecord struct {
+	ID      string `json:"id,omitempty"`
 	Type    string `json:"type"`
 	Name    string `json:"name"`
+	Content string `json:"content,omitempty"`
+	TTL     int    `json:"ttl,omitempty"`
 	Proxied bool   `json:"proxied"`
+}
+
+type fakeCFDNSWrite struct {
+	Method string
+	Zone   string
+	ID     string
+	Body   map[string]any
 }
 
 type fakeCFPurge struct {
@@ -44,11 +57,14 @@ type fakeCFPurge struct {
 }
 
 type fakeCloudflare struct {
-	t        *testing.T
-	mu       sync.Mutex
-	accounts map[string]*fakeCFAccount // token -> account
-	purges   []fakeCFPurge
-	srv      *httptest.Server
+	t             *testing.T
+	mu            sync.Mutex
+	accounts      map[string]*fakeCFAccount // token -> account
+	purges        []fakeCFPurge
+	dnsWrites     []fakeCFDNSWrite
+	dnsWriteCount int
+	nextRec       int
+	srv           *httptest.Server
 }
 
 func newFakeCloudflare(t *testing.T) *fakeCloudflare {
@@ -142,24 +158,9 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeCFJSON(w, 200, true, nil, map[string]any{"id": "ssl", "value": acct.sslModes[zid]})
-	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, "/dns_records"):
-		if acct.missing["dns_read"] {
-			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing DNS Read"}}, nil)
-			return
-		}
-		zid := strings.TrimSuffix(strings.TrimPrefix(path, "/zones/"), "/dns_records")
-		if fail := acct.dnsFail[zid]; fail != 0 {
-			writeCFJSON(w, fail, false, []map[string]any{{"code": 10000, "message": "simulated dns failure"}}, nil)
-			return
-		}
-		name := r.URL.Query().Get("name")
-		var out []fakeCFRecord
-		for _, rec := range acct.records[zid] {
-			if name == "" || strings.EqualFold(rec.Name, name) {
-				out = append(out, rec)
-			}
-		}
-		writeCFJSON(w, 200, true, nil, out)
+	case strings.HasPrefix(path, "/zones/") && strings.Contains(path, "/dns_records"):
+		f.serveCFDNS(w, r, token, acct)
+		return
 	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, "/purge_cache") && r.Method == http.MethodPost:
 		if acct.missing["cache_purge"] {
 			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Cache Purge"}}, nil)
@@ -188,6 +189,136 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeCFJSON(w, 200, true, nil, map[string]any{"id": "purge"})
 	default:
 		writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "Could not route"}}, nil)
+	}
+}
+
+func (f *fakeCloudflare) dnsWriteLog() []fakeCFDNSWrite {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeCFDNSWrite(nil), f.dnsWrites...)
+}
+
+func (f *fakeCloudflare) serveCFDNS(w http.ResponseWriter, r *http.Request, token string, acct *fakeCFAccount) {
+	rest := strings.TrimPrefix(r.URL.Path, "/zones/")
+	parts := strings.Split(rest, "/")
+	if len(parts) < 2 || parts[1] != "dns_records" || len(parts) > 3 {
+		writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "Could not route"}}, nil)
+		return
+	}
+	zid := parts[0]
+	rid := ""
+	if len(parts) == 3 {
+		rid = parts[2]
+	}
+	if r.Method == http.MethodGet && rid == "" {
+		if acct.missing["dns_read"] {
+			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing DNS Read"}}, nil)
+			return
+		}
+		if fail := acct.dnsFail[zid]; fail != 0 {
+			writeCFJSON(w, fail, false, []map[string]any{{"code": 10000, "message": "simulated dns failure"}}, nil)
+			return
+		}
+		name := r.URL.Query().Get("name")
+		f.mu.Lock()
+		var out []fakeCFRecord
+		for _, rec := range acct.records[zid] {
+			if name == "" || strings.EqualFold(strings.TrimSuffix(rec.Name, "."), name) {
+				out = append(out, rec)
+			}
+		}
+		f.mu.Unlock()
+		writeCFJSON(w, 200, true, nil, out)
+		return
+	}
+	if r.Method != http.MethodPost && r.Method != http.MethodPatch && r.Method != http.MethodDelete {
+		writeCFJSON(w, 405, false, []map[string]any{{"code": 10000, "message": "method not allowed"}}, nil)
+		return
+	}
+	if acct.missing["dns_write"] {
+		writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing DNS Edit"}}, nil)
+		return
+	}
+	var body map[string]any
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	if body == nil {
+		body = map[string]any{}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dnsWriteCount++
+	f.dnsWrites = append(f.dnsWrites, fakeCFDNSWrite{Method: r.Method, Zone: zid, ID: rid, Body: body})
+	fail := acct.dnsWriteStatus
+	if acct.dnsWriteFailAt > 0 && f.dnsWriteCount == acct.dnsWriteFailAt {
+		fail = http.StatusInternalServerError
+	}
+	if fail != 0 {
+		writeCFJSON(w, fail, false, []map[string]any{{"code": 10000, "message": "simulated dns write failure"}}, nil)
+		return
+	}
+	records := acct.records[zid]
+	str := func(k string) string { v, _ := body[k].(string); return v }
+	switch r.Method {
+	case http.MethodPost:
+		typ := strings.ToUpper(str("type"))
+		name := str("name")
+		content := str("content")
+		if typ == "" || name == "" || content == "" {
+			writeCFJSON(w, 400, false, []map[string]any{{"code": 10000, "message": "invalid record"}}, nil)
+			return
+		}
+		for _, rec := range records {
+			if strings.EqualFold(rec.Name, name) && (typ == "CNAME") != (rec.Type == "CNAME") {
+				writeCFJSON(w, 400, false, []map[string]any{{"code": 81053, "message": "An A, AAAA, or CNAME record with that host already exists."}}, nil)
+				return
+			}
+		}
+		f.nextRec++
+		ttl := 1
+		if v, ok := body["ttl"].(float64); ok && v > 0 {
+			ttl = int(v)
+		}
+		proxied, _ := body["proxied"].(bool)
+		rec := fakeCFRecord{ID: fmt.Sprintf("rec-%d", f.nextRec), Type: typ, Name: name, Content: content, TTL: ttl, Proxied: proxied}
+		acct.records[zid] = append(records, rec)
+		writeCFJSON(w, 200, true, nil, rec)
+	case http.MethodPatch:
+		for i := range records {
+			if records[i].ID != rid {
+				continue
+			}
+			if v, ok := body["content"].(string); ok {
+				records[i].Content = v
+			}
+			if v, ok := body["type"].(string); ok {
+				records[i].Type = strings.ToUpper(v)
+			}
+			if v, ok := body["name"].(string); ok {
+				records[i].Name = v
+			}
+			if v, ok := body["ttl"].(float64); ok {
+				records[i].TTL = int(v)
+			}
+			if v, ok := body["proxied"].(bool); ok {
+				records[i].Proxied = v
+			}
+			acct.records[zid] = records
+			writeCFJSON(w, 200, true, nil, records[i])
+			return
+		}
+		writeCFJSON(w, 404, false, []map[string]any{{"code": 81044, "message": "Record does not exist"}}, nil)
+	case http.MethodDelete:
+		for i := range records {
+			if records[i].ID == rid {
+				removed := records[i]
+				acct.records[zid] = append(records[:i], records[i+1:]...)
+				writeCFJSON(w, 200, true, nil, map[string]any{"id": removed.ID})
+				return
+			}
+		}
+		writeCFJSON(w, 404, false, []map[string]any{{"code": 81044, "message": "Record does not exist"}}, nil)
 	}
 }
 

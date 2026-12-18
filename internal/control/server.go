@@ -63,6 +63,7 @@ type Server struct {
 	mailTest    windowLimiter
 	cf          *cloudflare.Client
 	cfPurgeMu   sync.Mutex // serializes cloudflare purge job scheduling
+	cfDNSMu     sync.Mutex // serializes Cloudflare DNS apply operations
 	routes      []route
 }
 

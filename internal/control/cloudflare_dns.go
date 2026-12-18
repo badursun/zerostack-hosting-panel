@@ -1,0 +1,409 @@
+package control
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/netip"
+	"sort"
+	"strings"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
+	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+)
+
+// P11.3 Cloudflare DNS record preview and explicit-confirmation apply.
+
+type cfDNSZoneView struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	AccountID    string `json:"account_id"`
+	AccountLabel string `json:"account_label"`
+}
+
+type cfDNSChange struct {
+	Op       string                `json:"op"` // create, update, delete
+	RecordID string                `json:"record_id,omitempty"`
+	Type     string                `json:"type"`
+	Name     string                `json:"name"`
+	Old      *cloudflare.DNSRecord `json:"old,omitempty"`
+	New      *cloudflare.DNSRecord `json:"new,omitempty"`
+}
+
+type cfDNSPreview struct {
+	Domain     string                 `json:"domain"`
+	Zone       cfDNSZoneView          `json:"zone"`
+	Current    []cloudflare.DNSRecord `json:"current"`
+	Desired    []cloudflare.DNSRecord `json:"desired"`
+	Changes    []cfDNSChange          `json:"changes"`
+	HasChanges bool                   `json:"has_changes"`
+	Confirm    string                 `json:"confirm"`
+}
+
+type cfDNSApplyResult struct {
+	Domain  string        `json:"domain"`
+	Zone    cfDNSZoneView `json:"zone"`
+	Changed bool          `json:"changed"`
+	Applied []cfDNSChange `json:"applied"`
+}
+
+func cfDNSZone(z cfZoneRef) cfDNSZoneView {
+	return cfDNSZoneView{ID: z.ID, Name: z.Name, AccountID: z.AccountID, AccountLabel: z.AccountLabel}
+}
+
+// cfOwnedDomain returns the site's stored domain name when raw names one of the site's own
+// domains (case and trailing dot are ignored). Nothing else is ever accepted.
+func cfOwnedDomain(site publish.Site, raw string) (string, error) {
+	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+	if d == "" {
+		return "", &cloudflare.Error{Code: cloudflare.CodeDomainNotFound}
+	}
+	for _, dm := range site.Domains {
+		if strings.EqualFold(dm.Name, d) {
+			return dm.Name, nil
+		}
+	}
+	return "", &cloudflare.Error{Code: cloudflare.CodeDomainNotFound}
+}
+
+func canonicalCFContent(typ, content string) string {
+	c := strings.TrimSpace(content)
+	switch typ {
+	case "A", "AAAA":
+		if a, err := netip.ParseAddr(c); err == nil {
+			return a.Unmap().String()
+		}
+		return c
+	case "CNAME":
+		return strings.ToLower(strings.TrimSuffix(c, "."))
+	default:
+		return c
+	}
+}
+
+func canonicalCFRecord(r cloudflare.DNSRecord) cloudflare.DNSRecord {
+	r.Type = strings.ToUpper(strings.TrimSpace(r.Type))
+	r.Name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(r.Name), "."))
+	r.Content = canonicalCFContent(r.Type, r.Content)
+	return r
+}
+
+func sortCFRecords(records []cloudflare.DNSRecord, byContent bool) {
+	sort.SliceStable(records, func(i, j int) bool {
+		a, b := records[i], records[j]
+		if a.Type != b.Type {
+			return a.Type < b.Type
+		}
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		if a.Content != b.Content {
+			return a.Content < b.Content
+		}
+		if byContent {
+			return false
+		}
+		return a.ID < b.ID
+	})
+}
+
+func cfContentEqual(typ, a, b string) bool {
+	return canonicalCFContent(typ, a) == canonicalCFContent(typ, b)
+}
+
+// cfDesiredDNSRecords returns the A/AAAA records the domain should have, derived from
+// ZEROSTACK_PUBLIC_IPS. New records use automatic TTL (1) and DNS-only (not proxied).
+func (s *Server) cfDesiredDNSRecords(domain string) ([]cloudflare.DNSRecord, error) {
+	ips, err := proxy.ParseIPs(s.cfg.PublicIPs)
+	if err != nil {
+		return nil, &cloudflare.Error{Code: cloudflare.CodeNoPublicIPs, Detail: err.Error()}
+	}
+	seen := map[string]bool{}
+	out := []cloudflare.DNSRecord{}
+	for _, ip := range ips {
+		ip = ip.Unmap()
+		if !ip.IsValid() {
+			continue
+		}
+		typ := "AAAA"
+		if ip.Is4() {
+			typ = "A"
+		}
+		content := ip.String()
+		key := typ + "|" + content
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, cloudflare.DNSRecord{Type: typ, Name: domain, Content: content, TTL: 1, Proxied: false})
+	}
+	if len(out) == 0 {
+		return nil, &cloudflare.Error{Code: cloudflare.CodeNoPublicIPs}
+	}
+	sortCFRecords(out, true)
+	return out, nil
+}
+
+// cfDNSPlanInputs reads the live Cloudflare state needed for one domain of a site: the
+// matched zone, the exact-name A/AAAA/CNAME records (nothing else) and the desired records.
+func (s *Server) cfDNSPlanInputs(ctx context.Context, site publish.Site, rawDomain string) (string, cfZoneRef, []cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
+	domain, err := cfOwnedDomain(site, rawDomain)
+	if err != nil {
+		return "", cfZoneRef{}, nil, nil, err
+	}
+	accounts, err := s.cloudflareAccounts(ctx)
+	if err != nil {
+		return "", cfZoneRef{}, nil, nil, err
+	}
+	if len(accounts) == 0 {
+		return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNotConfigured}
+	}
+	desired, err := s.cfDesiredDNSRecords(domain)
+	if err != nil {
+		return "", cfZoneRef{}, nil, nil, err
+	}
+	zones, missing, problems := s.collectCFZones(ctx, accounts)
+	z, ok := matchCFZone(domain, zones)
+	if !ok {
+		if len(missing) > 0 {
+			return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": missing[0]}}
+		}
+		if len(problems) > 0 {
+			code := problems[0].Error
+			if code == cloudflare.CodeMissingPermission {
+				return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": "zone_read"}}
+			}
+			return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: code}
+		}
+		return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNoZone, Params: map[string]any{"unmatched": []string{domain}}}
+	}
+	recs, err := s.cf.ListDNSRecords(ctx, z.Token, z.ID, domain)
+	if err != nil {
+		return "", cfZoneRef{}, nil, nil, err
+	}
+	existing := []cloudflare.DNSRecord{}
+	for _, r := range recs {
+		r = canonicalCFRecord(r)
+		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
+			continue // other record types at this name are never touched
+		}
+		if !strings.EqualFold(r.Name, domain) {
+			continue
+		}
+		existing = append(existing, r)
+	}
+	sortCFRecords(existing, false)
+	return domain, z, existing, desired, nil
+}
+
+// cfDNSChanges builds the plan from the exact-name managed records and the desired records.
+// Identical records are kept untouched. Wrong-content records of the same type are updated
+// in place (content only); missing desired records are created; stale address records and
+// CNAMEs at this exact name are removed. Everything else is left alone.
+func cfDNSChanges(existing, desired []cloudflare.DNSRecord) []cfDNSChange {
+	changes := []cfDNSChange{}
+	used := make([]bool, len(existing))
+	matchedDesired := make([]bool, len(desired))
+	for di, d := range desired {
+		for ei, e := range existing {
+			if used[ei] || e.Type != d.Type {
+				continue
+			}
+			if cfContentEqual(d.Type, e.Content, d.Content) {
+				used[ei] = true
+				matchedDesired[di] = true
+				break
+			}
+		}
+	}
+	for di, d := range desired {
+		if matchedDesired[di] {
+			continue
+		}
+		paired := -1
+		for ei, e := range existing {
+			if !used[ei] && e.Type == d.Type {
+				paired = ei
+				break
+			}
+		}
+		if paired >= 0 {
+			oldRec := existing[paired]
+			newRec := oldRec
+			newRec.Content = d.Content
+			oldCopy, newCopy := oldRec, newRec
+			changes = append(changes, cfDNSChange{Op: "update", RecordID: oldRec.ID, Type: oldRec.Type, Name: oldRec.Name, Old: &oldCopy, New: &newCopy})
+			used[paired] = true
+			continue
+		}
+		newCopy := d
+		newCopy.ID = ""
+		changes = append(changes, cfDNSChange{Op: "create", Type: d.Type, Name: d.Name, New: &newCopy})
+	}
+	for ei, e := range existing {
+		if used[ei] {
+			continue
+		}
+		oldCopy := e
+		changes = append(changes, cfDNSChange{Op: "delete", RecordID: e.ID, Type: e.Type, Name: e.Name, Old: &oldCopy})
+	}
+	return changes
+}
+
+// cfDNSConfirmToken fingerprints the zone and the exact old and desired records. Apply
+// recomputes it from live Cloudflare data; a mismatch means something changed after preview.
+func cfDNSConfirmToken(siteID, domain string, z cfZoneRef, existing, desired []cloudflare.DNSRecord) string {
+	state := struct {
+		SiteID    string                 `json:"site_id"`
+		Domain    string                 `json:"domain"`
+		ZoneID    string                 `json:"zone_id"`
+		ZoneName  string                 `json:"zone_name"`
+		AccountID string                 `json:"account_id"`
+		Existing  []cloudflare.DNSRecord `json:"existing"`
+		Desired   []cloudflare.DNSRecord `json:"desired"`
+	}{siteID, domain, z.ID, z.Name, z.AccountID, existing, desired}
+	b, _ := json.Marshal(state)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Server) previewSiteCloudflareDNS(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	site, err := s.pub.Get(ctx, r.PathValue("id"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, r.URL.Query().Get("domain"))
+	if err != nil {
+		s.writeCloudflareError(w, r, err)
+		return
+	}
+	changes := cfDNSChanges(existing, desired)
+	writeJSON(w, http.StatusOK, cfDNSPreview{
+		Domain: domain, Zone: cfDNSZone(z), Current: existing, Desired: desired,
+		Changes: changes, HasChanges: len(changes) > 0,
+		Confirm: cfDNSConfirmToken(site.ID, domain, z, existing, desired),
+	})
+}
+
+func (s *Server) applySiteCloudflareDNS(w http.ResponseWriter, r *http.Request) {
+	extendDeadlines(w)
+	var in struct {
+		Domain  string `json:"domain"`
+		Confirm string `json:"confirm"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ctx := r.Context()
+	site, err := s.pub.Get(ctx, r.PathValue("id"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	confirm := strings.TrimSpace(in.Confirm)
+	if confirm == "" {
+		err = &cloudflare.Error{Code: cloudflare.CodeConfirmRequired}
+		s.audited(r, "cloudflare.dns_apply", site.ID, err, map[string]any{"domain": strings.TrimSpace(in.Domain)})
+		s.writeCloudflareError(w, r, err)
+		return
+	}
+	s.cfDNSMu.Lock()
+	defer s.cfDNSMu.Unlock()
+	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, in.Domain)
+	if err != nil {
+		s.audited(r, "cloudflare.dns_apply", site.ID, err, map[string]any{"domain": strings.TrimSpace(in.Domain)})
+		s.writeCloudflareError(w, r, err)
+		return
+	}
+	changes := cfDNSChanges(existing, desired)
+	details := map[string]any{"domain": domain, "zone_id": z.ID, "zone_name": z.Name, "account_id": z.AccountID, "changes": changes}
+	if confirm != cfDNSConfirmToken(site.ID, domain, z, existing, desired) {
+		err = &cloudflare.Error{Code: cloudflare.CodeDNSChanged}
+		s.audited(r, "cloudflare.dns_apply", site.ID, err, details)
+		s.writeCloudflareError(w, r, err)
+		return
+	}
+	if len(changes) == 0 {
+		writeJSON(w, http.StatusOK, cfDNSApplyResult{Domain: domain, Zone: cfDNSZone(z), Changed: false, Applied: []cfDNSChange{}})
+		return
+	}
+	applied, aerr := s.applyCFDNSChanges(ctx, z, changes)
+	details["completed"] = len(applied)
+	s.audited(r, "cloudflare.dns_apply", site.ID, aerr, details)
+	if aerr != nil {
+		s.writeCloudflareError(w, r, aerr)
+		return
+	}
+	writeJSON(w, http.StatusOK, cfDNSApplyResult{Domain: domain, Zone: cfDNSZone(z), Changed: true, Applied: applied})
+}
+
+// applyCFDNSChanges applies a confirmed plan in a safe order: a CNAME at the exact name is
+// deleted before any A/AAAA is created (Cloudflare forbids them side by side), stale address
+// records are removed after the desired ones exist, and only record ids from the exact-name
+// plan are passed to Cloudflare. It stops at the first provider error.
+func (s *Server) applyCFDNSChanges(ctx context.Context, z cfZoneRef, changes []cfDNSChange) ([]cfDNSChange, error) {
+	applied := []cfDNSChange{}
+	for _, ch := range changes {
+		if ch.Op == "delete" && ch.Type == "CNAME" {
+			if err := s.cf.DeleteDNSRecord(ctx, z.Token, z.ID, ch.RecordID); err != nil {
+				return applied, err
+			}
+			applied = append(applied, ch)
+		}
+	}
+	for _, ch := range changes {
+		if ch.Op != "update" {
+			continue
+		}
+		if ch.New == nil {
+			return applied, &cloudflare.Error{Code: cloudflare.CodeAPI, Detail: "invalid update plan"}
+		}
+		if _, err := s.cf.UpdateDNSRecordContent(ctx, z.Token, z.ID, ch.RecordID, ch.New.Content); err != nil {
+			return applied, err
+		}
+		applied = append(applied, ch)
+	}
+	for _, ch := range changes {
+		if ch.Op != "create" || ch.New == nil {
+			continue
+		}
+		created, err := s.cf.CreateDNSRecord(ctx, z.Token, z.ID, cloudflare.DNSRecordInput{
+			Type: ch.New.Type, Name: ch.New.Name, Content: ch.New.Content, TTL: ch.New.TTL, Proxied: ch.New.Proxied,
+		})
+		if err != nil {
+			return applied, err
+		}
+		cp := ch
+		if ch.New != nil {
+			n := *ch.New
+			if created.ID != "" {
+				n.ID = created.ID
+			}
+			if created.Type != "" {
+				n.Type = created.Type
+			}
+			if created.Content != "" {
+				n.Content = canonicalCFContent(created.Type, created.Content)
+			}
+			if created.TTL > 0 {
+				n.TTL = created.TTL
+			}
+			cp.New = &n
+		}
+		applied = append(applied, cp)
+	}
+	for _, ch := range changes {
+		if ch.Op == "delete" && ch.Type != "CNAME" {
+			if err := s.cf.DeleteDNSRecord(ctx, z.Token, z.ID, ch.RecordID); err != nil {
+				return applied, err
+			}
+			applied = append(applied, ch)
+		}
+	}
+	return applied, nil
+}

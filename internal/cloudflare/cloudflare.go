@@ -27,6 +27,11 @@ const (
 	CodeAPI               = "cloudflare.api"
 	CodeNotConfigured     = "cloudflare.not_configured"
 	CodeNoZone            = "cloudflare.no_zone"
+	CodeDNSChanged        = "cloudflare.dns_changed"
+	CodeConfirmRequired   = "cloudflare.confirm_required"
+	CodeDomainNotFound    = "cloudflare.domain_not_found"
+	CodeNoPublicIPs       = "cloudflare.dns_no_public_ips"
+	CodeDNSRecordMissing  = "cloudflare.dns_record_missing"
 )
 
 // Error is a refusal with a stable code, optional parameters and a sanitized detail string

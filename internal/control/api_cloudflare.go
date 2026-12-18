@@ -25,6 +25,8 @@ func (s *Server) cloudflareRoutes() []route {
 		{http.MethodGet, "/api/sites/{id}/cloudflare", true, s.getSiteCloudflare},
 		{http.MethodPut, "/api/sites/{id}/cloudflare", true, s.putSiteCloudflare},
 		{http.MethodPost, "/api/sites/{id}/cloudflare/purge", true, s.purgeSiteCloudflare},
+		{http.MethodGet, "/api/sites/{id}/cloudflare/dns/preview", true, s.previewSiteCloudflareDNS},
+		{http.MethodPost, "/api/sites/{id}/cloudflare/dns/apply", true, s.applySiteCloudflareDNS},
 	}
 }
 
@@ -50,8 +52,10 @@ func (s *Server) writeCloudflareError(w http.ResponseWriter, r *http.Request, er
 			}
 		case cloudflare.CodeTimeout, cloudflare.CodeAPI:
 			status = http.StatusBadGateway
-		case codeCFAccountNotFound:
+		case codeCFAccountNotFound, cloudflare.CodeDomainNotFound:
 			status = http.StatusNotFound
+		case cloudflare.CodeDNSChanged, cloudflare.CodeDNSRecordMissing:
+			status = http.StatusConflict
 		}
 		writeError(w, status, ce.Code, ce.Params)
 		return
