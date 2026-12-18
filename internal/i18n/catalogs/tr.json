@@ -19,5 +19,10 @@
   "date.month.9": "Eylül",
   "date.month.10": "Ekim",
   "date.month.11": "Kasım",
-  "date.month.12": "Aralık"
+  "date.month.12": "Aralık",
+  "mail.button": "Paneli aç",
+  "mail.footer": "Bu e-postayı, adresiniz ZeroStack panelinde hatırlatmalar için tanımlı olduğu için aldınız.",
+  "mail.label.site": "Site",
+  "mail.label.domain": "Adres",
+  "mail.label.expires": "Bitiş tarihi"
 }

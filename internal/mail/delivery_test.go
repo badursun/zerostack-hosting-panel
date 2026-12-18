@@ -558,7 +558,7 @@ func TestSendTestEmail(t *testing.T) {
 	e := newTestEnv(t)
 	e.saveSettings(smtpSettings(smtpSrv.port()))
 	ctx := context.Background()
-	res, err := e.svc.SendTest(ctx, "")
+	res, err := e.svc.SendTest(ctx, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +571,7 @@ func TestSendTestEmail(t *testing.T) {
 	if !strings.Contains(data, "Subject: ZeroStack test e-mail") || !smtpSrv.hasCommand("RCPT TO:<admin@example.com>") {
 		t.Fatalf("test mail content:\n%s", data)
 	}
-	if _, err := e.svc.SendTest(ctx, "not-an-email"); err == nil {
+	if _, err := e.svc.SendTest(ctx, "", "not-an-email"); err == nil {
 		t.Fatal("invalid recipient accepted")
 	}
 	var me *Error
@@ -579,9 +579,39 @@ func TestSendTestEmail(t *testing.T) {
 	st.Primary = ""
 	st.Recipients = []string{}
 	e.saveSettings(st)
-	_, err = e.svc.SendTest(ctx, "")
+	_, err = e.svc.SendTest(ctx, "", "")
 	if !errors.As(err, &me) || me.Code != "mail.no_recipients" {
 		t.Fatalf("no recipients: %v", err)
+	}
+}
+
+// Each service can be tried on its own, whatever the order is, and removed on its own.
+func TestTestAndRemoveOneProvider(t *testing.T) {
+	smtpSrv := startFakeSMTP(t, nil)
+	f := &fakeResend{}
+	st := resendSettings()
+	st.SMTP = smtpSettings(smtpSrv.port()).SMTP
+	st.FallbackEnabled = true
+	e, _ := setupResendEnv(t, f, st)
+	ctx := context.Background()
+	if res, err := e.svc.SendTest(ctx, ProviderSMTP, "a@example.com"); err != nil || res.Provider != ProviderSMTP || res.Outcome != "accepted" || f.count() != 0 {
+		t.Fatalf("second service: %+v %v", res, err)
+	}
+	if res, err := e.svc.SendTest(ctx, "", "a@example.com"); err != nil || res.Provider != ProviderResend {
+		t.Fatalf("default service: %+v %v", res, err)
+	}
+	got, err := e.svc.RemoveProvider(ctx, ProviderResend)
+	if err != nil || got.Primary != ProviderSMTP || got.FallbackEnabled || got.Resend.Configured() || got.Resend.APIKeySet {
+		t.Fatalf("after removing the first: %+v %v", got, err)
+	}
+	if _, err := e.svc.SendTest(ctx, ProviderResend, "a@example.com"); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("removed service still sends: %v", err)
+	}
+	if got, err = e.svc.RemoveProvider(ctx, ProviderSMTP); err != nil || got.Primary != "" || got.SMTP.Configured() {
+		t.Fatalf("after removing both: %+v %v", got, err)
+	}
+	if _, err := e.svc.RemoveProvider(ctx, "carrier-pigeon"); err == nil {
+		t.Fatal("unknown service removed")
 	}
 }
 
