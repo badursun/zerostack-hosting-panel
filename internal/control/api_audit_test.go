@@ -163,9 +163,9 @@ func TestAuditSettingsImpactAndEnvOverride(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	recordAudit(t, e, now.AddDate(0, 0, -40), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, nil)
-	recordAudit(t, e, now.AddDate(0, 0, -41), "admin", "1.1.1.1", "site.delete", "s_old", audit.OK, nil)
-	recordAudit(t, e, now.AddDate(0, 0, -10), "admin", "1.1.1.1", "site.update", "s_new", audit.OK, nil)
+	recordAudit(t, e, now.AddDate(0, 0, -40), "admin", "192.0.2.1", "site.create", "s_old", audit.OK, nil)
+	recordAudit(t, e, now.AddDate(0, 0, -41), "admin", "192.0.2.1", "site.delete", "s_old", audit.OK, nil)
+	recordAudit(t, e, now.AddDate(0, 0, -10), "admin", "192.0.2.1", "site.update", "s_new", audit.OK, nil)
 
 	_, impact := auditGet(t, e, cookie, "/api/audit/retention/impact?days=30")
 	if impact["affected"].(float64) != 2 || impact["days"].(float64) != 30 || impact["without_storage"] != "keep" {
@@ -246,9 +246,9 @@ func TestAuditRetentionArchivesAndDownload(t *testing.T) {
 	e, store := storageEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
-	old1 := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, map[string]any{"path": "/old.html"})
-	old2 := recordAudit(t, e, time.Date(2020, 1, 15, 11, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.delete", "s_old", audit.OK, nil)
-	old3 := recordAudit(t, e, time.Date(2020, 2, 7, 12, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "auth.login", "", audit.OK, nil)
+	old1 := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_old", audit.OK, map[string]any{"path": "/old.html"})
+	old2 := recordAudit(t, e, time.Date(2020, 1, 15, 11, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.delete", "s_old", audit.OK, nil)
+	old3 := recordAudit(t, e, time.Date(2020, 2, 7, 12, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "auth.login", "", audit.OK, nil)
 
 	// Store a mail secret through the API; the audit row must not contain it.
 	const secret = "archive-leak-secret-123"
@@ -258,7 +258,7 @@ func TestAuditRetentionArchivesAndDownload(t *testing.T) {
 	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: mailBody}); rec.Code != 200 {
 		t.Fatalf("mail settings: %d %s", rec.Code, rec.Body.String())
 	}
-	secretEventID := recordAudit(t, e, time.Date(2020, 3, 3, 8, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "settings.update", "", audit.OK, map[string]any{"mail": true, "smtp_password_changed": true})
+	secretEventID := recordAudit(t, e, time.Date(2020, 3, 3, 8, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "settings.update", "", audit.OK, map[string]any{"mail": true, "smtp_password_changed": true})
 	if secretEventID == 0 {
 		t.Fatal("secret event id")
 	}
@@ -400,7 +400,7 @@ func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
 	e, store := storageEnv(t)
 	_, _ = e.login()
 	ctx := context.Background()
-	oldID := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, nil)
+	oldID := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_old", audit.OK, nil)
 
 	// Policy delete does not override the rule when storage is configured but fails.
 	if _, err := e.s.db.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES (?, 'delete', 0) ON CONFLICT(key) DO UPDATE SET value = 'delete'`, auditSettingWithoutStorage); err != nil {
@@ -496,7 +496,7 @@ func TestAuditRetentionWithoutStorageKeepAndDelete(t *testing.T) {
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
-	oldID := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, nil)
+	oldID := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_old", audit.OK, nil)
 
 	// Default policy: keep expired rows while no backup storage is configured.
 	if _, err := e.s.runAuditRetention(ctx, true); err != nil {
@@ -544,7 +544,7 @@ func TestAuditArchiveCrashBetweenUploadAndDeleteIsIdempotent(t *testing.T) {
 	e, store := storageEnv(t)
 	_, _ = e.login()
 	ctx := context.Background()
-	oldID := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, nil)
+	oldID := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_old", audit.OK, nil)
 	if _, err := e.s.db.W.Exec(`CREATE TRIGGER block_audit_delete BEFORE DELETE ON audit_log
 		BEGIN SELECT RAISE(ABORT, 'simulated crash'); END`); err != nil {
 		t.Fatal(err)
@@ -586,10 +586,10 @@ func TestAuditRetentionDailyOnlyFullyExpiredMonths(t *testing.T) {
 	rowAt := time.Date(cutoff.Year(), cutoff.Month(), 1, 0, 0, 0, 0, time.UTC)
 	inCurrent := rowAt.Before(cutoff)
 	if inCurrent {
-		recordAudit(t, e, rowAt, "admin", "1.1.1.1", "site.create", "s_partial", audit.OK, nil)
+		recordAudit(t, e, rowAt, "admin", "192.0.2.1", "site.create", "s_partial", audit.OK, nil)
 	}
 	// A row in a fully past month.
-	recordAudit(t, e, time.Date(2000, 1, 10, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, nil)
+	recordAudit(t, e, time.Date(2000, 1, 10, 0, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_old", audit.OK, nil)
 
 	if _, err := e.s.runAuditRetention(ctx, false); err != nil {
 		t.Fatal(err)
@@ -628,9 +628,9 @@ func TestAuditPartialChunkDeleteLeavesNoLossAndCreatesSecondArchive(t *testing.T
 	e, store := storageEnv(t)
 	_, _ = e.login()
 	ctx := context.Background()
-	id1 := recordAudit(t, e, time.Date(2020, 1, 10, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_1", audit.OK, nil)
-	id2 := recordAudit(t, e, time.Date(2020, 1, 11, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_2", audit.OK, nil)
-	id3 := recordAudit(t, e, time.Date(2020, 1, 12, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_3", audit.OK, nil)
+	id1 := recordAudit(t, e, time.Date(2020, 1, 10, 0, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_1", audit.OK, nil)
+	id2 := recordAudit(t, e, time.Date(2020, 1, 11, 0, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_2", audit.OK, nil)
+	id3 := recordAudit(t, e, time.Date(2020, 1, 12, 0, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_3", audit.OK, nil)
 	oldBatch := auditDeleteBatch
 	auditDeleteBatch = 1
 	defer func() { auditDeleteBatch = oldBatch }()
