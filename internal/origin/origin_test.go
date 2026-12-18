@@ -352,27 +352,63 @@ func TestPlantedSymlinkInsideObjectsRefused(t *testing.T) {
 }
 
 // Panel paths requested from a site host are served by origin as ordinary site paths (404
-// when the site has no such file); they never reach the panel or its bundle/API.
+// when the site has no such file); they never reach the panel or its bundle/API. Every kind of
+// host is checked: active sites, a redirect alias, a suspended site, unknown hosts and the
+// panel host itself.
 func TestPanelPathsOnSiteHostsNeverReachPanel(t *testing.T) {
 	f := newFixture(t, testsite.Options{})
-	paths := []string{"/api/health", "/api/session", "/api/sites", "/api/audit", "/assets/index-B7ukJ-sh.js", "/setup", "/setup/step"}
+	paths := []string{
+		"/api/health", "/api/session", "/api/sites", "/api/audit", "/api/update", "/api/update/check",
+		"/api/onboarding", "/api/onboarding/checks", "/api/sites/s_alpha/images",
+		"/api/sites/s_alpha/cloudflare/protection", "/assets/index-B7ukJ-sh.js", "/setup", "/setup/step",
+	}
+	panelContent := func(body string) bool {
+		return strings.Contains(body, "setup_required") || strings.Contains(body, "csrf_token") ||
+			strings.Contains(body, "/assets/index-") || strings.Contains(body, "ZeroStack")
+	}
 	for _, host := range []string{testsite.AlphaHost, testsite.BetaHost} {
+		for _, p := range paths {
+			for _, method := range []string{"GET", "HEAD"} {
+				rec := f.do(method, host, p)
+				if rec.Code != 404 {
+					t.Errorf("origin %s %s %s: %d", method, host, p, rec.Code)
+				}
+				if panelContent(rec.Body.String()) {
+					t.Errorf("origin %s %s served panel content: %q", method, host, rec.Body.String()[:min(rec.Body.Len(), 120)])
+				}
+			}
+		}
+	}
+	// A redirect alias sends every path to the primary host, where it is an ordinary 404.
+	for _, p := range paths {
+		rec := f.do("GET", testsite.AlphaWWW, p)
+		if rec.Code != 301 || rec.Header().Get("Location") != "https://"+testsite.AlphaHost+p {
+			t.Errorf("redirect alias %s: %d %q", p, rec.Code, rec.Header().Get("Location"))
+		}
+		if panelContent(rec.Body.String()) {
+			t.Errorf("redirect alias %s served panel content", p)
+		}
+	}
+	// A suspended site answers 503 for every path and leaks nothing about the panel.
+	for _, p := range paths {
+		rec := f.do("GET", testsite.OffHost, p)
+		if rec.Code != 503 || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("suspended site %s: %d %q", p, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+		if panelContent(rec.Body.String()) {
+			t.Errorf("suspended site %s served panel content", p)
+		}
+	}
+	// Unknown hosts and IP literals, and the panel host (which is not a published site).
+	for _, host := range []string{"unknown.example.com", "203.0.113.10", "panel.example.com"} {
 		for _, p := range paths {
 			rec := f.do("GET", host, p)
 			if rec.Code != 404 {
 				t.Errorf("origin %s %s: %d", host, p, rec.Code)
 			}
-			body := rec.Body.String()
-			if strings.Contains(body, "setup_required") || strings.Contains(body, "csrf_token") ||
-				strings.Contains(body, "/assets/index-") || strings.Contains(body, "ZeroStack") {
-				t.Errorf("origin %s %s served panel content: %q", host, p, body[:min(len(body), 120)])
+			if panelContent(rec.Body.String()) {
+				t.Errorf("origin %s %s served panel content", host, p)
 			}
-		}
-	}
-	// The panel host is not a published site host on origin either.
-	for _, p := range []string{"/", "/assets/index-B7ukJ-sh.js", "/api/health"} {
-		if rec := f.do("GET", "panel.example.com", p); rec.Code != 404 {
-			t.Errorf("origin panel host %s: %d", p, rec.Code)
 		}
 	}
 }

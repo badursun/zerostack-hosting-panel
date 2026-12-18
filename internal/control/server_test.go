@@ -146,6 +146,19 @@ func TestHostLock(t *testing.T) {
 		{panelHost, "10.0.0.5:1", map[string]string{"X-Forwarded-Host": "customer.example.org"}, 404},
 		{panelHost, "10.0.0.5:1", map[string]string{"X-Forwarded-Host": panelHost}, 200},
 		{panelHost, "198.51.100.7:1", map[string]string{"X-Forwarded-Host": "customer.example.org"}, 200}, // untrusted: ignored
+		// Internal addresses, ports and container names are not the panel host either.
+		{"127.0.0.1:8080", "", nil, 404},
+		{"localhost:8080", "", nil, 404},
+		{"control:8080", "", nil, 404},
+		{"[::1]:8080", "", nil, 404},
+		// A trusted proxy may only confirm the panel host, never another name in the list.
+		{panelHost, "10.0.0.5:1", map[string]string{"X-Forwarded-Host": "panel.example.com, evil.example"}, 200},
+		{panelHost, "10.0.0.5:1", map[string]string{"X-Forwarded-Host": "panel.example.com.evil"}, 404},
+		{panelHost, "10.0.0.5:1", map[string]string{"X-Forwarded-Host": "evil.example, panel.example.com"}, 404},
+		{"customer.example.org", "10.0.0.5:1", map[string]string{"X-Forwarded-Host": panelHost}, 404},
+		// Forwarded is not used: it cannot open a site host or close the panel host.
+		{"customer.example.org", "", map[string]string{"Forwarded": "host=" + panelHost + ";proto=https"}, 404},
+		{"customer.example.org", "10.0.0.5:1", map[string]string{"Forwarded": "host=" + panelHost + ";proto=https"}, 404},
 	}
 	for _, c := range cases {
 		for _, path := range []string{"/api/health", "/", "/api/session"} {
@@ -414,7 +427,12 @@ func TestSecretsAndPasswordsNeverLeak(t *testing.T) {
 // through a trusted proxy's X-Forwarded-Host.
 func TestPanelPathsNotReachableOnSiteHosts(t *testing.T) {
 	e := newEnv(t)
-	paths := []string{"/api/health", "/api/session", "/api/sites", "/api/audit", "/assets/index-B7ukJ-sh.js", "/assets/app.js", "/setup", "/setup/step"}
+	paths := []string{
+		"/api/health", "/api/session", "/api/sites", "/api/audit", "/api/update", "/api/update/check",
+		"/api/onboarding", "/api/onboarding/checks", "/api/sites/s_0123456789abcdef0123/images",
+		"/api/sites/s_0123456789abcdef0123/cloudflare/protection", "/assets/index-B7ukJ-sh.js",
+		"/assets/app.js", "/setup", "/setup/step",
+	}
 	hosts := []struct {
 		host, remote string
 		headers      map[string]string
