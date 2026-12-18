@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - GitHub, GitLab and Cloudflare are shown with their own icons.
+- Site summary has a small Cloudflare block when its main domain is in a connected account:
+  one-click cache clear with the result in place, Fix DNS (prominent only while DNS does not
+  point here; opens the existing fix sheet and explains when no public IP is configured),
+  proxy/SSL/last-clear status and All for the full Cloudflare sheet.
 - A new site can update DNS at Cloudflare on the way: the records that change are shown for approval,
   and they change once the site exists.
 - Creating a site ends with a second step: whether the domain reaches this server, the DNS record it
