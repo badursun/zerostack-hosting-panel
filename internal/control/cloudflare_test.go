@@ -1672,16 +1672,26 @@ func TestCloudflareTokenCheck(t *testing.T) {
 	if err := json.Unmarshal(cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`).Body.Bytes(), &account); err != nil {
 		t.Fatal(err)
 	}
+	path := "/api/cloudflare/accounts/" + account.ID + "/check"
 	check := func() (cfTokenCheck, map[string]string) {
 		t.Helper()
-		rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts/"+account.ID+"/check", "{}")
+		rec := cfPost(e, cookie, csrf, path, "{}")
 		var got cfTokenCheck
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 || strings.Contains(rec.Body.String(), "tok-valid") {
 			t.Fatalf("%d %s", rec.Code, rec.Body.String())
 		}
-		by := map[string]string{}
-		for _, p := range got.Permissions {
-			by[p.Name] = p.Status
+		by := map[string]string{"zone_read": got.ZoneRead.Status}
+		if got.ZoneID == "" {
+			return got, by
+		}
+		for _, name := range []string{"ssl_read", "dns_write", "cache_purge"} {
+			body, _ := json.Marshal(map[string]string{"zone_id": got.ZoneID, "zone": got.Zone})
+			rec := cfPost(e, cookie, csrf, path+"/"+name, string(body))
+			var p cloudflare.PermissionCheck
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || rec.Code != 200 {
+				t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
+			}
+			by[name] = p.Status
 		}
 		return got, by
 	}
@@ -1698,14 +1708,23 @@ func TestCloudflareTokenCheck(t *testing.T) {
 		t.Fatal("the check changed something")
 	}
 	acct.zones = nil
-	if got, by = check(); got.Zone != "" || by["zone_read"] != "ok" || by["cache_purge"] != "unknown" {
+	if got, by = check(); got.Zone != "" || by["zone_read"] != "ok" {
 		t.Fatalf("no zones: %+v", got)
 	}
 	acct.missing = map[string]bool{"zone_read": true}
-	if _, by = check(); by["zone_read"] != "missing" || by["cache_purge"] != "unknown" {
+	if _, by = check(); by["zone_read"] != "missing" {
 		t.Fatalf("no zone read: %v", by)
 	}
 	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts/cf_none/check", "{}"); rec.Code != 404 {
 		t.Fatalf("unknown account: %d", rec.Code)
+	}
+	for name, want := range map[string]int{"dns_write": 422, "everything": 404} {
+		body := `{"zone_id":"z1","zone":"example.com"}`
+		if want == 422 {
+			body = `{"zone_id":"z1","zone":"not a domain"}`
+		}
+		if rec := cfPost(e, cookie, csrf, path+"/"+name, body); rec.Code != want {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
+		}
 	}
 }

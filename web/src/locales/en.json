@@ -1271,7 +1271,7 @@
   "cloudflare.check.title": "Permission check",
   "cloudflare.check.run": "Check",
   "cloudflare.check.label": "Check {label}",
-  "cloudflare.check.running": "Trying the permissions at Cloudflare. Nothing is changed there.",
+  "cloudflare.check.running": "Checking the permissions…",
   "cloudflare.check.ok": "The token has what it needs.",
   "cloudflare.check.missing": {
     "one": "{count} permission is missing",
@@ -1293,7 +1293,6 @@
   "cloudflare.check.triedOn": "Tried on {zone}. Nothing was changed there.",
   "cloudflare.check.edit": "Edit the token",
   "cloudflare.check.again": "Check again",
-  "cloudflare.check.again.running": "Checking…",
   "change.now": "Now",
   "change.after": "After",
   "change.needed": "Needed",
@@ -1339,5 +1338,6 @@
     "other": "{count} files · {date}"
   },
   "performance.goFiles": "Open files",
-  "performance.goRedirects": "Open redirects"
+  "performance.goRedirects": "Open redirects",
+  "cloudflare.check.progress": "{done} of {total}"
 }

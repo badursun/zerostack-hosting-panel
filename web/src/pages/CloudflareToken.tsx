@@ -1,7 +1,5 @@
-import { Check, CircleHelp, ExternalLink, X } from 'lucide-react'
+import { Check, CircleHelp, ExternalLink, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
-import { useCloudflareCheck } from '@/api/hooks'
 import type { CloudflarePermissionStatus } from '@/api/types'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
@@ -11,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { ErrorAlert } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { Status } from '@/ui/status'
+import { useTokenCheck } from './useTokenCheck'
 
 /** One line as Cloudflare's form has it, and what the panel does with it. */
 function PermissionLine({ permission, children, aside }: { permission: TokenPermission; children?: React.ReactNode; aside?: React.ReactNode }) {
@@ -87,70 +86,69 @@ const signs: Record<CloudflarePermissionStatus, { Icon: typeof Check; box: strin
   unknown: { Icon: CircleHelp, box: 'bg-muted-foreground/25 text-foreground' },
 }
 
-/** Tries the token's permissions and says what is missing and what does not work without it. It looks
- * again when one comes back from Cloudflare's page. */
+/** Tries the token's permissions, each line as its answer comes, and says what is missing and what
+ * does not work without it. */
 export function TokenCheck({ accountId, onClose }: { accountId: string; onClose: () => void }) {
   const { t } = useI18n()
-  const query = useCloudflareCheck(accountId)
-  const result = query.data
-  const lines = TOKEN_PERMISSIONS.map((permission) => ({ permission, found: result?.permissions.find((p) => p.name === permission.name) }))
-  const missing = lines.filter((l) => l.found?.status === 'missing')
+  const { running, start, found, error, run } = useTokenCheck(accountId)
+  const lines = TOKEN_PERMISSIONS.map((permission) => ({ permission, result: found[permission.name] }))
+  const missing = lines.filter((l) => l.result?.status === 'missing')
   const needed = missing.filter((l) => !('optional' in l.permission))
-  const noZone = !!result && result.zones === 0 && missing.length === 0
-  const unclear = lines.some((l) => !l.found || l.found.status === 'unknown')
-  let verdict: { kind: 'info' | 'bad'; title: MessageKey; text: MessageKey } | null = null
+  const noZone = !running && start?.zones === 0 && missing.length === 0
+  const unclear = lines.some((l) => !l.result || l.result.status === 'unknown')
+  const done = Object.keys(found).length
+  let verdict: { kind: 'info' | 'ok' | 'bad'; title: MessageKey; text?: MessageKey } = { kind: 'ok', title: 'cloudflare.check.ok' }
   if (noZone) verdict = { kind: 'bad', title: 'cloudflare.check.noZone', text: 'cloudflare.check.noZoneHint' }
   else if (needed.length > 0) verdict = { kind: 'bad', title: 'cloudflare.check.missing', text: 'cloudflare.check.fix' }
   else if (missing.length > 0) verdict = { kind: 'info', title: 'cloudflare.check.optionalMissing', text: 'cloudflare.check.fix' }
   else if (unclear) verdict = { kind: 'info', title: 'cloudflare.check.unclear', text: 'cloudflare.check.unclearHint' }
   return (
-    <div className="grid gap-4 text-sm" aria-busy={query.isFetching}>
-      {query.isPending && (
-        <div className="grid gap-3">
-          <p role="status" className="text-muted-foreground">
+    <div className="grid gap-4 text-sm" aria-busy={running}>
+      {running ? (
+        <div className="grid gap-2 border p-3">
+          <p role="status" className="flex items-center justify-between gap-3 font-medium">
             {t('cloudflare.check.running')}
+            <span className="text-muted-foreground text-xs tabular-nums">{t('cloudflare.check.progress', { done, total: lines.length })}</span>
           </p>
-          <Skeleton className="h-64 w-full" />
+          <progress aria-label={t('cloudflare.check.running')} value={done} max={lines.length} className="progress h-1.5 w-full" />
+        </div>
+      ) : error !== null ? (
+        <ErrorAlert message={cloudflareErrorText(t, error)} />
+      ) : (
+        <div role="status">
+          <Notice kind={verdict.kind}>
+            <p className="font-medium">{t(verdict.title, { count: missing.length })}</p>
+            {verdict.text && <p className="text-xs">{t(verdict.text)}</p>}
+          </Notice>
         </div>
       )}
-      {query.isError && <ErrorAlert message={cloudflareErrorText(t, query.error)} />}
-      {result && (
-        <>
-          <div role="status">
-            {verdict ? (
-              <Notice kind={verdict.kind}>
-                <p className="font-medium">{t(verdict.title, { count: missing.length })}</p>
-                <p className="text-xs">{t(verdict.text)}</p>
-              </Notice>
-            ) : (
-              <p className="flex items-center gap-2 font-medium text-[var(--status-ok-fg)]">
-                <Check aria-hidden="true" className="size-4" />
-                {t('cloudflare.check.ok')}
-              </p>
-            )}
-          </div>
-          <ul aria-label={t('cloudflare.check.title')} className="divide-y border px-3">
-            {lines.map(({ permission, found }) => {
-              const status = found?.status ?? 'unknown'
-              const { Icon, box } = signs[status]
-              return (
-                <PermissionLine
-                  key={permission.name}
-                  permission={permission}
-                  aside={status !== 'ok' && <Status kind={status === 'missing' ? ('optional' in permission ? 'warn' : 'bad') : 'muted'}>{t(`cloudflare.check.status.${status}`)}</Status>}
-                >
-                  <span aria-hidden="true" title={found?.error ? codeText(t, found.error) : undefined} className={cn('mt-0.5 flex size-5 shrink-0 items-center justify-center', box)}>
+      {(running || error === null) && (
+        <ul aria-label={t('cloudflare.check.title')} className="divide-y border px-3">
+          {lines.map(({ permission, result }) => {
+            const waiting = !result && running
+            const status = result?.status ?? 'unknown'
+            const { Icon, box } = signs[status]
+            return (
+              <PermissionLine
+                key={permission.name}
+                permission={permission}
+                aside={!waiting && status !== 'ok' && <Status kind={status === 'missing' ? ('optional' in permission ? 'warn' : 'bad') : 'muted'}>{t(`cloudflare.check.status.${status}`)}</Status>}
+              >
+                {waiting ? (
+                  <RefreshCw aria-hidden="true" className="text-muted-foreground mt-0.5 size-5 shrink-0 animate-spin p-0.5 motion-reduce:animate-none" />
+                ) : (
+                  <span aria-hidden="true" title={result?.error ? codeText(t, result.error) : undefined} className={cn('mt-0.5 flex size-5 shrink-0 items-center justify-center', box)}>
                     <Icon className="size-3.5" strokeWidth={3} />
                   </span>
-                </PermissionLine>
-              )
-            })}
-          </ul>
-          {result.zone && <p className="text-muted-foreground text-xs">{t('cloudflare.check.triedOn', { zone: result.zone })}</p>}
-        </>
+                )}
+              </PermissionLine>
+            )
+          })}
+        </ul>
       )}
+      {start?.zone && <p className="text-muted-foreground text-xs">{t('cloudflare.check.triedOn', { zone: start.zone })}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        {(missing.length > 0 || noZone) && (
+        {!running && (missing.length > 0 || noZone) && (
           <Button asChild variant="outline">
             <a href={TOKENS_URL} target="_blank" rel="noopener noreferrer">
               {t('cloudflare.check.edit')}
@@ -158,9 +156,11 @@ export function TokenCheck({ accountId, onClose }: { accountId: string; onClose:
             </a>
           </Button>
         )}
-        <Button type="button" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
-          {query.isFetching ? t('cloudflare.check.again.running') : t('cloudflare.check.again')}
-        </Button>
+        {!running && (
+          <Button type="button" variant="outline" onClick={() => void run()}>
+            {t('cloudflare.check.again')}
+          </Button>
+        )}
         <Button type="button" onClick={onClose}>
           {t('common.done')}
         </Button>

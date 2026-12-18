@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 )
 
 // What a check can say about one permission of a token.
@@ -37,7 +36,7 @@ var permissionProbes = []permissionProbe{
 		return readable(c.probe(ctx, http.MethodGet, zonePath(z, "/settings/ssl"), nil, nil, token), PermissionOK)
 	}},
 	{"dns_write", func(c *Client, ctx context.Context, token string, z Zone) string {
-		return writable(c.probe(ctx, http.MethodPost, zonePath(z, "/dns_records"), nil, struct{}{}, token))
+		return c.readThenWrite(ctx, token, zonePath(z, "/dns_records"), url.Values{"per_page": {"1"}})
 	}},
 	{"cache_purge", func(c *Client, ctx context.Context, token string, z Zone) string {
 		return writable(c.probe(ctx, http.MethodPost, zonePath(z, "/purge_cache"), nil, struct{}{}, token))
@@ -51,7 +50,7 @@ var permissionProbes = []permissionProbe{
 		return writable(c.probe(ctx, http.MethodPost, "/certificates", nil, map[string]any{"hostnames": []string{z.Name}}, token))
 	}},
 	{"config_edit", func(c *Client, ctx context.Context, token string, z Zone) string {
-		return writable(c.probe(ctx, http.MethodPost, zonePath(z, "/rulesets"), nil, struct{}{}, token))
+		return c.readThenWrite(ctx, token, zonePath(z, "/rulesets"), nil)
 	}},
 	{"bot_edit", func(c *Client, ctx context.Context, token string, z Zone) string {
 		// There is no write that is sure to be refused, and a real one would change the whole zone.
@@ -64,6 +63,15 @@ func zonePath(z Zone, rest string) string { return "/zones/" + url.PathEscape(z.
 func (c *Client) probe(ctx context.Context, method, path string, q url.Values, body any, token string) error {
 	_, err := c.do(ctx, method, path, q, body, token, "probe", nil)
 	return err
+}
+
+// readThenWrite reads first: an incomplete write may be found invalid before anybody looks at the
+// permission, and would then look like a yes.
+func (c *Client) readThenWrite(ctx context.Context, token, path string, q url.Values) string {
+	if st := readable(c.probe(ctx, http.MethodGet, path, q, nil, token), PermissionOK); st != PermissionOK {
+		return st
+	}
+	return writable(c.probe(ctx, http.MethodPost, path, nil, struct{}{}, token))
 }
 
 func readable(err error, granted string) string {
@@ -99,30 +107,20 @@ func refused(err error) bool {
 		ce.Code == CodeAPI && strings.Contains(ce.Detail, "10000 Authentication error"))
 }
 
-// CheckPermissions tries what the token may do in zone z. It changes nothing at Cloudflare.
-func (c *Client) CheckPermissions(ctx context.Context, token string, z Zone) []PermissionCheck {
-	out := make([]PermissionCheck, len(permissionProbes))
-	var wg sync.WaitGroup
-	for i, p := range permissionProbes {
-		wg.Go(func() {
-			st := p.run(c, ctx, token, z)
-			out[i] = PermissionCheck{Name: p.name, Status: st}
-			switch st {
-			case PermissionOK, PermissionMissing, PermissionReadable, PermissionUnknown:
-			default: // an error code
-				out[i].Status, out[i].Error = PermissionUnknown, st
-			}
-		})
+// CheckPermission tries one permission in zone z. It changes nothing at Cloudflare. ok is false for a
+// name it does not know.
+func (c *Client) CheckPermission(ctx context.Context, token string, z Zone, name string) (check PermissionCheck, ok bool) {
+	for _, p := range permissionProbes {
+		if p.name != name {
+			continue
+		}
+		check = PermissionCheck{Name: name, Status: p.run(c, ctx, token, z)}
+		switch check.Status {
+		case PermissionOK, PermissionMissing, PermissionReadable, PermissionUnknown:
+		default: // an error code
+			check.Status, check.Error = PermissionUnknown, check.Status
+		}
+		return check, true
 	}
-	wg.Wait()
-	return out
-}
-
-// UncheckedPermissions is the answer when there is no zone to try them on.
-func UncheckedPermissions() []PermissionCheck {
-	out := make([]PermissionCheck, len(permissionProbes))
-	for i, p := range permissionProbes {
-		out[i] = PermissionCheck{Name: p.name, Status: PermissionUnknown}
-	}
-	return out
+	return check, false
 }

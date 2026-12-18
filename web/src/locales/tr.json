@@ -1266,7 +1266,7 @@
   "cloudflare.check.title": "İzin denetimi",
   "cloudflare.check.run": "Denetle",
   "cloudflare.check.label": "{label} izinlerini denetle",
-  "cloudflare.check.running": "İzinler Cloudflare’de deneniyor. Orada hiçbir şey değişmez.",
+  "cloudflare.check.running": "İzinler denetleniyor…",
   "cloudflare.check.ok": "Token’da gereken izinler var.",
   "cloudflare.check.missing": {
     "one": "{count} izin eksik",
@@ -1288,7 +1288,6 @@
   "cloudflare.check.triedOn": "{zone} üzerinde denendi. Hiçbir şey değiştirilmedi.",
   "cloudflare.check.edit": "Token’ı düzenle",
   "cloudflare.check.again": "Yeniden denetle",
-  "cloudflare.check.again.running": "Denetleniyor…",
   "change.now": "Şimdi",
   "change.after": "Sonra",
   "change.needed": "Olması gereken",
@@ -1334,5 +1333,6 @@
     "other": "{count} dosya · {date}"
   },
   "performance.goFiles": "Dosyaları aç",
-  "performance.goRedirects": "Yönlendirmeleri aç"
+  "performance.goRedirects": "Yönlendirmeleri aç",
+  "cloudflare.check.progress": "{done} / {total}"
 }

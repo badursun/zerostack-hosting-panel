@@ -196,3 +196,20 @@
     font-size: 16px;
   }
 }
+
+/* A progress bar in the panel's colours; browsers paint their own otherwise. */
+.progress {
+  appearance: none;
+  border: 0;
+  background: var(--muted);
+}
+.progress::-webkit-progress-bar {
+  background: var(--muted);
+}
+.progress::-webkit-progress-value {
+  background: var(--primary);
+  transition: inline-size 0.3s;
+}
+.progress::-moz-progress-bar {
+  background: var(--primary);
+}
