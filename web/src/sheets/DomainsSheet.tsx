@@ -11,14 +11,16 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
-import { keys, siteApi, useCloudflareSite, useSystem } from '@/api/hooks'
+import { keys, siteApi, useCloudflareSite, useSites, useSystem } from '@/api/hooks'
 import type { CloudflareSiteStatus, Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
+import { bareDomain, validDomain } from '@/lib/domain'
 import { formatDateTime, formatTimestampDate } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Copyable } from '@/ui/copyable'
+import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { Select } from '@/ui/select'
 import { DomainBadge, domainDetail, Status } from '@/ui/status'
@@ -352,17 +354,6 @@ function CloudflareRow({ status, onOpen }: { status: CloudflareSiteStatus; onOpe
   )
 }
 
-const label = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?$/u
-const validName = (name: string) => name.length <= 253 && name.split('.').length > 1 && name.split('.').every((l) => label.test(l))
-/** What is left of a pasted address: "https://Example.com/page" → "example.com". */
-const bareName = (text: string) =>
-  text
-    .trim()
-    .toLowerCase()
-    .replace(/^[a-z]+:\/\//, '')
-    .replace(/[/?#:].*$/, '')
-    .replace(/\.$/, '')
-
 /** Step 1: the address and what it does. Step 2: the DNS record it needs and whether it works. */
 function AddDomain({
   site,
@@ -389,13 +380,20 @@ function AddDomain({
   const [redirect, setRedirect] = useState(false)
   const [tried, setTried] = useState(false)
   const [known] = useState(() => site.domains.map((d) => d.name))
-  const typed = bareName(value)
+  const typed = bareDomain(value)
   const name = kind === 'other' || typed === base || typed.endsWith(`.${base}`) ? typed : `${typed}.${base}`
-  const wrong = !typed || !validName(name) ? t('domains.invalid') : site.domains.some((d) => d.name === name || d.display === name) ? t('domains.exists', { domain: name }) : ''
+  const sites = useSites()
+  const wrong = !typed || !validDomain(name) ? t('domains.invalid') : site.domains.some((d) => d.name === name || d.display === name) ? t('domains.exists', { domain: name }) : domainProblem(t, name, sites.data ?? [])
   const add = useMutation({
     mutationFn: () => onAdd({ name, primary: false, redirect }),
     onSuccess: () => onCheck(),
   })
+  const edit = (next: string) => {
+    if (next === value) return
+    setValue(next)
+    setTried(false)
+    add.reset()
+  }
   // The server may store another spelling of the name (punycode), so look for what is new.
   const added = add.isSuccess ? site.domains.find((d) => !known.includes(d.name)) : undefined
 
@@ -452,23 +450,23 @@ function AddDomain({
           ]}
         />
       </div>
-      <Field
-        id="domain-name"
-        label={kind === 'sub' ? t('domains.kind.sub') : t('new.domain')}
-        placeholder={kind === 'sub' ? 'www' : 'example.com'}
-        hint={kind === 'sub' ? (typed ? name : `www.${base}`) : undefined}
-        error={tried ? wrong : ''}
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        value={value}
-        onChange={(e) => {
-          setValue(e.target.value)
-          setTried(false)
-          add.reset()
-        }}
-        onBlur={() => typed && setTried(true)}
-      />
+      {kind === 'sub' ? (
+        <Field
+          id="domain-name"
+          label={t('domains.kind.sub')}
+          placeholder={'www'}
+          hint={typed ? name : `www.${base}`}
+          error={tried ? wrong : ''}
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          value={value}
+          onChange={(e) => edit(e.target.value)}
+          onBlur={() => typed && setTried(true)}
+        />
+      ) : (
+        <DomainInput id="domain-name" label={t('new.domain')} error={tried ? wrong : ''} value={value} onChange={edit} onSettled={() => setTried(true)} />
+      )}
       <div className="grid gap-1.5">
         <Label htmlFor="domain-role">{t('domains.role')}</Label>
         <Select
@@ -504,8 +502,10 @@ function ChangeDomain({ site, onApply, onClose }: { site: Site; onApply: (rows: 
   const [value, setValue] = useState('')
   const [keep, setKeep] = useState(true)
   const [tried, setTried] = useState(false)
-  const name = bareName(value)
-  const wrong = !validName(name) ? t('domains.invalid') : name === old?.name || name === old?.display ? t('domains.exists', { domain: name }) : ''
+  const name = bareDomain(value)
+  const sites = useSites()
+  // Another address of this site may become the main one; one of another site may not.
+  const wrong = name === old?.name || name === old?.display ? t('domains.exists', { domain: name }) : domainProblem(t, name, (sites.data ?? []).filter((x) => x.id !== site.id))
   const change = useMutation({
     mutationFn: () => {
       const others = rowsOf(site).filter((r) => !r.primary && r.name !== name)
@@ -525,21 +525,18 @@ function ChangeDomain({ site, onApply, onClose }: { site: Site; onApply: (rows: 
       }}
     >
       <p className="text-muted-foreground text-sm">{t('domains.changeExplain', { domain: old?.display ?? '' })}</p>
-      <Field
+      <DomainInput
         id="new-primary"
         label={t('domains.newPrimary')}
-        hint={t('new.domainHint')}
         error={tried ? wrong : ''}
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
         value={value}
-        onChange={(e) => {
-          setValue(e.target.value)
+        onChange={(next) => {
+          if (next === value) return
+          setValue(next)
           setTried(false)
           change.reset()
         }}
-        onBlur={() => name && setTried(true)}
+        onSettled={() => setTried(true)}
       />
       <label className="flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
         <input type="checkbox" className="accent-primary mt-0.5 size-5 shrink-0 pointer-coarse:mt-0" checked={keep} onChange={(e) => setKeep(e.target.checked)} />

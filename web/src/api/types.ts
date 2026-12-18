@@ -240,6 +240,10 @@ export type CloudflareAccount = {
   created_at: number
 }
 
+/** A domain of a connected account that no site uses yet. */
+export type CloudflareFreeZone = { name: string; status: string; account_label: string }
+export type CloudflareZones = { zones: CloudflareFreeZone[]; in_use: number; account_problems: CloudflareAccountProblem[] }
+
 export type CloudflareDomainStatus = {
   domain: string
   zone_found: boolean

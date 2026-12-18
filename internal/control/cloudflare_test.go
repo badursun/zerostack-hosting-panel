@@ -1254,3 +1254,45 @@ func TestCloudflarePurgeDebounceCap30s(t *testing.T) {
 		t.Fatalf("the new job runs before origin has the files: %d", next)
 	}
 }
+
+func TestCloudflareFreeZones(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-one", &fakeCFAccount{zones: []cloudflare.Zone{
+		{ID: "z1", Name: "used.example"}, {ID: "z2", Name: "www-used.example"}, {ID: "z3", Name: "free.example", Status: "active"}, {ID: "z4", Name: "Another.example", Status: "pending"},
+	}})
+	fake.add("tok-two", &fakeCFAccount{status: "verify_denied", zones: []cloudflare.Zone{{ID: "z3b", Name: "free.example"}}})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	if rec := e.do(req{method: "GET", path: "/api/cloudflare/zones"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated: %d", rec.Code)
+	}
+	for _, tok := range []string{"tok-one", "tok-two"} {
+		if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"`+tok+`"}`); rec.Code != 201 {
+			t.Fatalf("connect %s: %s", tok, rec.Body.String())
+		}
+	}
+	e.createSite(cookie, csrf, "Used", "used.example")
+	e.createSite(cookie, csrf, "Www", "www.www-used.example")
+	get := func() (out struct {
+		Zones           []cfFreeZone
+		InUse           int                `json:"in_use"`
+		AccountProblems []cfAccountProblem `json:"account_problems"`
+	}) {
+		rec := e.do(req{method: "GET", path: "/api/cloudflare/zones", cookie: cookie})
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "tok-") {
+			t.Fatalf("zones: %d %s", rec.Code, rec.Body.String())
+		}
+		return out
+	}
+	got := get()
+	if len(got.Zones) != 2 || got.Zones[0].Name != "another.example" || got.Zones[0].Status != "pending" || got.Zones[1].Name != "free.example" || got.InUse != 2 || len(got.AccountProblems) != 0 {
+		t.Fatalf("zones: %+v", got)
+	}
+	// One broken account does not hide the domains of the other.
+	fake.mu.Lock()
+	fake.accounts["tok-two"].zonesFail = 500
+	fake.mu.Unlock()
+	if got = get(); len(got.Zones) != 2 || len(got.AccountProblems) != 1 {
+		t.Fatalf("with a broken account: %+v", got)
+	}
+}

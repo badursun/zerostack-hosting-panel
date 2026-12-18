@@ -11,6 +11,7 @@ import type {
   CloudflareDnsPreview,
   CloudflarePurgeResult,
   CloudflareSiteStatus,
+  CloudflareZones,
   FileInfo,
   GitAccount,
   GitRepo,
@@ -31,6 +32,7 @@ export const keys = {
   redirects: (id: string) => ['sites', id, 'redirects'] as const,
   releases: (id: string) => ['sites', id, 'releases'] as const,
   cloudflareAccounts: ['cloudflare', 'accounts'] as const,
+  cloudflareZones: ['cloudflare', 'zones'] as const,
   cloudflareSite: (id: string) => ['cloudflare', 'site', id] as const,
   cloudflareDns: (id: string, domain: string, session: number) => ['cloudflare', 'dns', id, domain, session] as const,
 }
@@ -188,6 +190,7 @@ export const cloudflareApi = {
   accounts: () => api<{ accounts: CloudflareAccount[] }>('GET', '/api/cloudflare/accounts').then((r) => r.accounts ?? []),
   add: (body: { token: string; label?: string }) => api<CloudflareAccount>('POST', '/api/cloudflare/accounts', body),
   remove: (id: string) => api<{ removed: boolean }>('DELETE', `/api/cloudflare/accounts/${enc(id)}`),
+  zones: () => api<CloudflareZones>('GET', '/api/cloudflare/zones'),
   site: (siteId: string) => api<CloudflareSiteStatus>('GET', `/api/sites/${enc(siteId)}/cloudflare`),
   setAutoPurge: (siteId: string, auto_purge: boolean) =>
     api<{ auto_purge: boolean }>('PUT', `/api/sites/${enc(siteId)}/cloudflare`, { auto_purge }),

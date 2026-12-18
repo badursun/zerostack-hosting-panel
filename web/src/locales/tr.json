@@ -150,7 +150,7 @@
   "new.title": "Yeni site",
   "new.name": "Site adı",
   "new.domain": "Alan adı",
-  "new.domainHint": "Yalnızca alan adı, örneğin example.com — https:// ve yol olmadan.",
+  "new.domainHint": "Alt alan adı olsun ya da olmasın, örneğin example.com veya blog.example.com.",
   "new.useSuggestion": "{domain} kullan",
   "new.expires": "Barındırma bitiş tarihi",
   "new.opensToday": "Açılış tarihi: bugün.",
@@ -1088,5 +1088,19 @@
   "cloudflare.allow.dns": "DNS kayıtlarını düzeltebilsin",
   "cloudflare.allow.certificate": "Sunucu sertifikası oluşturabilsin",
   "cloudflare.createHow": "İzinler hazır gelir. Açılan sayfanın altında “Continue to summary”, ardından “Create Token” deyip token’ı kopyalayın.",
-  "cloudflare.permissions": "Orada görünmesi gereken izinler"
+  "cloudflare.permissions": "Orada görünmesi gereken izinler",
+  "domains.taken": "{domain} zaten {site} sitesine ait.",
+  "zones.open": "Cloudflare’den seç",
+  "zones.title": "Cloudflare’den seç",
+  "zones.hint": "Hesabınızda olup burada henüz hiçbir sitenin kullanmadığı alan adları. Seçtikten sonra başına alt alan adı yazabilirsiniz.",
+  "zones.search": "Alan adı ara",
+  "zones.noMatches": "Eşleşen alan adı yok.",
+  "zones.none": "Hesabınızda kullanılmayan alan adı yok.",
+  "zones.inactive": "Cloudflare’de henüz etkin değil",
+  "zones.more": {
+    "other": "{count} tane daha var. Bulmak için arayın."
+  },
+  "zones.inUse": {
+    "other": "{count} alan adı burada zaten kullanılıyor, listede gösterilmiyor."
+  }
 }

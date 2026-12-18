@@ -4,12 +4,14 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { api, ApiError } from '@/api/client'
-import { keys, useGitAccounts, type CreateResult } from '@/api/hooks'
+import { keys, useGitAccounts, useSites, type CreateResult } from '@/api/hooks'
 import { uploadForm } from '@/api/upload'
 import { domainSuggestion, errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { bareDomain } from '@/lib/domain'
 import { addYearISO, todayISO } from '@/lib/format'
 import { DatePicker } from '@/ui/date-picker'
+import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
@@ -31,6 +33,9 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   const { open } = useSheetNav()
   const [name, setName] = useState('')
   const [domain, setDomain] = useState('')
+  const [checked, setChecked] = useState(false)
+  const sites = useSites()
+  const problem = domainProblem(t, bareDomain(domain), sites.data ?? [])
   const [expires, setExpires] = useState(addYearISO(todayISO()))
   const [opens, setOpens] = useState(todayISO())
   const [changeOpens, setChangeOpens] = useState(false)
@@ -50,10 +55,13 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    setChecked(true)
+    if (problem) return
+    const address = bareDomain(domain)
     if (kind !== 'zip') {
       setError(null)
       setProgress(null)
-      const site = { name, domain, expires_on: expires, opens_on: changeOpens ? opens : '' }
+      const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '' }
       try {
         const r =
           kind === 'url'
@@ -73,7 +81,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
     setProgress(0)
     const form = new FormData()
     form.set('name', name)
-    form.set('domain', domain)
+    form.set('domain', address)
     form.set('expires_on', expires)
     if (changeOpens) form.set('opens_on', opens)
     form.set('file', file)
@@ -109,19 +117,20 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
       <ErrorAlert message={error && !domainErr ? errorMessage(t, error) : ''} />
       <Field id="site-name" label={t('new.name')} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
       <div className="grid gap-1.5">
-        <Field
+        <DomainInput
           id="site-domain"
           label={t('new.domain')}
           hint={t('new.domainHint')}
-          error={domainErr}
-          required
-          inputMode="url"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
+          error={domainErr || (checked ? problem : '')}
           value={domain}
-          onChange={(e) => setDomain(e.target.value)}
           disabled={busy}
+          onChange={(next) => {
+            if (next === domain) return
+            setDomain(next)
+            setChecked(false)
+            if (domainErr) setError(null)
+          }}
+          onSettled={() => setChecked(true)}
         />
         {suggestion && (
           <Button type="button" variant="link" className="h-auto w-fit max-w-full justify-start p-0 text-start break-all whitespace-normal" onClick={() => setDomain(suggestion)}>
