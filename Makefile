@@ -69,8 +69,8 @@ hygiene: ## Scan tracked files for private data
 check: hygiene go-check web-check ## Everything CI runs
 
 .PHONY: itest
-itest: ## Integration tests against real Caddy and Traefik containers (needs Docker)
-	go test -tags integration -count=1 ./internal/proxy/...
+itest: ## Integration tests against real Caddy, Traefik and MinIO containers (needs Docker)
+	go test -tags integration -count=1 ./internal/proxy/... ./internal/backup
 
 .PHONY: e2e
 e2e: build ## Browser tests (Playwright) against the real binary

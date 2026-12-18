@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Daily backups to private S3-compatible storage: three restore points, only changed sites are
+  uploaded, the control database is encrypted. Restore sites from the panel API (also deleted
+  ones) or a whole installation with `zerostack restore --snapshot latest`.
 - Domains and SSL in one sheet: change the main domain (the old one can keep forwarding), add
   subdomains or other domains, DNS records to create, certificate expiry and issuer, check now,
   and request a certificate again when it is stuck (rate limited).

@@ -18,6 +18,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/s3fake"
 )
 
 var (
@@ -32,15 +33,14 @@ type fx struct {
 	d   *db.DB
 	p   *publish.Publisher
 	m   *Manager
-	s3  *fakeS3
+	s3  *s3fake.Server
 	now time.Time
 }
 
 func newFx(t *testing.T) *fx {
 	f := &fx{t: t, dir: t.TempDir(), now: time.Now().UTC().Truncate(time.Second)}
-	var store *S3
-	f.s3, store = newFake(t, func() time.Time { return f.now })
-	f.setup(store)
+	f.s3 = s3fake.New(t, func() time.Time { return f.now })
+	f.setup(&S3{Endpoint: f.s3.URL, Region: "auto", Bucket: s3fake.Bucket, AccessKey: "a", SecretKey: "s"})
 	return f
 }
 
@@ -84,12 +84,12 @@ func (f *fx) site(domain, html string) string {
 func (f *fx) backup() []string {
 	f.t.Helper()
 	f.now = f.now.Add(25 * time.Hour)
-	f.s3.puts = nil
+	f.s3.Puts = nil
 	if err := f.m.Run(ctx, "schedule"); err != nil {
 		f.t.Fatal(err)
 	}
 	var out []string
-	for _, k := range f.s3.puts {
+	for _, k := range f.s3.Puts {
 		if strings.HasPrefix(k, "zs/sites/") {
 			out = append(out, k)
 		}
@@ -124,13 +124,13 @@ func code(err error) string {
 func TestDailyBackupsAndRetention(t *testing.T) {
 	f := newFx(t)
 	a, b := f.site("a.example.com", "A1"), f.site("b.example.com", "B1")
-	f.s3.objects["other/file"] = []byte("x") // another application's data
-	f.s3.objects["zs/sites/notes.txt"] = []byte("x")
+	f.s3.Objects["other/file"] = []byte("x") // another application's data
+	f.s3.Objects["zs/sites/notes.txt"] = []byte("x")
 
 	if up := f.backup(); len(up) != 2 {
 		t.Fatalf("day 1 uploaded %v", up)
 	}
-	firstA := f.s3.keys("zs/sites/" + a + "/")[0]
+	firstA := f.s3.Keys("zs/sites/" + a + "/")[0]
 	f.p.DeployContent(ctx, a, f.zip("A2"), "replace", "")
 	if up := f.backup(); len(up) != 1 || !strings.Contains(up[0], a) {
 		t.Fatalf("day 2 uploaded %v", up)
@@ -138,7 +138,7 @@ func TestDailyBackupsAndRetention(t *testing.T) {
 	if up := f.backup(); len(up) != 0 {
 		t.Fatalf("day 3 uploaded %v", up)
 	}
-	if !slices.Contains(f.s3.keys(""), firstA) {
+	if !slices.Contains(f.s3.Keys(""), firstA) {
 		t.Fatal("archive deleted while a restore point needs it")
 	}
 	// Day 4: the first restore point goes, with the archive only it referred to.
@@ -156,14 +156,14 @@ func TestDailyBackupsAndRetention(t *testing.T) {
 	}
 	f.backup()
 	ids, _ := f.m.SnapshotIDs(ctx)
-	if len(ids) != Keep || len(f.s3.keys("zs/control/")) != Keep {
-		t.Fatalf("restore points: %v, control: %v", ids, f.s3.keys("zs/control/"))
+	if len(ids) != Keep || len(f.s3.Keys("zs/control/")) != Keep {
+		t.Fatalf("restore points: %v, control: %v", ids, f.s3.Keys("zs/control/"))
 	}
-	keys := f.s3.keys("")
+	keys := f.s3.Keys("")
 	if slices.Contains(keys, firstA) {
 		t.Fatal("unreferenced archive kept")
 	}
-	if len(f.s3.keys("zs/sites/"+b+"/")) != 1 {
+	if len(f.s3.Keys("zs/sites/"+b+"/")) != 1 {
 		t.Fatal("unchanged site lost its day-1 archive")
 	}
 	if !slices.Contains(keys, "other/file") || !slices.Contains(keys, "zs/sites/notes.txt") {
@@ -199,7 +199,7 @@ func TestFailedRunCommitsNothing(t *testing.T) {
 		t.Fatal("damaged site backed up")
 	}
 	after, _ := f.m.SnapshotIDs(ctx)
-	if !slices.Equal(before, after) || len(f.s3.keys("zs/sites/"+b+"/")) != 2 {
+	if !slices.Equal(before, after) || len(f.s3.Keys("zs/sites/"+b+"/")) != 2 {
 		t.Fatalf("after failure: %v → %v", before, after)
 	}
 	var state, errs string
@@ -215,7 +215,7 @@ func TestFailedRunCommitsNothing(t *testing.T) {
 
 	// Storage refusing the control database also means no restore point.
 	before, _ = f.m.SnapshotIDs(ctx)
-	f.s3.fail = func(method, key string) int {
+	f.s3.Fail = func(method, key string) int {
 		if method == http.MethodPut && strings.HasPrefix(key, "zs/control/") {
 			return http.StatusForbidden
 		}
@@ -225,7 +225,7 @@ func TestFailedRunCommitsNothing(t *testing.T) {
 	if err := f.m.Run(ctx, "manual"); err == nil {
 		t.Fatal("run without control database succeeded")
 	}
-	f.s3.fail = nil
+	f.s3.Fail = nil
 	if after, _ = f.m.SnapshotIDs(ctx); !slices.Equal(before, after) {
 		t.Fatal("restore point without control database")
 	}
@@ -235,7 +235,7 @@ func TestUploadIsRetried(t *testing.T) {
 	f := newFx(t)
 	f.site("a.example.com", "A1")
 	failures := 0
-	f.s3.fail = func(method, key string) int {
+	f.s3.Fail = func(method, key string) int {
 		if method == http.MethodPut && failures < 2 {
 			failures++
 			return http.StatusServiceUnavailable
@@ -252,8 +252,8 @@ func TestTamperedStorage(t *testing.T) {
 	a, b := f.site("a.example.com", "A1"), f.site("b.example.com", "B1")
 	f.backup()
 	ids, _ := f.m.SnapshotIDs(ctx)
-	key := f.s3.keys("zs/sites/" + a + "/")[0]
-	f.s3.objects[key][10] ^= 1
+	key := f.s3.Keys("zs/sites/" + a + "/")[0]
+	f.s3.Objects[key][10] ^= 1
 	f.p.DeployContent(ctx, b, f.zip("B2"), "replace", "")
 	res, err := f.m.Restore(ctx, ids[0], []string{a, b, "s_unknown"}, false)
 	if err != nil || code(res[0].Err) != "restore.archive_damaged" || res[1].Err != nil || code(res[2].Err) != "restore.site_missing" {
@@ -264,7 +264,7 @@ func TestTamperedStorage(t *testing.T) {
 	}
 	// A manifest edited in the bucket is refused, and retention then deletes nothing.
 	mk := f.m.snapshotKey(ids[0])
-	f.s3.objects[mk] = bytes.Replace(f.s3.objects[mk], []byte("a.example.com"), []byte("x.example.com"), 1)
+	f.s3.Objects[mk] = bytes.Replace(f.s3.Objects[mk], []byte("a.example.com"), []byte("x.example.com"), 1)
 	if _, err := f.m.Snapshot(ctx, ids[0]); code(err) != "backup.wrong_key" {
 		t.Fatalf("edited manifest: %v", err)
 	}
@@ -385,7 +385,7 @@ func TestControlSnapshotIsEncrypted(t *testing.T) {
 	f.site("a.example.com", "A1")
 	f.d.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('canary', 'canary-value-123', 0)`)
 	f.backup()
-	for k, b := range f.s3.objects {
+	for k, b := range f.s3.Objects {
 		if bytes.Contains(b, []byte("canary-value-123")) || bytes.Contains(b, []byte("SQLite format")) {
 			t.Fatalf("%s contains plain database content", k)
 		}

@@ -1,4 +1,6 @@
-package backup
+// Package s3fake is an in-memory S3 bucket for tests. The real protocol is covered by the MinIO
+// integration test of internal/backup.
+package s3fake
 
 import (
 	"crypto/sha256"
@@ -17,29 +19,36 @@ import (
 	"time"
 )
 
-// fakeS3 is an in-memory bucket. The real protocol is covered by the MinIO integration test.
-type fakeS3 struct {
+// Bucket is the bucket's name in paths.
+const Bucket = "bkt"
+
+// Server is a fake storage service with one bucket.
+type Server struct {
 	mu      sync.Mutex
-	objects map[string][]byte
+	URL     string
+	Objects map[string][]byte
 	times   map[string]time.Time
 	now     func() time.Time
-	puts    []string
-	fail    func(method, key string) int // HTTP status to answer with, or 0
+	Puts    []string // keys in upload order
+	// Fail returns the HTTP status to refuse a request with, or 0.
+	Fail func(method, key string) int
 }
 
-func newFake(t *testing.T, now func() time.Time) (*fakeS3, *S3) {
-	f := &fakeS3{objects: map[string][]byte{}, times: map[string]time.Time{}, now: now}
+// New starts a server; now dates the objects.
+func New(t testing.TB, now func() time.Time) *Server {
+	f := &Server{Objects: map[string][]byte{}, times: map[string]time.Time{}, now: now}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	return f, &S3{Endpoint: srv.URL, Region: "auto", Bucket: "bkt", AccessKey: "a", SecretKey: "s"}
+	f.URL = srv.URL
+	return f
 }
 
-func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (f *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	key := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/bkt"), "/")
-	if f.fail != nil {
-		if code := f.fail(r.Method, key); code != 0 {
+	key := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/"+Bucket), "/")
+	if f.Fail != nil {
+		if code := f.Fail(r.Method, key); code != 0 {
 			w.WriteHeader(code)
 			return
 		}
@@ -52,15 +61,15 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		f.objects[key], f.times[key] = b, f.now()
-		f.puts = append(f.puts, key)
+		f.Objects[key], f.times[key] = b, f.now()
+		f.Puts = append(f.Puts, key)
 	case r.Method == http.MethodDelete:
-		delete(f.objects, key)
+		delete(f.Objects, key)
 		w.WriteHeader(http.StatusNoContent)
 	case key == "":
 		f.list(w, r.URL.Query())
 	default:
-		b, ok := f.objects[key]
+		b, ok := f.Objects[key]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -71,7 +80,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // list answers two keys per page, so paging is always exercised.
-func (f *fakeS3) list(w http.ResponseWriter, q url.Values) {
+func (f *Server) list(w http.ResponseWriter, q url.Values) {
 	type item struct {
 		Key          string
 		Size         int
@@ -83,7 +92,7 @@ func (f *fakeS3) list(w http.ResponseWriter, q url.Values) {
 		IsTruncated           bool
 		NextContinuationToken string
 	}
-	for _, k := range slices.Sorted(maps.Keys(f.objects)) {
+	for _, k := range slices.Sorted(maps.Keys(f.Objects)) {
 		if !strings.HasPrefix(k, q.Get("prefix")) || k <= q.Get("continuation-token") {
 			continue
 		}
@@ -91,17 +100,17 @@ func (f *fakeS3) list(w http.ResponseWriter, q url.Values) {
 			res.IsTruncated, res.NextContinuationToken = true, res.Contents[1].Key
 			break
 		}
-		res.Contents = append(res.Contents, item{k, len(f.objects[k]), f.times[k]})
+		res.Contents = append(res.Contents, item{k, len(f.Objects[k]), f.times[k]})
 	}
 	xml.NewEncoder(w).Encode(res)
 }
 
-// keys returns the stored keys below a prefix.
-func (f *fakeS3) keys(prefix string) []string {
+// Keys returns the stored keys below a prefix.
+func (f *Server) Keys(prefix string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []string
-	for _, k := range slices.Sorted(maps.Keys(f.objects)) {
+	for _, k := range slices.Sorted(maps.Keys(f.Objects)) {
 		if strings.HasPrefix(k, prefix) {
 			out = append(out, k)
 		}

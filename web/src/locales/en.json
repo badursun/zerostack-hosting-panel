@@ -537,5 +537,16 @@
     "one": "{count} site still uses this account. Disconnect Git there first.",
     "other": "{count} sites still use this account. Disconnect Git there first."
   },
-  "errors.domain.proxy_failed": "The web server could not be updated. It is tried again automatically."
+  "errors.domain.proxy_failed": "The web server could not be updated. It is tried again automatically.",
+  "errors.backup.not_configured": "Backups are not set up on this installation.",
+  "errors.backup.busy": "A backup or restore is already running. Try again when it is done.",
+  "errors.backup.not_found": "This restore point no longer exists.",
+  "errors.backup.wrong_key": "This restore point was made with another secret key or was changed.",
+  "errors.backup.storage": "The backup storage cannot be reached.",
+  "errors.restore.confirmation": "Confirm the restore and choose at least one site.",
+  "errors.restore.archive_missing": "The site's archive is missing from the storage.",
+  "errors.restore.archive_damaged": "The site's archive is damaged; nothing was changed.",
+  "errors.restore.metadata_required": "This site was deleted. Restore its details too.",
+  "errors.restore.site_missing": "The site is not part of this restore point.",
+  "release.reason.restore": "Restored from backup"
 }

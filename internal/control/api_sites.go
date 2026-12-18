@@ -53,9 +53,9 @@ func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 	case errors.As(err, &pe):
 		status := http.StatusUnprocessableEntity
 		switch {
-		case pe.Code == "site.not_found" || pe.Code == "files.not_found" || pe.Code == "release.not_found":
+		case pe.Code == "site.not_found" || pe.Code == "files.not_found" || pe.Code == "release.not_found" || pe.Code == "backup.not_found":
 			status = http.StatusNotFound
-		case pe.Code == "files.conflict" || pe.Code == "files.exists" || pe.Code == "domain.taken" || pe.Code == "site.conflict":
+		case pe.Code == "files.conflict" || pe.Code == "files.exists" || pe.Code == "domain.taken" || pe.Code == "site.conflict" || pe.Code == "backup.busy":
 			status = http.StatusConflict
 		}
 		writeError(w, status, pe.Code, pe.Params)
