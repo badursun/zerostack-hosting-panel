@@ -29,8 +29,10 @@ const (
 	// JobAuditRetention archives expired audit rows and deletes them in chunks.
 	JobAuditRetention         = "audit.retention"
 	defaultAuditRetentionDays = 365
-	auditDeleteBatch          = 1000
 )
+
+// auditDeleteBatch is a variable so tests can exercise partial chunked deletion.
+var auditDeleteBatch = 1000
 
 var auditAllowedDays = []int{30, 90, 180, 365}
 
@@ -80,12 +82,6 @@ func (s *Server) effectiveAuditRetention(ctx context.Context) (time.Duration, in
 	return time.Duration(days) * 24 * time.Hour, days, "panel", nil
 }
 
-func (s *Server) setAuditSetting(ctx context.Context, key, value string) error {
-	_, err := s.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, value, time.Now().UnixMilli())
-	return err
-}
-
 type auditRetentionResult struct {
 	Months   int
 	Archived int64
@@ -93,10 +89,16 @@ type auditRetentionResult struct {
 	Failed   int
 }
 
-// auditRetentionJob is the daily retention/archival job, also queued when the retention is
-// shortened in the panel.
-func (s *Server) auditRetentionJob(ctx context.Context, _ json.RawMessage) error {
-	res, err := s.runAuditRetention(ctx)
+// auditRetentionJob is the daily retention/archival job, also queued (with full=true) when
+// the retention is shortened or the no-storage policy changes in the panel.
+func (s *Server) auditRetentionJob(ctx context.Context, payload json.RawMessage) error {
+	var p struct {
+		Full bool `json:"full"`
+	}
+	if len(payload) > 0 {
+		_ = json.Unmarshal(payload, &p)
+	}
+	res, err := s.runAuditRetention(ctx, p.Full)
 	if err != nil {
 		return err
 	}
@@ -111,7 +113,13 @@ func (s *Server) auditRetentionJob(ctx context.Context, _ json.RawMessage) error
 // storage configured the administrator's policy decides between keeping the rows and
 // deleting them without an archive. When storage is configured but unreachable or an
 // archive cannot be verified, nothing is deleted for that month.
-func (s *Server) runAuditRetention(ctx context.Context) (auditRetentionResult, error) {
+//
+// full=false is the daily run: only months whose end is already past the cutoff are
+// archived, so a month produces one archive file per month (rows in the cutoff month wait a
+// few more days, at most one month). full=true (retention shortened or policy changed in the
+// panel) archives every expired row, including the partial cutoff month. Without storage
+// configured the delete policy always removes all expired rows, daily or not.
+func (s *Server) runAuditRetention(ctx context.Context, full bool) (auditRetentionResult, error) {
 	var res auditRetentionResult
 	retention, _, _, err := s.effectiveAuditRetention(ctx)
 	if err != nil {
@@ -152,6 +160,18 @@ func (s *Server) runAuditRetention(ctx context.Context) (auditRetentionResult, e
 		if toMs <= fromMs {
 			continue
 		}
+		if !full {
+			// Daily run: skip a month that is not completely past the cutoff yet.
+			monthStart, err := time.Parse("2006-01", month)
+			if err != nil {
+				res.Failed++
+				errs = append(errs, err)
+				continue
+			}
+			if monthStart.UTC().AddDate(0, 1, 0).UnixMilli() > cutoffMs {
+				continue
+			}
+		}
 		archived, deleted, err := s.archiveAuditMonth(ctx, m, month, fromMs, toMs)
 		res.Archived += archived
 		res.Deleted += deleted
@@ -187,8 +207,11 @@ func auditMonthRange(month string, cutoffMs int64) (fromMs, toMs int64, err erro
 
 // archiveAuditMonth writes the entries of one month range to an encrypted JSONL.gz archive,
 // uploads it, verifies the stored bytes by downloading them, and then deletes the rows in
-// chunks. A failure before verification leaves every row in place; a retry produces the same
-// file name from the same rows, so an interrupted upload/deletion is idempotent.
+// chunks. A failure before verification leaves every row in place, so a retry re-uploads the
+// same rows under the same deterministic name (the object is overwritten). If the chunked
+// deletion is interrupted part-way, the first archive still holds every row and the retry
+// archives the remaining rows under a new name (their first id changed): nothing is lost and
+// no row is deleted without being in an uploaded, verified archive.
 func (s *Server) archiveAuditMonth(ctx context.Context, m *backup.Manager, month string, fromMs, toMs int64) (archived int64, deleted int64, err error) {
 	if err := os.MkdirAll(m.Dir, 0o700); err != nil {
 		return 0, 0, err

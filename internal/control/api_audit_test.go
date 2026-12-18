@@ -152,7 +152,7 @@ func TestAuditSettingsImpactAndEnvOverride(t *testing.T) {
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	_, m := auditGet(t, e, cookie, "/api/audit/settings")
-	if m["retention_days"].(float64) != 365 || m["source"] != "panel" || m["without_storage"] != "keep" {
+	if m["retention_days"].(float64) != 365 || m["source"] != "panel" || m["without_storage"] != "keep" || m["waiting"].(float64) != 0 {
 		t.Fatalf("defaults: %v", m)
 	}
 	if archive := m["archive"].(map[string]any); archive["configured"] != false {
@@ -188,14 +188,27 @@ func TestAuditSettingsImpactAndEnvOverride(t *testing.T) {
 	if rec := put(`{"without_storage":"bogus"}`); rec.Code != 422 || errCode(t, rec) != "audit.without_storage_invalid" {
 		t.Fatalf("invalid policy: %d %s", rec.Code, rec.Body.String())
 	}
+	// A request with one valid and one invalid field saves nothing (atomic validation).
+	if rec := put(`{"retention_days":30,"without_storage":"bogus"}`); rec.Code != 422 || errCode(t, rec) != "audit.without_storage_invalid" {
+		t.Fatalf("half-valid update: %d %s", rec.Code, rec.Body.String())
+	}
+	prevDays, prevPolicy, err := e.s.auditRetentionSetting(context.Background())
+	if err != nil || prevDays != 365 || prevPolicy != "keep" {
+		t.Fatalf("settings changed by failed request: days=%d policy=%s err=%v", prevDays, prevPolicy, err)
+	}
 	rec := put(`{"retention_days":30,"without_storage":"keep"}`)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"retention_days":30`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"retention_days":30`) || !strings.Contains(rec.Body.String(), `"waiting":2`) {
 		t.Fatalf("put settings: %d %s", rec.Code, rec.Body.String())
 	}
 	var jobsQueued int
 	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND state = 'queued'`, JobAuditRetention).Scan(&jobsQueued)
 	if jobsQueued != 1 {
 		t.Fatalf("shortening did not queue a retention run: %d", jobsQueued)
+	}
+	var payload string
+	_ = e.s.db.R.QueryRow(`SELECT payload FROM jobs WHERE kind = ? AND state = 'queued'`, JobAuditRetention).Scan(&payload)
+	if !strings.Contains(payload, `"full":true`) {
+		t.Fatalf("on-demand job payload: %s", payload)
 	}
 
 	// Env override: panel changes are refused, policy stays editable.
@@ -254,7 +267,7 @@ func TestAuditRetentionArchivesAndDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := e.s.runAuditRetention(ctx)
+	res, err := e.s.runAuditRetention(ctx, true)
 	if err != nil {
 		t.Fatalf("retention: %v", err)
 	}
@@ -399,7 +412,7 @@ func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
 		}
 		return 0
 	}
-	if _, err := e.s.runAuditRetention(ctx); err == nil {
+	if _, err := e.s.runAuditRetention(ctx, true); err == nil {
 		t.Fatal("retention succeeded while upload failed")
 	}
 	var exists int
@@ -415,7 +428,7 @@ func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
 		}
 		return 0
 	}
-	if _, err := e.s.runAuditRetention(ctx); err == nil {
+	if _, err := e.s.runAuditRetention(ctx, true); err == nil {
 		t.Fatal("retention succeeded while verification failed")
 	}
 	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE id = ?`, oldID).Scan(&exists)
@@ -457,7 +470,7 @@ func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
 		}
 		return 0
 	}
-	if _, err := e.s.runAuditRetention(ctx); err == nil {
+	if _, err := e.s.runAuditRetention(ctx, true); err == nil {
 		t.Fatal("retention succeeded with a corrupt stored copy")
 	}
 	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE id = ?`, oldID).Scan(&exists)
@@ -467,7 +480,7 @@ func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
 
 	// With storage working the retry deletes the row and keeps one archive file.
 	store.Fail = nil
-	if _, err := e.s.runAuditRetention(ctx); err != nil {
+	if _, err := e.s.runAuditRetention(ctx, true); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE id = ?`, oldID).Scan(&exists)
@@ -486,7 +499,7 @@ func TestAuditRetentionWithoutStorageKeepAndDelete(t *testing.T) {
 	oldID := recordAudit(t, e, time.Date(2020, 1, 15, 10, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, nil)
 
 	// Default policy: keep expired rows while no backup storage is configured.
-	if _, err := e.s.runAuditRetention(ctx); err != nil {
+	if _, err := e.s.runAuditRetention(ctx, true); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -503,9 +516,14 @@ func TestAuditRetentionWithoutStorageKeepAndDelete(t *testing.T) {
 		t.Fatalf("download without storage: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Choosing delete removes the expired rows in chunks without an archive.
+	// With keep + no storage the expired row is reported as waiting.
+	_, settings := auditGet(t, e, cookie, "/api/audit/settings")
+	if settings["waiting"].(float64) != 1 {
+		t.Fatalf("waiting before delete policy: %v", settings)
+	}
+	// Choosing delete removes the expired rows in chunks without an archive and clears waiting.
 	rec = e.do(req{method: "PUT", path: "/api/audit/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"without_storage":"delete"}`})
-	if rec.Code != 200 {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"waiting":0`) {
 		t.Fatalf("policy update: %d %s", rec.Code, rec.Body.String())
 	}
 	if err := e.s.jobs.RunOnce(ctx); err != nil {
@@ -531,7 +549,7 @@ func TestAuditArchiveCrashBetweenUploadAndDeleteIsIdempotent(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'simulated crash'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.s.runAuditRetention(ctx); err == nil {
+	if _, err := e.s.runAuditRetention(ctx, true); err == nil {
 		t.Fatal("deletion should have failed")
 	}
 	var n int
@@ -546,7 +564,7 @@ func TestAuditArchiveCrashBetweenUploadAndDeleteIsIdempotent(t *testing.T) {
 	if _, err := e.s.db.W.Exec(`DROP TRIGGER block_audit_delete`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.s.runAuditRetention(ctx); err != nil {
+	if _, err := e.s.runAuditRetention(ctx, true); err != nil {
 		t.Fatal(err)
 	}
 	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE id = ?`, oldID).Scan(&n)
@@ -555,5 +573,105 @@ func TestAuditArchiveCrashBetweenUploadAndDeleteIsIdempotent(t *testing.T) {
 	}
 	if got := store.Keys("zs/audit/"); len(got) != 1 || got[0] != keys[0] {
 		t.Fatalf("retry created a second archive: %v", got)
+	}
+}
+
+func TestAuditRetentionDailyOnlyFullyExpiredMonths(t *testing.T) {
+	e, store := storageEnv(t)
+	_, _ = e.login()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	cutoff := now.Add(-365 * 24 * time.Hour)
+	// A row in the cutoff month, before the cutoff time: expired, but the month is not over.
+	rowAt := time.Date(cutoff.Year(), cutoff.Month(), 1, 0, 0, 0, 0, time.UTC)
+	inCurrent := rowAt.Before(cutoff)
+	if inCurrent {
+		recordAudit(t, e, rowAt, "admin", "1.1.1.1", "site.create", "s_partial", audit.OK, nil)
+	}
+	// A row in a fully past month.
+	recordAudit(t, e, time.Date(2000, 1, 10, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_old", audit.OK, nil)
+
+	if _, err := e.s.runAuditRetention(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.Keys("zs/audit/2000-01-")) != 1 {
+		t.Fatalf("fully expired month not archived: %v", store.Keys("zs/audit/"))
+	}
+	if inCurrent {
+		var partialLeft int
+		_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE target = 's_partial'`).Scan(&partialLeft)
+		if partialLeft != 1 {
+			t.Fatal("daily run archived the partial cutoff month already")
+		}
+		if len(store.Keys(fmt.Sprintf("zs/audit/%s-", cutoff.Format("2006-01")))) != 0 {
+			t.Fatal("daily run created an archive for the partial month")
+		}
+	}
+	// On-demand (shortening or policy change) archives every expired row, including the
+	// partial month.
+	if _, err := e.s.runAuditRetention(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if inCurrent {
+		var partialLeft int
+		_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE target = 's_partial'`).Scan(&partialLeft)
+		if partialLeft != 0 {
+			t.Fatal("on-demand run did not archive the partial month")
+		}
+		if len(store.Keys(fmt.Sprintf("zs/audit/%s-", cutoff.Format("2006-01")))) != 1 {
+			t.Fatalf("partial month archive missing: %v", store.Keys("zs/audit/"))
+		}
+	}
+}
+
+func TestAuditPartialChunkDeleteLeavesNoLossAndCreatesSecondArchive(t *testing.T) {
+	e, store := storageEnv(t)
+	_, _ = e.login()
+	ctx := context.Background()
+	id1 := recordAudit(t, e, time.Date(2020, 1, 10, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_1", audit.OK, nil)
+	id2 := recordAudit(t, e, time.Date(2020, 1, 11, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_2", audit.OK, nil)
+	id3 := recordAudit(t, e, time.Date(2020, 1, 12, 0, 0, 0, 0, time.UTC), "admin", "1.1.1.1", "site.create", "s_3", audit.OK, nil)
+	oldBatch := auditDeleteBatch
+	auditDeleteBatch = 1
+	defer func() { auditDeleteBatch = oldBatch }()
+	if _, err := e.s.db.W.Exec(fmt.Sprintf(`CREATE TRIGGER stop_second_delete BEFORE DELETE ON audit_log
+		WHEN old.id = %d BEGIN SELECT RAISE(ABORT, 'partial crash'); END`, id2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.runAuditRetention(ctx, true); err == nil {
+		t.Fatal("partial deletion should fail")
+	}
+	// The first batch deleted id1; id2 and id3 remain; the first archive holds all three.
+	var left int
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE id IN (?, ?, ?)`, id1, id2, id3).Scan(&left)
+	if left != 2 {
+		t.Fatalf("after partial delete: %d rows left", left)
+	}
+	keys := store.Keys("zs/audit/")
+	if len(keys) != 1 || !strings.Contains(keys[0], fmt.Sprintf("2020-01-%d-%d", id1, id3)) {
+		t.Fatalf("first archive: %v", keys)
+	}
+	if _, err := e.s.db.W.Exec(`DROP TRIGGER stop_second_delete`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.runAuditRetention(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE id IN (?, ?, ?)`, id1, id2, id3).Scan(&left)
+	if left != 0 {
+		t.Fatalf("rows left after retry: %d", left)
+	}
+	keys = store.Keys("zs/audit/")
+	if len(keys) != 2 {
+		t.Fatalf("expected two archives (first full, remainder): %v", keys)
+	}
+	var foundSecond bool
+	for _, k := range keys {
+		if strings.Contains(k, fmt.Sprintf("2020-01-%d-%d", id2, id3)) {
+			foundSecond = true
+		}
+	}
+	if !foundSecond {
+		t.Fatalf("remainder archive not created: %v", keys)
 	}
 }

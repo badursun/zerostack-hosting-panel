@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"os"
@@ -133,11 +134,21 @@ func (s *Server) auditSettingsView(ctx context.Context) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
+	waiting := int64(0)
+	if s.backups.Load() == nil && without == "keep" {
+		if dur, _, _, err := s.effectiveAuditRetention(ctx); err == nil {
+			waiting, err = s.audit.CountOlderThan(ctx, time.Now().UTC().Add(-dur).UnixMilli())
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	out := map[string]any{
 		"retention_days":  days,
 		"allowed_days":    auditAllowedDays,
 		"source":          "panel",
 		"without_storage": without,
+		"waiting":         waiting,
 		"archive":         map[string]any{"configured": s.backups.Load() != nil},
 	}
 	if s.cfg.AuditRetention > 0 {
@@ -171,35 +182,51 @@ func (s *Server) putAuditSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	details := map[string]any{}
-	trigger := false
+	// Validate everything before writing anything, then store both fields in one transaction
+	// so a request never saves half of its settings.
+	newDays, newWithout := prevDays, prevWithout
 	var opErr error
 	if in.RetentionDays != nil {
 		days := *in.RetentionDays
-		if !slices.Contains(auditAllowedDays, days) {
+		switch {
+		case !slices.Contains(auditAllowedDays, days):
 			opErr = &publish.Error{Code: "audit.retention_invalid", Params: map[string]any{"allowed": auditAllowedDays}}
-		} else if s.cfg.AuditRetention > 0 {
+		case s.cfg.AuditRetention > 0:
 			opErr = &publish.Error{Code: "audit.retention_env"}
-		} else if err := s.setAuditSetting(r.Context(), auditSettingRetention, strconv.Itoa(days)); err != nil {
-			opErr = err
-		} else {
-			details["audit_retention_days"] = days
-			if days < prevDays {
-				trigger = true
-			}
+		default:
+			newDays = days
 		}
 	}
 	if opErr == nil && in.WithoutStorage != nil {
 		v := *in.WithoutStorage
 		if v != "keep" && v != "delete" {
 			opErr = &publish.Error{Code: "audit.without_storage_invalid"}
-		} else if err := s.setAuditSetting(r.Context(), auditSettingWithoutStorage, v); err != nil {
-			opErr = err
 		} else {
-			details["audit_without_storage"] = v
-			if v != prevWithout {
-				trigger = true
-			}
+			newWithout = v
+		}
+	}
+	details := map[string]any{}
+	if opErr == nil {
+		if in.RetentionDays != nil {
+			details["audit_retention_days"] = newDays
+		}
+		if in.WithoutStorage != nil {
+			details["audit_without_storage"] = newWithout
+		}
+		if newDays != prevDays || newWithout != prevWithout {
+			opErr = s.db.Tx(r.Context(), func(tx *sql.Tx) error {
+				now := time.Now().UnixMilli()
+				for k, v := range map[string]string{
+					auditSettingRetention:      strconv.Itoa(newDays),
+					auditSettingWithoutStorage: newWithout,
+				} {
+					if _, err := tx.ExecContext(r.Context(), `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+						ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, k, v, now); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
 		}
 	}
 	s.audited(r, "settings.update", "", opErr, details)
@@ -207,8 +234,9 @@ func (s *Server) putAuditSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, opErr)
 		return
 	}
+	trigger := newDays < prevDays || newWithout != prevWithout
 	if trigger {
-		if _, err := s.jobs.Enqueue(r.Context(), JobAuditRetention, "on-demand", struct{}{}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+		if _, err := s.jobs.Enqueue(r.Context(), JobAuditRetention, "on-demand", map[string]bool{"full": true}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
 			s.log.Error("cannot queue audit retention", "error", err)
 		}
 	}
