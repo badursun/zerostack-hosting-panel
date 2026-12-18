@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn } from './helpers'
+import { chooseOption, signIn } from './helpers'
 import { startSMTP } from './smtp'
 
 test('e-mail: one or two services in either order, test message', async ({ page }, info) => {
@@ -21,9 +21,9 @@ test('e-mail: one or two services in either order, test message', async ({ page 
     await add('SMTP')
     const form = page.getByRole('dialog', { name: 'SMTP' })
     await expect(form.getByLabel('Port')).toHaveValue('587')
-    await form.getByLabel('Encryption').selectOption('tls')
+    await chooseOption(form.getByLabel('Encryption'), /^TLS/)
     await expect(form.getByLabel('Port')).toHaveValue('465')
-    await form.getByLabel('Encryption').selectOption('none')
+    await chooseOption(form.getByLabel('Encryption'), /^None/)
     await form.getByLabel('Server', { exact: true }).fill('127.0.0.1')
     await form.getByLabel('Port').fill(String(smtp.port))
     await form.getByLabel('Sender').fill('ZeroStack <noreply@example.com>')
@@ -115,7 +115,7 @@ test('e-mail: one or two services in either order, test message', async ({ page 
     await page.getByRole('link', { name: 'Open the log' }).click()
     await expect(page.getByRole('heading', { name: 'E-mail log' })).toBeVisible()
     if (info.project.name === 'phone-360') await page.getByRole('button', { name: /^Filters/ }).click()
-    await page.getByLabel('Result').selectOption('rejected')
+    await chooseOption(page.getByLabel('Result'), 'Refused')
     await expect(page).toHaveURL(/outcome=rejected/)
     await expect(page.getByText('No entries match these filters.')).toBeVisible()
     await page.screenshot({ path: info.outputPath('03-log.png'), fullPage: true })

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n/provider'
+import { chooseOption } from '@/test/choose'
 import { AuditSettingsSection } from './AuditSettings'
 
 type Handler = (method: string, body?: string) => unknown
@@ -62,7 +63,7 @@ it('lists archives and confirms a shorter retention with the affected count', as
   expect(download).toHaveAttribute('href', '/api/audit/archives/2026-11.jsonl.gz.enc')
   expect(download).toHaveAttribute('download')
 
-  fireEvent.change(daysSelect, { target: { value: '30' } })
+  await chooseOption(daysSelect, '30 days')
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Shorten audit log retention')).toBeInTheDocument()
   expect(screen.getByText('5 entries older than 30 days will be deleted.')).toBeInTheDocument()
@@ -93,13 +94,13 @@ it('keeps the days read-only when the environment sets them, and asks before dro
   }
   renderSettings()
   expect(await screen.findByLabelText('Keep entries for')).toBeDisabled()
-  expect(screen.getByLabelText('Keep entries for')).toHaveDisplayValue('45 days')
+  expect(screen.getByLabelText('Keep entries for')).toHaveTextContent('45 days')
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   expect(screen.getByText(/environment file/)).toBeInTheDocument()
   expect(screen.getAllByText(/Backup storage is not connected/).length).toBeGreaterThan(0)
   expect(screen.getByText('2 entries are past the retention period and are waiting for backup storage to be connected.')).toBeInTheDocument()
 
-  fireEvent.change(screen.getByLabelText('Without archive storage'), { target: { value: 'delete' } })
+  await chooseOption(screen.getByLabelText('Without archive storage'), 'Delete them without archiving')
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Delete entries without an archive')).toBeInTheDocument()
   expect(screen.getByText('2 entries older than 45 days will be deleted.')).toBeInTheDocument()
@@ -121,7 +122,7 @@ it('explains that entries are kept when archive storage is not connected', async
     'GET /api/audit/retention/impact': () => ({ affected: 5 }),
   }
   renderSettings()
-  fireEvent.change(await screen.findByLabelText('Keep entries for'), { target: { value: '30' } })
+  await chooseOption(await screen.findByLabelText('Keep entries for'), '30 days')
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Shorten audit log retention')).toBeInTheDocument()
   expect(screen.getByText('5 entries older than 30 days will be kept until archive storage is connected.')).toBeInTheDocument()

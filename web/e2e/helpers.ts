@@ -1,6 +1,6 @@
 import { request as httpRequest } from 'node:http'
 import { strToU8, zipSync } from "fflate"
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 export const password = process.env.E2E_PASSWORD ?? 'e2e test password'
 const originPort = Number(process.env.E2E_ORIGIN_PORT ?? 18581)
@@ -41,6 +41,12 @@ export async function signIn(page: Page) {
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible()
+}
+
+/** Opens a panel Select (Radix combobox) and picks an option by its readable label. */
+export async function chooseOption(trigger: Locator, option: string | RegExp) {
+  await trigger.click()
+  await trigger.page().getByRole('option', { name: option, exact: typeof option === 'string' }).click()
 }
 
 /** Collects CSP violations and page errors; the test fails if any occurred. */

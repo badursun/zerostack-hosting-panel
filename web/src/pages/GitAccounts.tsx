@@ -11,7 +11,8 @@ import type { GitAccount } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Field, Select } from '@/ui/form'
+import { ErrorAlert, Field } from '@/ui/form'
+import { Select } from '@/ui/select'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
 
@@ -107,10 +108,15 @@ function ConnectForm({ onDone }: { onDone: () => void }) {
       <ErrorAlert message={connect.isError ? errorMessage(t, connect.error) : ''} />
       <div className="grid gap-1.5">
         <Label htmlFor="git-provider">{t('account.git.provider')}</Label>
-        <Select id="git-provider" value={provider} onChange={(e) => setProvider(e.target.value as 'github' | 'gitlab')}>
-          <option value="github">{t('account.git.github')}</option>
-          <option value="gitlab">{t('account.git.gitlab')}</option>
-        </Select>
+        <Select
+          id="git-provider"
+          value={provider}
+          onChange={(value) => setProvider(value as 'github' | 'gitlab')}
+          options={[
+            { value: 'github', label: t('account.git.github') },
+            { value: 'gitlab', label: t('account.git.gitlab') },
+          ]}
+        />
       </div>
       <div className="bg-muted/50 grid gap-2 border p-3 text-sm">
         <p>{provider === 'github' ? t('account.git.githubSteps') : t('account.git.gitlabSteps')}</p>

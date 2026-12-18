@@ -370,3 +370,19 @@ test('header and settings menu stay while the content scrolls', async ({ page },
   }
   await page.screenshot({ path: info.outputPath('scrolled.png') })
 })
+
+test('new site: the end date opens at its own month', async ({ page }, info) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'New site' }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'New site' })
+  const ends = sheet.getByLabel('Hosting expires on')
+  const year = String(new Date().getFullYear() + 1)
+  await expect(ends).toHaveAccessibleDescription(new RegExp(year))
+  await ends.click()
+  await expect(page.getByRole('grid', { name: new RegExp(year) })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('end-date.png') })
+  // Escape closes the calendar, not the sheet.
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('grid')).toBeHidden()
+  await expect(sheet).toBeVisible()
+})

@@ -9,7 +9,8 @@ import { ApiError } from '@/api/client'
 import type { Redirect, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
-import { ErrorAlert, Select } from '@/ui/form'
+import { ErrorAlert } from '@/ui/form'
+import { Select } from '@/ui/select'
 import { useToast } from '@/ui/toast'
 
 export function RedirectsSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
@@ -52,10 +53,16 @@ function RedirectForm({ site, initial, onClose }: { site: Site; initial: Redirec
           <li key={i} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-md border p-2 sm:grid-cols-[1fr_1fr_6rem_auto] ${i === badIndex ? 'border-destructive' : ''}`}>
             <Input className="col-span-2 sm:col-span-1" aria-label={t('redirects.from')} placeholder={t('redirects.fromExample')} value={r.from} onChange={(e) => set(i, { from: e.target.value })} />
             <Input className="col-span-2 sm:col-span-1" aria-label={t('redirects.to')} placeholder={t('redirects.toExample')} value={r.to} onChange={(e) => set(i, { to: e.target.value })} />
-            <Select aria-label={t('redirects.code')} value={r.code} onChange={(e) => set(i, { code: Number(e.target.value) as 301 | 308 })}>
-              <option value={301}>301</option>
-              <option value={308}>308</option>
-            </Select>
+            <Select
+              aria-label={t('redirects.code')}
+              className="w-full min-w-0"
+              value={String(r.code)}
+              onChange={(code) => set(i, { code: Number(code) as 301 | 308 })}
+              options={[
+                { value: '301', label: '301' },
+                { value: '308', label: '308' },
+              ]}
+            />
             <Button type="button" variant="ghost" size="icon" aria-label={t('redirects.remove')} onClick={() => setRows((l) => l.filter((_, j) => j !== i))}>
               <X aria-hidden="true" />
             </Button>
