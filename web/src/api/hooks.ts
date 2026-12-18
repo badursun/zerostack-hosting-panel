@@ -5,6 +5,9 @@ import type {
   AuditPage,
   AuditQuery,
   AuditSettings,
+  CloudflareAccount,
+  CloudflarePurgeResult,
+  CloudflareSiteStatus,
   FileInfo,
   GitAccount,
   GitRepo,
@@ -24,6 +27,8 @@ export const keys = {
   text: (id: string, path: string) => ['sites', id, 'text', path] as const,
   redirects: (id: string) => ['sites', id, 'redirects'] as const,
   releases: (id: string) => ['sites', id, 'releases'] as const,
+  cloudflareAccounts: ['cloudflare', 'accounts'] as const,
+  cloudflareSite: (id: string) => ['cloudflare', 'site', id] as const,
 }
 
 export function useSites() {
@@ -173,6 +178,28 @@ export function useAuditSettings() {
 
 export function useAuditArchives(enabled = true) {
   return useQuery({ queryKey: ['audit', 'archives'], queryFn: auditApi.archives, enabled })
+}
+
+export const cloudflareApi = {
+  accounts: () => api<{ accounts: CloudflareAccount[] }>('GET', '/api/cloudflare/accounts').then((r) => r.accounts ?? []),
+  add: (body: { token: string; label?: string }) => api<CloudflareAccount>('POST', '/api/cloudflare/accounts', body),
+  remove: (id: string) => api<{ removed: boolean }>('DELETE', `/api/cloudflare/accounts/${enc(id)}`),
+  site: (siteId: string) => api<CloudflareSiteStatus>('GET', `/api/sites/${enc(siteId)}/cloudflare`),
+  setAutoPurge: (siteId: string, auto_purge: boolean) =>
+    api<{ auto_purge: boolean }>('PUT', `/api/sites/${enc(siteId)}/cloudflare`, { auto_purge }),
+  purge: (siteId: string) => api<CloudflarePurgeResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/purge`, {}),
+}
+
+export function useCloudflareAccounts() {
+  return useQuery({ queryKey: keys.cloudflareAccounts, queryFn: cloudflareApi.accounts })
+}
+
+export function useCloudflareSite(siteId: string | null) {
+  return useQuery({
+    queryKey: keys.cloudflareSite(siteId ?? ''),
+    queryFn: () => cloudflareApi.site(siteId ?? ''),
+    enabled: !!siteId,
+  })
 }
 
 export function useSessions() {
