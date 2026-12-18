@@ -704,3 +704,40 @@ func TestCloudflareDNSApplyIgnoresRequestCancellation(t *testing.T) {
 		t.Fatalf("record not created after request cancellation: %d", n)
 	}
 }
+
+func TestCloudflareDNSApprovedBeforeTheSiteExists(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
+	e := newCFEnv(t, fake)
+	e.s.cfg.PublicIPs = "192.0.2.10"
+	cookie, csrf := e.login()
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`); rec.Code != 201 {
+		t.Fatalf("connect: %s", rec.Body.String())
+	}
+	preview := func(query string) *httptest.ResponseRecorder {
+		return e.do(req{method: "GET", path: "/api/cloudflare/dns/preview?domain=" + query, cookie: cookie})
+	}
+	if rec := e.do(req{method: "GET", path: "/api/cloudflare/dns/preview?domain=new.example.com"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated: %d", rec.Code)
+	}
+	rec := preview("New.Example.com&proxied=true")
+	var p cfDNSPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || rec.Code != http.StatusOK || p.Domain != "new.example.com" || len(p.Changes) != 1 || !p.Changes[0].New.Proxied {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := preview("new.example.org"); errCode(t, rec) != cloudflare.CodeNoZone {
+		t.Fatalf("other zone: %s", rec.Body.String())
+	}
+	if rec := preview("not%20a%20domain"); rec.Code < 400 {
+		t.Fatalf("invalid domain: %d", rec.Code)
+	}
+	// What was approved for the domain applies once its site exists.
+	site := e.createSite(cookie, csrf, "New", "new.example.com")
+	body := `{"domain":"new.example.com","proxied":true,"confirm":"` + p.Confirm + `"}`
+	if rec := cfPost(e, cookie, csrf, "/api/sites/"+site+"/cloudflare/dns/apply", body); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"changed":true`) {
+		t.Fatalf("apply: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := preview("new.example.com"); errCode(t, rec) != "domain.taken" {
+		t.Fatalf("taken domain: %s", rec.Body.String())
+	}
+}

@@ -161,45 +161,41 @@ func parseCFProxied(raw string) (bool, error) {
 	}
 }
 
-// cfDNSPlanInputs reads the live Cloudflare state needed for one domain of a site: the
-// matched zone, the exact-name A/AAAA/CNAME records (nothing else) and the desired records.
+// cfDNSPlanInputs reads the live Cloudflare state needed for one domain, which the caller has
+// checked to be a site's own or free for a new site: the matched zone, the exact-name A/AAAA/CNAME records (nothing else) and the desired records.
 // New records inherit proxied from any existing managed record at this name (so replacing a
 // proxied CNAME keeps Cloudflare in front); when there are no managed records at all, the
 // optional requestedProxied parameter decides (default false).
-func (s *Server) cfDNSPlanInputs(ctx context.Context, site publish.Site, rawDomain string, requestedProxied bool) (string, cfZoneRef, []cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
-	domain, err := cfOwnedDomain(site, rawDomain)
-	if err != nil {
-		return "", cfZoneRef{}, nil, nil, err
-	}
+func (s *Server) cfDNSPlanInputs(ctx context.Context, domain string, requestedProxied bool) (cfZoneRef, []cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
 	accounts, err := s.cloudflareAccounts(ctx)
 	if err != nil {
-		return "", cfZoneRef{}, nil, nil, err
+		return cfZoneRef{}, nil, nil, err
 	}
 	if len(accounts) == 0 {
-		return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNotConfigured}
+		return cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNotConfigured}
 	}
 	desired, err := s.cfPublicDNSRecords(domain)
 	if err != nil {
-		return "", cfZoneRef{}, nil, nil, err
+		return cfZoneRef{}, nil, nil, err
 	}
 	zones, missing, problems := s.collectCFZones(ctx, accounts)
 	z, ok := matchCFZone(domain, zones)
 	if !ok {
 		if len(missing) > 0 {
-			return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": missing[0]}}
+			return cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": missing[0]}}
 		}
 		if len(problems) > 0 {
 			code := problems[0].Error
 			if code == cloudflare.CodeMissingPermission {
-				return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": "zone_read"}}
+				return cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": "zone_read"}}
 			}
-			return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: code}
+			return cfZoneRef{}, nil, nil, &cloudflare.Error{Code: code}
 		}
-		return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNoZone, Params: map[string]any{"unmatched": []string{domain}}}
+		return cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNoZone, Params: map[string]any{"unmatched": []string{domain}}}
 	}
 	recs, err := s.cf.ListDNSRecords(ctx, z.Token, z.ID, domain)
 	if err != nil {
-		return "", cfZoneRef{}, nil, nil, err
+		return cfZoneRef{}, nil, nil, err
 	}
 	existing := []cloudflare.DNSRecord{}
 	for _, r := range recs {
@@ -226,7 +222,7 @@ func (s *Server) cfDNSPlanInputs(ctx context.Context, site publish.Site, rawDoma
 	for i := range desired {
 		desired[i].Proxied = desiredProxied
 	}
-	return domain, z, existing, desired, nil
+	return z, existing, desired, nil
 }
 
 // cfDNSChanges builds the plan from the exact-name managed records and the desired records.
@@ -284,17 +280,17 @@ func cfDNSChanges(existing, desired []cloudflare.DNSRecord) []cfDNSChange {
 }
 
 // cfDNSConfirmToken fingerprints the zone and the exact old and desired records. Apply
-// recomputes it from live Cloudflare data; a mismatch means something changed after preview.
-func cfDNSConfirmToken(siteID, domain string, z cfZoneRef, existing, desired []cloudflare.DNSRecord) string {
+// recomputes it from live Cloudflare data; a mismatch means something changed after preview. It
+// does not name a site, so that a change approved for a new site is valid once the site exists.
+func cfDNSConfirmToken(domain string, z cfZoneRef, existing, desired []cloudflare.DNSRecord) string {
 	state := struct {
-		SiteID    string                 `json:"site_id"`
 		Domain    string                 `json:"domain"`
 		ZoneID    string                 `json:"zone_id"`
 		ZoneName  string                 `json:"zone_name"`
 		AccountID string                 `json:"account_id"`
 		Existing  []cloudflare.DNSRecord `json:"existing"`
 		Desired   []cloudflare.DNSRecord `json:"desired"`
-	}{siteID, domain, z.ID, z.Name, z.AccountID, existing, desired}
+	}{domain, z.ID, z.Name, z.AccountID, existing, desired}
 	b, _ := json.Marshal(state)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -312,7 +308,33 @@ func (s *Server) previewSiteCloudflareDNS(w http.ResponseWriter, r *http.Request
 		s.writeCloudflareError(w, r, err)
 		return
 	}
-	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, r.URL.Query().Get("domain"), requestedProxied)
+	domain, err := cfOwnedDomain(site, r.URL.Query().Get("domain"))
+	if err != nil {
+		s.writeCloudflareError(w, r, err)
+		return
+	}
+	s.writeCFDNSPreview(w, r, domain, requestedProxied)
+}
+
+// previewNewSiteDNS shows what a new site would change in DNS before the site exists. It only
+// reads; the change itself needs the site (applySiteCloudflareDNS), so a failed creation never
+// leaves a domain pointing to a server without its site.
+func (s *Server) previewNewSiteDNS(w http.ResponseWriter, r *http.Request) {
+	requestedProxied, err := parseCFProxied(r.URL.Query().Get("proxied"))
+	if err != nil {
+		s.writeCloudflareError(w, r, err)
+		return
+	}
+	domain, err := s.pub.FreeDomain(r.Context(), r.URL.Query().Get("domain"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	s.writeCFDNSPreview(w, r, domain, requestedProxied)
+}
+
+func (s *Server) writeCFDNSPreview(w http.ResponseWriter, r *http.Request, domain string, requestedProxied bool) {
+	z, existing, desired, err := s.cfDNSPlanInputs(r.Context(), domain, requestedProxied)
 	if err != nil {
 		s.writeCloudflareError(w, r, err)
 		return
@@ -321,7 +343,7 @@ func (s *Server) previewSiteCloudflareDNS(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, cfDNSPreview{
 		Domain: domain, Zone: cfDNSZone(z), Current: existing, Desired: desired,
 		Changes: changes, HasChanges: len(changes) > 0,
-		Confirm: cfDNSConfirmToken(site.ID, domain, z, existing, desired),
+		Confirm: cfDNSConfirmToken(domain, z, existing, desired),
 	})
 }
 
@@ -354,7 +376,12 @@ func (s *Server) applySiteCloudflareDNS(w http.ResponseWriter, r *http.Request) 
 	}
 	s.cfDNSMu.Lock()
 	defer s.cfDNSMu.Unlock()
-	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, in.Domain, requestedProxied)
+	domain, err := cfOwnedDomain(site, in.Domain)
+	var z cfZoneRef
+	var existing, desired []cloudflare.DNSRecord
+	if err == nil {
+		z, existing, desired, err = s.cfDNSPlanInputs(ctx, domain, requestedProxied)
+	}
 	if err != nil {
 		s.audited(r, "cloudflare.dns_apply", site.ID, err, map[string]any{"domain": strings.TrimSpace(in.Domain)})
 		s.writeCloudflareError(w, r, err)
@@ -362,7 +389,7 @@ func (s *Server) applySiteCloudflareDNS(w http.ResponseWriter, r *http.Request) 
 	}
 	changes := cfDNSChanges(existing, desired)
 	details := map[string]any{"domain": domain, "zone_id": z.ID, "zone_name": z.Name, "account_id": z.AccountID, "changes": changes}
-	if confirm != cfDNSConfirmToken(site.ID, domain, z, existing, desired) {
+	if confirm != cfDNSConfirmToken(domain, z, existing, desired) {
 		err = &cloudflare.Error{Code: cloudflare.CodeDNSChanged}
 		s.audited(r, "cloudflare.dns_apply", site.ID, err, details)
 		s.writeCloudflareError(w, r, err)

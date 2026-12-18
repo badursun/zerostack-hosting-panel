@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, ChevronRight, Cloud, ExternalLink, Lock, LockOpen, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Star, Trash2 } from 'lucide-react'
+import { ArrowRight, ChevronRight, Cloud, ExternalLink, MoreHorizontal, Pencil, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -17,9 +17,8 @@ import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
 import { bareDomain, validDomain } from '@/lib/domain'
-import { formatDateTime, formatTimestampDate } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
-import { Copyable } from '@/ui/copyable'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { Select } from '@/ui/select'
@@ -27,8 +26,8 @@ import { DomainBadge, domainDetail, Status } from '@/ui/status'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
-import { CloudflareDnsFix } from './CloudflareDnsFix'
 import { CloudflareSitePanel } from './CloudflarePanel'
+import { DnsRecords, SslRow } from './DomainSetup'
 
 type Row = { name: string; primary: boolean; redirect: boolean }
 const rowsOf = (site: Site): Row[] => site.domains.map((d) => ({ name: d.name, primary: d.primary, redirect: d.redirect }))
@@ -235,98 +234,6 @@ function Domains({ site }: { site: Site }) {
         description={<p>{t('domains.removeExplain', { domain: removing?.display ?? '' })}</p>}
         onConfirm={() => apply(rowsOf(site).filter((r) => r.name !== removing?.name))}
       />
-    </div>
-  )
-}
-
-/** The certificate: valid until when, or what is wrong and what can be done about it. */
-function SslRow({ domain: d, managed, busy, onRetry }: { domain: Domain; managed: boolean; busy: boolean; onRetry: () => void }) {
-  const { t, lang } = useI18n()
-  const valid = d.tls_state === 'ready'
-  const problem = d.tls_state === 'pending' || d.tls_state === 'error'
-  return (
-    <div className="bg-muted/50 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2 text-sm">
-      {valid ? (
-        <Lock aria-hidden="true" className="size-4 text-[var(--status-ok-fg)]" />
-      ) : (
-        <LockOpen aria-hidden="true" className={problem ? 'size-4 text-[var(--status-warn-fg)]' : 'text-muted-foreground size-4'} />
-      )}
-      <span className="grid min-w-0 flex-1 basis-48">
-        <span className="font-medium">
-          {valid ? t('ssl.valid') : d.tls_state === 'pending' ? t('ssl.pending') : d.tls_state === 'error' ? t('ssl.error') : t('ssl.unknown')}
-        </span>
-        <span className="text-muted-foreground text-xs">
-          {valid
-            ? t('ssl.validUntil', { date: formatTimestampDate(lang, d.tls_expires_at ?? 0), issuer: d.tls_issuer || '–' })
-            : problem
-              ? t('ssl.problemHint')
-              : d.dns_state === 'nxdomain' || d.dns_state === 'mismatch'
-                ? t('ssl.afterDns')
-                : t('ssl.unknownHint')}
-        </span>
-      </span>
-      {problem && managed && (
-        <Button size="sm" variant="outline" disabled={busy} onClick={onRetry}>
-          <RotateCw aria-hidden="true" className={busy ? 'animate-spin' : ''} />
-          {busy ? t('ssl.requesting') : t('ssl.request')}
-        </Button>
-      )}
-    </div>
-  )
-}
-
-function DnsRecords({
-  siteId,
-  domain,
-  ips,
-  cloudflare,
-}: {
-  siteId: string
-  domain: Pick<Domain, 'name' | 'display'>
-  ips: string[]
-  cloudflare?: CloudflareSiteStatus
-}) {
-  const { t } = useI18n()
-  const [fix, setFix] = useState({ open: false, session: 0 })
-  const linked =
-    !!cloudflare?.configured && cloudflare.domains.some((d) => d.zone_found && d.domain.toLowerCase() === domain.name.toLowerCase())
-  const fixControls = linked ? (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="w-fit max-sm:w-full"
-        onClick={() => setFix((current) => ({ open: true, session: current.session + 1 }))}
-      >
-        <Cloud aria-hidden="true" />
-        {t('cloudflare.dns.fix')}
-      </Button>
-      <CloudflareDnsFix
-        key={fix.session}
-        open={fix.open}
-        session={fix.session}
-        siteId={siteId}
-        domain={domain.name}
-        display={domain.display}
-        onClose={() => setFix((current) => ({ ...current, open: false }))}
-      />
-    </>
-  ) : null
-  if (ips.length === 0)
-    return (
-      <div className="grid gap-2">
-        <p className="text-muted-foreground text-xs">{t('domains.dnsNoIp')}</p>
-        {fixControls}
-      </div>
-    )
-  return (
-    <div className="grid gap-2">
-      <p className="text-xs">{t('domains.dnsHow')}</p>
-      {ips.map((ip) => (
-        <Copyable key={ip} label={t('domains.dnsRecord', { type: ip.includes(':') ? 'AAAA' : 'A', name: domain.display })} value={ip} />
-      ))}
-      {fixControls}
     </div>
   )
 }

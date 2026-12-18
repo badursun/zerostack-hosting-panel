@@ -34,6 +34,12 @@ test('full site workflow', async ({ page }, info) => {
   await sheet.getByRole('button', { name: 'Create site' }).click()
   await expect(sheet.getByText(`${name} is published.`)).toBeVisible()
   await expect(sheet.getByText('1 file was not published:')).toBeVisible()
+  // Second step: the domain is checked by itself, and the record it needs is shown.
+  const setup = sheet.getByRole('region', { name: 'DNS and SSL' })
+  await expect(setup.getByText('The domain has no DNS records yet.')).toBeVisible({ timeout: 25_000 })
+  await expect(setup.getByText('192.0.2.10')).toBeVisible()
+  await expect(setup.getByRole('button', { name: 'Check now' })).toBeEnabled({ timeout: 25_000 })
+  await expectNoSideScroll(sheet)
   await page.screenshot({ path: info.outputPath('02-created.png'), fullPage: true })
   await sheet.getByRole('button', { name: 'Open site' }).click()
 

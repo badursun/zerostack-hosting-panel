@@ -159,7 +159,6 @@
   "new.zipHint": "There must be an index.html at the top or in one folder.",
   "new.create": "Create site",
   "new.created": "{name} is published.",
-  "new.dnsHint": "Point the domain's DNS to this server. The site sheet shows when DNS and the certificate are ready.",
   "new.openSite": "Open site",
   "files.path": "Folder",
   "files.newFile": "New file",
@@ -573,7 +572,7 @@
   "domains.removeExplain": "The site stops answering at {domain}. Its files are not touched.",
   "domains.dnsHow": "Add this record where the domain was bought (DNS settings), then check again:",
   "domains.dnsRecord": "{type} record for {name}",
-  "domains.dnsNoIp": "Point the domain's DNS to this server's IP address, then check again.",
+  "domains.dnsNoIp": "The public address of this server is not set (ZEROSTACK_PUBLIC_IPS), so the panel cannot tell which DNS record is needed.",
   "domains.add": "Add an address",
   "domains.kind": "Type",
   "domains.kind.sub": "Subdomain",
@@ -1107,5 +1106,20 @@
   "zones.inUse": {
     "one": "{count} domain is already used here and not shown.",
     "other": "{count} domains are already used here and not shown."
-  }
+  },
+  "new.step.site": "Site",
+  "new.step.dns": "DNS and SSL",
+  "new.dnsDone": "The domain already points here.",
+  "new.later": "You can finish now: the domain is checked regularly. You find all of this again under “Domains and SSL” of the site.",
+  "new.updateDns": "Update DNS at Cloudflare",
+  "new.updateDnsHint": "The records that change are shown for your approval first.",
+  "new.dnsConfirm": "Confirm the DNS change",
+  "new.dnsConfirmHint": "When the site has been created, these records are changed at Cloudflare. If creating it fails, nothing changes.",
+  "new.dnsApprove": "Approve and create the site",
+  "new.dnsSkip": "Create without changing DNS",
+  "new.dnsProxied": "Through Cloudflare (proxy, orange cloud)",
+  "new.dnsProxiedHint": "Cloudflare caches the site and hides the address of this server. You can change it there later.",
+  "new.dnsUpdated": "DNS was updated at Cloudflare. It can take a few minutes until it is seen everywhere.",
+  "new.dnsFailed": "The site was created, but DNS was not updated: {error}",
+  "common.back": "Back"
 }

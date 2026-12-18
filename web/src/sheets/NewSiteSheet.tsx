@@ -1,19 +1,23 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { api, ApiError } from '@/api/client'
-import { keys, useGitAccounts, useSites, type CreateResult } from '@/api/hooks'
+import { cloudflareApi, keys, useCloudflareAccounts, useGitAccounts, useSites, useSystem, type CreateResult } from '@/api/hooks'
 import { uploadForm } from '@/api/upload'
 import { domainSuggestion, errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { cloudflareErrorText } from '@/lib/cloudflare'
 import { bareDomain } from '@/lib/domain'
 import { addYearISO, todayISO } from '@/lib/format'
 import { DatePicker } from '@/ui/date-picker'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
+import { Steps } from '@/ui/steps'
+import { DomainSetup } from './DomainSetup'
+import { NewSiteDns, type DnsApproval } from './NewSiteDns'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
 import { Progress, ReportView, SourcePicker, type SourceKind } from './upload'
 
@@ -53,55 +57,77 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   const domainErr = error instanceof ApiError && error.code.startsWith('domain.') ? errorMessage(t, error) : ''
   const suggestion = domainSuggestion(error)
 
-  async function submit(e: React.FormEvent) {
+  const address = bareDomain(domain)
+  const system = useSystem()
+  const cloudflare = useCloudflareAccounts()
+  const zones = useQuery({ queryKey: keys.cloudflareZones, queryFn: cloudflareApi.zones, enabled: !!cloudflare.data?.length })
+  const inAccount = !problem && !!zones.data?.names.some((z) => address === z || address.endsWith(`.${z}`))
+  const hasAddress = !!system.data?.public_ips.length
+  const [updateDns, setUpdateDns] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [updatingDns, setUpdatingDns] = useState(false)
+  const [dns, setDns] = useState<{ error?: unknown } | null>(null)
+
+  function submit(e: React.FormEvent) {
     e.preventDefault()
     setChecked(true)
-    if (problem) return
-    const address = bareDomain(domain)
-    if (kind !== 'zip') {
-      setError(null)
-      setProgress(null)
-      const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '' }
-      try {
-        const r =
-          kind === 'url'
-            ? await api<CreateResult>('POST', '/api/sites/from-url', { ...site, url: url.trim() })
-            : await api<CreateResult>('POST', '/api/sites/from-git', { ...site, source: repo })
-        setResult(r)
-        await qc.invalidateQueries({ queryKey: keys.sites })
-      } catch (err) {
-        setError(err)
-      } finally {
-        setProgress(undefined)
-      }
-      return
-    }
-    if (!file) return
+    if (problem || !ready) return
+    if (inAccount && hasAddress && updateDns) setConfirming(true)
+    else void create(null)
+  }
+
+  async function create(approval: DnsApproval | null) {
+    setConfirming(false)
     setError(null)
-    setProgress(0)
-    const form = new FormData()
-    form.set('name', name)
-    form.set('domain', address)
-    form.set('expires_on', expires)
-    if (changeOpens) form.set('opens_on', opens)
-    form.set('file', file)
+    setDns(null)
+    setProgress(kind === 'zip' ? 0 : null)
+    const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '' }
     try {
-      const r = await uploadForm<CreateResult>('/api/sites', form, (f) => setProgress(f < 1 ? f : null))
+      let r: CreateResult
+      if (kind === 'zip' && file) {
+        const form = new FormData()
+        for (const [key, value] of Object.entries(site)) if (value) form.set(key, value)
+        form.set('file', file)
+        r = await uploadForm<CreateResult>('/api/sites', form, (f) => setProgress(f < 1 ? f : null))
+      } else if (kind === 'url') r = await api<CreateResult>('POST', '/api/sites/from-url', { ...site, url: url.trim() })
+      else r = await api<CreateResult>('POST', '/api/sites/from-git', { ...site, source: repo })
+      // DNS last: a domain must not point here before its site does.
+      const stored = r.site.domains.find((d) => d.primary)?.name
+      if (approval && stored) {
+        setUpdatingDns(true)
+        setProgress(null)
+        try {
+          await cloudflareApi.dnsApply(r.site.id, { domain: stored, ...approval })
+          setDns({})
+        } catch (err) {
+          setDns({ error: err })
+        }
+      }
       setResult(r)
       await qc.invalidateQueries({ queryKey: keys.sites })
+      void qc.invalidateQueries({ queryKey: ['cloudflare'] })
     } catch (err) {
       setError(err)
     } finally {
       setProgress(undefined)
+      setUpdatingDns(false)
     }
   }
 
   if (result) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <Steps step={2} labels={[t('new.step.site'), t('new.step.dns')]} />
         <p className="font-medium">{t('new.created', { name: result.site.name })}</p>
         <ReportView report={result.report} />
-        <p className="text-muted-foreground text-sm">{t('new.dnsHint')}</p>
+        {dns && !dns.error && (
+          <p role="status" className="text-sm font-medium text-[var(--status-ok-fg)]">
+            {t('new.dnsUpdated')}
+          </p>
+        )}
+        {!!dns?.error && <ErrorAlert message={t('new.dnsFailed', { error: cloudflareErrorText(t, dns.error) })} />}
+        <DomainSetup site={result.site} />
+        <p className="text-muted-foreground text-xs">{t('new.later')}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             {t('common.done')}
@@ -113,7 +139,8 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <form className="grid gap-5" onSubmit={(e) => void submit(e)}>
+    <form className="grid gap-5" onSubmit={submit}>
+      <Steps step={1} labels={[t('new.step.site'), t('new.step.dns')]} />
       <ErrorAlert message={error && !domainErr ? errorMessage(t, error) : ''} />
       <Field id="site-name" label={t('new.name')} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
       <div className="grid gap-1.5">
@@ -138,6 +165,15 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
           </Button>
         )}
       </div>
+      {inAccount && (
+        <label className="pointer-coarse:min-h-11 flex cursor-pointer items-start gap-3 text-sm">
+          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={busy || !hasAddress} checked={hasAddress && updateDns} onChange={(e) => setUpdateDns(e.target.checked)} />
+          <span>
+            {t('new.updateDns')}
+            <span className="text-muted-foreground block text-xs">{t(hasAddress ? 'new.updateDnsHint' : 'domains.dnsNoIp')}</span>
+          </span>
+        </label>
+      )}
       <div className="grid gap-1.5">
         <Label htmlFor="site-expires">{t('new.expires')}</Label>
         <DatePicker id="site-expires" value={expires} onChange={setExpires} required disabled={busy} />
@@ -160,7 +196,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
         <SourcePicker id="site-zip" kind={kind} onKind={setKind} file={file} onFile={setFile} url={url} onUrl={setUrl} disabled={busy} git={<RepoPicker value={repo} onChange={setPicked} />} />
         <p className="text-muted-foreground text-xs">{t('new.zipHint')}</p>
       </div>
-      {busy && <Progress value={progress ?? null} label={kind !== 'zip' ? t('upload.downloading') : progress === null ? t('upload.publishing') : t('upload.uploading')} />}
+      {busy && <Progress value={progress ?? null} label={updatingDns ? t('cloudflare.dns.applying') : kind !== 'zip' ? t('upload.downloading') : progress === null ? t('upload.publishing') : t('upload.uploading')} />}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
@@ -169,6 +205,8 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
           {t('new.create')}
         </Button>
       </div>
+      {/* Keyed by the domain: its answers never belong to another one. */}
+      <NewSiteDns key={address} domain={address} open={confirming} onCancel={() => setConfirming(false)} onContinue={(approval) => void create(approval)} />
     </form>
   )
 }

@@ -191,6 +191,8 @@ export const cloudflareApi = {
   add: (body: { token: string; label?: string }) => api<CloudflareAccount>('POST', '/api/cloudflare/accounts', body),
   remove: (id: string) => api<{ removed: boolean }>('DELETE', `/api/cloudflare/accounts/${enc(id)}`),
   zones: () => api<CloudflareZones>('GET', '/api/cloudflare/zones'),
+  /** What a site that does not exist yet would change in DNS. */
+  dnsPreviewNew: (domain: string, proxied: boolean) => api<CloudflareDnsPreview>('GET', `/api/cloudflare/dns/preview?domain=${enc(domain)}&proxied=${proxied}`),
   site: (siteId: string) => api<CloudflareSiteStatus>('GET', `/api/sites/${enc(siteId)}/cloudflare`),
   setAutoPurge: (siteId: string, auto_purge: boolean) =>
     api<{ auto_purge: boolean }>('PUT', `/api/sites/${enc(siteId)}/cloudflare`, { auto_purge }),
@@ -201,7 +203,7 @@ export const cloudflareApi = {
     api<{ removed: boolean }>('DELETE', `/api/sites/${enc(siteId)}/cloudflare/certificate`),
   dnsPreview: (siteId: string, domain: string) =>
     api<CloudflareDnsPreview>('GET', `/api/sites/${enc(siteId)}/cloudflare/dns/preview?domain=${enc(domain)}`),
-  dnsApply: (siteId: string, body: { domain: string; confirm: string }) =>
+  dnsApply: (siteId: string, body: { domain: string; confirm: string; proxied?: boolean }) =>
     api<CloudflareDnsApplyResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/dns/apply`, body),
 }
 

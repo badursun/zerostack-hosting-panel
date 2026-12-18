@@ -70,7 +70,8 @@ function RecordList({ records }: { records: CloudflareDnsRecord[] }) {
   )
 }
 
-function PreviewBody({ preview }: { preview: CloudflareDnsPreview }) {
+/** The records before and after, and each change in words. */
+export function DnsPreview({ preview }: { preview: CloudflareDnsPreview }) {
   const { t } = useI18n()
   if (!preview.has_changes) {
     return (
@@ -274,7 +275,7 @@ export function CloudflareDnsFix({
               ? t('cloudflare.zoneAccount', { zone: preview.data.zone.name, account: preview.data.zone.account_label })
               : t('cloudflare.zone', { zone: preview.data.zone.name })}
           </p>
-          <PreviewBody preview={preview.data} />
+          <DnsPreview preview={preview.data} />
         </div>
       )}
       {phase === 'applying' && (

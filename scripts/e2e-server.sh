@@ -16,6 +16,8 @@ export ZEROSTACK_ORIGIN_RELOAD=200ms
 export ZEROSTACK_PREVIEW_HOST=p.localhost
 export ZEROSTACK_PREVIEW_URL=http://p.localhost:${E2E_ORIGIN_PORT:-18581}
 export ZEROSTACK_LOG_FORMAT=text
+# A documentation address: the panel shows it as the record a domain needs.
+export ZEROSTACK_PUBLIC_IPS=192.0.2.10
 printf '%s\n' "${E2E_PASSWORD:-e2e test password}" | "$BIN" admin create --username admin --password-stdin >/dev/null
 "$BIN" origin &
 "$BIN" control &

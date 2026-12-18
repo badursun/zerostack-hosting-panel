@@ -80,6 +80,20 @@ func (p *Publisher) normalizeDomain(raw string) (string, error) {
 	return d, nil
 }
 
+// FreeDomain returns the stored form of a domain a new site could have, or why it cannot.
+func (p *Publisher) FreeDomain(ctx context.Context, raw string) (string, error) {
+	d, err := p.normalizeDomain(raw)
+	if err != nil {
+		return "", err
+	}
+	if taken, err := p.domainTaken(ctx, d, ""); err != nil {
+		return "", err
+	} else if taken {
+		return "", refuse("domain.taken", nil)
+	}
+	return d, nil
+}
+
 func (p *Publisher) domainTaken(ctx context.Context, domain, exceptSite string) (bool, error) {
 	var site string
 	err := p.db.W.QueryRowContext(ctx, `SELECT site_id FROM site_domains WHERE domain = ?`, domain).Scan(&site)

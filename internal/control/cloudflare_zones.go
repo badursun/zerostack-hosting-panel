@@ -45,6 +45,7 @@ func (s *Server) listFreeCloudflareZones(w http.ResponseWriter, r *http.Request)
 	zones, _, problems := s.collectCFZones(ctx, accounts)
 	out := []cfFreeZone{}
 	seen := map[string]bool{}
+	names := []string{} // all of them: a new subdomain of a used domain is in the account too
 	inUse := 0
 	for _, z := range zones {
 		name, err := sites.NormalizeDomain(z.Name)
@@ -52,6 +53,7 @@ func (s *Server) listFreeCloudflareZones(w http.ResponseWriter, r *http.Request)
 			continue
 		}
 		seen[name] = true
+		names = append(names, name)
 		if used[name] || used["www."+name] {
 			inUse++
 			continue
@@ -59,5 +61,5 @@ func (s *Server) listFreeCloudflareZones(w http.ResponseWriter, r *http.Request)
 		out = append(out, cfFreeZone{Name: name, Status: z.Status, AccountLabel: z.AccountLabel})
 	}
 	slices.SortFunc(out, func(a, b cfFreeZone) int { return strings.Compare(a.Name, b.Name) })
-	writeJSON(w, http.StatusOK, map[string]any{"zones": out, "in_use": inUse, "account_problems": problems})
+	writeJSON(w, http.StatusOK, map[string]any{"zones": out, "names": names, "in_use": inUse, "account_problems": problems})
 }
