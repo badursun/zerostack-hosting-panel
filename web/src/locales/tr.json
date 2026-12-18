@@ -911,10 +911,9 @@
   "cloudflare.removeExplain": "Bu hesabın bölgeleri için Cloudflare durumu ve otomatik önbellek temizleme durur. Cloudflare'de zaten önbellekte olan kopyalar normal süreleri dolana kadar kalır.",
   "cloudflare.removed": "Cloudflare hesabı kaldırıldı.",
   "cloudflare.addTitle": "Cloudflare hesabı ekle",
-  "cloudflare.steps": "Şu izinlerle bir API token'ı oluşturun: Zone: Read, Zone Settings: Read, DNS: Read, DNS: Edit ve Cache Purge: Purge. Sunucu sertifikası için SSL and Certificates: Edit iznini isteğe bağlı olarak ekleyin.",
-  "cloudflare.tokenLink": "Cloudflare API token'larını aç",
+  "cloudflare.tokenLink": "Token oluştur",
   "cloudflare.token": "API token'ı",
-  "cloudflare.tokenHint": "Şifreli saklanır, bir daha gösterilmez.",
+  "cloudflare.tokenHint": "Yapıştırınca hemen bağlanır. Şifreli saklanır, bir daha gösterilmez.",
   "cloudflare.label": "Etiket (isteğe bağlı)",
   "cloudflare.labelHint": "Hesabı tanımak için bir ad, örnek: Üretim.",
   "cloudflare.code.token_inactive": "Cloudflare token'ı etkin değil.",
@@ -1083,5 +1082,11 @@
   "cloudflare.dns.appliedHint": "Sitenin DNS ve SSL durumu kısa süre sonra yenilenir.",
   "cloudflare.dns.noApplied": "Hiçbir şey değişmedi; Cloudflare DNS kayıtları zaten eşleşiyordu.",
   "cloudflare.dns.oldValues": "Cloudflare'de elle girilecek eski kayıtlar",
-  "cloudflare.dns.oldValuesHint": "Bu değerleri Cloudflare panelinden girin:"
+  "cloudflare.dns.oldValuesHint": "Bu değerleri Cloudflare panelinden girin:",
+  "cloudflare.step.create": "1. Cloudflare’de token oluşturun",
+  "cloudflare.step.paste": "2. Buraya yapıştırın",
+  "cloudflare.allow.dns": "DNS kayıtlarını düzeltebilsin",
+  "cloudflare.allow.certificate": "Sunucu sertifikası oluşturabilsin",
+  "cloudflare.createHow": "İzinler hazır gelir. Açılan sayfanın altında “Continue to summary”, ardından “Create Token” deyip token’ı kopyalayın.",
+  "cloudflare.permissions": "Orada görünmesi gereken izinler"
 }

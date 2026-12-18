@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Connecting Cloudflare opens its token form with the permissions filled in; pasting the token connects.
 - Adding an address, changing the domain and Cloudflare have their own sheets: first the address, then
   the DNS record it needs, and what changes is shown before it happens.
 - Cloudflare origin certificates (API): made for the site's proxied domains, served by Caddy or

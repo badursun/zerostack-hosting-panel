@@ -5,7 +5,7 @@ import { SheetStackProvider } from '@/components/sheets'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
 import { I18nProvider } from '@/i18n/provider'
 import { ToastProvider } from '@/ui/toast'
-import { Cloudflare } from './Cloudflare'
+import { Cloudflare, tokenLink } from './Cloudflare'
 
 let accounts: {
   id: string
@@ -178,4 +178,25 @@ it('shows parameterised Cloudflare errors with their values', async () => {
   postError = { status: 422, code: 'cloudflare.missing_permission', params: { permission: 'cache_purge' } }
   fireEvent.click(s.getByRole('button', { name: 'Verify and connect' }))
   expect(await s.findByText('The Cloudflare token is missing a permission: Cache Purge: Purge.')).toBeInTheDocument()
+})
+
+it('fills in the permissions at Cloudflare and connects when the token is pasted', async () => {
+  const keysOf = (link: string) => JSON.parse(new URL(link).searchParams.get('permissionGroupKeys') ?? '') as { key: string; type: string }[]
+  expect(keysOf(tokenLink({ dns: false, certificate: false })).map((k) => `${k.key}:${k.type}`)).toEqual(['zone:read', 'zone_settings:read', 'dns:read', 'cache:purge'])
+
+  renderCloudflare()
+  fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
+  const s = within(await screen.findByRole('dialog', { name: 'Add Cloudflare account' }))
+  const link = () => s.getByRole('link', { name: 'Create the token' }).getAttribute('href') ?? ''
+  expect(link()).toMatch(/^https:\/\/dash\.cloudflare\.com\/profile\/api-tokens\?/)
+  expect(keysOf(link())).toContainEqual({ key: 'dns', type: 'edit' })
+  expect(keysOf(link())).toContainEqual({ key: 'ssl_and_certificates', type: 'edit' })
+  fireEvent.click(s.getByLabelText('May create the server certificate'))
+  expect(keysOf(link()).some((k) => k.key === 'ssl_and_certificates')).toBe(false)
+
+  fireEvent.paste(s.getByLabelText('API token'), { clipboardData: { getData: () => ' tok-pasted\n' } })
+  await waitFor(() => {
+    const post = calls.find((c) => c.key === 'POST /api/cloudflare/accounts')
+    expect(JSON.parse(post?.body ?? '{}')).toEqual({ token: 'tok-pasted', label: '' })
+  })
 })

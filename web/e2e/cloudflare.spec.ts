@@ -188,6 +188,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   const sheet = page.getByRole('dialog', { name: 'Add Cloudflare account' })
   await sheet.getByRole('button', { name: 'Verify and connect' }).click()
   await expect(sheet.getByText('Enter an API token.')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('00-cloudflare-add.png') })
   await sheet.getByLabel('API token').fill('bad token')
   await expect(sheet.getByText('The token must not contain spaces or line breaks.')).toBeVisible()
   expect(posts).toBe(0)
