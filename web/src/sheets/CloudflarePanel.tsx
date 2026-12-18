@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Cloud, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cloudflareApi, keys } from '@/api/hooks'
 import type { CloudflareDomainStatus, CloudflarePurgeResult, CloudflareSiteStatus } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { accountProblemText, cloudflareErrorText, codeText, permissionLabel, sslModeText, warningText } from '@/lib/cloudflare'
 import { formatDateTime } from '@/lib/format'
+import { BrandIcon } from '@/ui/brand-icon'
 import { ErrorAlert } from '@/ui/form'
 import { Status } from '@/ui/status'
 import { CloudflareCertificate } from './CloudflareCertificate'
@@ -18,7 +19,7 @@ function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
   return (
     <div className="bg-muted/50 grid gap-1.5 px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <Cloud aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+        <BrandIcon name="cloudflare" />
         <span className="min-w-0 font-medium break-all">
           {status.account_label ? t('cloudflare.zoneAccount', { zone, account: status.account_label }) : t('cloudflare.zone', { zone })}
         </span>

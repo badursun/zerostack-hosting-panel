@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Cloud, DatabaseBackup, GitBranch, Mail, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { DatabaseBackup, GitBranch, Mail, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api/client'
@@ -19,6 +19,7 @@ import { Mail as MailSection } from './Mail'
 import { SettingsCard } from './SettingsCard'
 import { ErrorAlert, Field, Row } from '@/ui/form'
 import { Select } from '@/ui/select'
+import { CloudflareIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
 import { AppearanceCard } from '@/theme/AppearanceCard'
 import { useToast } from '@/ui/toast'
@@ -30,9 +31,9 @@ const sections = {
   git: { label: 'settings.nav.git', icon: GitBranch, body: () => <GitAccounts /> },
   mail: { label: 'settings.nav.mail', icon: Mail, body: () => <MailSection /> },
   backups: { label: 'settings.nav.backups', icon: DatabaseBackup, body: () => <Backups /> },
-  cloudflare: { label: 'settings.nav.cloudflare', icon: Cloud, body: () => <Cloudflare /> },
+  cloudflare: { label: 'settings.nav.cloudflare', icon: CloudflareIcon, body: () => <Cloudflare /> },
   server: { label: 'settings.nav.server', icon: Server, body: () => <ServerInfo /> },
-} as const satisfies Record<string, { label: MessageKey; icon: typeof Palette; body: () => React.ReactNode }>
+} as const satisfies Record<string, { label: MessageKey; icon: React.ComponentType<{ className?: string }>; body: () => React.ReactNode }>
 type SectionName = keyof typeof sections
 
 /** Settings with their own side menu: one subject per page (/settings/<section>). */
@@ -61,7 +62,9 @@ export function SettingsPage() {
                   name === current ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                 )}
               >
-                <Icon aria-hidden="true" className="size-4" />
+                <span aria-hidden="true">
+                  <Icon className="size-4" />
+                </span>
                 {t(label)}
               </Link>
             )

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, GitBranch, Plus, Trash2 } from 'lucide-react'
+import { ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -10,6 +10,7 @@ import { gitKeys, useGitAccounts } from '@/api/hooks'
 import type { GitAccount } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert, Field } from '@/ui/form'
 import { Select } from '@/ui/select'
@@ -47,7 +48,7 @@ export function GitAccounts() {
           <ul aria-label={t('account.git.title')} className="divide-y border">
             {accounts.data.map((a) => (
               <li key={a.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
-                <GitBranch aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+                <BrandIcon name={a.provider} className="size-9" />
                 <span className="grid min-w-0 flex-1">
                   <span className="truncate font-medium">{a.login}</span>
                   <span className="text-muted-foreground text-xs break-words">
