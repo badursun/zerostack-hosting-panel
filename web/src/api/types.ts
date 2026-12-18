@@ -175,6 +175,7 @@ export type AuditSettings = {
   without_storage: 'keep' | 'delete'
   archive: { configured: boolean }
   env_retention_days?: number
+  waiting?: number
 }
 
 export type AuditArchive = { name: string; month: string; first_id: number; last_id: number; size: number; modified: string }

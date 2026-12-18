@@ -86,6 +86,7 @@ it('shows retention as read-only when the environment sets it', async () => {
       source: 'env',
       without_storage: 'keep',
       archive: { configured: false },
+      waiting: 2,
     }),
     'GET /api/audit/archives': () => ({ archives: [] }),
   }
@@ -94,6 +95,7 @@ it('shows retention as read-only when the environment sets it', async () => {
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   expect(screen.getByText(/environment file/)).toBeInTheDocument()
   expect(screen.getAllByText(/Backup storage is not connected/).length).toBeGreaterThan(0)
+  expect(screen.getByText('2 entries are past the retention period and are waiting for backup storage to be connected.')).toBeInTheDocument()
 })
 
 it('explains that entries are kept when archive storage is not connected', async () => {

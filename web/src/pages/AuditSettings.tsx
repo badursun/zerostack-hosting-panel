@@ -101,6 +101,11 @@ function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
         <p className="text-muted-foreground text-xs">
           {settings.archive.configured ? t('audit.retention.archiveOn') : t('audit.retention.archiveOff')}
         </p>
+        {typeof settings.waiting === 'number' && settings.waiting > 0 && (
+          <p role="status" className="text-xs font-medium text-[var(--status-warn-fg)]">
+            {t('audit.retention.waiting', { count: settings.waiting })}
+          </p>
+        )}
         {env ? (
           <p className="text-muted-foreground text-xs">{t('audit.retention.env')}</p>
         ) : (

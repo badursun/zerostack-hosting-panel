@@ -253,6 +253,7 @@
   "audit.loadMore": "Eski kayıtları göster",
   "audit.loadingMore": "Eski kayıtlar yükleniyor…",
   "audit.noMatches": "Bu filtrelerle eşleşen kayıt yok.",
+  "audit.searchMore": "Bu bölümde eşleşme yok. Aramaya devam etmek için eski kayıtları yükleyin.",
   "audit.reason.rate_limited": "Çok fazla giriş denemesi",
   "audit.value.yes": "Evet",
   "audit.value.no": "Hayır",
@@ -282,7 +283,7 @@
   "audit.detail.prefix": "Klasör",
   "audit.detail.error": "Hata",
   "audit.retention.title": "Denetim kaydı saklama",
-  "audit.retention.hint": "Bu süreden eski kayıtlar silinir. Yedek deposu bağlıysa önce arşivlenir.",
+  "audit.retention.hint": "Bu süreden eski kayıtlar silinir. Arşiv dosyaları aylık olduğu için kayıtlar en çok bir ay fazla saklanabilir. Yedek deposu bağlıysa önce arşivlenir.",
   "audit.retention.days": "Kayıtları sakla",
   "audit.retention.daysOption": "{count} gün",
   "audit.retention.withoutStorage": "Arşiv deposu yokken",
@@ -309,6 +310,10 @@
   "audit.retention.archiveNote": "Arşivleme ve silme arka planda yapılır.",
   "audit.retention.deleteNote": "Yedek deposu bağlı olmadığı için silme arşivlenmeden arka planda yapılır.",
   "audit.retention.keepNote": "Yedek deposu bağlanıp kayıtlar arşivlenene kadar hiçbir şey silinmez.",
+  "audit.retention.waiting": {
+    "one": "1 kayıt saklama süresini geçti ve yedek deposu bağlanana kadar saklanıyor.",
+    "other": "{count} kayıt saklama süresini geçti ve yedek deposu bağlanana kadar saklanıyor."
+  },
   "audit.archive.title": "Denetim arşivleri",
   "audit.archive.hint": "Yedek deposunda saklanan aylık şifreli JSON satır dosyaları.",
   "audit.archive.unconfigured": "Yedek deposu bağlı değil. Eski kayıtları arşivlemek için Ayarlar → Yedekler bölümünden bağlayın.",

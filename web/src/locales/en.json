@@ -253,6 +253,7 @@
   "audit.loadMore": "Load older entries",
   "audit.loadingMore": "Loading older entries…",
   "audit.noMatches": "No entries match these filters.",
+  "audit.searchMore": "No matches in this part of the log. Load older entries to keep searching.",
   "audit.reason.rate_limited": "Too many sign-in attempts",
   "audit.value.yes": "Yes",
   "audit.value.no": "No",
@@ -282,7 +283,7 @@
   "audit.detail.prefix": "Folder",
   "audit.detail.error": "Error",
   "audit.retention.title": "Audit log retention",
-  "audit.retention.hint": "Older entries are deleted after this period. When backup storage is connected they are archived first.",
+  "audit.retention.hint": "Older entries are deleted after this period. Archive files are monthly, so entries can stay up to one extra month. When backup storage is connected they are archived first.",
   "audit.retention.days": "Keep entries for",
   "audit.retention.daysOption": "{count} days",
   "audit.retention.withoutStorage": "Without archive storage",
@@ -309,6 +310,10 @@
   "audit.retention.archiveNote": "Archiving and deletion run in the background.",
   "audit.retention.deleteNote": "Deletion runs in the background without archiving because backup storage is not connected.",
   "audit.retention.keepNote": "Nothing is deleted until backup storage is connected and the entries are archived.",
+  "audit.retention.waiting": {
+    "one": "1 entry is past the retention period and is waiting for backup storage to be connected.",
+    "other": "{count} entries are past the retention period and are waiting for backup storage to be connected."
+  },
   "audit.archive.title": "Audit archives",
   "audit.archive.hint": "Monthly encrypted JSON lines files kept in the backup storage.",
   "audit.archive.unconfigured": "Backup storage is not connected. Connect it under Settings → Backups to archive old entries.",

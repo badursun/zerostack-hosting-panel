@@ -153,7 +153,7 @@ export function AuditPage() {
       <PageHeader title={t('audit.title')} description={t('audit.subtitle')} />
       <Card className="gap-0 overflow-hidden py-0">
         <AuditFilters value={filters} onChange={changeFilters} sites={siteList} />
-        {audit.isError && entries.length === 0 && (
+        {audit.isError && entries.length === 0 && !audit.isFetchNextPageError && (
           <div className="grid gap-3 p-4">
             <ErrorAlert message={errorMessage(t, audit.error)} />
             <Button variant="outline" size="sm" className="w-fit" onClick={() => void audit.refetch()}>
@@ -161,7 +161,7 @@ export function AuditPage() {
             </Button>
           </div>
         )}
-        {!(audit.isError && entries.length === 0) && (
+        {!(audit.isError && entries.length === 0 && !audit.isFetchNextPageError) && (
           <>
             {audit.isFetching && !audit.isPending && !audit.isFetchingNextPage && entries.length > 0 && (
               <p className="text-muted-foreground border-b px-3 py-2 text-xs">{t('audit.loading')}</p>
@@ -194,10 +194,12 @@ export function AuditPage() {
                     )
                   })}
               {audit.isSuccess && !audit.isFetching && entries.length === 0 && (
-                <li className="text-muted-foreground p-6 text-center text-sm">{t(active ? 'audit.noMatches' : 'audit.empty')}</li>
+                <li className="text-muted-foreground p-6 text-center text-sm">
+                  {t(audit.hasNextPage ? 'audit.searchMore' : active ? 'audit.noMatches' : 'audit.empty')}
+                </li>
               )}
             </ul>
-            {entries.length > 0 && (audit.hasNextPage || audit.isError) && (
+            {(audit.hasNextPage || (audit.isError && entries.length > 0)) && (
               <div className="grid gap-2 border-t p-3">
                 {audit.isError && <ErrorAlert message={errorMessage(t, audit.error)} />}
                 {audit.hasNextPage && (

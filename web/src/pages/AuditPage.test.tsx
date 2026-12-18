@@ -115,3 +115,32 @@ it('keeps filters in the address bar and queries the API with them', async () =>
     expect(query.get('result')).toBe('failed')
   })
 })
+
+it('offers older entries when a search page is empty but a cursor remains', async () => {
+  routes = {
+    '/api/sites': () => ({ sites: [] }),
+    '/api/audit*': (url) =>
+      url.searchParams.get('cursor') === 'c2'
+        ? {
+            entries: [
+              {
+                id: 1,
+                at: '2026-12-18T09:00:00Z',
+                actor: 'admin',
+                ip: '10.0.0.2',
+                action: 'site.delete',
+                target: '',
+                result: 'ok',
+                details: {},
+              },
+            ],
+            next_cursor: '',
+          }
+        : { entries: [], next_cursor: 'c2' },
+  }
+  renderPage('/audit?q=history')
+  expect(await screen.findByText('No matches in this part of the log. Load older entries to keep searching.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Load older entries' }))
+  expect(await screen.findByText('Delete site')).toBeInTheDocument()
+  expect(calls.some((c) => c.includes('cursor=c2'))).toBe(true)
+})
