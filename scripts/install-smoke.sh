@@ -558,9 +558,9 @@ pid, fd = pty.fork()
 if pid == 0:
     os.dup2(os.open(script, os.O_RDONLY), 0)
     os.execvpe("bash", ["bash", "-s", "--", *args, *extra], env)
-# A typing error first, then the address; the preview address beside the panel.
+# A typing error first, then the address; Enter for the suggested preview address.
 questions = [(b"Address of the panel", "not a name"), (b"Address of the panel", "https://$PANEL_HOST/"),
-             (b"Choose [1-3]:", "1"), (b"[y/N]", answer)]
+             (b"Address for previews", ""), (b"[y/N]", answer)]
 seen, at = b"", 0
 while True:
     try:
@@ -601,6 +601,19 @@ assert warn("panel.example.com", "a.b.example.com") != ""
 PYTHON
   ) || die "preview host suggestions"
   ok "preview host suggestions stay inside the owner's domain"
+}
+
+check_requirements() { # everything that is missing is said at once, before any question
+  local bin="$TMP/bin" out="$TMP/requirements.log" tool
+  mkdir -p "$bin"
+  for tool in bash sh env curl openssl uname; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+  if PATH="$bin" bash "$ROOT/deploy/install.sh" >"$out" 2>&1; then die "installed without Python and Docker"; fi
+  grep -q "missing  Python 3" "$out" && grep -q "missing  Docker" "$out" || die "missing Python and Docker not both named: $(cat "$out")"
+  ln -s "$(python3 -c 'import sys; print(sys.executable)')" "$bin/python3"
+  if PATH="$bin" bash "$ROOT/deploy/install.sh" --dir "$TMP" </dev/null >"$out" 2>&1; then die "installed without Docker"; fi
+  grep -q "missing: Docker" "$out" && grep -q "exists already" "$out" || die "missing things not named together: $(cat "$out")"
+  if grep -q "Address of the panel" "$out"; then die "asked for an address although something is missing"; fi
+  ok "what is missing is said at once, before any question"
 }
 
 exercise_existing_install() { # exercise_existing_install <name> <installer output file>
@@ -870,7 +883,7 @@ run_existing_traefik_resolver_check() {
   if ! run_existing_installer --check --proxy traefik --network "$CUR_NETWORK" --dynamic-dir "$dyn" \
     --entrypoint websecure --cert-resolver "" --preview-host p.example.com >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-resolver] --check with explicit flags failed"; fi
   grep -q "Certificate resolver: none" "$out" || die "[existing-traefik-resolver] --cert-resolver '' was not honoured"
-  grep -q "Preview host: p.example.com" "$out" || die "[existing-traefik-resolver] --preview-host was not honoured"
+  grep -q "Previews: p.example.com" "$out" || die "[existing-traefik-resolver] --preview-host was not honoured"
   if grep -q "Cloudflare" "$out"; then die "[existing-traefik-resolver] warning shown for an explicit single-level preview host"; fi
   [ ! -e "$CUR_DIR" ] || die "[existing-traefik-resolver] flag check created the install directory"
   ok "[existing-traefik-resolver] certificate resolver detected; manual flags override without prompts"
@@ -977,6 +990,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
+check_requirements
 
 for proxy in ${SMOKE_ONLY:-caddy traefik standalone existing-traefik existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx}; do
   case "$proxy" in
