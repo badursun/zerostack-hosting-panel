@@ -146,6 +146,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
 	s.routes = append(s.routes, s.mailRoutes()...)
 	s.routes = append(s.routes, s.backupRoutes()...)
+	s.routes = append(s.routes, s.auditRoutes()...)
 	return s, nil
 }
 
@@ -157,10 +158,7 @@ func (s *Server) registerJobs() {
 		_, err := s.auth.PruneSessions(ctx)
 		return err
 	}})
-	s.jobs.Register(jobs.Kind{Name: "maintenance.audit", Handler: func(ctx context.Context, _ json.RawMessage) error {
-		_, err := s.audit.Prune(ctx, s.cfg.AuditRetention)
-		return err
-	}})
+	s.jobs.Register(jobs.Kind{Name: JobAuditRetention, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.auditRetentionJob})
 	s.jobs.Register(jobs.Kind{Name: "git.deploy", MaxAttempts: 3, Lease: 15 * time.Minute, Handler: s.gitDeployJob})
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
@@ -243,7 +241,7 @@ func (s *Server) Run(ctx context.Context) error {
 		{Kind: "maintenance.sessions", Every: time.Hour},
 		{Kind: "content.gc", Every: time.Hour},
 		{Kind: "proxy.reconcile", Every: 10 * time.Minute},
-		{Kind: "maintenance.audit", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
+		{Kind: JobAuditRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
 		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 		{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
 		{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},

@@ -1,6 +1,21 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { api } from './client'
-import type { AuditEntry, FileInfo, GitAccount, GitRepo, Listing, Redirect, Release, Report, SessionView, Site, SystemInfo } from './types'
+import type {
+  AuditArchive,
+  AuditPage,
+  AuditQuery,
+  AuditSettings,
+  FileInfo,
+  GitAccount,
+  GitRepo,
+  Listing,
+  Redirect,
+  Release,
+  Report,
+  SessionView,
+  Site,
+  SystemInfo,
+} from './types'
 
 export const keys = {
   sites: ['sites'] as const,
@@ -119,11 +134,45 @@ export const siteApi = {
 
 export type CreateResult = { site: Site; report: Report }
 
-export function useAudit(action: string) {
-  return useQuery({
-    queryKey: ['audit', action],
-    queryFn: () => api<{ entries: AuditEntry[] }>('GET', `/api/audit?limit=100&action=${enc(action)}`).then((r) => r.entries ?? []),
+const auditFilterFields = ['from', 'to', 'action', 'result', 'site', 'q'] as const
+
+function auditURL(query: AuditQuery, cursor?: string) {
+  const params = new URLSearchParams()
+  if (cursor) params.set('cursor', cursor)
+  params.set('limit', String(query.limit ?? 50))
+  for (const key of auditFilterFields) {
+    const value = query[key]
+    if (value) params.set(key, value)
+  }
+  return `/api/audit?${params.toString()}`
+}
+
+export const auditApi = {
+  settings: () => api<AuditSettings>('GET', '/api/audit/settings'),
+  saveSettings: (body: { retention_days?: number; without_storage: AuditSettings['without_storage'] }) =>
+    api<AuditSettings>('PUT', '/api/audit/settings', body),
+  impact: (days: number) => api<{ affected: number }>('GET', `/api/audit/retention/impact?days=${days}`),
+  archives: () =>
+    api<{ configured: boolean; archives: AuditArchive[] }>('GET', '/api/audit/archives').then((r) => r.archives ?? []),
+  archiveURL: (name: string) => `/api/audit/archives/${encodeURIComponent(name)}`,
+}
+
+export function useAudit(query: AuditQuery) {
+  return useInfiniteQuery({
+    queryKey: ['audit', query],
+    queryFn: ({ pageParam }) => api<AuditPage>('GET', auditURL(query, pageParam)),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next_cursor || undefined,
+    placeholderData: keepPreviousData,
   })
+}
+
+export function useAuditSettings() {
+  return useQuery({ queryKey: ['audit', 'settings'], queryFn: auditApi.settings })
+}
+
+export function useAuditArchives(enabled = true) {
+  return useQuery({ queryKey: ['audit', 'archives'], queryFn: auditApi.archives, enabled })
 }
 
 export function useSessions() {

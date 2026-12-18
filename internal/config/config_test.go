@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) (string, bool) {
@@ -133,5 +134,36 @@ func TestMailTimeValidationAndDefault(t *testing.T) {
 	}
 	if h, m := cfg.MailTimeOfDay(); h != 7 || m != 45 {
 		t.Fatalf("mail time %02d:%02d", h, m)
+	}
+}
+
+func TestAuditRetentionEnvOverrideAndValidation(t *testing.T) {
+	base := map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=",
+	}
+	cfg, err := Load(ModeControl, env(base), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AuditRetention != 0 {
+		t.Fatalf("unset audit retention should be zero (panel setting applies), got %v", cfg.AuditRetention)
+	}
+	withEnv := map[string]string{}
+	for k, v := range base {
+		withEnv[k] = v
+	}
+	withEnv["ZEROSTACK_AUDIT_RETENTION"] = "720h"
+	cfg, err = Load(ModeControl, env(withEnv), "")
+	if err != nil || cfg.AuditRetention != 720*time.Hour {
+		t.Fatalf("env override: %v %v", cfg.AuditRetention, err)
+	}
+	bad := map[string]string{}
+	for k, v := range base {
+		bad[k] = v
+	}
+	bad["ZEROSTACK_AUDIT_RETENTION"] = "-1h"
+	if _, err := Load(ModeControl, env(bad), ""); err == nil || !strings.Contains(err.Error(), "ZEROSTACK_AUDIT_RETENTION") {
+		t.Fatalf("negative retention accepted: %v", err)
 	}
 }
