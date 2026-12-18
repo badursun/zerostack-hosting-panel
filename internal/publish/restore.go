@@ -1,0 +1,255 @@
+package publish
+
+import (
+	"archive/zip"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+	"github.com/badursun/zerostack-hosting-panel/internal/policy"
+)
+
+// Pinned is a site's state at one moment, for a backup.
+type Pinned struct {
+	Site  Site
+	Index *content.Index
+}
+
+// Pin reads a site and the index of its current generation under the site's write lock, so
+// both belong together. onPin runs before the lock is released (to protect the generation
+// from garbage collection).
+func (p *Publisher) Pin(ctx context.Context, id string, onPin func(generation int64)) (Pinned, error) {
+	unlock := p.lock(id)
+	defer unlock()
+	s, err := p.Get(ctx, id)
+	if err != nil {
+		return Pinned{}, err
+	}
+	ix, gen, err := p.CurrentIndex(ctx, id)
+	if err != nil {
+		return Pinned{}, err
+	}
+	if ix == nil {
+		return Pinned{}, ErrNotFound
+	}
+	onPin(gen)
+	return Pinned{Site: s, Index: ix}, nil
+}
+
+// SiteMeta is what a restore can bring back besides the files.
+type SiteMeta struct {
+	Name      string             `json:"name"`
+	State     string             `json:"state"`
+	OpensOn   string             `json:"opens_on"`
+	ExpiresOn string             `json:"expires_on"`
+	Domains   []DomainInput      `json:"domains"`
+	Redirects []content.Redirect `json:"redirects"`
+}
+
+// RestoreInput describes one site's backup.
+type RestoreInput struct {
+	ID          string
+	ZipPath     string
+	Fingerprint string // of the archived files; anything else is refused
+	Bytes       int64  // total size of the files
+	Dirs        []string
+	// Meta also restores name, dates, state, domains and redirects. Required for a site
+	// that was deleted.
+	Meta   *SiteMeta
+	Source string
+}
+
+// Restore publishes the files of a backup as a new release. The live site is untouched until
+// everything was read and matches the backup's fingerprint.
+func (p *Publisher) Restore(ctx context.Context, in RestoreInput) (Report, error) {
+	if !content.ValidSiteID(in.ID) {
+		return Report{}, ErrNotFound
+	}
+	unlock := p.lock(in.ID)
+	defer unlock()
+	var gen int64
+	var deleted *int64
+	err := p.db.W.QueryRowContext(ctx, `SELECT current_generation, deleted_at FROM sites WHERE id = ?`, in.ID).Scan(&gen, &deleted)
+	missing := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !missing {
+		return Report{}, err
+	}
+	if (missing || deleted != nil) && in.Meta == nil {
+		return Report{}, refuse("restore.metadata_required", nil)
+	}
+	if in.Meta != nil {
+		if err := p.checkMeta(ctx, in.ID, in.Meta); err != nil {
+			return Report{}, err
+		}
+	}
+	files, rep, err := p.ingestBackup(ctx, in)
+	if err != nil {
+		return rep, err
+	}
+	c := change{files: files, dirs: in.Dirs, reason: "restore", source: in.Source}
+	if m := in.Meta; m != nil {
+		redirects := slices.Clone(m.Redirects)
+		if redirects == nil {
+			redirects = []content.Redirect{}
+		}
+		c.redirects = &redirects
+		c.tx = func(t *sql.Tx) error { return p.restoreMeta(ctx, t, in.ID, m, redirects) }
+	}
+	_, err = p.commit(ctx, in.ID, gen, c)
+	return rep, err
+}
+
+func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta) error {
+	if _, err := validName(m.Name); err != nil {
+		return err
+	}
+	if m.State != manifest.StateActive && m.State != manifest.StateSuspended {
+		return refuse("site.invalid_state", nil)
+	}
+	if _, _, err := parseDates(m.OpensOn, m.ExpiresOn); err != nil {
+		return err
+	}
+	primaries := 0
+	for _, d := range m.Domains {
+		n, err := p.normalizeDomain(d.Name)
+		if err != nil {
+			return err
+		}
+		if taken, err := p.domainTaken(ctx, n, id); err != nil {
+			return err
+		} else if taken {
+			return refuse("domain.taken", map[string]any{"domain": n})
+		}
+		if d.Primary {
+			primaries++
+		}
+	}
+	if primaries != 1 {
+		return refuse("domain.primary_required", nil)
+	}
+	for i, r := range m.Redirects {
+		if err := r.Validate(); err != nil {
+			return refuse("redirect.invalid", map[string]any{"index": i})
+		}
+	}
+	return nil
+}
+
+func (p *Publisher) restoreMeta(ctx context.Context, t *sql.Tx, id string, m *SiteMeta, redirects []content.Redirect) error {
+	now := p.now().UnixMilli()
+	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, opens_on = excluded.opens_on,
+		expires_on = excluded.expires_on, updated_at = excluded.updated_at, deleted_at = NULL`,
+		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now); err != nil {
+		return err
+	}
+	if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {
+		return err
+	}
+	for _, d := range m.Domains {
+		res, err := t.ExecContext(ctx, `INSERT INTO site_domains (domain, site_id, is_primary, redirect) VALUES (?, ?, ?, ?)
+			ON CONFLICT(domain) DO NOTHING`, d.Name, id, d.Primary, d.Redirect && !d.Primary)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return refuse("domain.taken", map[string]any{"domain": d.Name})
+		}
+	}
+	if _, err := t.ExecContext(ctx, `DELETE FROM site_redirects WHERE site_id = ?`, id); err != nil {
+		return err
+	}
+	for i, r := range redirects {
+		if _, err := t.ExecContext(ctx, `INSERT INTO site_redirects (site_id, from_path, to_target, code, position) VALUES (?, ?, ?, ?, ?)`,
+			id, r.From, r.To, r.Code, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ingestBackup stores the files of a backup archive. Unlike an upload nothing is skipped or
+// re-rooted: the set of paths and contents must be exactly what was backed up.
+func (p *Publisher) ingestBackup(ctx context.Context, in RestoreInput) (map[string]*content.Entry, Report, error) {
+	bad := func(detail string) error { return refuse("restore.archive_damaged", map[string]any{"detail": detail}) }
+	z, err := zip.OpenReader(in.ZipPath)
+	if err != nil {
+		return nil, Report{}, bad("zip")
+	}
+	defer z.Close()
+	files := map[string]*content.Entry{}
+	rep := Report{Skipped: map[string][]string{}}
+	left := in.Bytes
+	for _, f := range z.File {
+		if err := ctx.Err(); err != nil {
+			return nil, rep, err
+		}
+		path := "/" + f.Name
+		if !content.ValidURLPath(path) || files[path] != nil || !f.Mode().IsRegular() {
+			return nil, rep, bad("path")
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, rep, bad("entry")
+		}
+		hash, size, err := p.store.PutObject(in.ID, io.LimitReader(rc, left+1))
+		rc.Close()
+		if err != nil {
+			if errors.Is(err, zip.ErrChecksum) || errors.Is(err, zip.ErrFormat) {
+				return nil, rep, bad("entry")
+			}
+			return nil, rep, fmt.Errorf("store %s: %w", path, err)
+		}
+		if left -= size; left < 0 {
+			return nil, rep, bad("size")
+		}
+		files[path] = &content.Entry{SHA256: hash, Size: size, MTime: f.Modified.UTC().Truncate(time.Second),
+			Type: policy.MIMEType(path), Cache: policy.CacheClass(path)}
+		rep.Files++
+		rep.Bytes += size
+	}
+	if Fingerprint(files) != in.Fingerprint {
+		return nil, rep, bad("fingerprint")
+	}
+	// Rules may have become stricter since the backup.
+	for path := range files {
+		if ok, reason := policy.Publishable(path); !ok {
+			delete(files, path)
+			rep.Skipped[reason] = append(rep.Skipped[reason], path)
+			rep.SkippedTotal++
+		}
+	}
+	return files, rep, p.derive(ctx, in.ID, files)
+}
+
+// DropMissing marks the sites not in keep as deleted: after a disaster recovery they exist in
+// the restored database but have no content in the restore point. It returns their names.
+func (p *Publisher) DropMissing(ctx context.Context, keep map[string]bool) ([]string, error) {
+	list, err := p.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var dropped []string
+	for _, s := range list {
+		if keep[s.ID] {
+			continue
+		}
+		dropped = append(dropped, s.Name)
+		if err := p.db.Tx(ctx, func(t *sql.Tx) error {
+			if _, err := t.ExecContext(ctx, `UPDATE sites SET deleted_at = ? WHERE id = ?`, p.now().UnixMilli(), s.ID); err != nil {
+				return err
+			}
+			_, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, s.ID)
+			return err
+		}); err != nil {
+			return dropped, err
+		}
+	}
+	return dropped, p.WriteManifest(ctx, "")
+}
