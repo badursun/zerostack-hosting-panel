@@ -16,8 +16,9 @@ import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/ui/confirm'
 import { EmailTags } from '@/ui/email-tags'
-import { ErrorAlert, Field, Select } from '@/ui/form'
+import { ErrorAlert, Field } from '@/ui/form'
 import { brand, MailOutcomeStatus } from '@/ui/mail'
+import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
@@ -326,15 +327,16 @@ function SmtpFields({
         <Select
           id="smtp-tls"
           value={smtp.tls}
-          onChange={(e) => {
-            const tls = e.target.value as MailSettings['smtp']['tls']
+          options={[
+            { value: 'starttls', label: t('mail.smtp.starttls') },
+            { value: 'tls', label: t('mail.smtp.implicit') },
+            { value: 'none', label: t('mail.smtp.none') },
+          ]}
+          onChange={(value) => {
+            const tls = value as MailSettings['smtp']['tls']
             change({ tls, port: smtp.port === usual[smtp.tls] ? usual[tls] : smtp.port })
           }}
-        >
-          <option value="starttls">{t('mail.smtp.starttls')}</option>
-          <option value="tls">{t('mail.smtp.implicit')}</option>
-          <option value="none">{t('mail.smtp.none')}</option>
-        </Select>
+        />
       </div>
       {smtp.tls !== 'none' && (
         <>
@@ -412,11 +414,18 @@ function Reminders({ saved }: { saved: MailSettings }) {
         />
         <div className="grid gap-1.5">
           <Label htmlFor="mail-language">{t('mail.language')}</Label>
-          <Select id="mail-language" className="w-fit" disabled={save.isPending} value={saved.language} onChange={(e) => save.mutate({ language: e.target.value })}>
-            <option value="auto">{t('mail.language.auto')}</option>
-            <option value="en">{t('language.en')}</option>
-            <option value="tr">{t('language.tr')}</option>
-          </Select>
+          <Select
+            id="mail-language"
+            className="w-fit"
+            disabled={save.isPending}
+            value={saved.language}
+            onChange={(language) => save.mutate({ language })}
+            options={[
+              { value: 'auto', label: t('mail.language.auto') },
+              { value: 'en', label: t('language.en') },
+              { value: 'tr', label: t('language.tr') },
+            ]}
+          />
         </div>
         <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
           <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={save.isPending} checked={saved.digest_enabled} onChange={(e) => save.mutate({ digest_enabled: e.target.checked })} />
@@ -466,19 +475,14 @@ function LogSettings({ saved }: { saved: MailSettings }) {
             id="mail-retention"
             className="w-fit"
             disabled={save.isPending}
-            value={saved.retention_days}
-            onChange={(e) => {
-              const days = Number(e.target.value)
+            value={String(saved.retention_days)}
+            onChange={(value) => {
+              const days = Number(value)
               if (days < saved.retention_days) setShorter(days)
               else save.mutate(days)
             }}
-          >
-            {options.map((d) => (
-              <option key={d} value={d}>
-                {t('audit.retention.daysOption', { count: d })}
-              </option>
-            ))}
-          </Select>
+            options={options.map((d) => ({ value: String(d), label: t('audit.retention.daysOption', { count: d }) }))}
+          />
         </div>
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
       </div>

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { expectOrigin, signIn, siteZip } from './helpers'
+import { chooseOption, expectOrigin, signIn, siteZip } from './helpers'
 import { startS3 } from './s3'
 
 test('backups: connect storage, back up, restore a changed site, disconnect', async ({ page }, info) => {
@@ -61,7 +61,7 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     await page.getByRole('button', { name: 'Backup history' }).click()
     const history = page.getByRole('dialog', { name: 'Backup history' })
     await expect(history.getByRole('list', { name: 'Backup history' }).getByRole('listitem').first()).toBeVisible()
-    await history.getByLabel('Result').selectOption('interrupted')
+    await chooseOption(history.getByLabel('Result'), 'Interrupted')
     await expect(history.getByText('No entries match these filters.')).toBeVisible()
     await page.screenshot({ path: info.outputPath('02b-history.png') })
     await page.keyboard.press('Escape')

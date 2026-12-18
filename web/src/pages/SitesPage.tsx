@@ -10,9 +10,10 @@ import type { Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatDate } from '@/lib/format'
-import { ErrorAlert, Select } from '@/ui/form'
+import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
+import { Select } from '@/ui/select'
 import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
 
 type Filter = 'all' | 'active' | 'suspended' | 'due_soon' | 'expired'
@@ -70,18 +71,30 @@ export function SitesPage() {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <Select aria-label={t('sites.filter')} value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
-            <option value="all">{t('sites.filter.all')}</option>
-            <option value="active">{t('site.state.active')}</option>
-            <option value="suspended">{t('site.state.suspended')}</option>
-            <option value="due_soon">{t('sites.filter.dueSoon')}</option>
-            <option value="expired">{t('sites.filter.expired')}</option>
-          </Select>
-          <Select aria-label={t('sites.sort')} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            <option value="name">{t('sites.sort.name')}</option>
-            <option value="expires">{t('sites.sort.expires')}</option>
-            <option value="created">{t('sites.sort.created')}</option>
-          </Select>
+          <Select
+            aria-label={t('sites.filter')}
+            className="w-fit"
+            value={filter}
+            onChange={(value) => setFilter(value as Filter)}
+            options={[
+              { value: 'all', label: t('sites.filter.all') },
+              { value: 'active', label: t('site.state.active') },
+              { value: 'suspended', label: t('site.state.suspended') },
+              { value: 'due_soon', label: t('sites.filter.dueSoon') },
+              { value: 'expired', label: t('sites.filter.expired') },
+            ]}
+          />
+          <Select
+            aria-label={t('sites.sort')}
+            className="w-fit"
+            value={sort}
+            onChange={(value) => setSort(value as Sort)}
+            options={[
+              { value: 'name', label: t('sites.sort.name') },
+              { value: 'expires', label: t('sites.sort.expires') },
+              { value: 'created', label: t('sites.sort.created') },
+            ]}
+          />
         </div>
 
         {sites.isError && (
