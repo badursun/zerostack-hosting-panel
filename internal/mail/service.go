@@ -225,8 +225,41 @@ type SendTestResult struct {
 	Error             string `json:"error,omitempty"`
 }
 
-// SendTest sends one test message through the primary provider.
-func (s *Service) SendTest(ctx context.Context, recipient string) (SendTestResult, error) {
+// RemoveProvider forgets a provider's settings and secret. If it was in the sending order the
+// other one takes over; without another one sending is off.
+func (s *Service) RemoveProvider(ctx context.Context, name string) (Settings, error) {
+	if name != ProviderSMTP && name != ProviderResend {
+		return Settings{}, refusal("mail.primary_invalid", nil)
+	}
+	st, err := s.store.Load(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	switch {
+	case st.Primary == name && st.FallbackEnabled:
+		st.Primary = OtherProvider(name)
+	case st.Primary == name:
+		st.Primary = ""
+	}
+	st.FallbackEnabled = false
+	if name == ProviderSMTP {
+		st.SMTP = SMTPConfig{TLS: TLSStartTLS, Port: 587}
+	} else {
+		st.Resend = ResendConfig{}
+	}
+	// The order first: nothing may be sent with half of a configuration.
+	if err := s.store.Save(ctx, st); err != nil {
+		return Settings{}, err
+	}
+	if err := s.store.forgetSecret(ctx, name); err != nil {
+		return Settings{}, err
+	}
+	return s.store.Load(ctx)
+}
+
+// SendTest sends one test message through the named provider ("" means the first one), also
+// when it is not part of the sending order yet.
+func (s *Service) SendTest(ctx context.Context, name, recipient string) (SendTestResult, error) {
 	st, err := s.store.Load(ctx)
 	if err != nil {
 		return SendTestResult{}, err
@@ -241,10 +274,10 @@ func (s *Service) SendTest(ctx context.Context, recipient string) (SendTestResul
 	if !validEmail(recipient) {
 		return SendTestResult{}, refusal("mail.invalid_recipient", map[string]any{"recipient": recipient})
 	}
-	if st.Primary == "" {
-		return SendTestResult{}, ErrNotConfigured
+	if name == "" {
+		name = st.Primary
 	}
-	provider, err := s.providerFor(ctx, st, st.Primary)
+	provider, err := s.providerFor(ctx, st, name)
 	if err != nil {
 		if errors.Is(err, ErrNotConfigured) {
 			return SendTestResult{}, ErrNotConfigured

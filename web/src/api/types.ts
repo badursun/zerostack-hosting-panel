@@ -166,6 +166,7 @@ export type MailSettings = {
   retention_days: number
   language: string
   smtp: {
+    configured: boolean
     host: string
     port: number
     username: string
@@ -174,7 +175,7 @@ export type MailSettings = {
     password_set: boolean
     password_hint: string
   }
-  resend: { from: string; api_key_set: boolean; api_key_hint: string }
+  resend: { configured: boolean; from: string; api_key_set: boolean; api_key_hint: string }
 }
 
 export type MailTestResult = { outcome: MailOutcome; provider: MailProvider; error?: string }
