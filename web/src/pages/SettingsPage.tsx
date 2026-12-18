@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { DatabaseBackup, GitBranch, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { DatabaseBackup, GitBranch, Mail, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api/client'
@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { isLanguage, LANGUAGES, type MessageKey } from '@/i18n/i18n'
 import { Backups } from './Backups'
 import { GitAccounts } from './GitAccounts'
+import { Mail as MailSection } from './Mail'
 import { SettingsCard } from './SettingsCard'
 import { ErrorAlert, Field, Row, Select } from '@/ui/form'
 import { PageHeader } from '@/ui/page'
@@ -25,6 +26,7 @@ const sections = {
   general: { label: 'settings.nav.general', icon: SlidersHorizontal, body: () => <General /> },
   security: { label: 'settings.nav.security', icon: ShieldCheck, body: () => <Security /> },
   git: { label: 'settings.nav.git', icon: GitBranch, body: () => <GitAccounts /> },
+  mail: { label: 'settings.nav.mail', icon: Mail, body: () => <MailSection /> },
   backups: { label: 'settings.nav.backups', icon: DatabaseBackup, body: () => <Backups /> },
   server: { label: 'settings.nav.server', icon: Server, body: () => <ServerInfo /> },
 } as const satisfies Record<string, { label: MessageKey; icon: typeof Palette; body: () => React.ReactNode }>

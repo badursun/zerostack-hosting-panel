@@ -1,16 +1,18 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { CalendarPlus, Power, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
-import { siteApi } from '@/api/hooks'
-import type { Site } from '@/api/types'
+import { api } from '@/api/client'
+import { keys, siteApi } from '@/api/hooks'
+import type { Site, SiteNotifications } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ErrorAlert, Field, Section } from '@/ui/form'
-import { RenewalBadge, StateBadge } from '@/ui/status'
+import { RenewalBadge, StateBadge, Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { DeleteDialog, ExtendDialog, StateDialog } from './ActionSheets'
 import { useRefreshSite } from './common'
@@ -77,6 +79,8 @@ function Subscription({ site }: { site: Site }) {
 
       <Dates key={site.expires_on + site.opens_on} site={site} />
 
+      <Reminders site={site} />
+
       <Section title={t('subscription.status')}>
         <Action
           title={active ? t('site.suspend') : t('site.resume')}
@@ -100,6 +104,48 @@ function Subscription({ site }: { site: Site }) {
         />
       </Section>
     </div>
+  )
+}
+
+/** Which reminders went out for the current end date. */
+function Reminders({ site }: { site: Site }) {
+  const { t, lang } = useI18n()
+  const data = useQuery({
+    queryKey: [...keys.site(site.id), 'notifications', site.expires_on],
+    queryFn: () => api<SiteNotifications>('GET', `/api/sites/${site.id}/notifications`),
+  })
+  const events = (data.data?.events ?? []).filter((e) => e.period_expires_on === site.expires_on && e.state !== 'skipped')
+  return (
+    <Section title={t('reminders.title')}>
+      <ErrorAlert message={data.isError ? errorMessage(t, data.error) : ''} />
+      {data.isSuccess && events.length === 0 && (
+        <p className="text-muted-foreground text-sm">
+          {t('reminders.none')}{' '}
+          <Link to="/settings/mail" className="text-primary font-medium underline-offset-4 hover:underline">
+            {t('reminders.settings')}
+          </Link>
+        </p>
+      )}
+      {events.length > 0 && (
+        <ul className="divide-y border-y">
+          {events.map((e) => (
+            <li key={e.id} className="grid gap-1 py-2.5 text-sm">
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                {t(`reminders.${e.threshold}`)}
+                <span className="text-muted-foreground text-xs">{formatDateTime(lang, e.created_at)}</span>
+              </span>
+              {e.state === 'digested' && <span className="text-muted-foreground text-xs">{t('reminders.digested')}</span>}
+              {e.messages.map((m) => (
+                <span key={m.id} className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs break-all">
+                  {m.recipient}
+                  <Status kind={m.state === 'sent' ? 'ok' : m.state === 'failed' ? 'bad' : m.state === 'uncertain' ? 'warn' : 'info'}>{t(`reminders.state.${m.state}`)}</Status>
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   )
 }
 
