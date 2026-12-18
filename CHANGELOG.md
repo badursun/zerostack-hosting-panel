@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows
 - First steps after an installation: the one-time code and a password, whether the server has what it needs, then
   e-mail, Cloudflare and backups, each of which can wait. They can be opened again from the settings.
 - The ZeroStack logo in the panel, on the sign-in page and in the README.
+- The sign-in and the first setup page have a picture beside the form, on a phone above it.
 - Installation with one command on a server whose ports 80 and 443 are free: `deploy/install.sh` brings ZeroStack
   with its own Caddy, shows what it will do and asks first, and ends with the one-time code for the first sign-in.
 - In-app updates (P9 backend): daily and on-demand check of a signed `release.json` (plain GET, no
