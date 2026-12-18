@@ -43,6 +43,11 @@ All notable changes to this project are documented here. The format follows
   permissions, account problems, auto-purge toggle, "Purge cache now" with per-zone, unmatched
   and partial-failure results, and the last purge status. Purge controls are hidden when no
   zone matches, except to switch automatic purge off.
+- Cloudflare server certificate: a site's Cloudflare sheet shows the covered domains, expiry
+  and renewal errors, with Create/Renew/Remove actions in their own stepped sheets (what will
+  happen, progress, result). The sheets state plainly that the certificate is valid only
+  between Cloudflare and this server, that removal makes the proxy obtain its own certificate,
+  and that SSL mode is set to Full (strict) in the Cloudflare dashboard.
 - Lists that grow have limits, filters and pages: the e-mail log has its own page, the backup
   history opens in a sheet, the audit log shows one page at a time. Old backup runs (one year) and
   publication records (the last 100 per site) are cleaned up.

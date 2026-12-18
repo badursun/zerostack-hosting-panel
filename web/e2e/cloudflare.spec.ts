@@ -17,9 +17,13 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   let posts = 0
   let savedAutoPurge: boolean | null = null
   let domain = ''
+  let certificate: { hosts: string[]; uncovered: string[]; expires_at: number; created_at: number } | undefined
+  const certCalls: string[] = []
   const siteStatus = () => ({
     configured: true,
     auto_purge: savedAutoPurge ?? false,
+    certificate_available: true,
+    ...(certificate ? { certificate } : {}),
     domains: [
       {
         domain,
@@ -87,6 +91,22 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
         ],
       }),
     })
+  })
+  await page.route('**/api/sites/*/cloudflare/certificate', async (route) => {
+    const method = route.request().method()
+    certCalls.push(method)
+    if (method === 'POST') {
+      const at = Date.now()
+      certificate = { hosts: [domain], uncovered: [], expires_at: at + 365 * 86_400_000, created_at: at }
+      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(certificate) })
+      return
+    }
+    if (method === 'DELETE') {
+      certificate = undefined
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ removed: true }) })
+      return
+    }
+    await route.continue()
   })
 
   await signIn(page)
@@ -165,6 +185,34 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await expect(domains.getByText('Limited: Cloudflare asked to wait; try again shortly.')).toBeVisible()
   await domains.getByText(`example.com: purged ${domain}`).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('02-cloudflare-domains.png') })
+
+  // The server certificate is created and removed in its own stepped sheets.
+  await expect(domains.getByText('Server certificate')).toBeVisible()
+  await domains.getByRole('button', { name: 'Create', exact: true }).click()
+  const createCert = page.getByRole('dialog', { name: 'Create server certificate' })
+  await expect(createCert.getByText('Domains to cover')).toBeVisible()
+  await expect(createCert.getByText(domain)).toBeVisible()
+  await expect(createCert.getByText('The certificate is valid only between Cloudflare and this server.')).toBeVisible()
+  await createCert.getByRole('button', { name: 'Create certificate' }).click()
+  await expect(createCert.getByText('Server certificate is ready.')).toBeVisible()
+  await expect(createCert.getByText(`Covers ${domain}`)).toBeVisible()
+  await createCert.getByRole('button', { name: 'Done' }).click()
+  await expect(createCert).toBeHidden()
+  await expect(domains.getByText(`Covers ${domain}`)).toBeVisible()
+  await domains.getByText(`Covers ${domain}`).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('03-cloudflare-certificate.png') })
+
+  await domains.getByRole('button', { name: 'Remove', exact: true }).click()
+  const removeCert = page.getByRole('dialog', { name: 'Remove server certificate' })
+  await expect(removeCert.getByText('The certificate is valid only between Cloudflare and this server.')).toBeVisible()
+  await expect(removeCert.getByText('After removal, the web server will obtain its own certificate for this site automatically.')).toBeVisible()
+  await expect(removeCert.getByText('Set SSL mode to Full (strict) in the Cloudflare dashboard.')).toBeVisible()
+  await removeCert.getByRole('button', { name: 'Remove certificate' }).click()
+  await expect(removeCert.getByText('Server certificate removed.')).toBeVisible()
+  await removeCert.getByRole('button', { name: 'Done' }).click()
+  await expect(removeCert).toBeHidden()
+  await expect(domains.getByRole('button', { name: 'Create', exact: true })).toBeVisible()
+  expect(certCalls).toEqual(['POST', 'DELETE'])
 
   // WebKit still reports a few runtime <style> elements without the nonce (known issue, see
   // the P5 notes); every other browser must be free of CSP violations.

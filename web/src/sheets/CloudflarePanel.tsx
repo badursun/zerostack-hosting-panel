@@ -9,6 +9,7 @@ import { accountProblemText, cloudflareErrorText, codeText, permissionLabel, ssl
 import { formatDateTime } from '@/lib/format'
 import { ErrorAlert } from '@/ui/form'
 import { Status } from '@/ui/status'
+import { CloudflareCertificate } from './CloudflareCertificate'
 
 function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
   const { t } = useI18n()
@@ -27,7 +28,14 @@ function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
         <span>{t('cloudflare.sslMode', { mode: sslModeText(t, status.ssl_mode) })}</span>
       </div>
       {status.warnings.map((warning) => (
-        <span key={warning} className="text-xs font-medium break-words text-[var(--status-warn-fg)]">
+        <span
+          key={warning}
+          className={
+            warning === 'origin_cert_unproxied'
+              ? 'text-destructive text-xs font-medium break-words'
+              : 'text-xs font-medium break-words text-[var(--status-warn-fg)]'
+          }
+        >
           {warningText(t, warning)}
         </span>
       ))}
@@ -74,6 +82,7 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
       {matched.map((domain) => (
         <DomainStatus key={domain.domain} status={domain} />
       ))}
+      <CloudflareCertificate siteId={siteId} status={status} />
       {showControls && (
         <div className="grid gap-3 border p-3">
           <label className="pointer-coarse:min-h-11 flex cursor-pointer items-start gap-3 text-sm pointer-coarse:items-center">

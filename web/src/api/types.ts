@@ -256,6 +256,14 @@ export type CloudflareLastPurge = { at: number; status: 'accepted' | 'failed' | 
 
 export type CloudflareAccountProblem = { account_id: string; account_label: string; error: string }
 
+export type CloudflareOriginCertificate = {
+  hosts: string[]
+  uncovered: string[]
+  expires_at: number
+  created_at: number
+  renew_error?: string
+}
+
 export type CloudflareSiteStatus = {
   configured: boolean
   auto_purge: boolean
@@ -263,6 +271,8 @@ export type CloudflareSiteStatus = {
   missing_permissions: string[]
   account_problems: CloudflareAccountProblem[]
   last_purge?: CloudflareLastPurge
+  certificate_available: boolean
+  certificate?: CloudflareOriginCertificate
 }
 
 export type CloudflarePurgeZone = {

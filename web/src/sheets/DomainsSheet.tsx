@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Check, ChevronRight, Cloud, ExternalLink, Lock, LockOpen, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Star, Trash2 } from 'lucide-react'
+import { ArrowRight, ChevronRight, Cloud, ExternalLink, Lock, LockOpen, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -17,12 +17,12 @@ import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
 import { formatDateTime, formatTimestampDate } from '@/lib/format'
-import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { Select } from '@/ui/select'
 import { DomainBadge, domainDetail, Status } from '@/ui/status'
+import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
 import { CloudflareSitePanel } from './CloudflarePanel'
@@ -353,7 +353,7 @@ function AddDomain({
   if (add.isSuccess)
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-        <Steps step={2} />
+        <Steps step={2} labels={[t('domains.step.address'), t('domains.step.dns')]} />
         {added && (
           <>
             <div className="grid gap-1.5">
@@ -389,7 +389,7 @@ function AddDomain({
         if (!wrong) add.mutate()
       }}
     >
-      <Steps step={1} />
+      <Steps step={1} labels={[t('domains.step.address'), t('domains.step.dns')]} />
       <div className="grid gap-1.5">
         <Label htmlFor="domain-kind">{t('domains.kind')}</Label>
         <Select
@@ -445,22 +445,6 @@ function AddDomain({
         </Button>
       </div>
     </form>
-  )
-}
-
-function Steps({ step }: { step: 1 | 2 }) {
-  const { t } = useI18n()
-  return (
-    <ol className="flex flex-wrap gap-x-5 gap-y-1 border-b pb-4 text-xs">
-      {([1, 2] as const).map((n) => (
-        <li key={n} aria-current={n === step ? 'step' : undefined} className={cn('flex items-center gap-2', n === step ? 'font-medium' : 'text-muted-foreground')}>
-          <span aria-hidden="true" className={cn('flex size-6 items-center justify-center', n === step ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
-            {n < step ? <Check className="size-3.5" /> : n}
-          </span>
-          {t(n === 1 ? 'domains.step.address' : 'domains.step.dns')}
-        </li>
-      ))}
-    </ol>
   )
 }
 
