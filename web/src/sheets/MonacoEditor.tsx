@@ -26,12 +26,16 @@ export function languageFor(path: string): string {
   return languages[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'plaintext'
 }
 
+/** Commands the editor header can run without hardware shortcuts (touch screens). */
+export type EditorHandle = { undo: () => void; find: () => void }
+
 export default function MonacoEditor({
   initial,
   revision,
   path,
   onChange,
   onSave,
+  onReady,
   label,
   wrap,
 }: {
@@ -41,6 +45,8 @@ export default function MonacoEditor({
   path: string
   onChange: (v: string) => void
   onSave: () => void
+  /** Editor commands for on-screen buttons, or null while it is not ready. */
+  onReady?: (handle: EditorHandle | null) => void
   label: string
   wrap: boolean
 }) {
@@ -48,11 +54,13 @@ export default function MonacoEditor({
   const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const save = useRef(onSave)
   const change = useRef(onChange)
+  const ready = useRef(onReady)
   const text = useRef(initial)
   const wrapping = useRef(wrap)
   useEffect(() => {
     save.current = onSave
     change.current = onChange
+    ready.current = onReady
     text.current = initial
   })
 
@@ -80,7 +88,14 @@ export default function MonacoEditor({
     e.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save.current())
     e.onDidChangeModelContent(() => change.current(e.getValue()))
     editor.current = e
+    ready.current?.({
+      undo: () => e.trigger('toolbar', 'undo', null),
+      find: () => {
+        void e.getAction('actions.find')?.run()
+      },
+    })
     return () => {
+      ready.current?.(null)
       e.getModel()?.dispose()
       e.dispose()
       editor.current = null

@@ -524,6 +524,8 @@
   "repo.public": "Public",
   "source.git": "From Git",
   "editor.wrap": "Wrap lines",
+  "editor.undo": "Undo",
+  "editor.find": "Find",
   "errors.domain.no_proxy": "No web server is connected to this installation, so a certificate cannot be requested from here.",
   "errors.domain.dns_first": "DNS does not point to this server yet. Fix DNS first, then request the certificate.",
   "errors.domain.certificate_valid": "The certificate is valid; it is renewed automatically.",
