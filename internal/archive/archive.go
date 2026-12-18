@@ -58,12 +58,17 @@ type Plan struct {
 	Files   []File
 	Skipped map[string][]string // reason → site paths (sorted)
 	Root    string              // wrapper folder that was stripped, if any
-	r       *zip.ReadCloser
+	closer  io.Closer
 	limits  Limits
 }
 
 // Close releases the archive.
-func (p *Plan) Close() error { return p.r.Close() }
+func (p *Plan) Close() error {
+	if p.closer == nil {
+		return nil
+	}
+	return p.closer.Close()
+}
 
 // SkippedCount is the number of skipped files.
 func (p *Plan) SkippedCount() int {
@@ -83,15 +88,16 @@ func Inspect(zipPath string, lim Limits) (*Plan, error) {
 		}
 		return nil, fail("archive.invalid", "")
 	}
-	plan, err := inspect(r, lim)
+	plan, err := inspect(r.File, lim)
 	if err != nil {
 		r.Close()
 		return nil, err
 	}
+	plan.closer = r
 	return plan, nil
 }
 
-func inspect(r *zip.ReadCloser, lim Limits) (*Plan, error) {
+func inspect(zipFiles []*zip.File, lim Limits) (*Plan, error) {
 	type item struct {
 		name string
 		zf   *zip.File
@@ -99,7 +105,7 @@ func inspect(r *zip.ReadCloser, lim Limits) (*Plan, error) {
 	var files []item
 	seen := map[string]string{}
 	var total int64
-	for _, zf := range r.File {
+	for _, zf := range zipFiles {
 		name := zf.Name
 		if !utf8.ValidString(name) {
 			return nil, fail("archive.name_encoding", strings.ToValidUTF8(name, "?"))
@@ -184,7 +190,7 @@ func inspect(r *zip.ReadCloser, lim Limits) (*Plan, error) {
 		}
 	}
 
-	plan := &Plan{Skipped: map[string][]string{}, Root: root, r: r, limits: lim}
+	plan := &Plan{Skipped: map[string][]string{}, Root: root, limits: lim}
 	hasIndex := false
 	for _, f := range files {
 		p := f.name

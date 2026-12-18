@@ -54,8 +54,9 @@ bench: ## Origin micro-benchmarks + local load/soak benchmark report (docs/bench
 	scripts/bench.sh
 
 .PHONY: fuzz
-fuzz: ## Fuzz the origin path normalizer for 30s
+fuzz: ## Fuzz the origin path normalizer and the archive validator for 30s each
 	go test -run='^$$' -fuzz=FuzzCleanPath -fuzztime=30s ./internal/origin
+	go test -run='^$$' -fuzz=FuzzInspect -fuzztime=30s ./internal/archive
 
 .PHONY: sample
 sample: ## Write the deterministic sample sites into ./data

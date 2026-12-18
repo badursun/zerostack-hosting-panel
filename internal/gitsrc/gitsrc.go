@@ -147,6 +147,11 @@ func PublicKeyOf(privPEM []byte, comment string) (string, error) {
 // Allow decides which addresses may be contacted (fetch.Public in production).
 var Allow = fetch.Public
 
+// lookupIP resolves a host name; replaced in tests to simulate DNS rebinding.
+var lookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
+	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+}
+
 func init() { installHTTPS(nil) }
 
 // installHTTPS routes the Git client's HTTPS through a dialer that refuses non-public
@@ -155,18 +160,56 @@ func installHTTPS(tlsConf *tls.Config) {
 	client.InstallProtocol("https", githttp.NewClient(newHTTPClient(tlsConf, 10*time.Minute)))
 }
 
-// checkHost resolves host and refuses private addresses (SSH has no dial hook in the client).
-func checkHost(ctx context.Context, host string) error {
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+// checkHost resolves host once, refuses any non-allowed address and returns the checked
+// address chosen for the connection. SSH has no dial hook in go-git, so Clone connects to
+// this exact IP (never re-resolving the host name) and the host key callback re-checks the
+// remote IP.
+func checkHost(ctx context.Context, host string) (netip.Addr, error) {
+	addrs, err := lookupIP(ctx, host)
 	if err != nil || len(addrs) == 0 {
-		return ErrClone
+		return netip.Addr{}, ErrClone
 	}
+	var chosen netip.Addr
 	for _, a := range addrs {
+		a = a.Unmap()
 		if !Allow(a) {
-			return ErrForbidden
+			return netip.Addr{}, ErrForbidden
+		}
+		if !chosen.IsValid() {
+			chosen = a
 		}
 	}
-	return nil
+	return chosen, nil
+}
+
+// pinSSHURL rewrites an SSH repository address to use ip instead of its host name, so the
+// Git client dials the same IP that checkHost approved (no second DNS lookup: DNS rebinding
+// cannot redirect the connection). scp-like addresses keep their path form.
+func pinSSHURL(raw string, ip netip.Addr) (string, error) {
+	if m := scpLike.FindStringSubmatch(raw); m != nil {
+		if !strings.Contains(ip.String(), ":") {
+			return m[1] + "@" + ip.String() + ":" + m[3], nil
+		}
+		u := &url.URL{Scheme: "ssh", User: url.User(m[1]), Host: net.JoinHostPort(ip.String(), "22"), Path: "/" + m[3]}
+		return u.String(), nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "ssh" || u.Hostname() == "" {
+		return "", ErrRepo
+	}
+	port := u.Port()
+	if port == "" {
+		port = "22"
+	}
+	path := u.Path
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	out := &url.URL{Scheme: "ssh", Host: net.JoinHostPort(ip.String(), port), Path: path}
+	if u.User != nil {
+		out.User = url.User(u.User.Username())
+	}
+	return out.String(), nil
 }
 
 // Result is what a clone produced.
@@ -183,12 +226,19 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	if err != nil {
 		return Result{}, err
 	}
-	if err := checkHost(ctx, p.Host); err != nil {
+	checkedIP, err := checkHost(ctx, p.Host)
+	if err != nil {
 		return Result{}, err
+	}
+	cloneURL := p.URL
+	if p.SSH {
+		if cloneURL, err = pinSSHURL(p.URL, checkedIP); err != nil {
+			return Result{}, err
+		}
 	}
 	var res Result
 	opts := &git.CloneOptions{
-		URL: p.URL, ReferenceName: plumbing.NewBranchReferenceName(src.Branch),
+		URL: cloneURL, ReferenceName: plumbing.NewBranchReferenceName(src.Branch),
 		SingleBranch: true, Depth: 1, NoCheckout: false, Tags: git.NoTags,
 	}
 	if acct != nil {
@@ -205,7 +255,16 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 		if err != nil {
 			return Result{}, ErrAuth
 		}
-		auth.HostKeyCallback = func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		auth.HostKeyCallback = func(_ string, remote net.Addr, key ssh.PublicKey) error {
+			// The TCP connection must have reached the address approved by checkHost.
+			tcp, ok := remote.(*net.TCPAddr)
+			if !ok {
+				return ErrForbidden
+			}
+			remoteIP, ok := netip.AddrFromSlice(tcp.IP)
+			if !ok || remoteIP.Unmap() != checkedIP || !Allow(remoteIP.Unmap()) {
+				return ErrForbidden
+			}
 			got := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 			if knownHostKey != "" && knownHostKey != got {
 				return ErrHostKey
