@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAudit } from '@/api/hooks'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { auditActionLabel } from '@/lib/audit'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
@@ -43,7 +44,7 @@ export function AuditPage() {
                   <li key={e.id} className="grid gap-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_1fr_auto] sm:items-baseline sm:gap-3">
                     <span className="text-muted-foreground whitespace-nowrap">{formatDateTime(lang, e.at)}</span>
                     <span className="min-w-0">
-                      <span className="font-medium">{e.action}</span>
+                      <span className="font-medium">{auditActionLabel(t, e.action)}</span>
                       {e.target && <span className="text-muted-foreground ms-2 break-all">{e.target}</span>}
                       {typeof e.details.path === 'string' && <span className="text-muted-foreground ms-2 break-all">{e.details.path}</span>}
                     </span>
