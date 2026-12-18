@@ -29,9 +29,11 @@ func (s *Server) recoverInterruptedLoadtests(ctx context.Context) error {
 
 // P8 performance endpoints and jobs.
 const (
-	JobAnalyze  = "analyze"
-	JobOptimize = "optimize"
-	JobLoadtest = "loadtest"
+	JobAnalyze = "analyze"
+	// JobAnalyzeDue queues JobAnalyze for sites published since their last one.
+	JobAnalyzeDue = "analyze_due"
+	JobOptimize   = "optimize"
+	JobLoadtest   = "loadtest"
 
 	loadtestMinInterval = 60 * time.Second
 )
@@ -42,6 +44,9 @@ func (s *Server) perfRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/analyze", true, s.analyzeSite},
 		{http.MethodPost, "/api/sites/{id}/optimize", true, s.optimizeSite},
 		{http.MethodPost, "/api/sites/{id}/loadtest", true, s.loadtestSite},
+		{http.MethodPost, "/api/sites/{id}/images", true, s.convertSiteImages},
+		{http.MethodPost, "/api/sites/{id}/images/stop", true, s.stopSiteImages},
+		{http.MethodGet, "/api/sites/{id}/images/progress", true, s.siteImagesProgress},
 	}
 }
 
@@ -108,6 +113,36 @@ func (s *Server) analyzeJob(ctx context.Context, raw json.RawMessage) error {
 		ON CONFLICT(site_id) DO UPDATE SET analyzed_at = excluded.analyzed_at, result = excluded.result`,
 		p.SiteID, time.Now().UnixMilli(), string(b))
 	return err
+}
+
+// analyzeDueJob analyzes sites that were published since their last analysis, so that the file map and
+// the advice are there without asking. A few at a time: it reads every image.
+func (s *Server) analyzeDueJob(ctx context.Context, _ json.RawMessage) error {
+	rows, err := s.db.R.QueryContext(ctx, `SELECT s.id FROM sites s LEFT JOIN site_analysis a ON a.site_id = s.id
+		WHERE s.deleted_at IS NULL AND s.current_generation > 0
+		  AND (a.result IS NULL OR coalesce(json_extract(a.result, '$.generation'), 0) <> s.current_generation)
+		ORDER BY s.updated_at DESC LIMIT 20`)
+	if err != nil {
+		return err
+	}
+	var due []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		due = append(due, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, id := range due {
+		if _, err := s.jobs.Enqueue(ctx, JobAnalyze, "analyze:"+id, perfPayload{SiteID: id}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) optimizeSite(w http.ResponseWriter, r *http.Request) {
@@ -413,9 +448,15 @@ type performanceView struct {
 	Analysis     *analysisView     `json:"analysis"`
 	Optimization *optimizationView `json:"optimization"`
 	Loadtest     *loadtestView     `json:"loadtest"`
+	Images       *imagesView       `json:"images"`
 	Pending      map[string]bool   `json:"pending"`
 	// Failed: the last run of the job gave up, so an older result shown beside it is not its answer.
 	Failed map[string]bool `json:"failed"`
+}
+
+type imagesView struct {
+	FinishedAt int64                `json:"finished_at"`
+	Result     publish.ImagesResult `json:"result"`
 }
 
 type analysisView struct {
@@ -458,6 +499,10 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 			s.writeDomainError(w, r, uerr)
 			return
 		}
+		// Results of older versions have no file map.
+		if a.Kinds == nil {
+			a.Kinds, a.HeaviestPages, a.Unnamed = []publish.FileKind{}, []publish.PageWeight{}, []publish.AssetRef{}
+		}
 		view.Analysis = &analysisView{AnalyzedAt: at, Result: a}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		s.writeDomainError(w, r, err)
@@ -471,6 +516,18 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		view.Optimization = &optimizationView{OptimizedAt: at, Result: o}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	err = s.db.R.QueryRowContext(ctx, `SELECT finished_at, result FROM site_image_runs WHERE site_id = ?`, id).Scan(&at, &raw)
+	if err == nil {
+		var res publish.ImagesResult
+		if uerr := json.Unmarshal([]byte(raw), &res); uerr != nil {
+			s.writeDomainError(w, r, uerr)
+			return
+		}
+		view.Images = &imagesView{FinishedAt: at, Result: res}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		s.writeDomainError(w, r, err)
 		return
@@ -502,7 +559,7 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	needle := `%"site_id":"` + id + `"%`
-	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest} {
+	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest, JobImages} {
 		var state string
 		err := s.db.R.QueryRowContext(ctx, `SELECT state FROM jobs WHERE kind = ? AND payload LIKE ? ORDER BY id DESC LIMIT 1`, kind, needle).Scan(&state)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

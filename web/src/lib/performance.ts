@@ -13,6 +13,7 @@ export type FindingId =
   | 'mixedContent'
   | 'absoluteLinks'
   | 'aspLinks'
+  | 'unnamed'
 
 export type FindingItem = { key: string; title: string; detail?: string }
 /** How much it matters: broken for visitors, slows the site down, or only good to know. */
@@ -31,6 +32,7 @@ const kinds: Record<FindingId, { level: FindingLevel; place?: 'files' | 'redirec
   compressible: { level: 'info' },
   unfingerprinted: { level: 'info' },
   absoluteLinks: { level: 'info' },
+  unnamed: { level: 'info', place: 'files' },
 }
 
 /** The kinds of findings to do something about. */
@@ -140,6 +142,12 @@ export function analysisFindings(t: Translate, lang: Language, a: PerformanceAna
       title: t('performance.item.reference', { from: item.from, target: item.target }),
       detail: item.path,
     })),
+  )
+  push(
+    'unnamed',
+    'performance.finding.unnamed',
+    'performance.fix.unnamed',
+    (a.unnamed_files ?? []).map((item) => ({ key: item.path, title: item.path, detail: bytes(item.size) })),
   )
   return out
 }

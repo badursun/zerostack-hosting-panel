@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
-import type { PerformanceAnalysis, PerformanceOptimization, Site, SitePerformance } from '@/api/types'
+import type { ImageStep, ImagesResult, PerformanceAnalysis, PerformanceOptimization, Site, SitePerformance } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
 import { formatBytes } from '@/lib/format'
 import { PerformanceSheet } from './PerformanceSheet'
@@ -42,6 +42,12 @@ const analysis: PerformanceAnalysis = {
   mixed_content: [{ from: '/index.html', url: 'http://old.example.net/x.js' }],
   absolute_links: [{ from: '/index.html', url: 'https://old.example.net/self', host: 'old.example.net', self: false }],
   asp_links: [{ from: '/index.html', target: 'old.asp', path: '/old.asp' }],
+  kinds: [
+    { kind: 'images', files: 9, bytes: 4096, transfer: 4096 },
+    { kind: 'pages', files: 2, bytes: 2048, transfer: 1024 },
+  ],
+  heaviest_pages: [{ path: '/index.html', files: 8, transfer: 4096 }],
+  unnamed_files: [{ path: '/old.psd', size: 10 }],
 }
 
 const optimization: PerformanceOptimization = {
@@ -55,10 +61,24 @@ const optimization: PerformanceOptimization = {
   derivatized_files: 40,
 }
 
+const images: ImagesResult = {
+  generation: 5,
+  used: 3,
+  converted: 2,
+  skipped: { not_smaller: 1 },
+  before_bytes: 3 * 1024 * 1024,
+  after_bytes: 1024 * 1024,
+  references: 6,
+  files: 2,
+  images: [],
+  pages: [{ path: '/index.html', before: 3 * 1024 * 1024, after: 1024 * 1024 }],
+}
+
 function perf(patch: Partial<SitePerformance> = {}): SitePerformance {
   return {
     analysis: { analyzed_at: 1_766_000_000_000, result: analysis },
     optimization: null,
+    images: { finished_at: 1, result: images },
     loadtest: null,
     pending: { analyze: false, optimize: false, loadtest: false },
     ...patch,
@@ -68,6 +88,7 @@ function perf(patch: Partial<SitePerformance> = {}): SitePerformance {
 let calls: { method: string; path: string; body?: string }[]
 let state: SitePerformance
 let holdOptimize: boolean
+let imageSteps: ImageStep[]
 let releaseOptimize: (() => void) | null
 let holdAnalyze: boolean
 let releaseAnalyze: (() => void) | null
@@ -78,6 +99,7 @@ beforeEach(() => {
   calls = []
   state = perf()
   holdOptimize = false
+  imageSteps = []
   releaseOptimize = null
   holdAnalyze = false
   releaseAnalyze = null
@@ -89,6 +111,14 @@ beforeEach(() => {
       calls.push({ method, path: url.pathname, body: init?.body ? String(init.body) : undefined })
       if (method === 'GET' && url.pathname === '/api/sites/s_1/performance') {
         return new Response(JSON.stringify(state), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.pathname === '/api/sites/s_1/images') {
+        state = perf({ images: null, pending: { analyze: false, optimize: false, loadtest: false, images: true } })
+        return new Response(JSON.stringify({ status: 'queued' }), { status: 202, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.pathname === '/api/sites/s_1/images/progress') {
+        const after = Number(url.searchParams.get('after'))
+        return new Response(JSON.stringify({ steps: imageSteps.slice(after), next: imageSteps.length, running: true }), { headers: { 'Content-Type': 'application/json' } })
       }
       if (method === 'POST' && url.pathname === '/api/sites/s_1/optimize') {
         if (holdOptimize) {
@@ -154,7 +184,9 @@ it('sorts the findings by how much they matter and opens one with its advice and
   const names = (region: string) => within(s.getByRole('region', { name: region })).getAllByRole('button').map((b) => b.textContent)
   expect(names('Broken')).toHaveLength(3)
   expect(names('Could be better')).toHaveLength(3)
-  expect(names('Good to know')).toHaveLength(3)
+  expect(names('Good to know')).toHaveLength(4)
+  expect(s.getByRole('region', { name: 'File map' })).toHaveTextContent('Pictures 9')
+  expect(s.getByRole('region', { name: 'Heaviest pages' })).toHaveTextContent('/index.html8 files')
   expect(screen.queryByText(/derivative|fingerprint/i)).toBeNull()
 
   const large = await tool(/^Large files \(over 1 MB\)55 files/, 'Large files (over 1 MB)')
@@ -213,4 +245,29 @@ it('does not show an older result as the answer of a run that failed', async () 
 it('opens the load test', async () => {
   renderSheet()
   await tool(/^Load test/, 'Load test')
+})
+
+it('converts images with the progress line by line and shows what it brought', async () => {
+  state = perf({ images: null })
+  imageSteps = [
+    { kind: 'scan', count: 2, done: 0, total: 3 },
+    { kind: 'convert', path: '/img/a.jpg', to: '/img/a.webp', before: 2 * 1024 * 1024, after: 512 * 1024, done: 1, total: 3 },
+  ]
+  renderSheet()
+  const s = await tool(/^Images to WebP.*Next step/, 'Images to WebP')
+  expect(s.getByText('The original pictures stay, links to them keep working')).toBeInTheDocument()
+  fireEvent.click(s.getByRole('button', { name: 'Start converting' }))
+  const log = await s.findByRole('log', { name: 'Progress' })
+  await waitFor(() => expect(log).toHaveTextContent('3 pictures found in 2 files'))
+  expect(log).toHaveTextContent('/img/a.jpg → a.webp')
+  expect(log).toHaveTextContent('−75%')
+  expect(s.getByText('1 of 3')).toBeInTheDocument()
+  imageSteps = [...imageSteps, { kind: 'skip', path: '/img/b.png', reason: 'animated', before: 9, done: 2, total: 3 }]
+  expect(await s.findByText('2 of 3', undefined, { timeout: 3000 })).toBeInTheDocument()
+  expect(log.children).toHaveLength(3)
+  expect(log).toHaveTextContent('Animated')
+  state = perf()
+  expect(await s.findByText(`2 pictures converted, ${formatBytes('en', 2 * 1024 * 1024)} less to download.`, undefined, { timeout: 4000 })).toBeInTheDocument()
+  expect(s.getByRole('region', { name: 'Pictures per page' })).toHaveTextContent('/index.html')
+  expect(s.getByRole('region', { name: 'Left as they are' })).toHaveTextContent('Already small enough1')
 })

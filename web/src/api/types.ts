@@ -349,6 +349,10 @@ export type PerformanceAnalysis = {
   savings_bytes: number
   immutable_files: number
   revalidate_files: number
+  /** Missing in answers of older versions. */
+  kinds?: { kind: string; files: number; bytes: number; transfer: number }[]
+  heaviest_pages?: { path: string; files: number; transfer: number }[]
+  unnamed_files?: { path: string; size: number; type?: string }[]
   compressible_without_derivatives: { path: string; size: number; type: string; reason: 'too_small' | 'too_large' | 'not_smaller' | string }[]
   unfingerprinted_assets: { path: string; size: number; type?: string }[]
   large_files: { path: string; size: number; type?: string }[]
@@ -427,11 +431,38 @@ export type PerformanceLoadtest = {
   error?: string
 }
 
+export type ImageStep = {
+  kind: 'scan' | 'convert' | 'skip' | 'rewrite' | 'keep' | 'publish' | 'done' | 'stopped' | 'error'
+  path?: string
+  to?: string
+  before?: number
+  after?: number
+  count?: number
+  reason?: string
+  done: number
+  total: number
+}
+export type ImageProgress = { steps: ImageStep[]; next: number; running: boolean }
+export type ImagesResult = {
+  generation: number
+  used: number
+  converted: number
+  skipped: Record<string, number>
+  before_bytes: number
+  after_bytes: number
+  references: number
+  files: number
+  images: { path: string; to: string; before: number; after: number }[]
+  pages: { path: string; before: number; after: number }[]
+}
+
 export type SitePerformance = {
   analysis: { analyzed_at: number; result: PerformanceAnalysis } | null
   optimization: { optimized_at: number; result: PerformanceOptimization } | null
   loadtest: PerformanceLoadtest | null
-  pending: { analyze: boolean; optimize: boolean; loadtest: boolean }
+  /** Missing in answers of older versions. */
+  images?: { finished_at: number; result: ImagesResult } | null
+  pending: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean }
   /** The last run gave up: an older result is not its answer. */
-  failed?: { analyze: boolean; optimize: boolean; loadtest: boolean }
+  failed?: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean }
 }

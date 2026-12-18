@@ -28,6 +28,8 @@ const reasons: Record<string, MessageKey> = {
   git: 'release.reason.git',
   url: 'release.reason.url',
   restore: 'release.reason.restore',
+  optimize: 'release.reason.optimize',
+  images: 'release.reason.images',
 }
 
 /** The release catalog: the newest releases of the site, each one click from being live again. */
