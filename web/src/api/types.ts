@@ -240,6 +240,13 @@ export type CloudflareAccount = {
   created_at: number
 }
 
+export type CloudflarePermissionStatus = 'ok' | 'missing' | 'readable' | 'unknown'
+export type CloudflareTokenCheck = {
+  zone: string
+  zones: number
+  permissions: { name: string; status: CloudflarePermissionStatus; error?: string }[]
+}
+
 /** A domain of a connected account that no site uses yet. */
 export type CloudflareFreeZone = { name: string; status: string; account_label: string }
 export type CloudflareZones = { zones: CloudflareFreeZone[]; names: string[]; in_use: number; account_problems: CloudflareAccountProblem[] }

@@ -22,6 +22,7 @@ func (s *Server) cloudflareRoutes() []route {
 		{http.MethodGet, "/api/cloudflare/accounts", true, s.listCloudflareAccounts},
 		{http.MethodPost, "/api/cloudflare/accounts", true, s.addCloudflareAccount},
 		{http.MethodDelete, "/api/cloudflare/accounts/{account}", true, s.removeCloudflareAccount},
+		{http.MethodPost, "/api/cloudflare/accounts/{account}/check", true, s.checkCloudflareAccount},
 		{http.MethodGet, "/api/cloudflare/zones", true, s.listFreeCloudflareZones},
 		{http.MethodGet, "/api/cloudflare/dns/preview", true, s.previewNewSiteDNS},
 		{http.MethodGet, "/api/sites/{id}/cloudflare", true, s.getSiteCloudflare},
