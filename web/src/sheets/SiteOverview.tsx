@@ -26,6 +26,7 @@ import { ConfirmDialog } from '@/ui/confirm'
 import { Field } from '@/ui/form'
 import { useRefreshSite } from './common'
 import { PerformanceSummary } from './PerformanceSummary'
+import { CloudflareShortcuts } from './CloudflareShortcuts'
 import { SiteThumbnail } from './SiteThumbnail'
 import { DomainBadge, RenewalBadge, StateBadge } from '@/ui/status'
 
@@ -136,6 +137,8 @@ export function SiteOverview({ site }: { site: Site }) {
           </div>
         </div>
       </div>
+
+      <CloudflareShortcuts site={site} />
 
       <Group title={t('site.group.hosting')}>
         <Tile
