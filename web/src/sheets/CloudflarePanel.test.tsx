@@ -15,16 +15,22 @@ beforeEach(() => {
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, 'http://localhost')
       const method = init?.method ?? 'GET'
-      calls.push({ key: `${method} ${url.pathname}`, body: init?.body ? String(init.body) : undefined })
+      const raw = init?.body ? String(init.body) : undefined
+      calls.push({ key: `${method} ${url.pathname}`, body: raw })
       if (method === 'PUT' && url.pathname === '/api/sites/s_1/cloudflare') {
-        return new Response(JSON.stringify({ auto_purge: true }), { headers: { 'Content-Type': 'application/json' } })
+        const body = JSON.parse(raw ?? '{}') as { auto_purge: boolean }
+        return new Response(JSON.stringify({ auto_purge: body.auto_purge }), { headers: { 'Content-Type': 'application/json' } })
       }
       if (method === 'POST' && url.pathname === '/api/sites/s_1/cloudflare/purge') {
         return new Response(
           JSON.stringify({
             zones: [{ zone_id: 'z1', zone_name: 'example.com', hosts: ['a.example.com'], accepted: true }],
             unmatched: ['other.test'],
-            account_problems: [{ account_id: 'cf_old', account_label: 'Old', error: 'cloudflare.api' }],
+            error: 'cloudflare.api',
+            account_problems: [
+              { account_id: 'cf_old', account_label: 'Old', error: 'cloudflare.api' },
+              { account_id: 'cf_rl', account_label: 'Limited', error: 'cloudflare.rate_limited' },
+            ],
           }),
           { headers: { 'Content-Type': 'application/json' } },
         )
@@ -52,42 +58,53 @@ const status: CloudflareSiteStatus = {
     { domain: 'other.test', zone_found: false, proxied: null, ssl_mode: 'unknown', warnings: ['zone_missing'] },
   ],
   missing_permissions: ['ssl_read'],
-  account_problems: [{ account_id: 'cf_bad', account_label: 'Broken', error: 'cloudflare.token_invalid' }],
+  account_problems: [
+    { account_id: 'cf_bad', account_label: 'Broken', error: 'cloudflare.token_invalid' },
+    { account_id: 'cf_rl', account_label: 'Rate', error: 'cloudflare.rate_limited' },
+  ],
   last_purge: { at: 1_766_000_000_000, status: 'accepted' },
 }
 
-it('shows matched zone status, warnings, permissions and last purge', async () => {
+const noZoneStatus: CloudflareSiteStatus = {
+  ...status,
+  auto_purge: false,
+  domains: [{ domain: 'nomatch.test', zone_found: false, proxied: null, ssl_mode: 'unknown', warnings: [] }],
+  missing_permissions: [],
+  account_problems: [],
+  last_purge: undefined,
+}
+
+function renderPanel(value: CloudflareSiteStatus) {
   render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CloudflareSitePanel siteId="s_1" status={status} />
+        <CloudflareSitePanel siteId="s_1" status={value} />
       </QueryClientProvider>
     </I18nProvider>,
   )
+}
+
+it('shows matched zone status, warnings, permissions and last purge', async () => {
+  renderPanel(status)
   expect(screen.getByText('Zone: example.com · Production')).toBeInTheDocument()
   expect(screen.getByText('Proxied through Cloudflare')).toBeInTheDocument()
   expect(screen.getByText('SSL: Flexible')).toBeInTheDocument()
-  expect(screen.getByText(/Cloudflare does not verify HTTPS/)).toBeInTheDocument()
-  expect(screen.getByText('The token lacks permission to read DNS: Read.')).toBeInTheDocument()
+  expect(screen.getByText(/Cloudflare connects to this server without encryption/)).toBeInTheDocument()
+  expect(screen.getByText('The token lacks the DNS: Read permission.')).toBeInTheDocument()
   expect(screen.getByText('The token is missing permissions: Zone Settings: Read.')).toBeInTheDocument()
   expect(screen.getByText('Could not read the zone status: Cloudflare returned an error.')).toBeInTheDocument()
   expect(screen.getByText('Could not read the DNS record: Cloudflare did not answer in time.')).toBeInTheDocument()
   expect(
     screen.getByText('Broken: Cloudflare refused the token. Check that it is a valid API token.'),
   ).toBeInTheDocument()
+  expect(screen.getByText('Rate: Cloudflare asked to wait; try again shortly.')).toBeInTheDocument()
   expect(screen.queryByText(/other\.test/)).toBeNull()
   expect(screen.getByText(/Last purge:/)).toBeInTheDocument()
   expect(screen.getByText('Accepted')).toBeInTheDocument()
 })
 
 it('saves auto purge and shows purge results per zone', async () => {
-  render(
-    <I18nProvider>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CloudflareSitePanel siteId="s_1" status={status} />
-      </QueryClientProvider>
-    </I18nProvider>,
-  )
+  renderPanel(status)
   fireEvent.click(screen.getByRole('checkbox', { name: /Purge cache after each publication/ }))
   await waitFor(() => {
     const put = calls.find((c) => c.key === 'PUT /api/sites/s_1/cloudflare')
@@ -97,6 +114,27 @@ it('saves auto purge and shows purge results per zone', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Purge cache now' }))
   expect(await screen.findByText('example.com: purged a.example.com')).toBeInTheDocument()
   expect(screen.getByText('No Cloudflare zone matched: other.test')).toBeInTheDocument()
+  expect(screen.getByText('Purge failed: Cloudflare returned an error.')).toBeInTheDocument()
   expect(screen.getByText('Old: Cloudflare returned an error.')).toBeInTheDocument()
+  expect(screen.getByText('Limited: Cloudflare asked to wait; try again shortly.')).toBeInTheDocument()
   expect(calls.some((c) => c.key === 'POST /api/sites/s_1/cloudflare/purge')).toBe(true)
+})
+
+it('hides auto purge and manual purge when no zone matches', () => {
+  renderPanel(noZoneStatus)
+  expect(screen.getByText('No domain of this site matches a connected Cloudflare zone.')).toBeInTheDocument()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Purge cache now' })).toBeNull()
+})
+
+it('still lets auto purge be turned off without a zone match', async () => {
+  renderPanel({ ...noZoneStatus, auto_purge: true })
+  const checkbox = screen.getByRole('checkbox', { name: /Purge cache after each publication/ })
+  expect(screen.queryByRole('button', { name: 'Purge cache now' })).toBeNull()
+  fireEvent.click(checkbox)
+  await waitFor(() => {
+    const put = calls.find((c) => c.key === 'PUT /api/sites/s_1/cloudflare')
+    expect(put).toBeTruthy()
+    expect(JSON.parse(put!.body!)).toEqual({ auto_purge: false })
+  })
 })

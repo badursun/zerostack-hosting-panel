@@ -15,11 +15,13 @@ let accounts: {
   token_expires_on?: number
 }[]
 let calls: { key: string; body?: string }[]
+let postError: { status: number; code: string; params?: Record<string, string | number> } | null = null
 
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
   resetLayerStack()
   calls = []
+  postError = null
   accounts = [
     { id: 'cf_1', label: 'Production', token_hint: '••••1234', token_expires_on: 1_900_000_000_000, created_at: 1_766_000_000_000 },
     { id: 'cf_2', label: 'Staging', token_hint: '••••9876', created_at: 1_766_000_000_000 },
@@ -37,8 +39,14 @@ beforeEach(() => {
         response = { accounts }
         status = 200
       } else if (method === 'POST' && url.pathname === '/api/cloudflare/accounts') {
-        response = { id: 'cf_3', label: 'New', token_hint: '••••0000', created_at: 1_766_000_000_000 }
-        status = 201
+        if (postError) {
+          response = { error: { code: postError.code, params: postError.params } }
+          status = postError.status
+          postError = null
+        } else {
+          response = { id: 'cf_3', label: 'New', token_hint: '••••0000', created_at: 1_766_000_000_000 }
+          status = 201
+        }
       } else if (method === 'DELETE' && url.pathname.startsWith('/api/cloudflare/accounts/')) {
         const id = url.pathname.split('/').pop()
         accounts = accounts.filter((a) => a.id !== id)
@@ -66,6 +74,15 @@ function renderCloudflare() {
 }
 
 it('lists accounts, filters them and removes one with typed confirmation', async () => {
+  accounts = [
+    ...accounts,
+    ...Array.from({ length: 4 }, (_, i) => ({
+      id: `cf_more_${i}`,
+      label: `Edge ${i}`,
+      token_hint: `••••100${i}`,
+      created_at: 1_766_000_000_000,
+    })),
+  ]
   renderCloudflare()
   expect(await screen.findByText('Production')).toBeInTheDocument()
   expect(screen.getByText('••••1234')).toBeInTheDocument()
@@ -115,4 +132,50 @@ it('checks the add form fields in place before sending', async () => {
     expect(post).toBeTruthy()
     expect(JSON.parse(post!.body!)).toEqual({ token: 'tok-valid', label: 'New' })
   })
+})
+
+it('shows the filter only when there are more than five accounts', async () => {
+  accounts = Array.from({ length: 5 }, (_, i) => ({
+    id: `cf_${i}`,
+    label: `Account ${i}`,
+    token_hint: `••••200${i}`,
+    created_at: 1_766_000_000_000,
+  }))
+  renderCloudflare()
+  expect(await screen.findByText('Account 0')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Filter accounts')).toBeNull()
+})
+
+it('marks expired and soon-expiring tokens and warns only under 14 days', async () => {
+  const now = Date.now()
+  accounts = [
+    { id: 'cf_expired', label: 'Expired', token_hint: '••••0001', created_at: 1_766_000_000_000, token_expires_on: now - 86_400_000 },
+    { id: 'cf_soon', label: 'Soon', token_hint: '••••0002', created_at: 1_766_000_000_000, token_expires_on: now + 10 * 86_400_000 },
+    { id: 'cf_fresh', label: 'Fresh', token_hint: '••••0003', created_at: 1_766_000_000_000, token_expires_on: now + 30 * 86_400_000 },
+    { id: 'cf_4', label: 'Other', token_hint: '••••0004', created_at: 1_766_000_000_000 },
+    { id: 'cf_5', label: 'Last', token_hint: '••••0005', created_at: 1_766_000_000_000 },
+  ]
+  renderCloudflare()
+  expect(await screen.findByText('Expired')).toBeInTheDocument()
+  expect(screen.getByText('Token expired')).toBeInTheDocument()
+  expect(screen.getByText('Token expires in 10 days')).toBeInTheDocument()
+  expect(screen.queryByText(/Token expires in 30 days/)).toBeNull()
+  expect(screen.queryByLabelText('Filter accounts')).toBeNull()
+})
+
+it('shows parameterised Cloudflare errors with their values', async () => {
+  accounts = []
+  renderCloudflare()
+  expect(await screen.findByText('No Cloudflare account is connected yet.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Add account' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Add Cloudflare account' })
+  const s = within(sheet)
+  fireEvent.change(s.getByLabelText('API token'), { target: { value: 'tok-1' } })
+  postError = { status: 429, code: 'cloudflare.rate_limited', params: { retry_after: 42 } }
+  fireEvent.click(s.getByRole('button', { name: 'Verify and connect' }))
+  expect(await s.findByText('Cloudflare asked to wait; try again in 42 seconds.')).toBeInTheDocument()
+  fireEvent.change(s.getByLabelText('API token'), { target: { value: 'tok-2' } })
+  postError = { status: 422, code: 'cloudflare.missing_permission', params: { permission: 'cache_purge' } }
+  fireEvent.click(s.getByRole('button', { name: 'Verify and connect' }))
+  expect(await s.findByText('The Cloudflare token is missing a permission: Cache Purge: Purge.')).toBeInTheDocument()
 })

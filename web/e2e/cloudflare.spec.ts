@@ -5,9 +5,14 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360', 'webkit'].includes(info.project.name), 'three browsers are enough')
   test.setTimeout(90_000)
   const problems = watchConsole(page)
+  const now = Date.now()
   let accounts = [
-    { id: 'cf_1', label: 'Production', token_hint: '••••1234', token_expires_on: 1_900_000_000_000, created_at: 1_766_000_000_000 },
-    { id: 'cf_2', label: 'Staging', token_hint: '••••9876', created_at: 1_766_000_000_000 },
+    { id: 'cf_1', label: 'Production', token_hint: '••••1234', token_expires_on: now + 10 * 86_400_000, created_at: 1_766_000_000_000 },
+    { id: 'cf_2', label: 'Staging', token_hint: '••••9876', token_expires_on: now - 86_400_000, created_at: 1_766_000_000_000 },
+    { id: 'cf_3', label: 'Edge', token_hint: '••••1111', created_at: 1_766_000_000_000 },
+    { id: 'cf_4', label: 'Preview', token_hint: '••••2222', created_at: 1_766_000_000_000 },
+    { id: 'cf_5', label: 'Dev', token_hint: '••••3333', created_at: 1_766_000_000_000 },
+    { id: 'cf_6', label: 'QA', token_hint: '••••4444', created_at: 1_766_000_000_000 },
   ]
   let posts = 0
   let savedAutoPurge: boolean | null = null
@@ -75,7 +80,11 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
       body: JSON.stringify({
         zones: [{ zone_id: 'z1', zone_name: 'example.com', hosts: [domain], accepted: true }],
         unmatched: ['other.example'],
-        account_problems: [{ account_id: 'cf_old', account_label: 'Old', error: 'cloudflare.api' }],
+        error: 'cloudflare.api',
+        account_problems: [
+          { account_id: 'cf_old', account_label: 'Old', error: 'cloudflare.api' },
+          { account_id: 'cf_rl', account_label: 'Limited', error: 'cloudflare.rate_limited' },
+        ],
       }),
     })
   })
@@ -84,6 +93,8 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await page.goto('/settings/cloudflare')
   await expect(page.getByText('Production')).toBeVisible()
   await expect(page.getByText('••••1234')).toBeVisible()
+  await expect(page.getByText('Token expires in 10 days')).toBeVisible()
+  await expect(page.getByText('Token expired')).toBeVisible()
   await page.screenshot({ path: info.outputPath('01-cloudflare-settings.png'), fullPage: true })
 
   // Filtering and client-side validation before any request is sent.
@@ -131,8 +142,9 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await expect(domains.getByText('Zone: example.com · Production')).toBeVisible()
   await expect(domains.getByText('Proxied through Cloudflare')).toBeVisible()
   await expect(domains.getByText('SSL: Flexible')).toBeVisible()
-  await expect(domains.getByText(/Cloudflare does not verify HTTPS/)).toBeVisible()
+  await expect(domains.getByText(/Cloudflare connects to this server without encryption/)).toBeVisible()
   await expect(domains.getByText('The token is missing permissions: Zone Settings: Read.')).toBeVisible()
+  await expect(domains.getByText('The token lacks the DNS: Read permission.')).toBeVisible()
   await expect(domains.getByText('Could not read the zone status: Cloudflare returned an error.')).toBeVisible()
   await expect(domains.getByText('Could not read the DNS record: Cloudflare did not answer in time.')).toBeVisible()
   await expect(domains.getByText('Broken: Cloudflare refused the token. Check that it is a valid API token.')).toBeVisible()
@@ -145,7 +157,9 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await domains.getByRole('button', { name: 'Purge cache now' }).click()
   await expect(domains.getByText(`example.com: purged ${domain}`)).toBeVisible()
   await expect(domains.getByText('No Cloudflare zone matched: other.example')).toBeVisible()
+  await expect(domains.getByText('Purge failed: Cloudflare returned an error.')).toBeVisible()
   await expect(domains.getByText('Old: Cloudflare returned an error.')).toBeVisible()
+  await expect(domains.getByText('Limited: Cloudflare asked to wait; try again shortly.')).toBeVisible()
   await domains.getByText(`example.com: purged ${domain}`).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('02-cloudflare-domains.png') })
 

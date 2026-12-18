@@ -24,11 +24,13 @@ All notable changes to this project are documented here. The format follows
   button and optional automatic purge after each publication (delayed for origin reload,
   covers domain changes, suspend and delete through remembered hosts; failures never block
   publishing and retry as a job).
-- Cloudflare screens: Settings → Cloudflare lists connected accounts with a filter, adds a
-  token in a sheet (with inline validation before sending) and removes one after typed
-  confirmation; a site's Domains sheet shows each matched zone's account, proxy and SSL mode,
-  warnings, missing permissions, auto-purge toggle, "Purge cache now" with per-zone and
-  unmatched results, and the last purge status.
+- Cloudflare screens: Settings → Cloudflare lists connected accounts (a filter appears above
+  five accounts, expired and soon-expiring tokens carry a badge), adds a token in a sheet
+  (with inline validation before sending) and removes one after typed confirmation; a site's
+  Domains sheet shows each matched zone's account, proxy and SSL mode, warnings, missing
+  permissions, account problems, auto-purge toggle, "Purge cache now" with per-zone, unmatched
+  and partial-failure results, and the last purge status. Purge controls are hidden when no
+  zone matches, except to switch automatic purge off.
 - Lists that grow have limits, filters and pages: the e-mail log has its own page, the backup
   history opens in a sheet, the audit log shows one page at a time. Old backup runs (one year) and
   publication records (the last 100 per site) are cleaned up.

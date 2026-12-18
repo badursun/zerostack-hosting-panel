@@ -8,17 +8,32 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError } from '@/api/client'
 import { cloudflareApi, useCloudflareAccounts } from '@/api/hooks'
 import type { CloudflareAccount } from '@/api/types'
-import { errorMessage } from '@/i18n/errors'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
+import { cloudflareErrorText } from '@/lib/cloudflare'
 import { formatDateTime } from '@/lib/format'
 import { StackableSheet } from '@/components/sheets'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert, Field } from '@/ui/form'
+import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
 
 const tokenHelp = 'https://dash.cloudflare.com/profile/api-tokens'
+const DAY_MS = 86_400_000
+const EXPIRY_WARNING_MS = 14 * DAY_MS
+
+/**
+ * Shows an expired token in red and warns during the last 14 days. The parameter-free
+ * Cloudflare tokens are the common case, so this only uses the expiry the API reported.
+ */
+function expiryBadge(expires: number | undefined, now: number): { kind: 'bad' | 'warn'; key: MessageKey; count?: number } | null {
+  if (typeof expires !== 'number') return null
+  const left = expires - now
+  if (left <= 0) return { kind: 'bad', key: 'cloudflare.tokenExpired' }
+  if (left < EXPIRY_WARNING_MS) return { kind: 'warn', key: 'cloudflare.tokenExpiring', count: Math.max(1, Math.ceil(left / DAY_MS)) }
+  return null
+}
 
 export function Cloudflare() {
   const { t, lang } = useI18n()
@@ -28,10 +43,12 @@ export function Cloudflare() {
   const [adding, setAdding] = useState(false)
   const [filter, setFilter] = useState('')
   const [removing, setRemoving] = useState<CloudflareAccount | null>(null)
+  const [now] = useState(() => Date.now())
   const labelOf = (account: CloudflareAccount) => account.label || t('cloudflare.unnamed')
+  const showFilter = (accounts.data?.length ?? 0) > 5
   const list = useMemo(() => {
-    const q = filter.trim().toLowerCase()
     const all = accounts.data ?? []
+    const q = all.length > 5 ? filter.trim().toLowerCase() : ''
     return q ? all.filter((a) => a.label.toLowerCase().includes(q) || a.token_hint.toLowerCase().includes(q)) : all
   }, [accounts.data, filter])
   return (
@@ -47,7 +64,7 @@ export function Cloudflare() {
     >
       {accounts.isError && (
         <div className="grid gap-3">
-          <ErrorAlert message={errorMessage(t, accounts.error)} />
+          <ErrorAlert message={cloudflareErrorText(t, accounts.error)} />
           <Button variant="outline" size="sm" className="w-fit" onClick={() => void accounts.refetch()}>
             {t('common.retry')}
           </Button>
@@ -62,23 +79,26 @@ export function Cloudflare() {
       {accounts.isSuccess && accounts.data.length === 0 && <p className="text-muted-foreground text-sm">{t('cloudflare.empty')}</p>}
       {accounts.isSuccess && accounts.data.length > 0 && (
         <div className="grid gap-3">
-          <div className="grid gap-1 sm:max-w-xs">
-            <Label htmlFor="cloudflare-filter" className="text-muted-foreground text-xs">
-              {t('cloudflare.filter')}
-            </Label>
-            <Input
-              id="cloudflare-filter"
-              type="search"
-              placeholder={t('cloudflare.filterPlaceholder')}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-          </div>
+          {showFilter && (
+            <div className="grid gap-1 sm:max-w-xs">
+              <Label htmlFor="cloudflare-filter" className="text-muted-foreground text-xs">
+                {t('cloudflare.filter')}
+              </Label>
+              <Input
+                id="cloudflare-filter"
+                type="search"
+                placeholder={t('cloudflare.filterPlaceholder')}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </div>
+          )}
           {list.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t('cloudflare.noMatches')}</p>
           ) : (
             <ul aria-label={t('settings.nav.cloudflare')} className="max-h-80 divide-y overflow-y-auto overscroll-contain border-y">
               {list.map((a) => {
+                const expiry = expiryBadge(a.token_expires_on, now)
                 return (
                   <li key={a.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
                     <span className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center">
@@ -87,6 +107,11 @@ export function Cloudflare() {
                     <span className="grid min-w-0 flex-1 gap-0.5">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-medium break-words">{labelOf(a)}</span>
+                        {expiry && (
+                          <Status kind={expiry.kind}>
+                            {t(expiry.key, expiry.count === undefined ? undefined : { count: expiry.count })}
+                          </Status>
+                        )}
                       </span>
                       <span className="text-muted-foreground font-mono text-xs">{a.token_hint}</span>
                       <span className="text-muted-foreground text-xs break-words">
@@ -164,9 +189,9 @@ function AddAccountForm({ onClose }: { onClose: () => void }) {
       onClose()
     },
   })
-  const serverToken = add.isError && add.error instanceof ApiError && add.error.code.startsWith('cloudflare.token_') ? errorMessage(t, add.error) : ''
-  const serverLabel = add.isError && add.error instanceof ApiError && add.error.code === 'cloudflare.label_invalid' ? errorMessage(t, add.error) : ''
-  const generalError = add.isError && !serverToken && !serverLabel ? errorMessage(t, add.error) : ''
+  const serverToken = add.isError && add.error instanceof ApiError && add.error.code.startsWith('cloudflare.token_') ? cloudflareErrorText(t, add.error) : ''
+  const serverLabel = add.isError && add.error instanceof ApiError && add.error.code === 'cloudflare.label_invalid' ? cloudflareErrorText(t, add.error) : ''
+  const generalError = add.isError && !serverToken && !serverLabel ? cloudflareErrorText(t, add.error) : ''
   const tokenError = (touched.token || tried ? (tokenKey ? t(tokenKey) : '') : '') || serverToken
   const labelError = (touched.label || tried ? (labelKey ? t(labelKey) : '') : '') || serverLabel
   return (

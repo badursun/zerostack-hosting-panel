@@ -278,4 +278,5 @@ export type CloudflarePurgeResult = {
   zones: CloudflarePurgeZone[]
   unmatched: string[]
   account_problems: CloudflareAccountProblem[]
+  error?: string
 }

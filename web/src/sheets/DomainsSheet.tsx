@@ -16,6 +16,7 @@ import { keys, siteApi, useCloudflareSite, useSystem } from '@/api/hooks'
 import type { Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { cloudflareErrorText } from '@/lib/cloudflare'
 import { formatDateTime, formatTimestampDate } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Copyable } from '@/ui/copyable'
@@ -197,7 +198,7 @@ function Domains({ site }: { site: Site }) {
       />
       {cloudflare.isError && (
         <Section title={t('settings.nav.cloudflare')}>
-          <ErrorAlert message={errorMessage(t, cloudflare.error)} />
+          <ErrorAlert message={cloudflareErrorText(t, cloudflare.error)} />
           <Button variant="outline" size="sm" className="w-fit" onClick={() => void cloudflare.refetch()}>
             {t('common.retry')}
           </Button>
