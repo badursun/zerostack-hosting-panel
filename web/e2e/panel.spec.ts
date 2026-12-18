@@ -291,6 +291,7 @@ test('settings: sections, themes and Git accounts', async ({ page }, info) => {
   await page.goto('/settings')
   const nav = page.getByRole('navigation', { name: 'Settings' })
   await expect(nav.getByRole('link')).toHaveCount(5)
+  await page.screenshot({ path: info.outputPath('settings-appearance-light.png'), fullPage: true })
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.getByRole('radio', { name: 'Ocean' }).click()
   await page.screenshot({ path: info.outputPath('settings-ocean-dark.png'), fullPage: true })
