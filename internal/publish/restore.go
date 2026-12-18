@@ -44,12 +44,13 @@ func (p *Publisher) Pin(ctx context.Context, id string, onPin func(generation in
 
 // SiteMeta is what a restore can bring back besides the files.
 type SiteMeta struct {
-	Name      string             `json:"name"`
-	State     string             `json:"state"`
-	OpensOn   string             `json:"opens_on"`
-	ExpiresOn string             `json:"expires_on"`
-	Domains   []DomainInput      `json:"domains"`
-	Redirects []content.Redirect `json:"redirects"`
+	Name          string             `json:"name"`
+	State         string             `json:"state"`
+	OpensOn       string             `json:"opens_on"`
+	ExpiresOn     string             `json:"expires_on"`
+	Domains       []DomainInput      `json:"domains"`
+	Redirects     []content.Redirect `json:"redirects"`
+	MinifyEnabled bool               `json:"minify_enabled,omitempty"`
 }
 
 // RestoreInput describes one site's backup.
@@ -93,9 +94,22 @@ func (p *Publisher) Restore(ctx context.Context, in RestoreInput) (Report, error
 			return Report{}, err
 		}
 	}
+	wantMinify := false
+	if in.Meta != nil {
+		wantMinify = in.Meta.MinifyEnabled
+	} else if v, merr := p.MinifyEnabled(ctx, in.ID); merr == nil {
+		wantMinify = v
+	} else if !errors.Is(merr, ErrNotFound) {
+		return Report{}, merr
+	}
 	files, rep, err := p.ingestBackup(ctx, in)
 	if err != nil {
 		return rep, err
+	}
+	if wantMinify {
+		if err := p.minifyChangedEntries(ctx, in.ID, files, allChanged(files)); err != nil {
+			return rep, err
+		}
 	}
 	c := change{files: files, dirs: in.Dirs, reason: "restore", source: in.Source}
 	if m := in.Meta; m != nil {
@@ -144,10 +158,14 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta, allow
 
 func (p *Publisher) restoreMeta(ctx context.Context, t *sql.Tx, id string, m *SiteMeta, redirects []content.Redirect) error {
 	now := p.now().UnixMilli()
-	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+	minify := 0
+	if m.MinifyEnabled {
+		minify = 1
+	}
+	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, minify_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, opens_on = excluded.opens_on,
-		expires_on = excluded.expires_on, updated_at = excluded.updated_at, deleted_at = NULL`,
-		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now); err != nil {
+		expires_on = excluded.expires_on, updated_at = excluded.updated_at, minify_enabled = excluded.minify_enabled, deleted_at = NULL`,
+		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now, minify); err != nil {
 		return err
 	}
 	if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {

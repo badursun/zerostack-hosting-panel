@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Activity, Braces, ChevronRight, CircleAlert, File, FileArchive, FileCheck2, FileText, Film, History, Images, Info, OctagonAlert, Palette, ScanSearch, ShieldCheck, Timer, Type, Zap } from 'lucide-react'
+import { Activity, Braces, ChevronRight, CircleAlert, File, FileArchive, FileCheck2, FileCode2, FileText, Film, History, Images, Info, OctagonAlert, Palette, ScanSearch, ShieldCheck, Timer, Type, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { keys, performanceApi, usePerformance } from '@/api/hooks'
@@ -16,11 +16,12 @@ import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
 import { AmountBars, ToolIntro, ToolRow, ToolRunning } from '@/ui/tool'
 import { ImagesSheet } from './ImagesSheet'
+import { MinifySheet } from './MinifySheet'
 import { LoadTestSheet } from './LoadTestSheet'
 
 const PAGE_SIZE = 50
 
-type Tool = 'analysis' | 'images' | 'optimize' | 'loadtest'
+type Tool = 'analysis' | 'images' | 'minify' | 'optimize' | 'loadtest'
 
 /** The tools for a faster site, each in its own sheet. The one that makes sense next is marked. */
 export function PerformanceSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
@@ -87,6 +88,27 @@ export function PerformanceSheet({ site, open, onClose }: { site: Site; open: bo
             onClick={() => setTool('images')}
           />
           <ToolRow
+            icon={FileCode2}
+            tint="blue"
+            title={t('minify.title')}
+            description={t('minify.desc')}
+            state={state(
+              'minify',
+              !!data.pending.minify,
+              data.failed?.minify,
+              data.minify_enabled
+                ? {
+                    kind: 'ok',
+                    text:
+                      data.minify && data.minify.result.enabled && data.minify.result.generation >= site.generation && data.minify.result.before_bytes > data.minify.result.after_bytes
+                        ? t('performance.state.saved', { bytes: formatBytes(lang, data.minify.result.before_bytes - data.minify.result.after_bytes) })
+                        : t('minify.state.on'),
+                  }
+                : undefined,
+            )}
+            onClick={() => setTool('minify')}
+          />
+          <ToolRow
             icon={Zap}
             tint="violet"
             title={t('performance.optimize.title')}
@@ -114,6 +136,7 @@ export function PerformanceSheet({ site, open, onClose }: { site: Site; open: bo
           />
           <AnalysisSheet site={site} data={data} open={open && tool === 'analysis'} onClose={back} next={next === 'images' || next === 'optimize' ? next : null} onNext={setTool} />
           <ImagesSheet site={site} data={data} open={open && tool === 'images'} onClose={back} />
+          <MinifySheet site={site} data={data} open={open && tool === 'minify'} onClose={back} />
           <OptimizeSheet site={site} data={data} open={open && tool === 'optimize'} onClose={back} />
           <LoadTestSheet siteId={site.id} display={display} open={open && tool === 'loadtest'} onClose={back} />
         </div>

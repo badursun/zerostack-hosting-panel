@@ -30,6 +30,8 @@ const reasons: Record<string, MessageKey> = {
   restore: 'release.reason.restore',
   optimize: 'release.reason.optimize',
   images: 'release.reason.images',
+  minify: 'release.reason.minify',
+  minify_off: 'release.reason.minify_off',
 }
 
 /** The release catalog: the newest releases of the site, each one click from being live again. */

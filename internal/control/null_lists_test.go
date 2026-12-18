@@ -25,6 +25,7 @@ var intentionalNulls = map[string]string{
 	".optimization":      "Optimize has not run for this site yet",
 	".loadtest":          "no load test has run for this site yet",
 	".images":            "no images were converted for this site yet",
+	".minify":            "minification has not run for this site yet",
 }
 
 // assertNoUnexpectedNulls walks a successful JSON answer and fails on every null that is not
@@ -148,6 +149,8 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("empty", "/api/sites/"+siteID+"/cloudflare/protection")
 	check("empty", "/api/sites/"+siteID+"/images/progress")
 	check("empty", "/api/sites/"+siteID+"/images/plan")
+	check("empty", "/api/sites/"+siteID+"/minify/progress")
+	check("empty", "/api/sites/"+siteID+"/minify/plan")
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + siteID + "/redirects", cookie: cookie, csrf: csrf, origin: origin,
 		body: `{"redirects":[{"from":"/old","to":"/","code":301}]}`}); rec.Code != 200 {
 		t.Fatalf("redirects: %d %s", rec.Code, rec.Body.String())
@@ -287,6 +290,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/accounts": true, "/api/cloudflare/zones": true, "/api/cloudflare/dns/preview": true,
 		"/api/sites/{id}/cloudflare": true, "/api/sites/{id}/cloudflare/protection": true, "/api/sites/{id}/cloudflare/dns/preview": true,
 		"/api/sites/{id}/performance": true, "/api/sites/{id}/images/progress": true, "/api/sites/{id}/images/plan": true,
+		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true,
 		"/api/update": true, "/api/onboarding/checks": true,
 	}
 	binary := map[string]string{

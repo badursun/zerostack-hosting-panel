@@ -48,6 +48,9 @@ func (s *Server) perfRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/images", true, s.convertSiteImages},
 		{http.MethodPost, "/api/sites/{id}/images/stop", true, s.stopSiteImages},
 		{http.MethodGet, "/api/sites/{id}/images/progress", true, s.siteImagesProgress},
+		{http.MethodGet, "/api/sites/{id}/minify/plan", true, s.planSiteMinify},
+		{http.MethodPut, "/api/sites/{id}/minify", true, s.setSiteMinify},
+		{http.MethodGet, "/api/sites/{id}/minify/progress", true, s.siteMinifyProgress},
 	}
 }
 
@@ -431,14 +434,15 @@ func buildLoadtestCandidates(site publish.Site, ix *content.Index) []loadtest.Ca
 		}
 		seen[pth] = true
 		e := ix.Files[pth]
-		c := loadtest.Candidate{Path: pth, ETag: e.ETag()}
-		if e.Enc[content.EncBrotli] > 0 {
+		c := loadtest.Candidate{Path: pth, ETag: e.ServedETag()}
+		enc := e.ServedEnc()
+		if enc[content.EncBrotli] > 0 {
 			c.BR = true
-			c.BRTag = e.EncodedETag(content.EncBrotli)
+			c.BRTag = e.ServedEncodedETag(content.EncBrotli)
 		}
-		if e.Enc[content.EncGzip] > 0 {
+		if enc[content.EncGzip] > 0 {
 			c.GZ = true
-			c.GZTag = e.EncodedETag(content.EncGzip)
+			c.GZTag = e.ServedEncodedETag(content.EncGzip)
 		}
 		out = append(out, c)
 	}
@@ -446,13 +450,20 @@ func buildLoadtestCandidates(site publish.Site, ix *content.Index) []loadtest.Ca
 }
 
 type performanceView struct {
-	Analysis     *analysisView     `json:"analysis"`
-	Optimization *optimizationView `json:"optimization"`
-	Loadtest     *loadtestView     `json:"loadtest"`
-	Images       *imagesView       `json:"images"`
-	Pending      map[string]bool   `json:"pending"`
+	Analysis      *analysisView     `json:"analysis"`
+	Optimization  *optimizationView `json:"optimization"`
+	Loadtest      *loadtestView     `json:"loadtest"`
+	Images        *imagesView       `json:"images"`
+	Minify        *minifyView       `json:"minify"`
+	MinifyEnabled bool              `json:"minify_enabled"`
+	Pending       map[string]bool   `json:"pending"`
 	// Failed: the last run of the job gave up, so an older result shown beside it is not its answer.
 	Failed map[string]bool `json:"failed"`
+}
+
+type minifyView struct {
+	FinishedAt int64                `json:"finished_at"`
+	Result     publish.MinifyResult `json:"result"`
 }
 
 type imagesView struct {
@@ -533,6 +544,25 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	if view.MinifyEnabled, err = s.pub.MinifyEnabled(ctx, id); err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	err = s.db.R.QueryRowContext(ctx, `SELECT finished_at, result FROM site_minify_runs WHERE site_id = ?`, id).Scan(&at, &raw)
+	if err == nil {
+		var res publish.MinifyResult
+		if uerr := json.Unmarshal([]byte(raw), &res); uerr != nil {
+			s.writeDomainError(w, r, uerr)
+			return
+		}
+		if res.Skipped == nil {
+			res.Skipped = map[string]int{}
+		}
+		view.Minify = &minifyView{FinishedAt: at, Result: res}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		s.writeDomainError(w, r, err)
+		return
+	}
 	var lv loadtestView
 	var started, finished sql.NullInt64
 	var result string
@@ -560,7 +590,7 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	needle := `%"site_id":"` + id + `"%`
-	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest, JobImages} {
+	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest, JobImages, JobMinify} {
 		var state string
 		err := s.db.R.QueryRowContext(ctx, `SELECT state FROM jobs WHERE kind = ? AND payload LIKE ? ORDER BY id DESC LIMIT 1`, kind, needle).Scan(&state)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

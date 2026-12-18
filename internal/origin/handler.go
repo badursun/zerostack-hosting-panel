@@ -110,7 +110,7 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 			return
 		}
 	}
-	if e, ok := files["/404.html"]; ok && e.Size <= maxNotFoundPage {
+	if e, ok := files["/404.html"]; ok && e.ServedSize() <= maxNotFoundPage {
 		h.serveEntry(w, r, s, e, http.StatusNotFound, snap.publicLang, private)
 		return
 	}
@@ -184,20 +184,21 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 		hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	}
 	hdr.Set("X-Frame-Options", "SAMEORIGIN")
-	if len(e.Enc) > 0 {
+	encodings := e.ServedEnc()
+	if len(encodings) > 0 {
 		hdr.Set("Vary", "Accept-Encoding")
 	}
 
 	// Ranges are only offered on the identity representation.
 	enc := ""
 	if r.Header.Get("Range") == "" {
-		enc = chooseEncoding(r.Header.Get("Accept-Encoding"), e.Enc)
+		enc = chooseEncoding(r.Header.Get("Accept-Encoding"), encodings)
 	}
 	// A matching If-None-Match is answered from the index alone, without opening the file.
 	if status == http.StatusOK {
-		tag := e.ETag()
+		tag := e.ServedETag()
 		if enc != "" {
-			tag = e.EncodedETag(enc)
+			tag = e.ServedEncodedETag(enc)
 		}
 		if inm := r.Header.Get("If-None-Match"); inm != "" && etagMatches(inm, tag) {
 			hdr.Set("ETag", tag)
@@ -210,13 +211,13 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 	var f *os.File
 	var err error
 	if enc != "" {
-		if f, err = h.files.OpenDerived(s.id, e, enc); err != nil {
+		if f, err = h.files.OpenServedDerived(s.id, e, enc); err != nil {
 			h.log.Warn("derivative unavailable, serving identity", "site", s.id, "sha256", e.SHA256, "enc", enc, "error", err)
 			enc = ""
 		}
 	}
 	if enc == "" {
-		if f, err = h.files.OpenObject(s.id, e); err != nil {
+		if f, err = h.files.OpenServed(s.id, e); err != nil {
 			h.log.Error("object unavailable", "site", s.id, "sha256", e.SHA256, "error", err)
 			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, content.ErrMismatch) {
 				h.pages.write(w, r, pageUnavailable, lang)
@@ -238,13 +239,13 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 	hdr.Set("Content-Type", e.Type)
 	if enc != "" {
 		hdr.Set("Content-Encoding", enc)
-		hdr.Set("ETag", e.EncodedETag(enc))
+		hdr.Set("ETag", e.ServedEncodedETag(enc))
 		// http.ServeContent leaves Content-Length to the caller for encoded content.
 		// Take it from the opened file: an older generation (or a rollback) may hold an
 		// index whose derivative size predates an Optimize run that recompressed it.
 		hdr.Set("Content-Length", strconv.FormatInt(size, 10))
 	} else {
-		hdr.Set("ETag", e.ETag())
+		hdr.Set("ETag", e.ServedETag())
 	}
 
 	if status != http.StatusOK {

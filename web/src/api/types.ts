@@ -556,6 +556,34 @@ export type ImagesPlan = {
   unused_total: number
 }
 export type ImageProgress = { steps: ImageStep[]; next: number; running: boolean }
+export type MinifyFile = { path: string; before: number; after: number; reason?: string }
+export type MinifyPlan = {
+  generation: number
+  enabled: boolean
+  files: MinifyFile[]
+  before: number
+  after: number
+}
+export type MinifyStep = {
+  kind: 'scan' | 'minify' | 'skip' | 'off' | 'publish' | 'done' | 'error' | string
+  path?: string
+  before?: number
+  after?: number
+  count?: number
+  reason?: string
+  done: number
+  total: number
+}
+export type MinifyProgress = { steps: MinifyStep[]; next: number; running: boolean }
+export type MinifyResult = {
+  generation: number
+  enabled: boolean
+  files: number
+  skipped: Record<string, number>
+  before_bytes: number
+  after_bytes: number
+}
+
 export type ImagesResult = {
   generation: number
   used: number
@@ -575,9 +603,11 @@ export type SitePerformance = {
   loadtest: PerformanceLoadtest | null
   /** Missing in answers of older versions. */
   images?: { finished_at: number; result: ImagesResult } | null
-  pending: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean }
+  minify?: { finished_at: number; result: MinifyResult } | null
+  minify_enabled?: boolean
+  pending: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
   /** The last run gave up: an older result is not its answer. */
-  failed?: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean }
+  failed?: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
 }
 
 export type UpdateRelease = {
