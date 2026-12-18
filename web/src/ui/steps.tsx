@@ -1,19 +1,25 @@
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-/** Horizontal step indicator. The labels are translated by the caller. */
+/** The steps of one task, joined by a line that is filled up to the current one. The labels are
+ * translated by the caller. */
 export function Steps({ step, labels }: { step: number; labels: readonly string[] }) {
   return (
-    <ol className="flex flex-wrap gap-x-5 gap-y-1 border-b pb-4 text-xs">
+    <ol className="flex items-center border-b pb-4 text-xs">
       {labels.map((label, index) => {
         const n = index + 1
         const current = n === step
+        const last = n === labels.length
         return (
-          <li key={label} aria-current={current ? 'step' : undefined} className={cn('flex items-center gap-2', current ? 'font-medium' : 'text-muted-foreground')}>
-            <span aria-hidden="true" className={cn('flex size-6 items-center justify-center', current ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
+          <li key={label} aria-current={current ? 'step' : undefined} className={cn('flex min-w-0 items-center', !last && 'flex-1', current ? 'font-medium' : 'text-muted-foreground')}>
+            <span
+              aria-hidden="true"
+              className={cn('flex size-7 shrink-0 items-center justify-center border', n <= step ? 'border-primary bg-primary text-primary-foreground' : 'bg-background', n < step && 'opacity-80')}
+            >
               {n < step ? <Check className="size-3.5" /> : n}
             </span>
-            {label}
+            <span className="ms-2 min-w-0">{label}</span>
+            {!last && <span aria-hidden="true" className={cn('mx-3 h-0.5 min-w-4 flex-1', n < step ? 'bg-primary' : 'bg-border')} />}
           </li>
         )
       })}

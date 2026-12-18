@@ -13,6 +13,7 @@ import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n/provider'
 import { cn } from '@/lib/utils'
+import { ErrorBoundary } from '@/ui/error-boundary'
 import { isTopLayer, useLayer } from './layer-stack'
 import { exitMs, leave, slideFrom, slidFor } from './sheet-motion'
 import { late, Placeholders } from './sheet-placeholders'
@@ -328,7 +329,7 @@ export function StackableSheet({
           {loading ? (
             <Placeholders />
           ) : replaces ? (
-            <div className="animate-in fade-in-0 duration-200">{children}</div>
+            <div className="animate-in fade-in-0 duration-200"><ErrorBoundary>{children}</ErrorBoundary></div>
           ) : (
             children
           )}

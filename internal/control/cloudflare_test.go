@@ -1296,3 +1296,53 @@ func TestCloudflareFreeZones(t *testing.T) {
 		t.Fatalf("with a broken account: %+v", got)
 	}
 }
+
+// The panel reads every list of these answers. A missing one (null) once left a blank page: with a
+// token that lacks nothing, there was no list of missing permissions.
+func TestCloudflareAnswersHaveNoMissingLists(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}, sslModes: map[string]string{"z1": "full"}})
+	e := newCFEnv(t, fake)
+	e.s.cfg.PublicIPs = "192.0.2.10"
+	cookie, csrf := e.login()
+	site := e.createSite(cookie, csrf, "Lists", "lists.example.com")
+	paths := []string{"/api/cloudflare/accounts", "/api/cloudflare/zones", "/api/sites/" + site + "/cloudflare"}
+	look := func(when string, rec *httptest.ResponseRecorder, what string) {
+		t.Helper()
+		var v any
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || rec.Code >= 400 {
+			t.Fatalf("%s %s: %d %s", when, what, rec.Code, rec.Body.String())
+		}
+		var walk func(path string, v any)
+		walk = func(path string, v any) {
+			switch v := v.(type) {
+			case nil:
+				if !strings.HasSuffix(path, ".proxied") { // unknown is an answer there
+					t.Errorf("%s %s: %s is null", when, what, path)
+				}
+			case map[string]any:
+				for k, x := range v {
+					walk(path+"."+k, x)
+				}
+			case []any:
+				for _, x := range v {
+					walk(path+"[]", x)
+				}
+			}
+		}
+		walk("", v)
+	}
+	get := func(when string) {
+		for _, p := range paths {
+			look(when, e.do(req{method: "GET", path: p, cookie: cookie}), p)
+		}
+	}
+	get("without an account")
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`); rec.Code != 201 {
+		t.Fatalf("connect: %s", rec.Body.String())
+	}
+	get("with a token that lacks nothing")
+	look("", e.do(req{method: "GET", path: "/api/sites/" + site + "/cloudflare/dns/preview?domain=lists.example.com", cookie: cookie}), "dns preview")
+	look("", cfPost(e, cookie, csrf, "/api/sites/"+site+"/cloudflare/purge", "{}"), "purge")
+	get("after a purge")
+}
