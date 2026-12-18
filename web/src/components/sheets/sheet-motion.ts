@@ -24,7 +24,8 @@ export function slidFor(id: string): number | null {
   panel.dataset.replaced = ''
   if (panel.dataset.open === 'false') return 0
   const time = slide(panel)?.currentTime
-  return typeof time === 'number' ? time : null
+  // WebKit can answer NaN while the movement is being set up; writing that back would throw.
+  return typeof time === 'number' && Number.isFinite(time) ? time : null
 }
 
 // Puts a sheet that just started to slide in where the other one was.

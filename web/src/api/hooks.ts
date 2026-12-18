@@ -13,6 +13,7 @@ import type {
   CloudflareSiteStatus,
   CloudflareZones,
   FileInfo,
+  SitePerformance,
   GitAccount,
   GitRepo,
   Listing,
@@ -35,6 +36,7 @@ export const keys = {
   cloudflareZones: ['cloudflare', 'zones'] as const,
   cloudflareSite: (id: string) => ['cloudflare', 'site', id] as const,
   cloudflareDns: (id: string, domain: string, session: number) => ['cloudflare', 'dns', id, domain, session] as const,
+  performance: (siteId: string) => ['performance', siteId] as const,
 }
 
 export function useSites() {
@@ -216,6 +218,27 @@ export function useCloudflareSite(siteId: string | null) {
     queryKey: keys.cloudflareSite(siteId ?? ''),
     queryFn: () => cloudflareApi.site(siteId ?? ''),
     enabled: !!siteId,
+  })
+}
+
+export const performanceApi = {
+  get: (siteId: string) => api<SitePerformance>('GET', `/api/sites/${enc(siteId)}/performance`),
+  analyze: (siteId: string) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/analyze`, {}),
+  optimize: (siteId: string) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/optimize`, {}),
+  loadtest: (siteId: string, body: { preset: string; requests?: number; concurrency?: number; max_seconds?: number }) =>
+    api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/loadtest`, body),
+}
+
+export function usePerformance(siteId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: keys.performance(siteId ?? ''),
+    queryFn: () => performanceApi.get(siteId ?? ''),
+    enabled: !!siteId && enabled,
+    staleTime: 0,
+    refetchInterval: (query) => {
+      const pending = query.state.data?.pending
+      return pending && (pending.analyze || pending.optimize || pending.loadtest) ? 1500 : false
+    },
   })
 }
 

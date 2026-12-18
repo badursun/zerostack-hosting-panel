@@ -331,3 +331,97 @@ export type CloudflareDnsApplyResult = {
   changed: boolean
   applied: CloudflareDnsChange[]
 }
+
+export type PerformanceAnalysis = {
+  files: number
+  source_bytes: number
+  transfer_bytes: number
+  savings_bytes: number
+  immutable_files: number
+  revalidate_files: number
+  compressible_without_derivatives: { path: string; size: number; type: string; reason: 'too_small' | 'too_large' | 'not_smaller' | string }[]
+  unfingerprinted_assets: { path: string; size: number; type?: string }[]
+  large_files: { path: string; size: number; type?: string }[]
+  large_images: { path: string; size: number; type?: string }[]
+  oversized_images: { path: string; size: number; width: number; height: number }[]
+  missing_references: { from: string; target: string; path: string }[]
+  missing_charset: string[]
+  mixed_content: { from: string; url: string }[]
+  absolute_links: { from: string; url: string; host: string; self: boolean }[]
+  asp_links: { from: string; target: string; path: string }[]
+}
+
+export type PerformanceOptimization = {
+  generation: number
+  files: number
+  brotli_quality: number
+  before_transfer_bytes: number
+  after_transfer_bytes: number
+  savings_bytes: number
+  fingerprint: string
+  derivatized_files: number
+}
+
+export type PerformanceStats = {
+  count: number
+  throughput_rps: number
+  avg_ms: number
+  p50_ms: number
+  p95_ms: number
+  p99_ms: number
+  status_200: number
+  status_304: number
+  status_other: number
+  encodings: Record<string, number>
+  errors: number
+  error_rate: number
+  bytes_transferred: number
+}
+
+export type PerformanceOriginStats = {
+  available: boolean
+  cpu_start_seconds?: number
+  cpu_end_seconds?: number
+  cpu_seconds?: number
+  rss_start_bytes?: number
+  rss_end_bytes?: number
+  rss_delta_bytes?: number
+}
+
+export type PerformanceLoadtestResult = {
+  requests: number
+  concurrency: number
+  max_seconds: number
+  duration_ms: number
+  timed_out: boolean
+  cache_dropped: boolean
+  path_count: number
+  overall: PerformanceStats
+  cold: PerformanceStats
+  warm: PerformanceStats
+  conditional: PerformanceStats
+  origin: PerformanceOriginStats
+  note: string
+}
+
+export type PerformanceLoadtest = {
+  state: 'queued' | 'running' | 'done' | 'failed' | string
+  preset: string
+  requests: number
+  concurrency: number
+  max_seconds: number
+  queued_at: number
+  started_at?: number
+  finished_at?: number
+  result?: PerformanceLoadtestResult
+  error?: string
+}
+
+export type SitePerformance = {
+  analysis: { analyzed_at: number; result: PerformanceAnalysis } | null
+  optimization: { optimized_at: number; result: PerformanceOptimization } | null
+  loadtest: PerformanceLoadtest | null
+  pending: { analyze: boolean; optimize: boolean; loadtest: boolean }
+  /** The last run gave up: an older result is not its answer. */
+  failed?: { analyze: boolean; optimize: boolean; loadtest: boolean }
+}

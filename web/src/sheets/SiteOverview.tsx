@@ -25,6 +25,7 @@ import { useSheetNav } from '@/ui/nav'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Field } from '@/ui/form'
 import { useRefreshSite } from './common'
+import { PerformanceSummary } from './PerformanceSummary'
 import { SiteThumbnail } from './SiteThumbnail'
 import { DomainBadge, RenewalBadge, StateBadge } from '@/ui/status'
 
@@ -167,6 +168,8 @@ export function SiteOverview({ site }: { site: Site }) {
         <Tile icon={History} color="blue" title={t('site.releases')} description={t('site.releases.desc')} onClick={() => go('releases')} />
         <Tile icon={Repeat2} color="violet" title={t('site.redirects')} description={t('site.redirects.desc')} onClick={() => go('redirects')} />
       </Group>
+
+      <PerformanceSummary siteId={site.id} onOpen={() => go('performance')} />
     </div>
   )
 }

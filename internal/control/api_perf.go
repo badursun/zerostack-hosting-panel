@@ -414,6 +414,8 @@ type performanceView struct {
 	Optimization *optimizationView `json:"optimization"`
 	Loadtest     *loadtestView     `json:"loadtest"`
 	Pending      map[string]bool   `json:"pending"`
+	// Failed: the last run of the job gave up, so an older result shown beside it is not its answer.
+	Failed map[string]bool `json:"failed"`
 }
 
 type analysisView struct {
@@ -446,7 +448,7 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	view := performanceView{Pending: map[string]bool{"analyze": false, "optimize": false, "loadtest": false}}
+	view := performanceView{Pending: map[string]bool{}, Failed: map[string]bool{}}
 	var at int64
 	var raw string
 	err := s.db.R.QueryRowContext(ctx, `SELECT analyzed_at, result FROM site_analysis WHERE site_id = ?`, id).Scan(&at, &raw)
@@ -501,12 +503,14 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 	}
 	needle := `%"site_id":"` + id + `"%`
 	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest} {
-		var n int
-		if err := s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND state IN ('queued', 'running') AND payload LIKE ?`, kind, needle).Scan(&n); err != nil {
+		var state string
+		err := s.db.R.QueryRowContext(ctx, `SELECT state FROM jobs WHERE kind = ? AND payload LIKE ? ORDER BY id DESC LIMIT 1`, kind, needle).Scan(&state)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			s.writeDomainError(w, r, err)
 			return
 		}
-		view.Pending[kind] = n > 0
+		view.Pending[kind] = state == "queued" || state == "running"
+		view.Failed[kind] = state == "failed"
 	}
 	writeJSON(w, http.StatusOK, view)
 }

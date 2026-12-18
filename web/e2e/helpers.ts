@@ -55,6 +55,6 @@ export function watchConsole(page: Page) {
   page.on('console', (m) => {
     if (m.type() === 'error' && /Content Security Policy|Refused to/i.test(m.text())) problems.push(m.text())
   })
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}\n${e.stack ?? ''}`))
   return problems
 }
