@@ -77,8 +77,8 @@ func (s *Server) loadCFSite(ctx context.Context, siteID string) (cfSiteRow, erro
 	row := cfSiteRow{KnownHosts: []string{}}
 	var auto int
 	var known string
-	err := s.db.R.QueryRowContext(ctx, `SELECT auto_purge, known_hosts, purge_requested_at, last_purge_at, last_purge_status, last_purge_error
-		FROM site_cloudflare WHERE site_id = ?`, siteID).Scan(&auto, &known, &row.PurgeRequestedAt, &row.LastPurgeAt, &row.LastPurgeStatus, &row.LastPurgeError)
+	err := s.db.R.QueryRowContext(ctx, `SELECT auto_purge, known_hosts, last_purge_at, last_purge_status, last_purge_error
+		FROM site_cloudflare WHERE site_id = ?`, siteID).Scan(&auto, &known, &row.LastPurgeAt, &row.LastPurgeStatus, &row.LastPurgeError)
 	if errors.Is(err, sql.ErrNoRows) {
 		return row, nil
 	}
@@ -120,7 +120,7 @@ func (s *Server) setCFAutoPurge(ctx context.Context, siteID string, autoPurge bo
 }
 
 // updateCFPurgeOutcome writes only the last purge columns and known_hosts; it never touches
-// auto_purge or purge_requested_at (a purge finishing must not re-enable auto purge).
+// auto_purge (a purge finishing must not re-enable auto purge).
 func (s *Server) updateCFPurgeOutcome(ctx context.Context, siteID string, at int64, status, errCode string, knownHosts []string) error {
 	known, err := json.Marshal(knownHosts)
 	if err != nil {
@@ -139,31 +139,19 @@ func (s *Server) updateCFPurgeOutcome(ctx context.Context, siteID string, at int
 	return err
 }
 
-// markCFPurgeRequested records a publication change for the site and returns the timestamp.
-func (s *Server) markCFPurgeRequested(ctx context.Context, siteID string, nowMs int64) error {
-	_, err := s.db.W.ExecContext(ctx, `UPDATE site_cloudflare SET purge_requested_at = ? WHERE site_id = ? AND auto_purge = 1`, nowMs, siteID)
-	return err
-}
-
-// clearCFPurgeRequested is called when a purge job starts: changes recorded up to now are
-// covered by this run, anything newer stays set and triggers a follow-up.
-func (s *Server) clearCFPurgeRequested(ctx context.Context, siteID string, upTo int64) error {
-	_, err := s.db.W.ExecContext(ctx, `UPDATE site_cloudflare SET purge_requested_at = 0 WHERE site_id = ? AND purge_requested_at <= ?`, siteID, upTo)
-	return err
-}
-
-// cfActivePurgeJob returns the pending or running purge job of a site, if any.
-func (s *Server) cfActivePurgeJob(ctx context.Context, siteID string) (id int64, state string, found bool, err error) {
-	err = s.db.R.QueryRowContext(ctx, `SELECT id, state FROM jobs
-		WHERE kind = ? AND key LIKE ? AND state IN ('queued', 'running') ORDER BY id DESC LIMIT 1`,
-		CFJobPurge, "cloudflare.purge:"+siteID+":%").Scan(&id, &state)
+// cfQueuedPurgeJob returns the queued (not yet running) purge job of a site, if any. A
+// running job does not block a new job: kind concurrency is 1, so the new job runs after it.
+func (s *Server) cfQueuedPurgeJob(ctx context.Context, siteID string) (id, createdAt int64, found bool, err error) {
+	err = s.db.R.QueryRowContext(ctx, `SELECT id, created_at FROM jobs
+		WHERE kind = ? AND key LIKE ? AND state = 'queued' ORDER BY id DESC LIMIT 1`,
+		CFJobPurge, "cloudflare.purge:"+siteID+":%").Scan(&id, &createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", false, nil
+		return 0, 0, false, nil
 	}
 	if err != nil {
-		return 0, "", false, err
+		return 0, 0, false, err
 	}
-	return id, state, true, nil
+	return id, createdAt, true, nil
 }
 
 func newCFAccountID() string {

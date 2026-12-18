@@ -53,6 +53,7 @@ type cfPurgeResult struct {
 	Zones           []cfPurgeZoneResult `json:"zones"`
 	Unmatched       []string            `json:"unmatched"`
 	AccountProblems []cfAccountProblem  `json:"account_problems"`
+	Error           string              `json:"error,omitempty"`
 }
 
 type cfPurgePayload struct {
@@ -272,6 +273,27 @@ func (s *Server) purgeCFHosts(ctx context.Context, hosts []string) (cfPurgeResul
 		}
 		res.Zones = append(res.Zones, zr)
 	}
+	if firstErr == nil && len(res.Unmatched) > 0 && len(res.AccountProblems) > 0 {
+		// Some hosts could not be matched to any zone while an account failed: they may
+		// belong to that account's zones, so the attempt is not a success.
+		code := res.AccountProblems[0].Error
+		if code == cloudflare.CodeMissingPermission {
+			perm := "zone_read"
+			if len(missing) > 0 {
+				perm = missing[0]
+			}
+			firstErr = &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": perm}}
+		} else {
+			firstErr = &cloudflare.Error{Code: code}
+		}
+	}
+	if firstErr != nil {
+		if ce, ok := firstErr.(*cloudflare.Error); ok {
+			res.Error = ce.Code
+		} else {
+			res.Error = cloudflare.CodeAPI
+		}
+	}
 	return res, firstErr
 }
 
@@ -283,11 +305,16 @@ func (s *Server) cfPurgeDelay() time.Duration {
 	return reload + time.Second
 }
 
+// cfPurgeDebounceMax is the longest a queued purge job may be postponed by further rapid
+// publications: the first request's job always runs at most this long after it was created.
+const cfPurgeDebounceMax = 30 * time.Second
+
 // requestCloudflarePurge is called from the publisher's OnChange hook after a manifest
-// change. With auto_purge enabled it records the change and coalesces the work into one job
-// per site: a queued job is debounced to run after origin had time to reload the latest
-// manifest, and a running job will queue one follow-up after seeing purge_requested_at. It
-// never blocks the publication and never resolves site domains.
+// change. With auto_purge enabled it records the work as one job per site: a queued job is
+// debounced (bounded to 30 s from its creation) to run after origin had time to reload the
+// latest manifest; a running job is not touched and a new job is queued, which runs after the
+// running one because the job kind's concurrency is 1. It never blocks the publication and
+// never resolves site domains.
 func (s *Server) requestCloudflarePurge(siteID string) {
 	if siteID == "" || s.jobs == nil {
 		return
@@ -307,55 +334,27 @@ func (s *Server) requestCloudflarePurge(siteID string) {
 	if err := s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM cloudflare_accounts`).Scan(&n); err != nil || n == 0 {
 		return
 	}
-	nowMs := time.Now().UnixMilli()
-	if err := s.markCFPurgeRequested(ctx, siteID, nowMs); err != nil {
-		s.log.Error("cannot record cloudflare purge request", "site", siteID, "error", err)
-		return
-	}
-	runAfter := time.UnixMilli(nowMs).Add(s.cfPurgeDelay())
-	id, state, found, err := s.cfActivePurgeJob(ctx, siteID)
+	now := time.Now()
+	runAfter := now.Add(s.cfPurgeDelay())
+	id, createdAt, found, err := s.cfQueuedPurgeJob(ctx, siteID)
 	if err != nil {
 		s.log.Error("cannot check cloudflare purge job", "site", siteID, "error", err)
 		return
 	}
-	switch {
-	case !found:
-		key := fmt.Sprintf("cloudflare.purge:%s:%d", siteID, nowMs)
-		if _, err := s.jobs.Enqueue(ctx, CFJobPurge, key, cfPurgePayload{SiteID: siteID}, runAfter); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
-			s.log.Error("cannot queue cloudflare purge", "site", siteID, "error", err)
+	if found {
+		maxAt := time.UnixMilli(createdAt).Add(cfPurgeDebounceMax)
+		if runAfter.After(maxAt) {
+			runAfter = maxAt
 		}
-	case state == "queued":
-		// Debounce: the queued job purges current and remembered hosts, so it only needs to
-		// wait long enough for origin to reload the latest manifest.
 		if _, err := s.db.W.ExecContext(ctx, `UPDATE jobs SET run_after = ? WHERE id = ? AND state = 'queued'`,
 			runAfter.UnixMilli(), id); err != nil {
 			s.log.Error("cannot debounce cloudflare purge", "site", siteID, "error", err)
 		}
-	case state == "running":
-		// The running job sees purge_requested_at at its end and queues a follow-up.
-	}
-}
-
-// maybeFollowUpCFPurge queues one follow-up when a publication change arrived while the job
-// was running.
-func (s *Server) maybeFollowUpCFPurge(ctx context.Context, siteID string) {
-	s.cfPurgeMu.Lock()
-	defer s.cfPurgeMu.Unlock()
-	row, err := s.loadCFSite(ctx, siteID)
-	if err != nil || !row.AutoPurge || row.PurgeRequestedAt == 0 {
 		return
 	}
-	var n int
-	if err := s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM cloudflare_accounts`).Scan(&n); err != nil || n == 0 {
-		return
-	}
-	runAfter := time.UnixMilli(row.PurgeRequestedAt).Add(s.cfPurgeDelay())
-	if runAfter.Before(time.Now()) {
-		runAfter = time.Now()
-	}
-	key := fmt.Sprintf("cloudflare.purge:%s:%d", siteID, row.PurgeRequestedAt)
+	key := fmt.Sprintf("cloudflare.purge:%s:%d", siteID, time.Now().UnixNano())
 	if _, err := s.jobs.Enqueue(ctx, CFJobPurge, key, cfPurgePayload{SiteID: siteID}, runAfter); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
-		s.log.Error("cannot queue cloudflare purge follow-up", "site", siteID, "error", err)
+		s.log.Error("cannot queue cloudflare purge", "site", siteID, "error", err)
 	}
 }
 
@@ -374,10 +373,6 @@ func (s *Server) cfPurgeJob(ctx context.Context, payload json.RawMessage) error 
 	}
 	if !row.AutoPurge {
 		return nil
-	}
-	startedAt := time.Now().UnixMilli()
-	if err := s.clearCFPurgeRequested(bg, p.SiteID, startedAt); err != nil {
-		return err
 	}
 	var current []string
 	site, err := s.pub.Get(bg, p.SiteID)
@@ -406,7 +401,6 @@ func (s *Server) cfPurgeJob(ctx context.Context, payload json.RawMessage) error 
 			s.log.Error("cannot store cloudflare purge result", "site", p.SiteID, "error", uerr)
 		}
 		if code == cloudflare.CodeNotConfigured || code == cloudflare.CodeNoZone {
-			s.maybeFollowUpCFPurge(bg, p.SiteID)
 			return nil
 		}
 		return perr
@@ -416,6 +410,5 @@ func (s *Server) cfPurgeJob(ctx context.Context, payload json.RawMessage) error 
 		return err
 	}
 	s.log.Info("cloudflare purge done", "site", p.SiteID, "zones", len(res.Zones), "hosts", len(hosts), "unmatched", len(res.Unmatched))
-	s.maybeFollowUpCFPurge(bg, p.SiteID)
 	return nil
 }

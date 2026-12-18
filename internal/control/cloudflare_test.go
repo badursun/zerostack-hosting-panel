@@ -841,11 +841,17 @@ func TestCloudflarePurgeCoalescingDebounceAndPreserveAutoPurge(t *testing.T) {
 		t.Fatal("purge did not start")
 	}
 	deployZip(t, e, siteID, "v3 while running")
+	// A change during a running job queues a new job (kind concurrency 1 runs it later).
+	if q, r := activeJobs(); q != 1 || r != 1 {
+		t.Fatalf("during running job: queued=%d running=%d", q, r)
+	}
 	if rec := cfPut(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare", `{"auto_purge":false}`); rec.Code != 200 {
 		t.Fatalf("disable during run: %d %s", rec.Code, rec.Body.String())
 	}
-	if q, r := activeJobs(); q != 0 || r != 1 {
-		t.Fatalf("during running job: queued=%d running=%d", q, r)
+	// Keep the queued job from being claimed by this RunOnce; later it no-ops because
+	// auto_purge is off.
+	if _, err := e.s.db.W.Exec(`UPDATE jobs SET run_after = ? WHERE kind = ? AND state = 'queued'`, time.Now().Add(time.Minute).UnixMilli(), CFJobPurge); err != nil {
+		t.Fatal(err)
 	}
 	close(release)
 	select {
@@ -863,8 +869,9 @@ func TestCloudflarePurgeCoalescingDebounceAndPreserveAutoPurge(t *testing.T) {
 	if row.LastPurgeStatus != "accepted" {
 		t.Fatalf("last purge: %+v", row)
 	}
-	if q, _ := activeJobs(); q != 0 {
-		t.Fatalf("follow-up queued although auto_purge is off: %d", q)
+	// The job queued for the change during the run stays queued and will no-op.
+	if _, err := e.s.db.W.Exec(`DELETE FROM jobs WHERE kind = ? AND state = 'queued'`, CFJobPurge); err != nil {
+		t.Fatal(err)
 	}
 
 	// Re-enable auto purge: a change while the next job runs queues one follow-up.
@@ -889,6 +896,9 @@ func TestCloudflarePurgeCoalescingDebounceAndPreserveAutoPurge(t *testing.T) {
 		t.Fatal("second purge did not start")
 	}
 	deployZip(t, e, siteID, "v5 while running")
+	if q, r := activeJobs(); q != 1 || r != 1 {
+		t.Fatalf("change during running purge did not queue a job: queued=%d running=%d", q, r)
+	}
 	close(release2)
 	select {
 	case err := <-done2:
@@ -899,7 +909,7 @@ func TestCloudflarePurgeCoalescingDebounceAndPreserveAutoPurge(t *testing.T) {
 		t.Fatal("second purge did not finish")
 	}
 	if q, _ := activeJobs(); q != 1 {
-		t.Fatalf("change during running purge did not queue follow-up: queued=%d", q)
+		t.Fatalf("queued purge job missing after running one finished: queued=%d", q)
 	}
 	fake.mu.Lock()
 	fake.accounts["tok-valid"].onPurge = nil
@@ -909,7 +919,7 @@ func TestCloudflarePurgeCoalescingDebounceAndPreserveAutoPurge(t *testing.T) {
 		t.Fatal(err)
 	}
 	if q, r := activeJobs(); q != 0 || r != 0 {
-		t.Fatalf("follow-up not finished: queued=%d running=%d", q, r)
+		t.Fatalf("queued job not finished: queued=%d running=%d", q, r)
 	}
 	if len(fake.purgeCalls()) < 3 {
 		t.Fatalf("expected at least three purge calls, got %d", len(fake.purgeCalls()))
@@ -978,6 +988,7 @@ func TestCloudflareFailedPurgeRemembersRemovedHosts(t *testing.T) {
 
 func TestCloudflareAccountProblemsDoNotBreakStatusOrPurge(t *testing.T) {
 	fake := newFakeCloudflare(t)
+	ctx := context.Background()
 	fake.add("tok-valid", &fakeCFAccount{
 		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}, {ID: "z2", Name: "other.org"}},
 		sslModes:  map[string]string{"z1": "full", "z2": "full"},
@@ -991,6 +1002,9 @@ func TestCloudflareAccountProblemsDoNotBreakStatusOrPurge(t *testing.T) {
 	cookie, csrf := e.login()
 	siteID := e.createSite(cookie, csrf, "Multi", "a.example.com")
 	if _, err := e.s.db.W.Exec(`INSERT INTO site_domains (domain, site_id, is_primary) VALUES ('b.other.org', ?, 0)`, siteID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.db.W.Exec(`INSERT INTO site_domains (domain, site_id, is_primary) VALUES ('c.unmatched.net', ?, 0)`, siteID); err != nil {
 		t.Fatal(err)
 	}
 	rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`)
@@ -1028,10 +1042,20 @@ func TestCloudflareAccountProblemsDoNotBreakStatusOrPurge(t *testing.T) {
 		t.Fatalf("zone-error domain: %+v", b)
 	}
 
-	// A manual purge still succeeds for the healthy account and reports the bad one.
+	// A manual purge runs the healthy account's zones but, because c.unmatched.net could
+	// belong to the failing account, the attempt counts as failed (code + known_hosts kept).
 	rec = cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/purge", `{}`)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"accepted":true`) || !strings.Contains(rec.Body.String(), `"error":"cloudflare.api"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"accepted":true`) ||
+		!strings.Contains(rec.Body.String(), `"unmatched":["c.unmatched.net"]`) ||
+		!strings.Contains(rec.Body.String(), `"error":"cloudflare.api"`) {
 		t.Fatalf("purge with bad account: %d %s", rec.Code, rec.Body.String())
+	}
+	row, _ := e.s.loadCFSite(ctx, siteID)
+	if row.LastPurgeStatus != "failed" || row.LastPurgeError != cloudflare.CodeAPI {
+		t.Fatalf("unmatched host with bad account not failed: %+v", row)
+	}
+	if !cbHas(row.KnownHosts, "c.unmatched.net") || !cbHas(row.KnownHosts, "a.example.com") {
+		t.Fatalf("known_hosts lost unmatched host: %v", row.KnownHosts)
 	}
 
 	// With only the broken account there is no match and the provider error is returned.
@@ -1047,5 +1071,43 @@ func TestCloudflareAccountProblemsDoNotBreakStatusOrPurge(t *testing.T) {
 	}
 	if rec := cfPost(e2, cookie2, csrf2, "/api/sites/"+site2+"/cloudflare/purge", `{}`); rec.Code != 502 || errCode(t, rec) != cloudflare.CodeAPI {
 		t.Fatalf("purge only broken: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCloudflarePurgeDebounceCap30s(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		sslModes:  map[string]string{"z1": "full"},
+		records:   map[string][]fakeCFRecord{"z1": {{Type: "A", Name: "a.example.com", Proxied: true}}},
+		purgeFail: map[string]int{},
+	})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	siteID := e.createSite(cookie, csrf, "Cap", "a.example.com")
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`); rec.Code != 201 {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cfPut(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare", `{"auto_purge":true}`); rec.Code != 200 {
+		t.Fatalf("enable: %d", rec.Code)
+	}
+	deployZip(t, e, siteID, "v1")
+	var id, createdAt int64
+	if err := e.s.db.R.QueryRow(`SELECT id, created_at FROM jobs WHERE kind = ? AND state = 'queued'`, CFJobPurge).Scan(&id, &createdAt); err != nil {
+		t.Fatal(err)
+	}
+	// Pretend the first request happened 40 seconds ago; the next publication must not push
+	// the queued job past createdAt + 30s.
+	oldCreated := time.Now().Add(-40 * time.Second).UnixMilli()
+	if _, err := e.s.db.W.Exec(`UPDATE jobs SET created_at = ? WHERE id = ?`, oldCreated, id); err != nil {
+		t.Fatal(err)
+	}
+	deployZip(t, e, siteID, "v2")
+	var runAfter int64
+	if err := e.s.db.R.QueryRow(`SELECT run_after FROM jobs WHERE id = ?`, id).Scan(&runAfter); err != nil {
+		t.Fatal(err)
+	}
+	if runAfter > oldCreated+cfPurgeDebounceMax.Milliseconds() || runAfter >= time.Now().Add(900).UnixMilli() {
+		t.Fatalf("debounce not capped: run_after=%d created=%d max=%d", runAfter, oldCreated, oldCreated+cfPurgeDebounceMax.Milliseconds())
 	}
 }
