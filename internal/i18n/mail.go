@@ -9,7 +9,7 @@ import (
 )
 
 // Mail templates live beside the message catalogs:
-// mail/<lang>/<template>/{subject.txt,body.txt,body.html}.
+// mail/<lang>/<template>/{subject.txt,body.txt,body.html}, drawn by mail/layout.html.
 //
 //go:embed mail
 var mailFiles embed.FS
@@ -36,6 +36,14 @@ func cachedCatalogs() Catalogs {
 		}
 	})
 	return catalogSet
+}
+
+// Text returns a catalog text for code without a Catalogs value at hand (mail templates).
+func Text(lang, key string) string {
+	if c := cachedCatalogs(); c != nil {
+		return c.T(lang, key)
+	}
+	return key
 }
 
 // FormatDate renders a calendar date in lang ("2 January 2027" / "2 Ocak 2027") using the
