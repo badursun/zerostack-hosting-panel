@@ -206,7 +206,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   const removeCert = page.getByRole('dialog', { name: 'Remove server certificate' })
   await expect(removeCert.getByText('The certificate is valid only between Cloudflare and this server.')).toBeVisible()
   await expect(removeCert.getByText('After removal, the web server will obtain its own certificate for this site automatically.')).toBeVisible()
-  await expect(removeCert.getByText('Set SSL mode to Full (strict) in the Cloudflare dashboard.')).toBeVisible()
+  await expect(removeCert.getByText(/If the SSL mode at Cloudflare is Full \(strict\), visitors may see an error/)).toBeVisible()
   await removeCert.getByRole('button', { name: 'Remove certificate' }).click()
   await expect(removeCert.getByText('Server certificate removed.')).toBeVisible()
   await removeCert.getByRole('button', { name: 'Done' }).click()
