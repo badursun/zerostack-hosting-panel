@@ -40,7 +40,7 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
   { key: 'git', label: 'audit.filter.git', actions: ['git.account_connected', 'git.account_removed'] },
   { key: 'settings', label: 'audit.filter.settings', actions: ['settings.update'] },
   { key: 'backup', label: 'audit.filter.backups', actions: ['backup.run', 'backup.restore', 'backup.storage', 'backup.storage_removed'] },
-  { key: 'cloudflare', label: 'audit.filter.cloudflare', actions: ['cloudflare.account_connected', 'cloudflare.account_removed', 'cloudflare.settings', 'cloudflare.purge', 'cloudflare.dns_apply', 'cloudflare.certificate_issued', 'cloudflare.certificate_renewed', 'cloudflare.certificate_removed'] },
+  { key: 'cloudflare', label: 'audit.filter.cloudflare', actions: ['cloudflare.account_connected', 'cloudflare.account_removed', 'cloudflare.settings', 'cloudflare.purge', 'cloudflare.dns_apply', 'cloudflare.certificate_issued', 'cloudflare.certificate_renewed', 'cloudflare.certificate_removed', 'cloudflare.attack', 'cloudflare.bot'] },
   { key: 'mail', label: 'audit.filter.mail', actions: ['mail.test'] },
   { key: 'audit', label: 'audit.filter.audit', actions: ['audit.archive_download'] },
 ]

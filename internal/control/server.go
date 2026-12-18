@@ -64,6 +64,7 @@ type Server struct {
 	cf           *cloudflare.Client
 	cfPurgeMu    sync.Mutex // serializes cloudflare purge job scheduling
 	cfDNSMu      sync.Mutex // serializes Cloudflare DNS apply operations
+	cfProtectMu  sync.Mutex // serializes Cloudflare protection (attack/bot) changes
 	originCertMu sync.Mutex // one origin certificate change at a time
 	routes       []route
 }
@@ -137,6 +138,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.pub.OnChange = func(siteID string) {
 		s.requestReconcile()
 		s.requestCloudflarePurge(siteID)
+		s.requestCloudflareAttackSync(siteID)
 	}
 	if err := s.pub.Recover(ctx); err != nil {
 		d.Close()
@@ -193,6 +195,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.mailer.RunRetention})
 	s.jobs.Register(jobs.Kind{Name: JobOriginCerts, Lease: 30 * time.Minute, Handler: s.originCertsJob})
 	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfPurgeJob})
+	s.jobs.Register(jobs.Kind{Name: CFJobAttackSync, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfAttackSyncJob})
 	s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Lease: 2 * time.Minute, Handler: s.analyzeJob})
 	s.jobs.Register(jobs.Kind{Name: JobOptimize, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.optimizeJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})

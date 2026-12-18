@@ -23,16 +23,21 @@ type fakeCFAccount struct {
 	status           string // active, disabled, verify_denied (verify fails but zones works)
 	zones            []cloudflare.Zone
 	sslModes         map[string]string
-	sslFail          map[string]int            // zone id -> HTTP status for settings/ssl
-	dnsFail          map[string]int            // zone id -> HTTP status for dns_records GET
-	zonesFail        int                       // HTTP status for /zones (0 = none)
-	records          map[string][]fakeCFRecord // zone id -> records
-	missing          map[string]bool           // permission keys: zone_read, ssl_read, dns_read, dns_write, cache_purge
-	purgeFail        map[string]int            // zone id -> HTTP status to return
-	dnsWriteStatus   int                       // HTTP status for every DNS record write (0 = ok)
-	dnsWriteFailAt   int                       // fail the Nth DNS record write (1-based) with 500
-	dnsWriteFailFrom int                       // fail every DNS record write from this count on
-	onPurge          func(zone string)         // test hook, called without the fake's lock
+	sslFail          map[string]int              // zone id -> HTTP status for settings/ssl
+	dnsFail          map[string]int              // zone id -> HTTP status for dns_records GET
+	zonesFail        int                         // HTTP status for /zones (0 = none)
+	records          map[string][]fakeCFRecord   // zone id -> records
+	missing          map[string]bool             // permission keys: zone_read, ssl_read, dns_read, dns_write, cache_purge
+	purgeFail        map[string]int              // zone id -> HTTP status to return
+	dnsWriteStatus   int                         // HTTP status for every DNS record write (0 = ok)
+	dnsWriteFailAt   int                         // fail the Nth DNS record write (1-based) with 500
+	dnsWriteFailFrom int                         // fail every DNS record write from this count on
+	onPurge          func(zone string)           // test hook, called without the fake's lock
+	securityLevels   map[string]string           // zone id -> security_level (default medium)
+	rulesets         map[string][]map[string]any // zone id -> rulesets (http_config_settings by default)
+	bot              map[string]map[string]any   // zone id -> bot_management config
+	rulesetsFail     map[string]int              // zone id -> HTTP status for rulesets GET
+	botFail          map[string]int              // zone id -> HTTP status for bot_management GET
 }
 
 type fakeCFRecord struct {
@@ -57,6 +62,12 @@ type fakeCFPurge struct {
 	hosts []string
 }
 
+type fakeCFProtectionWrite struct {
+	Method string
+	Path   string
+	Body   map[string]any
+}
+
 type fakeCloudflare struct {
 	t             *testing.T
 	mu            sync.Mutex
@@ -65,6 +76,9 @@ type fakeCloudflare struct {
 	dnsWrites     []fakeCFDNSWrite
 	dnsWriteCount int
 	nextRec       int
+	protectWrites []fakeCFProtectionWrite
+	nextRuleset   int
+	nextRule      int
 	srv           *httptest.Server
 }
 
@@ -97,6 +111,21 @@ func (f *fakeCloudflare) add(token string, acct *fakeCFAccount) {
 	}
 	if acct.dnsFail == nil {
 		acct.dnsFail = map[string]int{}
+	}
+	if acct.securityLevels == nil {
+		acct.securityLevels = map[string]string{}
+	}
+	if acct.rulesets == nil {
+		acct.rulesets = map[string][]map[string]any{}
+	}
+	if acct.bot == nil {
+		acct.bot = map[string]map[string]any{}
+	}
+	if acct.rulesetsFail == nil {
+		acct.rulesetsFail = map[string]int{}
+	}
+	if acct.botFail == nil {
+		acct.botFail = map[string]int{}
 	}
 	f.mu.Lock()
 	f.accounts[token] = acct
@@ -148,6 +177,23 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeCFJSON(w, 200, true, nil, acct.zones)
+	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, "/settings/security_level"):
+		if acct.missing["ssl_read"] {
+			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Zone Settings Read"}}, nil)
+			return
+		}
+		zid := strings.TrimSuffix(strings.TrimPrefix(path, "/zones/"), "/settings/security_level")
+		lvl := acct.securityLevels[zid]
+		if lvl == "" {
+			lvl = "medium"
+		}
+		writeCFJSON(w, 200, true, nil, map[string]any{"id": "security_level", "value": lvl})
+	case strings.HasPrefix(path, "/zones/") && strings.Contains(path, "/rulesets"):
+		f.serveCFRulesets(w, r, acct)
+		return
+	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, "/bot_management"):
+		f.serveCFBot(w, r, acct)
+		return
 	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, "/settings/ssl"):
 		if acct.missing["ssl_read"] {
 			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Zone Settings Read"}}, nil)
@@ -328,6 +374,258 @@ func (f *fakeCloudflare) serveCFDNS(w http.ResponseWriter, r *http.Request, toke
 		}
 		writeCFJSON(w, 404, false, []map[string]any{{"code": 81044, "message": "Record does not exist"}}, nil)
 	}
+}
+
+func (f *fakeCloudflare) protectionWrites() []fakeCFProtectionWrite {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeCFProtectionWrite(nil), f.protectWrites...)
+}
+
+func (f *fakeCloudflare) recordProtectionWrite(method, path string, body map[string]any) {
+	f.mu.Lock()
+	f.protectWrites = append(f.protectWrites, fakeCFProtectionWrite{Method: method, Path: path, Body: body})
+	f.mu.Unlock()
+}
+
+func writeCFJSONPage(w http.ResponseWriter, result any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "messages": []any{},
+		"result": result, "result_info": map[string]any{"page": 1, "total_pages": 1, "cursors": map[string]any{"after": ""}}})
+}
+
+func copyMap(in map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range in {
+		switch x := v.(type) {
+		case map[string]any:
+			out[k] = copyMap(x)
+		case []any:
+			cp := make([]any, len(x))
+			copy(cp, x)
+			out[k] = cp
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (f *fakeCloudflare) serveCFRulesets(w http.ResponseWriter, r *http.Request, acct *fakeCFAccount) {
+	rest := strings.TrimPrefix(r.URL.Path, "/zones/")
+	parts := strings.Split(rest, "/")
+	// [zone, rulesets] / [zone, rulesets, rulesetID] / [zone, rulesets, rulesetID, rules, ruleID]
+	if len(parts) < 2 || parts[1] != "rulesets" {
+		writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "Could not route"}}, nil)
+		return
+	}
+	zid := parts[0]
+	rid, ruleid := "", ""
+	if len(parts) >= 3 {
+		rid = parts[2]
+	}
+	if len(parts) >= 5 && parts[3] == "rules" {
+		ruleid = parts[4]
+	}
+	isWrite := r.Method != http.MethodGet
+	if !isWrite {
+		if acct.missing["config_edit"] {
+			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Config Rules Read"}}, nil)
+			return
+		}
+		if fail := acct.rulesetsFail[zid]; fail != 0 {
+			writeCFJSON(w, fail, false, []map[string]any{{"code": 10000, "message": "simulated rulesets failure"}}, nil)
+			return
+		}
+	} else if acct.missing["config_edit"] {
+		writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Config Rules Edit"}}, nil)
+		return
+	}
+	var body map[string]any
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	if body == nil {
+		body = map[string]any{}
+	}
+	if isWrite {
+		f.recordProtectionWrite(r.Method, r.URL.Path, copyMap(body))
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rsList := acct.rulesets[zid]
+	findRS := func(id string) (int, map[string]any) {
+		for i, rs := range rsList {
+			if rs["id"] == id {
+				return i, rs
+			}
+		}
+		return -1, nil
+	}
+	if !isWrite && rid == "" {
+		out := []map[string]any{}
+		for _, rs := range rsList {
+			sum := map[string]any{"id": rs["id"], "name": rs["name"], "kind": rs["kind"], "phase": rs["phase"], "version": rs["version"]}
+			if d, ok := rs["description"]; ok {
+				sum["description"] = d
+			}
+			out = append(out, sum)
+		}
+		writeCFJSONPage(w, out)
+		return
+	}
+	if !isWrite && rid != "" && r.Method == http.MethodGet {
+		_, rs := findRS(rid)
+		if rs == nil {
+			writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "Could not route"}}, nil)
+			return
+		}
+		writeCFJSON(w, 200, true, nil, rs)
+		return
+	}
+	newRule := func(in map[string]any) map[string]any {
+		f.nextRule++
+		rule := map[string]any{"id": fmt.Sprintf("rule-%d", f.nextRule), "version": "1"}
+		for k, v := range in {
+			if k == "id" {
+				continue
+			}
+			rule[k] = v
+		}
+		if _, ok := rule["enabled"]; !ok {
+			rule["enabled"] = true
+		}
+		return rule
+	}
+	switch {
+	case r.Method == http.MethodPost && rid == "":
+		f.nextRuleset++
+		variant := fmt.Sprintf("rs-%d", f.nextRuleset)
+		rules := []map[string]any{}
+		if raw, ok := body["rules"].([]any); ok {
+			for _, rv := range raw {
+				if rm, ok := rv.(map[string]any); ok {
+					rules = append(rules, newRule(rm))
+				}
+			}
+		}
+		rs := map[string]any{"id": variant, "name": body["name"], "description": body["description"], "kind": body["kind"],
+			"phase": body["phase"], "version": "1", "rules": rules}
+		acct.rulesets[zid] = append(rsList, rs)
+		writeCFJSON(w, 200, true, nil, rs)
+	case r.Method == http.MethodPost && rid != "" && ruleid == "":
+		i, rs := findRS(rid)
+		if rs == nil {
+			writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "Could not route"}}, nil)
+			return
+		}
+		rules, _ := rs["rules"].([]map[string]any)
+		rs["rules"] = append(rules, newRule(body))
+		rs["version"] = fmt.Sprintf("%d", f.nextRule+1)
+		rsList[i] = rs
+		acct.rulesets[zid] = rsList
+		writeCFJSON(w, 200, true, nil, rs)
+	case r.Method == http.MethodPatch && rid != "" && ruleid != "":
+		_, rs := findRS(rid)
+		if rs == nil {
+			writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "Could not route"}}, nil)
+			return
+		}
+		rules, _ := rs["rules"].([]map[string]any)
+		for j, rule := range rules {
+			if rule["id"] == ruleid {
+				nr := map[string]any{"id": ruleid, "version": "2"}
+				for k, v := range body {
+					if k == "id" {
+						continue
+					}
+					nr[k] = v
+				}
+				rules[j] = nr
+				rs["rules"] = rules
+				acct.rulesets[zid] = rsList
+				writeCFJSON(w, 200, true, nil, rs)
+				return
+			}
+		}
+		writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "rule not found"}}, nil)
+	case r.Method == http.MethodDelete && rid != "" && ruleid != "":
+		i, rs := findRS(rid)
+		if rs == nil {
+			writeCFJSON(w, 404, false, []map[string]any{{"code": 7003, "message": "Could not route"}}, nil)
+			return
+		}
+		rules, _ := rs["rules"].([]map[string]any)
+		out := make([]map[string]any, 0, len(rules))
+		for _, rule := range rules {
+			if rule["id"] != ruleid {
+				out = append(out, rule)
+			}
+		}
+		rs["rules"] = out
+		rsList[i] = rs
+		acct.rulesets[zid] = rsList
+		writeCFJSON(w, 200, true, nil, rs)
+	default:
+		// A full ruleset PUT/DELETE is intentionally refused: ZeroStack must only touch its rule.
+		writeCFJSON(w, 405, false, []map[string]any{{"code": 10000, "message": "full ruleset mutation is not allowed"}}, nil)
+	}
+}
+
+func (f *fakeCloudflare) serveCFBot(w http.ResponseWriter, r *http.Request, acct *fakeCFAccount) {
+	zid := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/zones/"), "/bot_management")
+	if r.Method == http.MethodGet {
+		if acct.missing["bot_edit"] {
+			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Bot Management Read"}}, nil)
+			return
+		}
+		if fail := acct.botFail[zid]; fail != 0 {
+			writeCFJSON(w, fail, false, []map[string]any{{"code": 10000, "message": "simulated bot failure"}}, nil)
+			return
+		}
+		f.mu.Lock()
+		cfg := acct.bot[zid]
+		out := copyMap(cfg)
+		f.mu.Unlock()
+		if out == nil {
+			out = map[string]any{}
+		}
+		writeCFJSON(w, 200, true, nil, out)
+		return
+	}
+	if acct.missing["bot_edit"] {
+		writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Bot Management Edit"}}, nil)
+		return
+	}
+	if r.Method != http.MethodPut {
+		writeCFJSON(w, 405, false, []map[string]any{{"code": 10000, "message": "method not allowed"}}, nil)
+		return
+	}
+	var body map[string]any
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	if body == nil {
+		body = map[string]any{}
+	}
+	f.recordProtectionWrite(r.Method, r.URL.Path, copyMap(body))
+	if _, bad := body["using_latest_model"]; bad {
+		writeCFJSON(w, 400, false, []map[string]any{{"code": 10000, "message": "read-only field using_latest_model"}}, nil)
+		return
+	}
+	if _, bad := body["stale_zone_configuration"]; bad {
+		writeCFJSON(w, 400, false, []map[string]any{{"code": 10000, "message": "read-only field stale_zone_configuration"}}, nil)
+		return
+	}
+	f.mu.Lock()
+	if acct.bot == nil {
+		acct.bot = map[string]map[string]any{}
+	}
+	acct.bot[zid] = copyMap(body)
+	out := copyMap(body)
+	f.mu.Unlock()
+	writeCFJSON(w, 200, true, nil, out)
 }
 
 func newCFEnv(t *testing.T, fake *fakeCloudflare) *env {
@@ -1305,12 +1603,14 @@ func TestCloudflareFreeZones(t *testing.T) {
 // token that lacks nothing, there was no list of missing permissions.
 func TestCloudflareAnswersHaveNoMissingLists(t *testing.T) {
 	fake := newFakeCloudflare(t)
-	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}, sslModes: map[string]string{"z1": "full"}})
+	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}, sslModes: map[string]string{"z1": "full"},
+		bot: map[string]map[string]any{"z1": {"fight_mode": false}}})
 	e := newCFEnv(t, fake)
 	e.s.cfg.PublicIPs = "192.0.2.10"
 	cookie, csrf := e.login()
 	site := e.createSite(cookie, csrf, "Lists", "lists.example.com")
-	paths := []string{"/api/cloudflare/accounts", "/api/cloudflare/zones", "/api/sites/" + site + "/cloudflare"}
+	paths := []string{"/api/cloudflare/accounts", "/api/cloudflare/zones", "/api/sites/" + site + "/cloudflare",
+		"/api/sites/" + site + "/cloudflare/protection"}
 	look := func(when string, rec *httptest.ResponseRecorder, what string) {
 		t.Helper()
 		assertNoUnexpectedNulls(t, when, what, rec)
@@ -1327,7 +1627,38 @@ func TestCloudflareAnswersHaveNoMissingLists(t *testing.T) {
 	get("with a token that lacks nothing")
 	look("", e.do(req{method: "GET", path: "/api/sites/" + site + "/cloudflare/dns/preview?domain=lists.example.com", cookie: cookie}), "dns preview")
 	look("", cfPost(e, cookie, csrf, "/api/sites/"+site+"/cloudflare/purge", "{}"), "purge")
-	get("after a purge")
+	rec := e.do(req{method: "PUT", path: "/api/sites/" + site + "/cloudflare/attack", cookie: cookie, csrf: csrf, origin: origin, body: `{"enabled":true}`})
+	if rec.Code != 200 {
+		t.Fatalf("attack enable: %d %s", rec.Code, rec.Body.String())
+	}
+	look("", rec, "attack enable")
+	rec = e.do(req{method: "PUT", path: "/api/sites/" + site + "/cloudflare/attack", cookie: cookie, csrf: csrf, origin: origin, body: `{"enabled":false}`})
+	if rec.Code != 200 {
+		t.Fatalf("attack disable: %d %s", rec.Code, rec.Body.String())
+	}
+	look("", rec, "attack disable")
+	for _, enabled := range []bool{true, false} {
+		body := `{"enabled":false}`
+		if enabled {
+			body = `{"enabled":true}`
+		}
+		prev := cfPost(e, cookie, csrf, "/api/sites/"+site+"/cloudflare/bot/preview", body)
+		if prev.Code != 200 {
+			t.Fatalf("bot preview %v: %d %s", enabled, prev.Code, prev.Body.String())
+		}
+		look("", prev, "bot preview")
+		var pv cfBotPreview
+		if err := json.Unmarshal(prev.Body.Bytes(), &pv); err != nil {
+			t.Fatal(err)
+		}
+		applyBody, _ := json.Marshal(map[string]any{"enabled": enabled, "confirm": pv.Confirm})
+		applied := cfPost(e, cookie, csrf, "/api/sites/"+site+"/cloudflare/bot/apply", string(applyBody))
+		if applied.Code != 200 {
+			t.Fatalf("bot apply %v: %d %s", enabled, applied.Code, applied.Body.String())
+		}
+		look("", applied, "bot apply")
+	}
+	get("after protection toggles")
 }
 
 func TestCloudflareTokenCheck(t *testing.T) {
