@@ -13,7 +13,7 @@ report() { echo "scan-private: $1"; echo "$2" | sed 's/^/  /'; status=1; }
 
 # E-mail addresses other than documentation/noreply ones (git@host is an SSH remote, not mail).
 hits=$(echo "$files" | xargs grep -HnIEo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' 2>/dev/null \
-  | grep -vE '@(example\.(com|org|net)|users\.noreply\.github\.com|localhost)' \
+  | grep -viE '@(([a-z0-9-]+\.)*example\.(com|org|net)|users\.noreply\.github\.com|localhost)' \
   | grep -vE ':[^:]*@(v[0-9]|[0-9a-f]{40})' \
   | grep -vE ':[0-9]+:git@' || true)
 [ -n "$hits" ] && report "e-mail addresses found" "$hits"

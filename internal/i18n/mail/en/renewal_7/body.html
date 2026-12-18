@@ -1,0 +1,5 @@
+{{define "tone"}}#d97706{{end}}
+{{define "title"}}Expires in {{.DaysLeft}} {{if eq .DaysLeft 1}}day{{else}}days{{end}}{{end}}
+{{define "message"}}Hosting for <strong>{{.Site}}</strong> ends soon. You can extend it by one year in the panel.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

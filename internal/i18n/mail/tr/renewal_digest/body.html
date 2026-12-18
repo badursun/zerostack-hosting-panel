@@ -1,0 +1,5 @@
+{{define "tone"}}#d97706{{end}}
+{{define "title"}}{{.Count}} site ilgi bekliyor{{end}}
+{{define "message"}}Bu sitelerin barındırma süresi yakında doluyor ya da doldu. Panelden uzatabilirsiniz.{{end}}
+{{define "details"}}{{template "sites" .}}{{end}}
+{{define "when"}}{{if lt .DaysLeft 0}}doldu{{else if eq .DaysLeft 0}}bugün{{else if eq .DaysLeft 1}}yarın{{else}}{{.DaysLeft}} gün{{end}}{{end}}

@@ -178,3 +178,50 @@ export type AuditSettings = {
 }
 
 export type AuditArchive = { name: string; month: string; first_id: number; last_id: number; size: number; modified: string }
+
+export type MailProvider = 'smtp' | 'resend'
+export type MailOutcome = 'accepted' | 'rejected' | 'transient' | 'timeout'
+
+export type MailSettings = {
+  primary: '' | MailProvider
+  fallback_enabled: boolean
+  digest_enabled: boolean
+  recipients: string[]
+  retention_days: number
+  language: string
+  smtp: {
+    configured: boolean
+    host: string
+    port: number
+    username: string
+    tls: 'starttls' | 'tls' | 'none'
+    from: string
+    password_set: boolean
+    password_hint: string
+  }
+  resend: { configured: boolean; from: string; api_key_set: boolean; api_key_hint: string }
+}
+
+export type MailTestResult = { outcome: MailOutcome; provider: MailProvider; error?: string }
+
+export type MailLogEntry = {
+  id: number
+  started_at: number
+  provider: MailProvider
+  attempt_no: number
+  outcome?: MailOutcome
+  error?: string
+  recipient: string
+  subject: string
+}
+
+export type SiteNotifications = {
+  events: {
+    id: number
+    threshold: '30' | '7' | '1' | 'expired'
+    state: 'pending' | 'skipped' | 'digested'
+    created_at: number
+    period_expires_on: string
+    messages: { id: number; recipient: string; state: 'queued' | 'sending' | 'sent' | 'failed' | 'uncertain' }[]
+  }[]
+}

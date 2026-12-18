@@ -1,0 +1,5 @@
+{{define "tone"}}#dc2626{{end}}
+{{define "title"}}Expires {{if eq .DaysLeft 0}}today{{else}}tomorrow{{end}}{{end}}
+{{define "message"}}Hosting for <strong>{{.Site}}</strong> ends {{if eq .DaysLeft 0}}today{{else}}tomorrow{{end}}. You can extend it by one year in the panel.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}
