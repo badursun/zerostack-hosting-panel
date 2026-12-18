@@ -163,3 +163,51 @@ func TestBackupsNotConfigured(t *testing.T) {
 		t.Fatalf("run: %s", rec.Body.String())
 	}
 }
+
+func TestBackupRunHistory(t *testing.T) {
+	e := newEnv(t)
+	cookie, _ := e.login()
+	now := time.Now()
+	for i := range 5 {
+		state, at := "done", now.Add(time.Duration(i)*time.Minute)
+		switch i {
+		case 0:
+			at = now.Add(-2 * backupRunAge)
+		case 3:
+			state = "failed"
+		}
+		if _, err := e.s.db.W.Exec(`INSERT INTO backup_runs (trigger, state, started_at) VALUES ('schedule', ?, ?)`, state, at.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(query string) (n int, next string) {
+		rec := e.do(req{method: "GET", path: "/api/backups/runs" + query, cookie: cookie})
+		var p struct {
+			Runs       []backupRun
+			NextCursor string `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body.String())
+		}
+		return len(p.Runs), p.NextCursor
+	}
+	n, next := get("?limit=3")
+	if n != 3 || next == "" {
+		t.Fatalf("first page: %d %q", n, next)
+	}
+	if n, next = get("?limit=3&cursor=" + next); n != 2 || next != "" {
+		t.Fatalf("second page: %d %q", n, next)
+	}
+	if n, _ = get("?state=failed"); n != 1 {
+		t.Fatalf("failed: %d", n)
+	}
+	if rec := e.do(req{method: "GET", path: "/api/backups/runs?state=x", cookie: cookie}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad state: %d", rec.Code)
+	}
+	if err := e.s.pruneBackupRuns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ = get(""); n != 4 {
+		t.Fatalf("after pruning: %d", n)
+	}
+}

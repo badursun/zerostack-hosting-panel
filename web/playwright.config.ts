@@ -19,6 +19,10 @@ export default defineConfig({
     baseURL: `http://localhost:${port}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // Sheets slide in from the side. On a slow machine a sheet can stand still for two frames
+    // before it starts to move; a click aimed at it then lands beside it. With reduced motion
+    // (which the panel honours) it is in its place at once.
+    contextOptions: { reducedMotion: 'reduce' },
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, userAgent: linux } },

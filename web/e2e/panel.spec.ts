@@ -336,10 +336,37 @@ test('settings: sections, themes and Git accounts', async ({ page }, info) => {
 
   // A token is never sent into a private network.
   await nav.getByRole('link', { name: 'Git accounts' }).click()
+  await expect(page.getByText('No account connected yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Connect an account' }).click()
   await page.getByLabel('Access token').fill('token')
   await page.getByText('Own GitHub Enterprise or GitLab server').click()
   await page.getByLabel('Server address').fill('127.0.0.1')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await expect(page.getByText('That address points into a private network')).toBeVisible()
   await page.screenshot({ path: info.outputPath('settings-git.png'), fullPage: true })
+})
+
+test('header and settings menu stay while the content scrolls', async ({ page }, info) => {
+  await signIn(page)
+  await page.goto('/settings/appearance')
+  const wide = (page.viewportSize()?.width ?? 0) >= 768
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 })
+  const header = page.locator('header').first()
+  const nav = page.getByRole('navigation', { name: 'Settings' })
+  const before = { header: await header.boundingBox(), nav: await nav.boundingBox() }
+  const last = page.getByRole('radio', { name: 'Colour-blind safe' })
+  await expect(last).not.toBeInViewport()
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport()
+  expect((await header.boundingBox())?.y).toBe(before.header?.y)
+  if (wide) {
+    expect((await nav.boundingBox())?.y).toBe(before.nav?.y)
+    // The page itself does not scroll, so nothing can slide above the header.
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true)
+    // Another section starts at its top.
+    await nav.getByRole('link', { name: 'Security' }).click()
+    await expect(page.getByLabel('Current password')).toBeVisible()
+    expect(await page.locator('[data-settings-scroll]').evaluate((e) => e.scrollTop)).toBe(0)
+  }
+  await page.screenshot({ path: info.outputPath('scrolled.png') })
 })
