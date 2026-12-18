@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/launcher"
+	"github.com/badursun/zerostack-hosting-panel/internal/logging"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
 )
 
@@ -851,5 +853,35 @@ func TestRunUpdatePreflightCallsSelfcheckAndOriginSelfTest(t *testing.T) {
 	t.Setenv("FAIL_ORIGIN", "1")
 	if err := e.s.runUpdatePreflight(context.Background(), bin, "/data/dir"); err == nil || !strings.Contains(err.Error(), "origin self-test") {
 		t.Fatalf("failing origin: %v", err)
+	}
+}
+
+func TestStaleUpdateJobIsFailedOnStart(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &config.Config{
+		DataDir: dir, PanelHost: panelHost, SecretKey: config.NewSecret("ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE="),
+		TrustedProxies: "10.0.0.0/8", SessionIdle: 2 * time.Hour, SessionMax: 12 * time.Hour,
+		HSTS: true, Location: time.UTC, ShutdownIn: time.Second, MaxUpload: 64 << 20,
+	}
+	s1, err := New(context.Background(), cfg, logging.New(&bytes.Buffer{}, "json", "error"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := s1.jobs.Enqueue(context.Background(), updateJobKind, "apply", updateApplyPayload{Version: "v0.2.0", From: "v0.1.0"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1.Close()
+	s2, err := New(context.Background(), cfg, logging.New(&bytes.Buffer{}, "json", "error"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	var state, lastErr string
+	if err := s2.db.R.QueryRow(`SELECT state, last_error FROM jobs WHERE id = ?`, id).Scan(&state, &lastErr); err != nil {
+		t.Fatal(err)
+	}
+	if state != "failed" || lastErr != "update.interrupted" {
+		t.Fatalf("job: %s %q", state, lastErr)
 	}
 }

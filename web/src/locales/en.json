@@ -1422,5 +1422,6 @@
   "performance.kind.media": "Video and sound",
   "performance.kind.other": "Other",
   "performance.finding.unnamed": "Files no page names",
-  "performance.fix.unnamed": "They may be left over, such as pictures from before the conversion to WebP. Look before you delete: links from elsewhere or a script may still use them."
+  "performance.fix.unnamed": "They may be left over, such as pictures from before the conversion to WebP. Look before you delete: links from elsewhere or a script may still use them.",
+  "errors.update.interrupted": "The update was interrupted by a restart."
 }

@@ -1417,5 +1417,6 @@
   "performance.kind.media": "Video ve ses",
   "performance.kind.other": "Diğer",
   "performance.finding.unnamed": "Hiçbir yerde adı geçmeyen dosyalar",
-  "performance.fix.unnamed": "Kalıntı olabilirler, örneğin WebP’ye dönüştürmeden kalan görseller. Silmeden önce bakın: başka yerlerdeki bağlantılar ya da bir betik hâlâ kullanıyor olabilir."
+  "performance.fix.unnamed": "Kalıntı olabilirler, örneğin WebP’ye dönüştürmeden kalan görseller. Silmeden önce bakın: başka yerlerdeki bağlantılar ya da bir betik hâlâ kullanıyor olabilir.",
+  "errors.update.interrupted": "Güncelleme bir yeniden başlatma ile kesildi."
 }

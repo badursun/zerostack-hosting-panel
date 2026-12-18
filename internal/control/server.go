@@ -108,6 +108,14 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	// An update job belongs to the process and release that queued it: a restart cancels it
+	// (after an update the live row is already done; in a restored pre-update snapshot it is
+	// still running). It is never resumed automatically.
+	if _, err := d.W.ExecContext(ctx, `UPDATE jobs SET state = 'failed', last_error = 'update.interrupted', lease_until = NULL, finished_at = ?
+		WHERE kind = 'update' AND state IN ('queued', 'running')`, time.Now().UnixMilli()); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("reset update jobs: %w", err)
+	}
 	s := &Server{
 		cfg: cfg, log: log, db: d, proxies: proxies,
 		auth:    auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
