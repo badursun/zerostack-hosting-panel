@@ -34,8 +34,11 @@ test('audit log: readable entries, filters, details and retention', async ({ pag
 
   await page.getByLabel('Search').fill('no-such-user-xyz')
   await expect(page.getByText('No entries match these filters.')).toBeVisible()
-  await page.getByLabel('Search').fill('admin')
+  // Sign-ins have no session yet, so their actor is anonymous; panel changes are by admin.
+  await page.getByLabel('Search').fill('anonymous')
   await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
+  await page.getByLabel('Search').fill('admin')
+  await expect(page.locator('li').filter({ hasText: 'Create site' }).first()).toBeVisible()
 
   // Retention controls and the archive section live under Settings -> Security.
   await page.goto('/settings/security')
