@@ -115,6 +115,8 @@ function PanelLanguage() {
 /** What the installation's environment says; read-only here. */
 function ServerInfo() {
   const { t, lang } = useI18n()
+  const { setOnboarding } = useSession()
+  const toast = useToast()
   const system = useSystem()
   const s = system.data
   return (
@@ -131,6 +133,15 @@ function ServerInfo() {
           <Row label={t('settings.server.upload')}>{formatBytes(lang, s.max_upload)}</Row>
         </div>
       )}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="mt-4 w-fit"
+        onClick={() => void setOnboarding(true).catch((e: unknown) => toast(errorMessage(t, e), 'error'))}
+      >
+        {t('onboarding.openAgain')}
+      </Button>
     </SettingsCard>
   )
 }
