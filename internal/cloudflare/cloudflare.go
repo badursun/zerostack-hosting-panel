@@ -32,6 +32,8 @@ const (
 	CodeDomainNotFound    = "cloudflare.domain_not_found"
 	CodeNoPublicIPs       = "cloudflare.dns_no_public_ips"
 	CodeDNSRecordMissing  = "cloudflare.dns_record_missing"
+	CodeDNSRestoreFailed  = "cloudflare.dns_restore_failed"
+	CodeDNSInvalidProxied = "cloudflare.dns_invalid_proxied"
 )
 
 // Error is a refusal with a stable code, optional parameters and a sanitized detail string

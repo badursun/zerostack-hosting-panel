@@ -27,6 +27,8 @@ func (s *Server) cloudflareRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/cloudflare/purge", true, s.purgeSiteCloudflare},
 		{http.MethodGet, "/api/sites/{id}/cloudflare/dns/preview", true, s.previewSiteCloudflareDNS},
 		{http.MethodPost, "/api/sites/{id}/cloudflare/dns/apply", true, s.applySiteCloudflareDNS},
+		{http.MethodPost, "/api/sites/{id}/cloudflare/certificate", true, s.issueSiteCertificate},
+		{http.MethodDelete, "/api/sites/{id}/cloudflare/certificate", true, s.removeSiteCertificate},
 	}
 }
 
@@ -50,9 +52,9 @@ func (s *Server) writeCloudflareError(w http.ResponseWriter, r *http.Request, er
 					w.Header().Set("Retry-After", strconv.Itoa(n))
 				}
 			}
-		case cloudflare.CodeTimeout, cloudflare.CodeAPI:
+		case cloudflare.CodeTimeout, cloudflare.CodeAPI, cloudflare.CodeDNSRestoreFailed:
 			status = http.StatusBadGateway
-		case codeCFAccountNotFound, cloudflare.CodeDomainNotFound:
+		case codeCFAccountNotFound, cloudflare.CodeDomainNotFound, cloudflare.CodeCertNotFound:
 			status = http.StatusNotFound
 		case cloudflare.CodeDNSChanged, cloudflare.CodeDNSRecordMissing:
 			status = http.StatusConflict

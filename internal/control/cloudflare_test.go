@@ -20,18 +20,19 @@ import (
 )
 
 type fakeCFAccount struct {
-	status         string // active, disabled, verify_denied (verify fails but zones works)
-	zones          []cloudflare.Zone
-	sslModes       map[string]string
-	sslFail        map[string]int            // zone id -> HTTP status for settings/ssl
-	dnsFail        map[string]int            // zone id -> HTTP status for dns_records GET
-	zonesFail      int                       // HTTP status for /zones (0 = none)
-	records        map[string][]fakeCFRecord // zone id -> records
-	missing        map[string]bool           // permission keys: zone_read, ssl_read, dns_read, dns_write, cache_purge
-	purgeFail      map[string]int            // zone id -> HTTP status to return
-	dnsWriteStatus int                       // HTTP status for every DNS record write (0 = ok)
-	dnsWriteFailAt int                       // fail the Nth DNS record write (1-based) with 500
-	onPurge        func(zone string)         // test hook, called without the fake's lock
+	status           string // active, disabled, verify_denied (verify fails but zones works)
+	zones            []cloudflare.Zone
+	sslModes         map[string]string
+	sslFail          map[string]int            // zone id -> HTTP status for settings/ssl
+	dnsFail          map[string]int            // zone id -> HTTP status for dns_records GET
+	zonesFail        int                       // HTTP status for /zones (0 = none)
+	records          map[string][]fakeCFRecord // zone id -> records
+	missing          map[string]bool           // permission keys: zone_read, ssl_read, dns_read, dns_write, cache_purge
+	purgeFail        map[string]int            // zone id -> HTTP status to return
+	dnsWriteStatus   int                       // HTTP status for every DNS record write (0 = ok)
+	dnsWriteFailAt   int                       // fail the Nth DNS record write (1-based) with 500
+	dnsWriteFailFrom int                       // fail every DNS record write from this count on
+	onPurge          func(zone string)         // test hook, called without the fake's lock
 }
 
 type fakeCFRecord struct {
@@ -252,6 +253,9 @@ func (f *fakeCloudflare) serveCFDNS(w http.ResponseWriter, r *http.Request, toke
 	f.dnsWrites = append(f.dnsWrites, fakeCFDNSWrite{Method: r.Method, Zone: zid, ID: rid, Body: body})
 	fail := acct.dnsWriteStatus
 	if acct.dnsWriteFailAt > 0 && f.dnsWriteCount == acct.dnsWriteFailAt {
+		fail = http.StatusInternalServerError
+	}
+	if acct.dnsWriteFailFrom > 0 && f.dnsWriteCount >= acct.dnsWriteFailFrom {
 		fail = http.StatusInternalServerError
 	}
 	if fail != 0 {

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
@@ -114,9 +115,10 @@ func cfContentEqual(typ, a, b string) bool {
 	return canonicalCFContent(typ, a) == canonicalCFContent(typ, b)
 }
 
-// cfDesiredDNSRecords returns the A/AAAA records the domain should have, derived from
-// ZEROSTACK_PUBLIC_IPS. New records use automatic TTL (1) and DNS-only (not proxied).
-func (s *Server) cfDesiredDNSRecords(domain string) ([]cloudflare.DNSRecord, error) {
+// cfPublicDNSRecords returns the base A/AAAA records the domain should have, derived from
+// ZEROSTACK_PUBLIC_IPS (automatic TTL 1). Proxied is decided later from the existing records
+// or the optional preview/apply parameter.
+func (s *Server) cfPublicDNSRecords(domain string) ([]cloudflare.DNSRecord, error) {
 	ips, err := proxy.ParseIPs(s.cfg.PublicIPs)
 	if err != nil {
 		return nil, &cloudflare.Error{Code: cloudflare.CodeNoPublicIPs, Detail: err.Error()}
@@ -147,9 +149,24 @@ func (s *Server) cfDesiredDNSRecords(domain string) ([]cloudflare.DNSRecord, err
 	return out, nil
 }
 
+// parseCFProxied reads the optional proxied parameter of preview/apply ("" -> false).
+func parseCFProxied(raw string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, &cloudflare.Error{Code: cloudflare.CodeDNSInvalidProxied}
+	}
+}
+
 // cfDNSPlanInputs reads the live Cloudflare state needed for one domain of a site: the
 // matched zone, the exact-name A/AAAA/CNAME records (nothing else) and the desired records.
-func (s *Server) cfDNSPlanInputs(ctx context.Context, site publish.Site, rawDomain string) (string, cfZoneRef, []cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
+// New records inherit proxied from any existing managed record at this name (so replacing a
+// proxied CNAME keeps Cloudflare in front); when there are no managed records at all, the
+// optional requestedProxied parameter decides (default false).
+func (s *Server) cfDNSPlanInputs(ctx context.Context, site publish.Site, rawDomain string, requestedProxied bool) (string, cfZoneRef, []cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
 	domain, err := cfOwnedDomain(site, rawDomain)
 	if err != nil {
 		return "", cfZoneRef{}, nil, nil, err
@@ -161,7 +178,7 @@ func (s *Server) cfDNSPlanInputs(ctx context.Context, site publish.Site, rawDoma
 	if len(accounts) == 0 {
 		return "", cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNotConfigured}
 	}
-	desired, err := s.cfDesiredDNSRecords(domain)
+	desired, err := s.cfPublicDNSRecords(domain)
 	if err != nil {
 		return "", cfZoneRef{}, nil, nil, err
 	}
@@ -196,6 +213,19 @@ func (s *Server) cfDNSPlanInputs(ctx context.Context, site publish.Site, rawDoma
 		existing = append(existing, r)
 	}
 	sortCFRecords(existing, false)
+	desiredProxied := requestedProxied
+	if len(existing) > 0 {
+		desiredProxied = false
+		for _, r := range existing {
+			if r.Proxied {
+				desiredProxied = true
+				break
+			}
+		}
+	}
+	for i := range desired {
+		desired[i].Proxied = desiredProxied
+	}
 	return domain, z, existing, desired, nil
 }
 
@@ -277,7 +307,12 @@ func (s *Server) previewSiteCloudflareDNS(w http.ResponseWriter, r *http.Request
 		s.writeDomainError(w, r, err)
 		return
 	}
-	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, r.URL.Query().Get("domain"))
+	requestedProxied, err := parseCFProxied(r.URL.Query().Get("proxied"))
+	if err != nil {
+		s.writeCloudflareError(w, r, err)
+		return
+	}
+	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, r.URL.Query().Get("domain"), requestedProxied)
 	if err != nil {
 		s.writeCloudflareError(w, r, err)
 		return
@@ -295,6 +330,7 @@ func (s *Server) applySiteCloudflareDNS(w http.ResponseWriter, r *http.Request) 
 	var in struct {
 		Domain  string `json:"domain"`
 		Confirm string `json:"confirm"`
+		Proxied *bool  `json:"proxied"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -312,9 +348,13 @@ func (s *Server) applySiteCloudflareDNS(w http.ResponseWriter, r *http.Request) 
 		s.writeCloudflareError(w, r, err)
 		return
 	}
+	requestedProxied := false
+	if in.Proxied != nil {
+		requestedProxied = *in.Proxied
+	}
 	s.cfDNSMu.Lock()
 	defer s.cfDNSMu.Unlock()
-	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, in.Domain)
+	domain, z, existing, desired, err := s.cfDNSPlanInputs(ctx, site, in.Domain, requestedProxied)
 	if err != nil {
 		s.audited(r, "cloudflare.dns_apply", site.ID, err, map[string]any{"domain": strings.TrimSpace(in.Domain)})
 		s.writeCloudflareError(w, r, err)
@@ -339,21 +379,68 @@ func (s *Server) applySiteCloudflareDNS(w http.ResponseWriter, r *http.Request) 
 		s.writeCloudflareError(w, r, aerr)
 		return
 	}
+	s.requestReconcile()
 	writeJSON(w, http.StatusOK, cfDNSApplyResult{Domain: domain, Zone: cfDNSZone(z), Changed: true, Applied: applied})
+}
+
+// cfDNSApplyTimeout bounds a confirmed apply once planning has finished, independent of the
+// browser request: a closed tab must not leave a CNAME deleted without restoring it or
+// skip the remaining records.
+const cfDNSApplyTimeout = 2 * time.Minute
+
+func cfDNSErrorCode(err error) string {
+	if code := cloudflare.CodeOf(err); code != "" {
+		return code
+	}
+	return cloudflare.CodeAPI
 }
 
 // applyCFDNSChanges applies a confirmed plan in a safe order: a CNAME at the exact name is
 // deleted before any A/AAAA is created (Cloudflare forbids them side by side), stale address
 // records are removed after the desired ones exist, and only record ids from the exact-name
-// plan are passed to Cloudflare. It stops at the first provider error.
+// plan are passed to Cloudflare. If a CNAME was deleted and no new record could be created,
+// the old CNAME is restored with its original content/TTL/proxy flag; a failed restore is
+// reported as cloudflare.dns_restore_failed. Writes run on a context detached from the
+// request with their own deadline.
 func (s *Server) applyCFDNSChanges(ctx context.Context, z cfZoneRef, changes []cfDNSChange) ([]cfDNSChange, error) {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfDNSApplyTimeout)
+	defer cancel()
 	applied := []cfDNSChange{}
+	deletedCNAMEs := []cfDNSChange{}
+	createsSucceeded := false
+	restoreOnFailure := func(cause error) ([]cfDNSChange, error) {
+		if createsSucceeded || len(deletedCNAMEs) == 0 {
+			return applied, cause
+		}
+		for i := len(deletedCNAMEs) - 1; i >= 0; i-- {
+			ch := deletedCNAMEs[i]
+			if ch.Old == nil {
+				continue
+			}
+			if _, err := s.cf.CreateDNSRecord(wctx, z.Token, z.ID, cloudflare.DNSRecordInput{
+				Type: "CNAME", Name: ch.Old.Name, Content: ch.Old.Content, TTL: ch.Old.TTL, Proxied: ch.Old.Proxied,
+			}); err != nil {
+				return applied, &cloudflare.Error{Code: cloudflare.CodeDNSRestoreFailed,
+					Params: map[string]any{"cause": cfDNSErrorCode(cause)}, Detail: err.Error()}
+			}
+		}
+		kept := applied[:0]
+		for _, ch := range applied {
+			if ch.Op == "delete" && ch.Type == "CNAME" {
+				continue
+			}
+			kept = append(kept, ch)
+		}
+		applied = kept
+		return applied, cause
+	}
 	for _, ch := range changes {
 		if ch.Op == "delete" && ch.Type == "CNAME" {
-			if err := s.cf.DeleteDNSRecord(ctx, z.Token, z.ID, ch.RecordID); err != nil {
-				return applied, err
+			if err := s.cf.DeleteDNSRecord(wctx, z.Token, z.ID, ch.RecordID); err != nil {
+				return restoreOnFailure(err)
 			}
 			applied = append(applied, ch)
+			deletedCNAMEs = append(deletedCNAMEs, ch)
 		}
 	}
 	for _, ch := range changes {
@@ -361,10 +448,10 @@ func (s *Server) applyCFDNSChanges(ctx context.Context, z cfZoneRef, changes []c
 			continue
 		}
 		if ch.New == nil {
-			return applied, &cloudflare.Error{Code: cloudflare.CodeAPI, Detail: "invalid update plan"}
+			return restoreOnFailure(&cloudflare.Error{Code: cloudflare.CodeAPI, Detail: "invalid update plan"})
 		}
-		if _, err := s.cf.UpdateDNSRecordContent(ctx, z.Token, z.ID, ch.RecordID, ch.New.Content); err != nil {
-			return applied, err
+		if _, err := s.cf.UpdateDNSRecordContent(wctx, z.Token, z.ID, ch.RecordID, ch.New.Content); err != nil {
+			return restoreOnFailure(err)
 		}
 		applied = append(applied, ch)
 	}
@@ -372,12 +459,13 @@ func (s *Server) applyCFDNSChanges(ctx context.Context, z cfZoneRef, changes []c
 		if ch.Op != "create" || ch.New == nil {
 			continue
 		}
-		created, err := s.cf.CreateDNSRecord(ctx, z.Token, z.ID, cloudflare.DNSRecordInput{
+		created, err := s.cf.CreateDNSRecord(wctx, z.Token, z.ID, cloudflare.DNSRecordInput{
 			Type: ch.New.Type, Name: ch.New.Name, Content: ch.New.Content, TTL: ch.New.TTL, Proxied: ch.New.Proxied,
 		})
 		if err != nil {
-			return applied, err
+			return restoreOnFailure(err)
 		}
+		createsSucceeded = true
 		cp := ch
 		if ch.New != nil {
 			n := *ch.New
@@ -399,8 +487,8 @@ func (s *Server) applyCFDNSChanges(ctx context.Context, z cfZoneRef, changes []c
 	}
 	for _, ch := range changes {
 		if ch.Op == "delete" && ch.Type != "CNAME" {
-			if err := s.cf.DeleteDNSRecord(ctx, z.Token, z.ID, ch.RecordID); err != nil {
-				return applied, err
+			if err := s.cf.DeleteDNSRecord(wctx, z.Token, z.ID, ch.RecordID); err != nil {
+				return restoreOnFailure(err)
 			}
 			applied = append(applied, ch)
 		}

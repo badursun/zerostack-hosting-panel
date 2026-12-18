@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Cloudflare origin certificates (API): made for the site's proxied domains, served by Caddy or
+  Traefik, renewed 60 days before they expire. The private key never leaves the server. When the
+  proxy does not serve a new certificate, the one before stays in use.
 - The ZeroStack icon in the panel, on the sign-in page and in the browser tab.
 - Performance & optimization backend (P8): per-site measured analysis (transfer size with
   brotli/gzip, compressible files without derivatives, cache classes, unfingerprinted
@@ -20,8 +23,10 @@ All notable changes to this project are documented here. The format follows
 - Cloudflare DNS record management (P11.3 backend, ADR-0017): read-only preview per site
   domain with old/new values and a confirmation token, explicit-confirmation apply that
   creates/fixes the exact-name A/AAAA records from `ZEROSTACK_PUBLIC_IPS` (content-only
-  updates, CNAME replacement, stale address records removed, other records untouched),
-  rejects stale previews, and audits `cloudflare.dns_apply` with old/new values.
+  updates, CNAME replacement with restore on failed create, proxy inheritance/optional
+  `proxied` parameter, stale address records removed, other records untouched), rejects
+  stale previews, queues proxy reconcile after success, and audits `cloudflare.dns_apply`
+  with old/new values.
 - Optional Cloudflare integration (P11.1-2 backend, ADR-0017): connect one or more scoped API
   tokens (stored encrypted, sent only to api.cloudflare.com with redirects refused), per-site
   status (longest-suffix zone match, proxied flag, SSL mode with a Flexible warning, missing
@@ -29,6 +34,13 @@ All notable changes to this project are documented here. The format follows
   button and optional automatic purge after each publication (delayed for origin reload,
   covers domain changes, suspend and delete through remembered hosts; failures never block
   publishing and retry as a job).
+- Cloudflare screens: Settings → Cloudflare lists connected accounts (a filter appears above
+  five accounts, expired and soon-expiring tokens carry a badge), adds a token in a sheet
+  (with inline validation before sending) and removes one after typed confirmation; a site's
+  Domains sheet shows each matched zone's account, proxy and SSL mode, warnings, missing
+  permissions, account problems, auto-purge toggle, "Purge cache now" with per-zone, unmatched
+  and partial-failure results, and the last purge status. Purge controls are hidden when no
+  zone matches, except to switch automatic purge off.
 - Lists that grow have limits, filters and pages: the e-mail log has its own page, the backup
   history opens in a sheet, the audit log shows one page at a time. Old backup runs (one year) and
   publication records (the last 100 per site) are cleaned up.

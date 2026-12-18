@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -92,9 +93,17 @@ func TestCloudflareDNSPreviewCreateApplyIsolation(t *testing.T) {
 		t.Fatal("rejected apply wrote to Cloudflare")
 	}
 
+	if _, err := e.s.db.W.Exec(`DELETE FROM jobs WHERE kind = 'proxy.reconcile'`); err != nil {
+		t.Fatal(err)
+	}
 	r := cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/dns/apply", `{"domain":"a.example.com","confirm":"`+pv.Confirm+`"}`)
 	if r.Code != 200 {
 		t.Fatalf("apply: %d %s", r.Code, r.Body.String())
+	}
+	var reconcileJobs int
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = 'proxy.reconcile' AND state = 'queued'`).Scan(&reconcileJobs)
+	if reconcileJobs != 1 {
+		t.Fatalf("successful apply did not request reconcile: %d", reconcileJobs)
 	}
 	var res cfDNSApplyResult
 	if err := json.Unmarshal(r.Body.Bytes(), &res); err != nil {
@@ -162,6 +171,10 @@ func TestCloudflareDNSPreviewCreateApplyIsolation(t *testing.T) {
 	}
 	if len(fake.dnsWriteLog()) != 3 {
 		t.Fatal("no-op apply wrote")
+	}
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = 'proxy.reconcile' AND state = 'queued'`).Scan(&reconcileJobs)
+	if reconcileJobs != 1 {
+		t.Fatalf("no-op apply requested reconcile: %d", reconcileJobs)
 	}
 	var audits int
 	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'cloudflare.dns_apply' AND target = ?`, siteID).Scan(&audits)
@@ -494,5 +507,200 @@ func TestCloudflareDNSErrorsAndPermissions(t *testing.T) {
 	rec = e3.do(req{method: "GET", path: "/api/sites/" + site3 + "/cloudflare/dns/preview?domain=a.example.com", cookie: cookie3})
 	if rec.Code != 422 || errCode(t, rec) != cloudflare.CodeMissingPermission || !strings.Contains(rec.Body.String(), `"permission":"dns_read"`) {
 		t.Fatalf("missing dns_read permission param: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCloudflareDNSRestoresCNAMEOnCreateFailure(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		records: map[string][]fakeCFRecord{
+			"z1": {{ID: "c1", Type: "CNAME", Name: "c.example.com", Content: "old.provider.example", TTL: 120, Proxied: true}},
+		},
+	})
+	e := newCFEnv(t, fake)
+	e.s.cfg.PublicIPs = "192.0.2.10"
+	cookie, csrf := e.login()
+	siteID := siteWithDomains(t, e, cookie, csrf, "c.example.com")
+	connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+
+	_, pv := cfDNSPreviewReq(t, e, cookie, siteID, "c.example.com")
+	if len(pv.Changes) != 2 {
+		t.Fatalf("changes: %+v", pv.Changes)
+	}
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].dnsWriteFailAt = fake.dnsWriteCount + 2 // delete OK, first create fails
+	fake.mu.Unlock()
+	r := cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/dns/apply", `{"domain":"c.example.com","confirm":"`+pv.Confirm+`"}`)
+	if r.Code != 502 || errCode(t, r) != cloudflare.CodeAPI {
+		t.Fatalf("apply with failed create: %d %s", r.Code, r.Body.String())
+	}
+	writes := fake.dnsWriteLog()
+	if len(writes) != 3 || writes[0].Method != http.MethodDelete || writes[0].ID != "c1" ||
+		writes[1].Method != http.MethodPost || writes[1].Body["type"] != "A" ||
+		writes[2].Method != http.MethodPost || writes[2].Body["type"] != "CNAME" ||
+		writes[2].Body["content"] != "old.provider.example" || writes[2].Body["ttl"] != float64(120) || writes[2].Body["proxied"] != true {
+		t.Fatalf("writes (delete, failed create, restore): %+v", writes)
+	}
+	fake.mu.Lock()
+	acct := fake.accounts["tok-valid"]
+	acct.dnsWriteFailAt = 0
+	recs := append([]fakeCFRecord(nil), acct.records["z1"]...)
+	fake.mu.Unlock()
+	if len(recs) != 1 || recs[0].Type != "CNAME" || recs[0].Content != "old.provider.example" ||
+		recs[0].TTL != 120 || !recs[0].Proxied {
+		t.Fatalf("CNAME not restored: %+v", recs)
+	}
+	var result, details string
+	if err := e.s.db.R.QueryRow(`SELECT result, details FROM audit_log WHERE action = 'cloudflare.dns_apply' AND target = ? ORDER BY id DESC LIMIT 1`, siteID).Scan(&result, &details); err != nil {
+		t.Fatal(err)
+	}
+	if result != "failed" || !strings.Contains(details, cloudflare.CodeAPI) || !strings.Contains(details, "old.provider.example") || !strings.Contains(details, `"completed":0`) {
+		t.Fatalf("audit after restore: %s %s", result, details)
+	}
+	// The restored record has a new id, so the old preview token is stale; a new preview
+	// creates the A record with proxying inherited from the CNAME.
+	_, pv2 := cfDNSPreviewReq(t, e, cookie, siteID, "c.example.com")
+	if len(pv2.Changes) != 2 || pv2.Desired[0].Proxied != true {
+		t.Fatalf("preview after restore: %+v", pv2)
+	}
+	if r := cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/dns/apply", `{"domain":"c.example.com","confirm":"`+pv2.Confirm+`"}`); r.Code != 200 {
+		t.Fatalf("retry apply: %d %s", r.Code, r.Body.String())
+	}
+}
+
+func TestCloudflareDNSRestoreFailureReported(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		records: map[string][]fakeCFRecord{
+			"z1": {{ID: "c1", Type: "CNAME", Name: "c.example.com", Content: "old.provider.example", TTL: 1}},
+		},
+	})
+	e := newCFEnv(t, fake)
+	e.s.cfg.PublicIPs = "192.0.2.10"
+	cookie, csrf := e.login()
+	siteID := siteWithDomains(t, e, cookie, csrf, "c.example.com")
+	connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+	_, pv := cfDNSPreviewReq(t, e, cookie, siteID, "c.example.com")
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].dnsWriteFailFrom = fake.dnsWriteCount + 2 // delete OK, create and restore fail
+	fake.mu.Unlock()
+	r := cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/dns/apply", `{"domain":"c.example.com","confirm":"`+pv.Confirm+`"}`)
+	if r.Code != 502 || errCode(t, r) != cloudflare.CodeDNSRestoreFailed || !strings.Contains(r.Body.String(), `"cause":"cloudflare.api"`) {
+		t.Fatalf("restore failure: %d %s", r.Code, r.Body.String())
+	}
+	var result, details string
+	if err := e.s.db.R.QueryRow(`SELECT result, details FROM audit_log WHERE action = 'cloudflare.dns_apply' AND target = ? ORDER BY id DESC LIMIT 1`, siteID).Scan(&result, &details); err != nil {
+		t.Fatal(err)
+	}
+	if result != "failed" || !strings.Contains(details, cloudflare.CodeDNSRestoreFailed) || !strings.Contains(details, "old.provider.example") {
+		t.Fatalf("restore failure audit: %s %s", result, details)
+	}
+}
+
+func TestCloudflareDNSNewRecordsFollowProxyAndParameter(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		records: map[string][]fakeCFRecord{
+			"z1": {
+				{ID: "c1", Type: "CNAME", Name: "c.example.com", Content: "old.provider.example", TTL: 1, Proxied: true},
+				{ID: "e1", Type: "A", Name: "e.example.com", Content: "192.0.2.10", TTL: 1, Proxied: false},
+			},
+		},
+	})
+	e := newCFEnv(t, fake)
+	e.s.cfg.PublicIPs = "192.0.2.10, 192.0.2.20"
+	cookie, csrf := e.login()
+	connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+	siteC := siteWithDomains(t, e, cookie, csrf, "c.example.com")
+	siteD := siteWithDomains(t, e, cookie, csrf, "d.example.com")
+	siteE := siteWithDomains(t, e, cookie, csrf, "e.example.com")
+
+	// A proxied CNAME at the name makes the replacement A records proxied too.
+	_, pvC := cfDNSPreviewReq(t, e, cookie, siteC, "c.example.com")
+	if len(pvC.Desired) != 2 || !pvC.Desired[0].Proxied || !pvC.Desired[1].Proxied {
+		t.Fatalf("proxied inheritance desired: %+v", pvC.Desired)
+	}
+	if r := cfPost(e, cookie, csrf, "/api/sites/"+siteC+"/cloudflare/dns/apply", `{"domain":"c.example.com","confirm":"`+pvC.Confirm+`"}`); r.Code != 200 {
+		t.Fatalf("apply c: %d %s", r.Code, r.Body.String())
+	}
+	fake.mu.Lock()
+	for _, rec := range fake.accounts["tok-valid"].records["z1"] {
+		if rec.Name == "c.example.com" && rec.Type == "A" && !rec.Proxied {
+			fake.mu.Unlock()
+			t.Fatalf("replacement record not proxied: %+v", rec)
+		}
+	}
+	fake.mu.Unlock()
+
+	// No records at all: the optional proxied parameter (preview and apply) is used.
+	rec := e.do(req{method: "GET", path: "/api/sites/" + siteD + "/cloudflare/dns/preview?domain=d.example.com&proxied=maybe", cookie: cookie})
+	if rec.Code != 422 || errCode(t, rec) != cloudflare.CodeDNSInvalidProxied {
+		t.Fatalf("invalid proxied: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.do(req{method: "GET", path: "/api/sites/" + siteD + "/cloudflare/dns/preview?domain=d.example.com&proxied=true", cookie: cookie})
+	if rec.Code != 200 {
+		t.Fatalf("preview d proxied: %d %s", rec.Code, rec.Body.String())
+	}
+	var pvD cfDNSPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &pvD); err != nil {
+		t.Fatal(err)
+	}
+	if len(pvD.Desired) != 2 || !pvD.Desired[0].Proxied || !pvD.Desired[1].Proxied {
+		t.Fatalf("requested proxied desired: %+v", pvD.Desired)
+	}
+	// The proxied choice is part of the confirmation token: apply must send the same value.
+	if r := cfPost(e, cookie, csrf, "/api/sites/"+siteD+"/cloudflare/dns/apply", `{"domain":"d.example.com","confirm":"`+pvD.Confirm+`"}`); r.Code != 409 || errCode(t, r) != cloudflare.CodeDNSChanged {
+		t.Fatalf("apply without matching proxied: %d %s", r.Code, r.Body.String())
+	}
+	if r := cfPost(e, cookie, csrf, "/api/sites/"+siteD+"/cloudflare/dns/apply", `{"domain":"d.example.com","proxied":true,"confirm":"`+pvD.Confirm+`"}`); r.Code != 200 {
+		t.Fatalf("apply d: %d %s", r.Code, r.Body.String())
+	}
+	fake.mu.Lock()
+	for _, rec := range fake.accounts["tok-valid"].records["z1"] {
+		if rec.Name == "d.example.com" && rec.Type == "A" && !rec.Proxied {
+			fake.mu.Unlock()
+			t.Fatalf("requested proxied record not proxied: %+v", rec)
+		}
+	}
+	fake.mu.Unlock()
+
+	// Existing unproxied records win over a requested proxied=true for newly added IPs.
+	rec = e.do(req{method: "GET", path: "/api/sites/" + siteE + "/cloudflare/dns/preview?domain=e.example.com&proxied=true", cookie: cookie})
+	if rec.Code != 200 {
+		t.Fatalf("preview e: %d %s", rec.Code, rec.Body.String())
+	}
+	var pvE cfDNSPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &pvE); err != nil {
+		t.Fatal(err)
+	}
+	if len(pvE.Desired) != 2 || pvE.Desired[0].Proxied || pvE.Desired[1].Proxied {
+		t.Fatalf("existing unproxied should win: %+v", pvE.Desired)
+	}
+	if len(pvE.Changes) != 1 || pvE.Changes[0].Op != "create" || pvE.Changes[0].New.Proxied {
+		t.Fatalf("existing unproxied change: %+v", pvE.Changes)
+	}
+}
+
+func TestCloudflareDNSApplyIgnoresRequestCancellation(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
+	e := newCFEnv(t, fake)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	desired := cloudflare.DNSRecord{Type: "A", Name: "a.example.com", Content: "192.0.2.10", TTL: 1}
+	changes := []cfDNSChange{{Op: "create", Type: "A", Name: "a.example.com", New: &desired}}
+	z := cfZoneRef{Zone: cloudflare.Zone{ID: "z1", Name: "example.com"}, AccountID: "cf_test", Token: "tok-valid"}
+	applied, err := e.s.applyCFDNSChanges(ctx, z, changes)
+	if err != nil || len(applied) != 1 {
+		t.Fatalf("apply with cancelled request context: applied=%d err=%v", len(applied), err)
+	}
+	fake.mu.Lock()
+	n := len(fake.accounts["tok-valid"].records["z1"])
+	fake.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("record not created after request cancellation: %d", n)
 	}
 }
