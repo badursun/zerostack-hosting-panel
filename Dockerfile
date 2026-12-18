@@ -20,7 +20,7 @@ ARG COMMIT=none
 ARG DATE=unknown
 ARG TARGETOS
 ARG TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webui \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webui,nodynamic \
       -ldflags "-s -w \
         -X github.com/badursun/zerostack-hosting-panel/internal/buildinfo.Version=${VERSION} \
         -X github.com/badursun/zerostack-hosting-panel/internal/buildinfo.Commit=${COMMIT} \

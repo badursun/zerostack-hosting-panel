@@ -32,6 +32,7 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
       'site.git_webhook',
       'site.analyze',
       'site.optimize',
+      'site.images',
       'site.loadtest',
     ],
   },

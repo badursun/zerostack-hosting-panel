@@ -10,7 +10,7 @@ LDFLAGS := -s -w \
 	-X $(MODULE)/internal/buildinfo.Version=$(VERSION) \
 	-X $(MODULE)/internal/buildinfo.Commit=$(COMMIT) \
 	-X $(MODULE)/internal/buildinfo.Date=$(DATE)
-GOFLAGS_BUILD := -trimpath -tags webui -ldflags "$(LDFLAGS)"
+GOFLAGS_BUILD := -trimpath -tags webui,nodynamic -ldflags "$(LDFLAGS)"
 PNPM := pnpm --dir web
 
 .PHONY: help
@@ -42,7 +42,7 @@ go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	go vet ./...
 	go tool staticcheck ./...
-	go test -race -count=1 ./...
+	go test -race -tags nodynamic -count=1 ./...
 	go tool govulncheck ./...
 
 .PHONY: web-check
@@ -91,6 +91,15 @@ install-smoke: ## From-scratch compose smoke test (Caddy then Traefik, local ima
 
 .PHONY: ci-check
 ci-check: deps check smoke ## CI entry point
+
+RELEASE_URL ?= https://$(MODULE)/releases/download/$(VERSION)
+.PHONY: release-files
+release-files: web ## Release binaries, checksums and unsigned description in dist/ (used by release.yml)
+	rm -rf dist && mkdir dist
+	set -e; for arch in amd64 arm64; do \
+	  CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack_linux_$$arch ./cmd/zerostack; \
+	done
+	go run ./tools/releasesign describe -version $(VERSION) -url $(RELEASE_URL) -dir dist
 
 .PHONY: image
 image: ## Build a local development image (never pushed)

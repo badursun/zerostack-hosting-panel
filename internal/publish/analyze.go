@@ -24,6 +24,7 @@ import (
 // read from the index, stored derivative sizes and (for references, dimensions and obvious
 // problems) the object headers; nothing is modified.
 type Analysis struct {
+	Generation            int64                 `json:"generation"`
 	Files                 int                   `json:"files"`
 	SourceBytes           int64                 `json:"source_bytes"`
 	TransferBytes         int64                 `json:"transfer_bytes"`
@@ -40,6 +41,9 @@ type Analysis struct {
 	MixedContent          []URLProblem          `json:"mixed_content"`
 	AbsoluteLinks         []AbsoluteLinkProblem `json:"absolute_links"`
 	ASPLinks              []ASPLinkProblem      `json:"asp_links"`
+	Kinds                 []FileKind            `json:"kinds"`
+	HeaviestPages         []PageWeight          `json:"heaviest_pages"`
+	Unnamed               []AssetRef            `json:"unnamed_files"`
 }
 
 type CompressibleIssue struct {
@@ -106,16 +110,19 @@ var (
 func transferBytes(files map[string]*content.Entry) int64 {
 	var total int64
 	for _, e := range files {
-		switch {
-		case e.Enc[content.EncBrotli] > 0:
-			total += e.Enc[content.EncBrotli]
-		case e.Enc[content.EncGzip] > 0:
-			total += e.Enc[content.EncGzip]
-		default:
-			total += e.Size
-		}
+		total += entryTransfer(e)
 	}
 	return total
+}
+
+func entryTransfer(e *content.Entry) int64 {
+	switch {
+	case e.Enc[content.EncBrotli] > 0:
+		return e.Enc[content.EncBrotli]
+	case e.Enc[content.EncGzip] > 0:
+		return e.Enc[content.EncGzip]
+	}
+	return e.Size
 }
 
 // Analyze inspects the current index generation of a site and returns measured findings.
@@ -124,7 +131,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	if err != nil {
 		return Analysis{}, err
 	}
-	ix, _, err := p.CurrentIndex(ctx, site)
+	ix, gen, err := p.CurrentIndex(ctx, site)
 	if err != nil {
 		return Analysis{}, err
 	}
@@ -136,7 +143,9 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		return Analysis{}, err
 	}
 	defer reader.Close()
+	files := newFileMap()
 	a := Analysis{
+		Generation:            gen,
 		Files:                 len(ix.Files),
 		TransferBytes:         transferBytes(ix.Files),
 		CompressibleNoDerivs:  []CompressibleIssue{},
@@ -168,6 +177,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		}
 		e := ix.Files[pth]
 		a.SourceBytes += e.Size
+		files.add(pth, e)
 		if e.Cache == policy.CacheImmutable {
 			a.ImmutableFiles++
 		} else {
@@ -207,11 +217,16 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		}
 		isHTML := strings.HasPrefix(e.Type, "text/html")
 		isCSS := strings.HasPrefix(e.Type, "text/css")
-		if !isHTML && !isCSS {
+		kind := fileKind(pth, e.Type)
+		if !isHTML && !isCSS && kind != "scripts" && !strings.Contains(e.Type, "json") && !strings.Contains(e.Type, "xml") {
 			continue
 		}
 		text, err := p.readTextObject(reader, site, e, maxAnalyzeText)
 		if err != nil {
+			continue
+		}
+		files.read(text)
+		if !isHTML && !isCSS {
 			continue
 		}
 		if isHTML && !metaCharset.Match(text) {
@@ -242,6 +257,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			if !ok {
 				continue
 			}
+			files.use(pth, resolved)
 			if _, exists := ix.Files[resolved]; !exists {
 				// A folder reference may resolve to its index.html; a redirect rule also
 				// covers the path.
@@ -266,6 +282,8 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		}
 	}
 	a.SavingsBytes = a.SourceBytes - a.TransferBytes
+	a.Kinds, a.HeaviestPages = files.kindList(), files.heaviest(ix.Files)
+	a.Unnamed = files.unnamed(ix.Files)
 	return a, nil
 }
 

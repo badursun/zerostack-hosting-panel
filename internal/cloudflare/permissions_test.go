@@ -94,7 +94,16 @@ func TestCheckPermissions(t *testing.T) {
 			return 0, ""
 		}, "ssl_read=ok dns_write=unknown(cloudflare.api) cache_purge=unknown(cloudflare.rate_limited) ssl_edit=ok config_edit=unknown bot_edit=unknown(" + CodeZoneMissing + ")"},
 	} {
-		got := statuses(permissionServer(t, c.answer).CheckPermissions(context.Background(), "tok", Zone{ID: "z1", Name: "example.com"}))
+		client := permissionServer(t, c.answer)
+		var list []PermissionCheck
+		for _, p := range permissionProbes {
+			check, ok := client.CheckPermission(context.Background(), "tok", Zone{ID: "z1", Name: "example.com"}, p.name)
+			if !ok {
+				t.Fatalf("%s is not known", p.name)
+			}
+			list = append(list, check)
+		}
+		got := statuses(list)
 		if got != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", name, got, c.want)
 		}

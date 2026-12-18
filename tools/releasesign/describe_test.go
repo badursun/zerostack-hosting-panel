@@ -1,0 +1,59 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/update"
+)
+
+const log = "# Changelog\n\n## [Unreleased]\n\n### Added\n- Next\n\n## [0.2.0] - 2027-01-01\n\n### Fixed\n- This\n\n## [0.1.0]\n- Old\n"
+
+func TestDescribe(t *testing.T) {
+	dir := t.TempDir()
+	for _, arch := range []string{"amd64", "arm64"} {
+		if err := os.WriteFile(filepath.Join(dir, "zerostack_linux_"+arch), []byte("binary "+arch), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const url = "https://example.com/v0.2.0"
+	if err := describe("v0.2.0", url, dir, log, time.Unix(1_800_000_000, 0).UTC()); err != nil {
+		t.Fatal(err)
+	}
+	var r update.Release
+	raw, err := os.ReadFile(filepath.Join(dir, "release.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Changelog != "### Fixed\n- This" || r.SchemaVersion != db.SchemaVersion() || len(r.Assets) != 2 {
+		t.Fatalf("%+v", r)
+	}
+	a, err := r.For("v0.1.0", "linux/arm64", false)
+	if err != nil || a.URL != url+"/zerostack_linux_arm64" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if err := update.Check(filepath.Join(dir, "zerostack_linux_arm64"), a); err != nil {
+		t.Fatal(err)
+	}
+	sums, _ := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	if !strings.Contains(string(sums), a.SHA256+"  zerostack_linux_arm64\n") {
+		t.Fatalf("sums: %s", sums)
+	}
+	if err := describe("v0.3.0", url, dir, log, time.Now()); err == nil {
+		t.Fatal("a version without a changelog section was described")
+	}
+	if got, err := changes(log, "v0.3.0-rc.1"); err != nil || got != "### Added\n- Next" {
+		t.Fatalf("release candidate: %q %v", got, err)
+	}
+	if err := describe("v0.2.0", url, t.TempDir(), log, time.Now()); err == nil {
+		t.Fatal("described a release without binaries")
+	}
+}

@@ -17,6 +17,7 @@ let accounts: {
 }[]
 let calls: { key: string; body?: string }[]
 let check: { zone: string; zones: number; permissions: { name: string; status: string }[] }
+let holdPermission: Record<string, Promise<void>>
 let postError: { status: number; code: string; params?: Record<string, string | number> } | null = null
 
 const checkOf = (changed: Record<string, string>) => ({
@@ -31,6 +32,7 @@ beforeEach(() => {
   calls = []
   postError = null
   check = checkOf({})
+  holdPermission = {}
   accounts = [
     { id: 'cf_1', label: 'Production', token_hint: '••••1234', token_expires_on: 1_900_000_000_000, created_at: 1_766_000_000_000 },
     { id: 'cf_2', label: 'Staging', token_hint: '••••9876', created_at: 1_766_000_000_000 },
@@ -44,8 +46,11 @@ beforeEach(() => {
       calls.push({ key: `${method} ${url.pathname}`, body })
       let response: unknown = { error: { code: 'request.not_found' } }
       let status = 404
-      if (method === 'POST' && url.pathname.endsWith('/check')) {
-        response = check
+      const tried = /\/check(?:\/(\w+))?$/.exec(url.pathname)
+      if (method === 'POST' && tried) {
+        const result = (name: string) => check.permissions.find((p) => p.name === name)
+        if (tried[1]) await holdPermission[tried[1]]
+        response = tried[1] ? result(tried[1]) : { zone_id: check.zone && 'z1', zone: check.zone, zones: check.zones, zone_read: result('zone_read') }
         status = 200
       } else if (method === 'GET' && url.pathname === '/api/cloudflare/accounts') {
         response = { accounts }
@@ -233,4 +238,24 @@ it('checks a connected account: optional, unclear and without domains', async ()
   check = { ...checkOf({ ssl_read: 'unknown' }), zone: '', zones: 0 }
   fireEvent.click(s.getByRole('button', { name: 'Check again' }))
   expect(await s.findByText('The token sees no domain')).toBeInTheDocument()
+})
+
+it('shows each permission as its answer comes', async () => {
+  let answer = () => {}
+  holdPermission = { cache_purge: new Promise((resolve) => (answer = resolve)) }
+  renderCloudflare()
+  fireEvent.click(await screen.findByRole('button', { name: 'Check Production' }))
+  const s = within(await screen.findByRole('dialog', { name: 'Permission check' }))
+  expect(await s.findByText('6 of 7')).toBeInTheDocument()
+  expect(s.getByRole('progressbar', { name: 'Checking the permissions…' })).toHaveAttribute('value', '6')
+  expect(s.queryByRole('button', { name: 'Check again' })).toBeNull()
+  answer()
+  expect(await s.findByText('The token has what it needs.')).toBeInTheDocument()
+  expect(s.queryByRole('progressbar')).toBeNull()
+  // All is well: coming back to the window does not check again.
+  const before = calls.length
+  document.dispatchEvent(new Event('visibilitychange'))
+  fireEvent.click(s.getByRole('button', { name: 'Check again' }))
+  await waitFor(() => expect(calls.length).toBe(before + 7))
+  expect(await s.findByText('The token has what it needs.')).toBeInTheDocument()
 })
