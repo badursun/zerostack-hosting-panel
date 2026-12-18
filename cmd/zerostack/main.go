@@ -7,10 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
@@ -63,11 +66,39 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+// takeovers lets origin follow the releases control found healthy, each after its self-test.
+func takeovers(ctx context.Context, o launcher.Options, log *slog.Logger) <-chan origin.Takeover {
+	if o.DataDir == "" {
+		return nil
+	}
+	// This process runs what it was launched as; from here on a newer one may take its place.
+	o.Launched = ""
+	out := make(chan origin.Takeover)
+	go func() {
+		for d := range launcher.Follow(ctx, o, 2*time.Second) {
+			if err := d.SelfTest(ctx, os.Args, os.Environ()); err != nil {
+				log.Error("new version cannot serve the sites; this one goes on", "version", d.Version, "error", err)
+				continue
+			}
+			select {
+			case out <- func(env []string) error { return d.Run(os.Args, env) }:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
+}
+
 func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet(string(mode), flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	configFile := fs.String("config", "", "env file with ZEROSTACK_* settings")
 	printConfig := fs.Bool("print-config", false, "print the effective configuration (secrets redacted) and exit")
+	selfTest := false
+	if mode == config.ModeOrigin {
+		fs.BoolVar(&selfTest, strings.TrimLeft(launcher.SelfTestFlag, "-"), false, "check that the published sites can be served and exit")
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -81,8 +112,35 @@ func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	log := logging.New(stderr, cfg.LogFormat, cfg.LogLevel)
-	decision := launcher.Select(cfg.DataDir)
+	if selfTest {
+		srv, err := origin.New(cfg, log)
+		if err == nil {
+			err = srv.SelfTest()
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "zerostack origin: self-test failed: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	options := launcher.Options{DataDir: cfg.DataDir, Running: buildinfo.Version, Control: mode == config.ModeControl,
+		Launched: os.Getenv(launcher.LaunchedEnv)}
+	decision := launcher.Select(options)
 	log.Info("starting", "mode", mode, "version", buildinfo.Version, "launcher", decision.Reason)
+	if decision.TakenBack != "" {
+		log.Error("update taken back: the new version did not start properly", "version", decision.TakenBack)
+	}
+	if decision.Exec != "" {
+		// Only comes back when the release cannot be started; then this binary serves.
+		err := error(nil)
+		if mode == config.ModeOrigin {
+			err = decision.SelfTest(context.Background(), os.Args, os.Environ())
+		}
+		if err == nil {
+			err = decision.Run(os.Args, os.Environ())
+		}
+		log.Error("installed release not started", "version", decision.Version, "error", err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -102,6 +160,7 @@ func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 			log.Error("origin setup failed", "error", err)
 			return 1
 		}
+		srv.Takeovers = takeovers(ctx, options, log)
 		runErr = srv.Run(ctx)
 	}
 	if runErr != nil && !errors.Is(runErr, context.Canceled) && !errors.Is(runErr, http.ErrServerClosed) {

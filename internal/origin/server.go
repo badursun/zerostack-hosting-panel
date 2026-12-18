@@ -87,6 +87,10 @@ type Server struct {
 	reloadMu   sync.Mutex // serializes Reload and DropCache
 	lastStat   os.FileInfo
 	badSerial  string
+	active     *inflight
+
+	// Takeovers announces a newer release that takes the place of this process. May be nil.
+	Takeovers <-chan Takeover
 }
 
 // New prepares an origin for cfg. The content directory may not exist yet; origin then
@@ -96,7 +100,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: log, contentDir: filepath.Join(cfg.DataDir, "content")}
+	s := &Server{cfg: cfg, log: log, contentDir: filepath.Join(cfg.DataDir, "content"), active: newInflight()}
 	s.h = &Handler{pages: newPages(cats), log: log}
 	return s, nil
 }
@@ -108,6 +112,7 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 	sample := s.cfg.OriginAccessLogSample
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		defer s.active.begin().Add(-1)
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		if sw.status == 0 {
@@ -180,32 +185,40 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Warn("no valid manifest yet: every request gets 404 until one is published")
 	}
 
-	srv := &http.Server{
-		Addr:              s.cfg.OriginAddr,
-		Handler:           s.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		// Origin's peer is the reverse proxy, which handles slow internet clients;
-		// the limit only stops a stuck proxy connection from living forever.
-		WriteTimeout:   10 * time.Minute,
-		IdleTimeout:    120 * time.Second,
-		MaxHeaderBytes: 16 << 10,
-		ErrorLog:       slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
-		BaseContext:    func(net.Listener) context.Context { return ctx },
+	socket, err := listen(s.cfg.OriginAddr)
+	if err != nil {
+		return err
 	}
-	admin := &http.Server{
-		Addr:              s.cfg.OriginAdminAddr,
-		Handler:           s.adminHandler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      10 * time.Second,
+	ln, err := newGate(socket)
+	if err != nil {
+		return err
 	}
-
-	errc := make(chan error, 2)
-	go func() {
+	errc := make(chan error, 4)
+	start := func(ln *gate) (srv, admin *http.Server) {
+		srv = &http.Server{
+			Handler:           s.Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       15 * time.Second,
+			// Origin's peer is the reverse proxy, which handles slow internet clients;
+			// the limit only stops a stuck proxy connection from living forever.
+			WriteTimeout:   10 * time.Minute,
+			IdleTimeout:    120 * time.Second,
+			MaxHeaderBytes: 16 << 10,
+			ErrorLog:       slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
+			BaseContext:    func(net.Listener) context.Context { return ctx },
+		}
+		admin = &http.Server{
+			Addr:              s.cfg.OriginAdminAddr,
+			Handler:           s.adminHandler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			WriteTimeout:      10 * time.Second,
+		}
 		s.log.Info("origin listening", "addr", s.cfg.OriginAddr, "admin", s.cfg.OriginAdminAddr)
-		errc <- srv.ListenAndServe()
-	}()
-	go func() { errc <- admin.ListenAndServe() }()
+		go func() { errc <- srv.Serve(ln) }()
+		go func() { errc <- admin.ListenAndServe() }()
+		return srv, admin
+	}
+	srv, admin := start(ln)
 
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
@@ -224,6 +237,19 @@ func (s *Server) Run(ctx context.Context) error {
 		case <-hup:
 			s.log.Info("SIGHUP: reloading manifest")
 			s.Reload(true)
+		case next := <-s.Takeovers:
+			s.log.Info("handing over to a new version")
+			again, err := s.handOver(ctx, ln, srv, admin, next)
+			if err != nil {
+				if ctx.Err() != nil {
+					continue
+				}
+				return err
+			}
+			if ln, err = newGate(again); err != nil {
+				return err
+			}
+			srv, admin = start(ln)
 		case <-ctx.Done():
 			sctx, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownIn)
 			defer cancel()
