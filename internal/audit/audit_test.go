@@ -177,13 +177,13 @@ func TestExpiredMonthsStreamCountAndChunkedDeletes(t *testing.T) {
 	jan := time.Date(2020, 1, 15, 0, 0, 0, 0, time.UTC)
 	feb := time.Date(2020, 2, 5, 0, 0, 0, 0, time.UTC)
 	for i := 0; i < 5; i++ {
-		rec(t, l, jan.Add(time.Duration(i)*time.Hour), "a", "1.1.1.1", "auth.login", "", OK)
+		rec(t, l, jan.Add(time.Duration(i)*time.Hour), "a", "192.0.2.1", "auth.login", "", OK)
 	}
 	for i := 0; i < 3; i++ {
-		rec(t, l, feb.Add(time.Duration(i)*time.Hour), "a", "1.1.1.1", "auth.login", "", OK)
+		rec(t, l, feb.Add(time.Duration(i)*time.Hour), "a", "192.0.2.1", "auth.login", "", OK)
 	}
 	recent := time.Now().UTC()
-	rec(t, l, recent, "a", "1.1.1.1", "auth.login", "", OK)
+	rec(t, l, recent, "a", "192.0.2.1", "auth.login", "", OK)
 
 	cutoff := time.Date(2020, 3, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 	n, err := l.CountOlderThan(ctx, cutoff)
