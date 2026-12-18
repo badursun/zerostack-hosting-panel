@@ -614,8 +614,23 @@ func (s *Server) applySiteCloudflareBot(w http.ResponseWriter, r *http.Request) 
 	changed := false
 	finalCfg := plan.current
 	if len(plan.putBody) > 0 {
+		// The old values are kept before they are replaced: without them the protection could not be
+		// taken back from here.
+		if desired {
+			if err := s.saveCFBotSnapshot(ctx, cfBotSnapshotRow{ZoneID: plan.zone.ID, ZoneName: plan.zone.Name,
+				AccountID: plan.zone.AccountID, Plan: plan.plan, Snapshot: plan.newSnapshot,
+				EnabledAt: plan.enabledAt, UpdatedAt: time.Now().UnixMilli()}); err != nil {
+				s.audited(r, "cloudflare.bot", site.ID, err, details)
+				s.writeDomainError(w, r, err)
+				return
+			}
+		}
 		out, err := s.cf.PutBotManagement(ctx, plan.zone.Token, plan.zone.ID, plan.putBody)
 		if err != nil {
+			// After a timeout Cloudflare may have made the change, so the values stay then.
+			if code := cloudflare.CodeOf(err); desired && !plan.hasSnapshot && code != cloudflare.CodeTimeout && code != cloudflare.CodeAPI {
+				_ = s.deleteCFBotSnapshot(context.WithoutCancel(ctx), plan.zone.ID)
+			}
 			s.audited(r, "cloudflare.bot", site.ID, err, details)
 			s.writeCloudflareError(w, r, err)
 			return
@@ -628,17 +643,9 @@ func (s *Server) applySiteCloudflareBot(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	finalEnabled := cfBotActive(plan.plan, finalCfg)
-	now := time.Now().UnixMilli()
 	managed := plan.managed
 	if desired {
 		if len(plan.changes) > 0 {
-			if err := s.saveCFBotSnapshot(ctx, cfBotSnapshotRow{ZoneID: plan.zone.ID, ZoneName: plan.zone.Name,
-				AccountID: plan.zone.AccountID, Plan: plan.plan, Snapshot: plan.newSnapshot,
-				EnabledAt: plan.enabledAt, UpdatedAt: now}); err != nil {
-				s.audited(r, "cloudflare.bot", site.ID, err, details)
-				s.writeDomainError(w, r, err)
-				return
-			}
 			managed = true
 		}
 	} else if plan.hasSnapshot && (len(plan.changes) > 0 || plan.clearSnapshot || plan.currentEnabled) {

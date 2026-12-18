@@ -51,7 +51,8 @@ type cfAttackStatus struct {
 	Available         bool                 `json:"available"`
 	Reason            string               `json:"reason"`
 	MissingPermission string               `json:"missing_permission"`
-	Enabled           bool                 `json:"enabled"`
+	Enabled           bool                 `json:"enabled"` // in at least one zone
+	Partial           bool                 `json:"partial"` // enabled, but not in every zone of the site
 	Effective         bool                 `json:"effective"`
 	EnabledAt         int64                `json:"enabled_at"`
 	Zones             []cfAttackZoneStatus `json:"zones"`
@@ -264,10 +265,10 @@ func (s *Server) cfAttackStatusFor(ctx context.Context, site publish.Site, accou
 		view.Reason = firstErr
 	}
 	if view.Available {
-		view.Enabled = len(view.Zones) > 0
+		on := 0
 		for _, z := range view.Zones {
-			if !z.Enabled {
-				view.Enabled = false
+			if z.Enabled {
+				on++
 			}
 			if z.Effective {
 				view.Effective = true
@@ -276,10 +277,7 @@ func (s *Server) cfAttackStatusFor(ctx context.Context, site publish.Site, accou
 				view.EnabledAt = z.EnabledAt
 			}
 		}
-		if !view.Enabled {
-			view.EnabledAt = 0
-			view.Effective = false
-		}
+		view.Enabled, view.Partial = on > 0, on > 0 && on < len(view.Zones)
 	}
 	sort.Strings(optional)
 	return view, optional
@@ -611,7 +609,16 @@ func (s *Server) cfAttackSyncJob(ctx context.Context, raw json.RawMessage) error
 		return err
 	}
 	if !deleted {
-		zones, _, _ := s.collectCFZones(ctx, accounts)
+		zones, _, problems := s.collectCFZones(ctx, accounts)
+		// An account that did not answer says nothing about its zones. Taking them for gone would
+		// remove the protection in the middle of an attack; try again later instead.
+		for _, pr := range problems {
+			for _, row := range rows {
+				if row.AccountID == pr.AccountID {
+					return fail(&cloudflare.Error{Code: pr.Error})
+				}
+			}
+		}
 		groups, _ := cfAttackGroups(site, zones)
 		current := map[string]cfAttackZoneGroup{}
 		curDomains := []string{}

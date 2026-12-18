@@ -419,3 +419,32 @@ func TestCloudflareAttackPermissionMissingAndValidation(t *testing.T) {
 		t.Fatalf("csrf/origin required: %d", rec.Code)
 	}
 }
+
+// An account that does not answer must not look like a site that left its zone.
+func TestCloudflareAttackStaysWhileCloudflareIsAway(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	acct := &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}}
+	fake.add("tok-valid", acct)
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	site := e.createSite(cookie, csrf, "Attacked", "attacked.example.com")
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`); rec.Code != 201 {
+		t.Fatalf("connect: %s", rec.Body.String())
+	}
+	setAttack(t, e, cookie, csrf, site, true)
+	if got := fakeRuleExpressions(acct, "z1"); len(got) != 1 {
+		t.Fatalf("rule: %v", got)
+	}
+	payload, _ := json.Marshal(cfPurgePayload{SiteID: site})
+	acct.zonesFail = 500
+	if err := e.s.cfAttackSyncJob(context.Background(), payload); err == nil {
+		t.Fatal("the sync did not ask for another try")
+	}
+	acct.zonesFail = 0
+	if got := fakeRuleExpressions(acct, "z1"); len(got) != 1 {
+		t.Fatalf("the protection was removed: %v", got)
+	}
+	if v := getProtection(t, e, cookie, site); !v.Attack.Enabled || v.Attack.Partial {
+		t.Fatalf("status: %+v", v.Attack)
+	}
+}
