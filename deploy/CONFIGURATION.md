@@ -45,6 +45,8 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_S3_ACCESS_KEY` | — | — | Access key ID, limited to this bucket. |
 | `ZEROSTACK_S3_SECRET_KEY` | — | — | Secret access key. (secret; `ZEROSTACK_S3_SECRET_KEY_FILE` is also accepted) |
 | `ZEROSTACK_BACKUP_TIME` | `03:00` | — | Time of the daily backup (HH:MM, business time zone). |
+| `ZEROSTACK_UPDATE_MODE` | `in-app` | — | How updates are applied: in-app (default), image (notify only) or off (no update requests). |
+| `ZEROSTACK_UPDATE_URL` | — | — | Base URL serving release.json and release.json.sig (HTTPS; plain GET, no identifiers). Empty: the project's GitHub latest-release download URL. |
 | `ZEROSTACK_LOG_FORMAT` | `json` | — | Log format: json or text. |
 | `ZEROSTACK_LOG_LEVEL` | `info` | — | Log level: debug, info, warn or error. |
 | `ZEROSTACK_SHUTDOWN_TIMEOUT` | `20s` | — | Graceful shutdown timeout. |
