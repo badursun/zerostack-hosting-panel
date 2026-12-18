@@ -396,13 +396,13 @@ func (m *Manager) backupSite(ctx context.Context, reader *content.Reader, work, 
 	if redirects == nil {
 		redirects = []content.Redirect{}
 	}
-	minifyEnabled, err := m.Pub.MinifyEnabled(ctx, id)
+	minifyEnabled, minifyKeep, err := m.Pub.MinifySetting(ctx, id)
 	if err != nil {
 		return sb, 0, err
 	}
 	sb = SiteBackup{ID: id, Fingerprint: publish.Fingerprint(p.Index.Files), Files: len(p.Index.Files), Dirs: p.Index.Dirs,
 		SiteMeta: publish.SiteMeta{Name: p.Site.Name, State: p.Site.State, OpensOn: p.Site.OpensOn, ExpiresOn: p.Site.ExpiresOn,
-			Domains: []publish.DomainInput{}, Redirects: redirects, MinifyEnabled: minifyEnabled}}
+			Domains: []publish.DomainInput{}, Redirects: redirects, MinifyEnabled: minifyEnabled, MinifyKeep: minifyKeep}}
 	for _, d := range p.Site.Domains {
 		sb.Domains = append(sb.Domains, publish.DomainInput{Name: d.Name, Primary: d.Primary, Redirect: d.Redirect})
 	}

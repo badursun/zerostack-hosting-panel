@@ -137,13 +137,13 @@ it('shows the plan first, leaves files out and reports honest Brotli savings aft
   renderSheet()
   const s = await openMinify()
   expect(await s.findByText('2 of 2 files will be minified')).toBeInTheDocument()
-  expect(s.getByText('Visitors download 12 kB → 7.8 kB (Brotli 11).')).toBeInTheDocument()
+  expect(s.getByText('Visitors download 12 kB → 7.8 kB.')).toBeInTheDocument()
   expect(s.getByRole('checkbox', { name: /pinned\.js/ })).toBeDisabled()
   expect(s.getByText('Named in a page with an integrity checksum')).toBeInTheDocument()
   expect(calls.some((c) => c.method === 'PUT')).toBe(false)
   fireEvent.click(s.getByRole('checkbox', { name: /index\.html/ }))
   expect(s.getByText('1 of 2 files will be minified')).toBeInTheDocument()
-  expect(s.queryByText(/Brotli 11/)).toBeNull()
+  expect(s.queryByText(/^Visitors download/)).toBeNull()
   minifySteps = [
     { kind: 'scan', count: 3, done: 0, total: 0 },
     { kind: 'minify', path: '/js/app.js', before: 8192, after: 5000, done: 2, total: 3 },
@@ -161,9 +161,9 @@ it('shows the plan first, leaves files out and reports honest Brotli savings aft
   expect(log).toHaveTextContent('Done.')
   state = perf({ minify_enabled: true, minify: { finished_at: 1_766_000_000_000, result: resultOn } })
   expect(await s.findByText('1 file minified; visitors download 2 kB less after Brotli.', undefined, { timeout: 4000 })).toBeInTheDocument()
-  expect(s.getByRole('region', { name: 'Size after Brotli 11' })).toHaveTextContent('Before (Brotli 11)')
-  expect(s.getByText('Before (Brotli 11)')).toBeInTheDocument()
-  expect(s.getByText('After (Brotli 11)')).toBeInTheDocument()
+  expect(s.getByRole('region', { name: 'Size after Brotli 11' })).toHaveTextContent('Download before')
+  expect(s.getByText('Download before')).toBeInTheDocument()
+  expect(s.getByText('Download after')).toBeInTheDocument()
   expect(s.getByRole('region', { name: 'Left as they are' })).toHaveTextContent('You left it out1')
   expect(s.getByRole('button', { name: 'Turn off' })).toBeInTheDocument()
   expect(s.getByRole('button', { name: 'Done' })).toBeInTheDocument()

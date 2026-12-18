@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/andybalholm/brotli"
 	"github.com/evanw/esbuild/pkg/api"
@@ -33,6 +37,7 @@ const (
 const (
 	MinifyIntegrity  = "integrity"   // named with an integrity checksum in a page
 	MinifySyntax     = "syntax"      // the minifier could not parse it
+	MinifyEncoding   = "encoding"    // not UTF-8, as old sites can be: the minifier would damage its letters
 	MinifyTooLarge   = "too_large"   // over 5 MB
 	MinifyNotSmaller = "not_smaller" // no smaller after Brotli at quality 11
 	MinifyChosen     = "chosen"      // left out by the person
@@ -80,12 +85,29 @@ type MinifyResult struct {
 
 // MinifyEnabled reports the per-site setting (off by default).
 func (p *Publisher) MinifyEnabled(ctx context.Context, site string) (bool, error) {
-	var v int
-	err := p.db.W.QueryRowContext(ctx, `SELECT minify_enabled FROM sites WHERE id = ? AND deleted_at IS NULL`, site).Scan(&v)
+	enabled, _, err := p.MinifySetting(ctx, site)
+	return enabled, err
+}
+
+// MinifySetting is the per-site setting with the files the person left out.
+func (p *Publisher) MinifySetting(ctx context.Context, site string) (enabled bool, keep []string, err error) {
+	var raw string
+	err = p.db.W.QueryRowContext(ctx, `SELECT minify_enabled, minify_keep FROM sites WHERE id = ? AND deleted_at IS NULL`, site).Scan(&enabled, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, ErrNotFound
+		return false, nil, ErrNotFound
 	}
-	return v != 0, err
+	if err != nil {
+		return false, nil, err
+	}
+	return enabled, keep, json.Unmarshal([]byte(raw), &keep)
+}
+
+func keepJSON(keep []string) string {
+	if len(keep) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(keep)
+	return string(b)
 }
 
 func minifyCandidate(p string) textKind {
@@ -96,9 +118,9 @@ func minifyCandidate(p string) textKind {
 	return kindNone
 }
 
-func brotliSize(data []byte) int64 {
+func brotliSize(data []byte, quality int) int64 {
 	var out bytes.Buffer
-	w := brotli.NewWriterLevel(&out, OptimizeBrotliQuality)
+	w := brotli.NewWriterLevel(&out, quality)
 	_, _ = w.Write(data)
 	_ = w.Close()
 	return int64(out.Len())
@@ -140,6 +162,8 @@ func minifyCode(kind textKind, src []byte) (out []byte, err error) {
 			KeepDocumentTags:    true,
 			KeepEndTags:         true,
 			KeepQuotes:          true,
+			// A stylesheet can make any element stand in a line, where a space is seen.
+			KeepWhitespace: true,
 		})
 		var buf bytes.Buffer
 		if err := m.Minify("text/html", &buf, bytes.NewReader(src)); err != nil {
@@ -151,15 +175,18 @@ func minifyCode(kind textKind, src []byte) (out []byte, err error) {
 	}
 }
 
-// evaluateMinify returns the smaller copy and the Brotli 11 sizes of source and result, or
+// evaluateMinify returns the smaller copy and the Brotli sizes of source and result, or
 // why the file is left alone. Only files that are smaller after Brotli are minified.
-func evaluateMinify(kind textKind, src []byte) (out []byte, reason string, beforeBr, afterBr int64) {
+func evaluateMinify(kind textKind, src []byte, quality int) (out []byte, reason string, beforeBr, afterBr int64) {
+	if !utf8.Valid(src) {
+		return nil, MinifyEncoding, 0, 0
+	}
 	out, err := minifyCode(kind, src)
 	if err != nil {
 		return nil, MinifySyntax, 0, 0
 	}
-	beforeBr = brotliSize(src)
-	afterBr = brotliSize(out)
+	beforeBr = brotliSize(src, quality)
+	afterBr = brotliSize(out, quality)
 	if afterBr >= beforeBr {
 		return nil, MinifyNotSmaller, 0, 0
 	}
@@ -257,7 +284,7 @@ func (p *Publisher) PlanMinify(ctx context.Context, site string) (MinifyPlan, er
 		if err != nil {
 			return plan, err
 		}
-		out, reason, beforeBr, afterBr := evaluateMinify(kind, src)
+		out, reason, beforeBr, afterBr := evaluateMinify(kind, src, OptimizeBrotliQuality)
 		if reason != "" {
 			file.Reason = reason
 			file.Before, file.After = int64(len(src)), int64(len(src))
@@ -367,7 +394,7 @@ func (p *Publisher) SetMinify(ctx context.Context, site string, generation int64
 			emit(MinifyStep{Kind: "publish"})
 			gen, err = p.commit(ctx, site, cur, change{files: next, dirs: now.Dirs, reason: "minify_off", source: "minify",
 				tx: func(t *sql.Tx) error {
-					_, err := t.ExecContext(ctx, `UPDATE sites SET minify_enabled = 0 WHERE id = ?`, site)
+					_, err := t.ExecContext(ctx, `UPDATE sites SET minify_enabled = 0, minify_keep = '[]' WHERE id = ?`, site)
 					return err
 				}})
 			if err != nil {
@@ -431,7 +458,7 @@ func (p *Publisher) SetMinify(ctx context.Context, site string, generation int64
 			if rerr != nil {
 				return res, rerr
 			}
-			out, reason, beforeBr, afterBr := evaluateMinify(minifyCandidate(path), src)
+			out, reason, beforeBr, afterBr := evaluateMinify(minifyCandidate(path), src, OptimizeBrotliQuality)
 			if reason == "" {
 				file := filepath.Join(tmp, fmt.Sprintf("%d", i))
 				if werr := os.WriteFile(file, out, 0o600); werr != nil {
@@ -502,7 +529,7 @@ func (p *Publisher) SetMinify(ctx context.Context, site string, generation int64
 		emit(MinifyStep{Kind: "publish"})
 		gen, err = p.commit(ctx, site, cur, change{files: next, dirs: now.Dirs, reason: "minify", source: "minify",
 			tx: func(t *sql.Tx) error {
-				_, err := t.ExecContext(ctx, `UPDATE sites SET minify_enabled = 1 WHERE id = ?`, site)
+				_, err := t.ExecContext(ctx, `UPDATE sites SET minify_enabled = 1, minify_keep = ? WHERE id = ?`, keepJSON(keepFiles), site)
 				return err
 			}})
 		if err != nil {
@@ -515,9 +542,9 @@ func (p *Publisher) SetMinify(ctx context.Context, site string, generation int64
 }
 
 // minifyChangedEntries gives changed code files of a site that has minification on a smaller
-// serve object. The caller holds the site lock. Files that cannot be minified simply serve
-// their source.
-func (p *Publisher) minifyChangedEntries(ctx context.Context, site string, files map[string]*content.Entry, changed map[string]bool) error {
+// serve object. The caller holds the site lock. Files that cannot be minified, and those in keep,
+// serve their source.
+func (p *Publisher) minifyChangedEntries(ctx context.Context, site string, files map[string]*content.Entry, changed map[string]bool, keep []string) error {
 	if len(changed) == 0 {
 		return nil
 	}
@@ -530,55 +557,88 @@ func (p *Publisher) minifyChangedEntries(ctx context.Context, site string, files
 	if err != nil {
 		return err
 	}
-	for _, path := range slices.Sorted(maps.Keys(changed)) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		e := files[path]
-		if e == nil || e.Serve != nil {
-			continue
-		}
+	var paths []string
+	for path, e := range files {
 		kind := minifyCandidate(path)
-		if kind == kindNone || pinned[path] || e.Size > maxMinifyBytes {
+		if e.Serve != nil && (kind == kindNone || pinned[path]) {
+			// A page now names it with a checksum, or it was renamed to something else than code.
+			ne := cloneEntry(e)
+			ne.Serve = nil
+			files[path] = ne
 			continue
 		}
-		src, err := readIndexObject(reader, site, e, maxMinifyBytes+1)
-		if err != nil {
-			return err
+		if changed[path] && e.Serve == nil && kind != kindNone && !pinned[path] && e.Size <= maxMinifyBytes && !slices.Contains(keep, path) {
+			paths = append(paths, path)
 		}
-		out, reason, _, _ := evaluateMinify(kind, src)
-		if reason != "" {
-			continue
-		}
-		hash, size, err := p.store.PutObject(site, bytes.NewReader(out))
-		if err != nil {
-			return err
-		}
-		enc, derr := p.store.DeriveForce(site, hash, e.Type, size, OptimizeBrotliQuality)
-		if derr != nil {
-			enc = nil
-			if p.log != nil {
-				p.log.Warn("minified precompression failed; serving identity", "site", site, "sha256", hash, "error", derr)
+	}
+	slices.Sort(paths)
+
+	// A site can have thousands of pages and the person waits for the upload: several at once, and
+	// with the everyday compression. Optimize makes the strongest one later.
+	served := make([]*content.Serve, len(paths))
+	errs := make([]error, len(paths))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range max(1, runtime.GOMAXPROCS(0)/2) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				served[i], errs[i] = p.minifyEntry(reader, site, minifyCandidate(paths[i]), files[paths[i]])
 			}
+		}()
+	}
+	for i := range paths {
+		if ctx.Err() != nil {
+			break
 		}
-		ne := cloneEntry(e)
-		ne.Serve = &content.Serve{SHA256: hash, Size: size, Enc: enc}
-		files[path] = ne
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	if err := errors.Join(append(errs, ctx.Err())...); err != nil {
+		return err
+	}
+	for i, path := range paths {
+		if served[i] != nil {
+			ne := cloneEntry(files[path])
+			ne.Serve = served[i]
+			files[path] = ne
+		}
 	}
 	return nil
+}
+
+// minifyEntry stores the smaller copy of one file; nil when there is none.
+func (p *Publisher) minifyEntry(reader *content.Reader, site string, kind textKind, e *content.Entry) (*content.Serve, error) {
+	src, err := readIndexObject(reader, site, e, maxMinifyBytes+1)
+	if err != nil {
+		return nil, err
+	}
+	out, reason, _, _ := evaluateMinify(kind, src, p.BrotliQuality)
+	if reason != "" {
+		return nil, nil
+	}
+	hash, size, err := p.store.PutObject(site, bytes.NewReader(out))
+	if err != nil {
+		return nil, err
+	}
+	enc, err := p.store.Derive(site, hash, e.Type, size, p.BrotliQuality)
+	if err != nil {
+		enc = nil
+		p.log.Warn("minified precompression failed; serving identity", "site", site, "sha256", hash, "error", err)
+	}
+	return &content.Serve{SHA256: hash, Size: size, Enc: enc}, nil
 }
 
 // applyMinifyIfEnabled follows the per-site setting for a publication. The caller holds the
 // site lock and has already stored the source objects.
 func (p *Publisher) applyMinifyIfEnabled(ctx context.Context, site string, files map[string]*content.Entry, changed map[string]bool) error {
-	enabled, err := p.MinifyEnabled(ctx, site)
-	if err != nil {
+	enabled, keep, err := p.MinifySetting(ctx, site)
+	if err != nil || !enabled {
 		return err
 	}
-	if !enabled {
-		return nil
-	}
-	return p.minifyChangedEntries(ctx, site, files, changed)
+	return p.minifyChangedEntries(ctx, site, files, changed, keep)
 }
 
 func allChanged(files map[string]*content.Entry) map[string]bool {

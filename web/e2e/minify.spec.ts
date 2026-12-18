@@ -81,8 +81,8 @@ test('code minification: plan, choose, serve smaller copies and turn off', async
   await page.screenshot({ path: info.outputPath('01-plan.png'), animations: 'disabled' })
   await minify.getByRole('button', { name: /Minify \d+ files?/ }).click()
   await expect(minify.getByText(/^\d+ files? minified; visitors download .* less after Brotli\.$/)).toBeVisible({ timeout: 30_000 })
-  await expect(minify.getByText('Before (Brotli 11)')).toBeVisible()
-  await expect(minify.getByText('After (Brotli 11)')).toBeVisible()
+  await expect(minify.getByText('Download before')).toBeVisible()
+  await expect(minify.getByText('Download after')).toBeVisible()
   await expect(minify.getByRole('button', { name: 'Turn off' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('02-result.png'), animations: 'disabled' })
 

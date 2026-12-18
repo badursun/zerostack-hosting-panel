@@ -428,6 +428,13 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, cho
 	if err := p.derive(ctx, site, next); err != nil {
 		return res, err
 	}
+	rewritten := map[string]bool{}
+	for pth := range changed {
+		rewritten[pth] = true
+	}
+	if err := p.applyMinifyIfEnabled(ctx, site, next, rewritten); err != nil {
+		return res, err
+	}
 	if res.Generation, err = p.commit(ctx, site, gen, change{files: next, dirs: now.Dirs, reason: "images", source: "webp"}); err != nil {
 		return res, err
 	}

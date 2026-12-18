@@ -51,6 +51,7 @@ type SiteMeta struct {
 	Domains       []DomainInput      `json:"domains"`
 	Redirects     []content.Redirect `json:"redirects"`
 	MinifyEnabled bool               `json:"minify_enabled,omitempty"`
+	MinifyKeep    []string           `json:"minify_keep,omitempty"`
 }
 
 // RestoreInput describes one site's backup.
@@ -94,20 +95,19 @@ func (p *Publisher) Restore(ctx context.Context, in RestoreInput) (Report, error
 			return Report{}, err
 		}
 	}
-	wantMinify := false
+	wantMinify, keep, err := p.MinifySetting(ctx, in.ID)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Report{}, err
+	}
 	if in.Meta != nil {
-		wantMinify = in.Meta.MinifyEnabled
-	} else if v, merr := p.MinifyEnabled(ctx, in.ID); merr == nil {
-		wantMinify = v
-	} else if !errors.Is(merr, ErrNotFound) {
-		return Report{}, merr
+		wantMinify, keep = in.Meta.MinifyEnabled, in.Meta.MinifyKeep
 	}
 	files, rep, err := p.ingestBackup(ctx, in)
 	if err != nil {
 		return rep, err
 	}
 	if wantMinify {
-		if err := p.minifyChangedEntries(ctx, in.ID, files, allChanged(files)); err != nil {
+		if err := p.minifyChangedEntries(ctx, in.ID, files, allChanged(files), keep); err != nil {
 			return rep, err
 		}
 	}
@@ -158,14 +158,10 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta, allow
 
 func (p *Publisher) restoreMeta(ctx context.Context, t *sql.Tx, id string, m *SiteMeta, redirects []content.Redirect) error {
 	now := p.now().UnixMilli()
-	minify := 0
-	if m.MinifyEnabled {
-		minify = 1
-	}
-	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, minify_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, minify_enabled, minify_keep) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, opens_on = excluded.opens_on,
-		expires_on = excluded.expires_on, updated_at = excluded.updated_at, minify_enabled = excluded.minify_enabled, deleted_at = NULL`,
-		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now, minify); err != nil {
+		expires_on = excluded.expires_on, updated_at = excluded.updated_at, minify_enabled = excluded.minify_enabled, minify_keep = excluded.minify_keep, deleted_at = NULL`,
+		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now, m.MinifyEnabled, keepJSON(m.MinifyKeep)); err != nil {
 		return err
 	}
 	if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {
