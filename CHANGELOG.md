@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- E-mail and renewal reminders (P6 backend): SMTP (STARTTLS required/implicit/localhost relay)
+  and Resend providers with primary/fallback, idempotent 30/7/1-day and expired notices
+  (catch-up skips stale thresholds, optional daily digest), safe retry/fallback rules that
+  never blindly resend an uncertain message, crash recovery without duplicate sends, encrypted
+  settings with masked secrets, test e-mail (rate limited), mail log with filters and retention,
+  per-site reminder status, localized e-mail templates (en/tr) and `ZEROSTACK_MAIL_TIME`.
 - Daily backups to private S3-compatible storage: three restore points, only changed sites are
   uploaded, the control database is encrypted. Restore sites from the panel API (also deleted
   ones) or a whole installation with `zerostack restore --snapshot latest`.

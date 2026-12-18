@@ -1,0 +1,8 @@
+Merhaba,
+
+{{.Site}} ({{.Domain}}) adlı sitenin barındırma süresi {{.Expires}} tarihinde doldu ({{.DaysAgo}} gün önce).
+
+Site siz askıya alana kadar yayında kalır. Panelden bir yıl uzatabilirsiniz:
+{{.PanelURL}}
+
+— ZeroStack

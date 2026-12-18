@@ -1,0 +1,142 @@
+package mail
+
+import (
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"strings"
+	texttemplate "text/template"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
+	"github.com/badursun/zerostack-hosting-panel/internal/sites"
+)
+
+// Template names match the event thresholds plus the test e-mail.
+const (
+	tplRenewal30      = "renewal_30"
+	tplRenewal7       = "renewal_7"
+	tplRenewal1       = "renewal_1"
+	tplRenewalExpired = "renewal_expired"
+	tplRenewalDigest  = "renewal_digest"
+	tplTest           = "test"
+)
+
+// TemplateName maps an event threshold to its template folder.
+func TemplateName(threshold string) string {
+	switch threshold {
+	case "30":
+		return tplRenewal30
+	case "7":
+		return tplRenewal7
+	case "1":
+		return tplRenewal1
+	case "expired":
+		return tplRenewalExpired
+	case "digest":
+		return tplRenewalDigest
+	}
+	return ""
+}
+
+// RenewalData is what a single-site reminder template receives.
+type RenewalData struct {
+	Site     string
+	Domain   string
+	Expires  string
+	DaysLeft int
+	DaysAgo  int
+	PanelURL string
+}
+
+// DigestItem is one site in the daily digest.
+type DigestItem struct {
+	Site     string
+	Domain   string
+	Expires  string
+	DaysLeft int
+	DaysAgo  int
+}
+
+// DigestData is what the digest template receives.
+type DigestData struct {
+	Count    int
+	Sites    []DigestItem
+	PanelURL string
+}
+
+// TestData is what the test e-mail template receives.
+type TestData struct {
+	Date     string
+	Time     string
+	PanelURL string
+}
+
+// FormatDate formats a stored YYYY-MM-DD date for a language in the business date layout.
+func FormatDate(lang, date string) string {
+	d, err := sites.ParseDate(date)
+	if err != nil {
+		return date
+	}
+	return i18n.FormatDate(lang, d.Y, d.M, d.D)
+}
+
+// mailFile reads a template file for lang, falling back to English when the language does
+// not provide it (ADR-0007: partial translations fall back per file).
+func mailFile(lang, name, file string) ([]byte, error) {
+	fsys := i18n.MailFS()
+	b, err := fs.ReadFile(fsys, lang+"/"+name+"/"+file)
+	if err == nil {
+		return b, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) && lang != i18n.Source {
+		if b, err2 := fs.ReadFile(fsys, i18n.Source+"/"+name+"/"+file); err2 == nil {
+			return b, nil
+		}
+	}
+	return nil, err
+}
+
+// RenderTemplate renders subject, plain text and HTML body of a named template.
+func RenderTemplate(lang, name string, data any) (subject, text, html string, err error) {
+	subjSrc, err := mailFile(lang, name, "subject.txt")
+	if err != nil {
+		return "", "", "", fmt.Errorf("template %s/%s subject: %w", lang, name, err)
+	}
+	if subject, err = execText(name+"/subject", string(subjSrc), data); err != nil {
+		return "", "", "", err
+	}
+	textSrc, err := mailFile(lang, name, "body.txt")
+	if err != nil {
+		return "", "", "", fmt.Errorf("template %s/%s text: %w", lang, name, err)
+	}
+	if text, err = execText(name+"/body", string(textSrc), data); err != nil {
+		return "", "", "", err
+	}
+	htmlSrc, err := mailFile(lang, name, "body.html")
+	if err != nil {
+		return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
+	}
+	ht, err := template.New(name + "/html").Parse(string(htmlSrc))
+	if err != nil {
+		return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
+	}
+	var b strings.Builder
+	if err := ht.Execute(&b, data); err != nil {
+		return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
+	}
+	html = b.String()
+	return strings.TrimSpace(subject), text, html, nil
+}
+
+func execText(name, src string, data any) (string, error) {
+	t, err := texttemplate.New(name).Parse(src)
+	if err != nil {
+		return "", fmt.Errorf("template %s: %w", name, err)
+	}
+	var b strings.Builder
+	if err := t.Execute(&b, data); err != nil {
+		return "", fmt.Errorf("template %s: %w", name, err)
+	}
+	return b.String(), nil
+}

@@ -1,0 +1,8 @@
+Hello,
+
+This is a test e-mail from ZeroStack, sent on {{.Date}} at {{.Time}}.
+
+Panel:
+{{.PanelURL}}
+
+— ZeroStack
