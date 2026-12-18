@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Performance & optimization screen: a quiet row in the site sheet opens its own sheet with
+  a one-sentence measured download outcome, one row per finding kind (what, how many files,
+  what to do) whose files open first 50 at a time, and an Optimize action in three steps
+  (what changes, progress, measured result; original files untouched, release rollback stays
+  available). The load test is its own sheet with three presets, collapsed advanced limits
+  checked in place, a three-number result (requests per second, p95, error rate), a
+  "measures this server, not real visitors" note and the full table under Details.
 - Adding an address, changing the domain and Cloudflare have their own sheets: first the address, then
   the DNS record it needs, and what changes is shown before it happens.
 - Cloudflare origin certificates (API): made for the site's proxied domains, served by Caddy or
