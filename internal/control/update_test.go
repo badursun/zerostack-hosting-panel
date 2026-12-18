@@ -426,11 +426,22 @@ func TestUpdateApplyRejections(t *testing.T) {
 		t.Fatalf("disk: %d %s", rec.Code, rec.Body.String())
 	}
 	e.s.updateFreeDisk = func(string) (int64, error) { return 1 << 40, nil }
+	// A backup scheduled for the future does not block an update.
+	future := time.Now().Add(6 * time.Hour)
+	if _, err := e.s.jobs.Enqueue(context.Background(), "backup", "scheduled-future", struct{}{}, future); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.postJSON(cookie, csrf, "/api/update/apply", `{"version":"v0.2.0","password":"`+password+`"}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("future scheduled backup blocked apply: %d %s", rec.Code, rec.Body.String())
+	}
+	e.s.db.W.Exec(`DELETE FROM jobs WHERE kind = 'update'`)
+	e.s.db.W.Exec(`DELETE FROM jobs WHERE kind = 'backup' AND key = 'scheduled-future'`)
 	// Backup running.
 	if _, err := e.s.jobs.Enqueue(context.Background(), "backup", "", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	rec := e.postJSON(cookie, csrf, "/api/update/apply", `{"version":"v0.2.0","password":"`+password+`"}`)
+	rec = e.postJSON(cookie, csrf, "/api/update/apply", `{"version":"v0.2.0","password":"`+password+`"}`)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "update.conflict" {
 		t.Fatalf("backup: %d %s", rec.Code, rec.Body.String())
 	}

@@ -378,10 +378,12 @@ func (s *Server) updateCheckJob(ctx context.Context, _ json.RawMessage) error {
 	return err
 }
 
-// activeJobKinds returns which of the exclusive job kinds are queued or running.
+// activeJobKinds returns which of the exclusive job kinds are running or ready to run. A job
+// queued for a later schedule (e.g. the daily backup) is not running yet and does not block.
 func (s *Server) activeJobKinds(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.R.QueryContext(ctx, `SELECT DISTINCT kind FROM jobs WHERE state IN ('queued', 'running')
-		AND kind IN ('backup', 'git.deploy', 'update')`)
+	rows, err := s.db.R.QueryContext(ctx, `SELECT DISTINCT kind FROM jobs
+		WHERE (state = 'running' OR (state = 'queued' AND run_after <= ?))
+		AND kind IN ('backup', 'git.deploy', 'update')`, s.nowMillis())
 	if err != nil {
 		return nil, err
 	}
