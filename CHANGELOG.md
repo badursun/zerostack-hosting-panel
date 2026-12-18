@@ -29,6 +29,11 @@ All notable changes to this project are documented here. The format follows
   `proxied` parameter, stale address records removed, other records untouched), rejects
   stale previews, queues proxy reconcile after success, and audits `cloudflare.dns_apply`
   with old/new values.
+- Cloudflare DNS fix: when a domain belongs to a connected account, the DNS hint in the
+  address card and in the add-address second step offers "Fix in Cloudflare". Its own sheet
+  compares the current and desired A/AAAA/CNAME records, lists the changes, applies only the
+  confirmed preview and shows the result; a changed preview (409) is refreshed with a notice,
+  and a failed CNAME restore shows the old records to enter manually.
 - Optional Cloudflare integration (P11.1-2 backend, ADR-0017): connect one or more scoped API
   tokens (stored encrypted, sent only to api.cloudflare.com with redirects refused), per-site
   status (longest-suffix zone match, proxied flag, SSL mode with a Flexible warning, missing

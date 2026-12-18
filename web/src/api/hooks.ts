@@ -6,6 +6,8 @@ import type {
   AuditQuery,
   AuditSettings,
   CloudflareAccount,
+  CloudflareDnsApplyResult,
+  CloudflareDnsPreview,
   CloudflarePurgeResult,
   CloudflareSiteStatus,
   FileInfo,
@@ -29,6 +31,7 @@ export const keys = {
   releases: (id: string) => ['sites', id, 'releases'] as const,
   cloudflareAccounts: ['cloudflare', 'accounts'] as const,
   cloudflareSite: (id: string) => ['cloudflare', 'site', id] as const,
+  cloudflareDns: (id: string, domain: string, session: number) => ['cloudflare', 'dns', id, domain, session] as const,
 }
 
 export function useSites() {
@@ -188,6 +191,10 @@ export const cloudflareApi = {
   setAutoPurge: (siteId: string, auto_purge: boolean) =>
     api<{ auto_purge: boolean }>('PUT', `/api/sites/${enc(siteId)}/cloudflare`, { auto_purge }),
   purge: (siteId: string) => api<CloudflarePurgeResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/purge`, {}),
+  dnsPreview: (siteId: string, domain: string) =>
+    api<CloudflareDnsPreview>('GET', `/api/sites/${enc(siteId)}/cloudflare/dns/preview?domain=${enc(domain)}`),
+  dnsApply: (siteId: string, body: { domain: string; confirm: string }) =>
+    api<CloudflareDnsApplyResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/dns/apply`, body),
 }
 
 export function useCloudflareAccounts() {
