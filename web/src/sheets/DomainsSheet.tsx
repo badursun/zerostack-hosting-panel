@@ -94,45 +94,47 @@ function Domains({ site }: { site: Site }) {
           {site.domains.map((d) => (
             <li key={d.name} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border p-4">
               <div className="grid min-w-0 gap-1.5">
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-start gap-2">
                   <a
                     href={`https://${d.name}/`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-w-0 items-center gap-1 text-sm font-medium break-all hover:underline"
+                    className="inline-flex min-w-0 max-w-full items-center gap-1 text-sm font-medium break-all hover:underline"
                   >
                     {d.display}
                     <ExternalLink aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
                   </a>
-                  {d.primary ? (
-                    <Button variant="outline" size="sm" className="shrink-0" onClick={() => setChanging(true)}>
-                      <Pencil aria-hidden="true" />
-                      {t('domains.change')}
-                    </Button>
-                  ) : (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t('domains.actions', { domain: d.display })}>
-                          <MoreHorizontal aria-hidden="true" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => setPromoting(d)}>
-                          <Star />
-                          {t('domains.makePrimary')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => toggle.mutate(d)}>
-                          <ArrowRight />
-                          {d.redirect ? t('domains.stopRedirect') : t('domains.startRedirect')}
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(d)}>
-                          <Trash2 />
-                          {t('domains.remove')}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
+                  <div className="ms-auto flex shrink-0 items-center gap-1">
+                    {d.primary ? (
+                      <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
+                        <Pencil aria-hidden="true" />
+                        {t('domains.change')}
+                      </Button>
+                    ) : (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t('domains.actions', { domain: d.display })}>
+                            <MoreHorizontal aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => setPromoting(d)}>
+                            <Star />
+                            {t('domains.makePrimary')}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => toggle.mutate(d)}>
+                            <ArrowRight />
+                            {d.redirect ? t('domains.stopRedirect') : t('domains.startRedirect')}
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(d)}>
+                            <Trash2 />
+                            {t('domains.remove')}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-muted-foreground flex items-center gap-1 text-xs">
