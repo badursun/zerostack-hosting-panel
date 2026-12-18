@@ -18,7 +18,8 @@ export function Steps({ step, labels }: { step: number; labels: readonly string[
             >
               {n < step ? <Check className="size-3.5" /> : n}
             </span>
-            <span className="ms-2 min-w-0">{label}</span>
+            {/* Three names do not fit on a phone: there only the current one is written out. */}
+            <span className={cn('ms-2 min-w-0', !current && labels.length > 2 && 'max-sm:sr-only')}>{label}</span>
             {!last && <span aria-hidden="true" className={cn('mx-3 h-0.5 min-w-4 flex-1', n < step ? 'bg-primary' : 'bg-border')} />}
           </li>
         )

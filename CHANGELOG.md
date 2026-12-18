@@ -31,13 +31,9 @@ All notable changes to this project are documented here. The format follows
 - Connecting Cloudflare has a guide to the token, line by line as in Cloudflare's form. Once pasted, its
   permissions are tried without changing anything, and what is missing is shown with what it is for.
   A connected account can be checked again at any time.
-- Performance & optimization screen: a quiet row in the site sheet opens its own sheet with
-  a one-sentence measured download outcome, one row per finding kind (what, how many files,
-  what to do) whose files open first 50 at a time, and an Optimize action in three steps
-  (what changes, progress, measured result; original files untouched, release rollback stays
-  available). The load test is its own sheet with three presets, collapsed advanced limits
-  checked in place, a three-number result (requests per second, p95, error rate), a
-  "measures this server, not real visitors" note and the full table under Details.
+- Performance & optimization: three tools, each in its own sheet that leads through it. Analyze sorts what
+  it finds by how much it matters and goes to where it is put right; Optimize and the load test go from what
+  will happen to the result.
 - Adding an address, changing the domain and Cloudflare have their own sheets: first the address, then
   the DNS record it needs, and what changes is shown before it happens.
 - Cloudflare origin certificates (API): made for the site's proxied domains, served by Caddy or

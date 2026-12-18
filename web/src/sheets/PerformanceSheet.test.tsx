@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
@@ -113,88 +114,103 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+function Where() {
+  return <output aria-label="where">{useLocation().search}</output>
+}
+
 function renderSheet() {
   render(
-    <I18nProvider>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SheetStackProvider>
-          <PerformanceSheet site={site} open onClose={() => undefined} />
-        </SheetStackProvider>
-      </QueryClientProvider>
-    </I18nProvider>,
+    <MemoryRouter>
+      <I18nProvider>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <SheetStackProvider>
+            <PerformanceSheet site={site} open onClose={() => undefined} />
+          </SheetStackProvider>
+          <Where />
+        </QueryClientProvider>
+      </I18nProvider>
+    </MemoryRouter>,
   )
 }
 
-it('shows the outcome first, combines findings with advice and paginates file lists', async () => {
+const tool = async (name: RegExp, title: string) => {
+  fireEvent.click(await screen.findByRole('button', { name }))
+  return within(await screen.findByRole('dialog', { name: title }))
+}
+
+it('offers the tools with their state and marks the next one', async () => {
+  state = perf({ analysis: null })
   renderSheet()
-  const sheet = await screen.findByRole('dialog', { name: 'Performance & optimization' })
-  await expect(screen.findByText(/is downloaded instead of/)).resolves.toHaveTextContent(
-    `${formatBytes('en', 1024 * 1024)} is downloaded instead of ${formatBytes('en', 5 * 1024 * 1024)} across 60 files.`,
-  )
-  expect(sheet).toHaveTextContent('12 files can be cached for a long time; 48 are checked each time.')
-  expect(screen.queryByText(/derivative|fingerprint/i)).toBeNull()
-
-  fireEvent.click(screen.getByRole('button', { name: /Files without a compressed copy/ }))
-  expect(screen.getByText('/small.txt')).toBeInTheDocument()
-  expect(screen.getByText(/less than 1 KB/)).toBeInTheDocument()
-
-  const large = screen.getByRole('button', { name: /Large files \(over 1 MB\)/ })
-  expect(large).toHaveTextContent('55 files')
-  expect(large).toHaveTextContent('Compress, split or move them elsewhere.')
-  fireEvent.click(large)
-  expect(screen.getByText('/big-1.txt')).toBeInTheDocument()
-  expect(screen.queryByText('/big-51.txt')).toBeNull()
-  expect(screen.getByText('Page 1 of 2')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-  expect(screen.getByText('/big-51.txt')).toBeInTheDocument()
-  expect(screen.queryByText('/big-1.txt')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
-  expect(screen.getByText('/big-1.txt')).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: /^Analyze.*Next step/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Optimize/ })).not.toHaveTextContent('Next step')
 })
 
-it('runs analysis from an empty state', async () => {
+it('sorts the findings by how much they matter and opens one with its advice and files', async () => {
+  renderSheet()
+  const s = await tool(/^Analyze.*6 problems/, 'Analyze')
+  const size = within(s.getByRole('region', { name: 'Download size' }))
+  expect(size.getByText(formatBytes('en', 5 * 1024 * 1024))).toBeInTheDocument()
+  expect(size.getByText(formatBytes('en', 1024 * 1024))).toBeInTheDocument()
+  const names = (region: string) => within(s.getByRole('region', { name: region })).getAllByRole('button').map((b) => b.textContent)
+  expect(names('Broken')).toHaveLength(3)
+  expect(names('Could be better')).toHaveLength(3)
+  expect(names('Good to know')).toHaveLength(3)
+  expect(screen.queryByText(/derivative|fingerprint/i)).toBeNull()
+
+  const large = await tool(/^Large files \(over 1 MB\)55 files/, 'Large files (over 1 MB)')
+  expect(large.getByText('Compress, split or move them elsewhere.')).toBeInTheDocument()
+  expect(large.getByText('/big-1.txt')).toBeInTheDocument()
+  expect(large.queryByText('/big-51.txt')).toBeNull()
+  fireEvent.click(large.getByRole('button', { name: 'Next' }))
+  expect(large.getByText('/big-51.txt')).toBeInTheDocument()
+  expect(large.getByText('Page 2 of 2')).toBeInTheDocument()
+  fireEvent.click(large.getByRole('button', { name: 'Open files' }))
+  expect(screen.getByLabelText('where')).toHaveTextContent('?panel=files')
+})
+
+it('says what the analysis does, runs it and shows the result', async () => {
   state = perf({ analysis: null })
   holdAnalyze = true
   renderSheet()
-  await screen.findByRole('dialog', { name: 'Performance & optimization' })
-  expect(await screen.findByText(/No analysis yet/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Analyze' }))
-  expect(await screen.findByText("Measuring the site's files…")).toBeInTheDocument()
+  const s = await tool(/^Analyze/, 'Analyze')
+  expect(s.getByText('Only reads, changes nothing')).toBeInTheDocument()
+  fireEvent.click(s.getByRole('button', { name: 'Analyze' }))
+  expect(await s.findByText("Measuring the site's files…")).toBeInTheDocument()
   expect(calls.some((c) => c.method === 'POST' && c.path === '/api/sites/s_1/analyze')).toBe(true)
-  await act(async () => {
-    releaseAnalyze?.()
-  })
-  expect(await screen.findByText(/is downloaded instead of/)).toBeInTheDocument()
+  await act(async () => releaseAnalyze?.())
+  expect(await s.findByRole('region', { name: 'Download size' })).toBeInTheDocument()
+  // From here it goes on to the next tool.
+  fireEvent.click(s.getByRole('button', { name: 'Next: Optimize' }))
+  expect(await screen.findByRole('dialog', { name: 'Optimize' })).toBeInTheDocument()
 })
 
-it('confirms Optimize, shows progress and then the measured saving', async () => {
+it('optimizes in three steps', async () => {
   holdOptimize = true
   renderSheet()
-  await screen.findByRole('dialog', { name: 'Performance & optimization' })
-  await screen.findByText(/is downloaded instead of/)
-
-  fireEvent.click(screen.getByRole('button', { name: 'Optimize' }))
-  expect(screen.getByText('What will happen')).toBeInTheDocument()
-  expect(screen.getByText(/Original files stay exactly as they are/)).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Start optimizing' }))
-  expect(await screen.findByText('Optimizing files…')).toBeInTheDocument()
+  const s = await tool(/^Optimize.*Next step/, 'Optimize')
+  const step = () => s.getAllByRole('listitem').find((l) => l.getAttribute('aria-current') === 'step')?.textContent
+  expect(step()).toContain('What happens')
+  expect(s.getByText('Original files stay exactly as they are')).toBeInTheDocument()
+  fireEvent.click(s.getByRole('button', { name: 'Start optimizing' }))
+  expect(await s.findByText('Optimizing files…')).toBeInTheDocument()
   expect(calls.some((c) => c.method === 'POST' && c.path === '/api/sites/s_1/optimize')).toBe(true)
-  await act(async () => {
-    releaseOptimize?.()
-  })
-  expect(
-    await screen.findByText(
-      `Visitors download ${formatBytes('en', 3 * 1024 * 1024)} instead of ${formatBytes('en', 4 * 1024 * 1024)}; Optimize saved ${formatBytes('en', 1024 * 1024)}.`,
-    ),
-  ).toBeInTheDocument()
-  expect(screen.getByText(/Release 4 · 60 files/)).toBeInTheDocument()
-  expect(screen.queryByText(/fingerprint|derivative/i)).toBeNull()
+  await act(async () => releaseOptimize?.())
+  expect(await s.findByText(`Visitors download ${formatBytes('en', 1024 * 1024)} less.`)).toBeInTheDocument()
+  expect(step()).toContain('Result')
+  expect(s.getByText(/Release 4 · 60 files/)).toBeInTheDocument()
+  fireEvent.click(s.getByRole('button', { name: 'Optimize again' }))
+  expect(step()).toContain('What happens')
 })
 
-it('lets the user open the load test sheet from the performance sheet', async () => {
+it('does not show an older result as the answer of a run that failed', async () => {
+  state = { ...perf({ optimization: { optimized_at: 1, result: optimization } }), failed: { analyze: false, optimize: true, loadtest: false } }
   renderSheet()
-  await screen.findByRole('dialog', { name: 'Performance & optimization' })
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Open load test' })).toBeInTheDocument())
-  fireEvent.click(screen.getByRole('button', { name: 'Open load test' }))
-  expect(await screen.findByRole('dialog', { name: 'Load test' })).toBeInTheDocument()
+  const s = await tool(/^Optimize.*Failed/, 'Optimize')
+  expect(s.getByRole('alert')).toBeInTheDocument()
+  expect(s.queryByText(/less\.$/)).toBeNull()
+})
+
+it('opens the load test', async () => {
+  renderSheet()
+  await tool(/^Load test/, 'Load test')
 })

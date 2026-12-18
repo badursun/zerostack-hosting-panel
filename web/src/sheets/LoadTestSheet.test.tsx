@@ -131,12 +131,11 @@ it('shows three numbers first, the note, and the table under Details', async () 
   renderLoadTest()
   const sheet = await screen.findByRole('dialog', { name: 'Load test' })
   expect(await screen.findByText('Requests per second')).toBeInTheDocument()
-  expect(screen.getByText('p95 response time')).toBeInTheDocument()
+  expect(screen.getByText('Answer time (95 of 100 are faster)')).toBeInTheDocument()
   expect(within(sheet).getAllByText('Error rate').length).toBeGreaterThan(0)
   expect(within(sheet).getAllByText(formatRps('en', 124.5)).length).toBeGreaterThan(0)
   expect(within(sheet).getAllByText(formatMs('en', 42.7)).length).toBeGreaterThan(0)
   expect(within(sheet).getAllByText(formatPercent('en', 0.02)).length).toBeGreaterThan(0)
-  expect(within(sheet).getByText(NOTE)).toBeInTheDocument()
 
   const details = within(sheet).getByText('Details').closest('details')!
   expect(details).not.toHaveAttribute('open')
@@ -157,7 +156,8 @@ it('offers only three presets, folds advanced fields, validates inline and appli
   holdPost = true
   renderLoadTest()
   await screen.findByRole('dialog', { name: 'Load test' })
-  expect(await screen.findByText('Test size')).toBeInTheDocument()
+  expect(await screen.findByRole('group', { name: 'Test size' })).toBeInTheDocument()
+  expect(screen.getByText(NOTE)).toBeInTheDocument()
   expect(screen.getAllByRole('radio')).toHaveLength(3)
   expect(screen.getByRole('radio', { name: /Light/ })).toBeChecked()
   expect(screen.getByText('Advanced limits').closest('details')).not.toHaveAttribute('open')
@@ -185,10 +185,10 @@ it('offers only three presets, folds advanced fields, validates inline and appli
 it('shows the server wait when another test was run too soon', async () => {
   postFailure = { status: 429, code: 'loadtest.too_soon', params: { retry_after: 15 } }
   renderLoadTest()
-  await screen.findByText('Test size')
+  await screen.findByRole('group', { name: 'Test size' })
   fireEvent.click(screen.getByRole('button', { name: 'Run load test' }))
   expect(await screen.findByText('Wait 15 seconds before running another test for this site.')).toBeInTheDocument()
-  expect(screen.getByText('Test size')).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'Test size' })).toBeInTheDocument()
 })
 
 it('shows a failed test with its reason and lets the user run another one', async () => {
@@ -196,7 +196,6 @@ it('shows a failed test with its reason and lets the user run another one', asyn
   renderLoadTest()
   await screen.findByRole('dialog', { name: 'Load test' })
   expect(await screen.findByText('The web server could not be reached. Try again shortly.')).toBeInTheDocument()
-  expect(screen.getByText(NOTE)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Run another test' }))
-  expect(await screen.findByText('Test size')).toBeInTheDocument()
+  expect(await screen.findByRole('group', { name: 'Test size' })).toBeInTheDocument()
 })

@@ -11,6 +11,9 @@ import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { formatMs, formatPercent, formatRps, formatSignedBytes, loadtestErrorText } from '@/lib/performance'
 import { ErrorAlert, Field } from '@/ui/form'
+import { Notice } from '@/ui/notice'
+import { Steps } from '@/ui/steps'
+import { ToolRunning } from '@/ui/tool'
 
 type PresetName = 'light' | 'standard' | 'heavy'
 const presets: { name: PresetName; label: MessageKey; description: MessageKey }[] = [
@@ -64,8 +67,9 @@ function ResultView({ loadtest, onAgain }: { loadtest: PerformanceLoadtest; onAg
   if (loadtest.state === 'failed' || !result) {
     return (
       <div className="grid gap-4">
-        <ErrorAlert message={loadtestErrorText(t, loadtest.error)} />
-        <p className="bg-muted/50 border p-3 text-xs">{t('performance.loadtest.note')}</p>
+        <Notice kind="bad">
+          <p role="alert">{loadtestErrorText(t, loadtest.error)}</p>
+        </Notice>
         <div>
           <Button type="button" variant="outline" size="sm" onClick={onAgain}>
             {t('performance.loadtest.runAgain')}
@@ -77,24 +81,26 @@ function ResultView({ loadtest, onAgain }: { loadtest: PerformanceLoadtest; onAg
   const rowLabel = (key: MessageKey) => t(key)
   return (
     <div className="grid gap-4">
-      <dl className="grid gap-3 border-y py-3 sm:grid-cols-3">
+      <Notice kind={result.overall.errors > 0 ? 'bad' : 'ok'}>
+        {result.overall.errors > 0
+          ? t('performance.loadtest.withErrors', { count: result.overall.errors, total: result.overall.count })
+          : t('performance.loadtest.noErrors', { count: result.overall.count })}
+      </Notice>
+      {result.timed_out && <Notice kind="warn">{t('performance.loadtest.timedOut')}</Notice>}
+      <dl className="grid divide-y border sm:grid-cols-3 sm:divide-x sm:divide-y-0 [&>div]:p-4">
         <div className="grid gap-0.5">
           <dt className="text-muted-foreground text-xs">{t('performance.loadtest.rps')}</dt>
-          <dd className="text-lg font-semibold tabular-nums">{formatRps(lang, result.overall.throughput_rps)}</dd>
+          <dd className="text-2xl font-semibold tabular-nums">{formatRps(lang, result.overall.throughput_rps)}</dd>
         </div>
         <div className="grid gap-0.5">
           <dt className="text-muted-foreground text-xs">{t('performance.loadtest.p95')}</dt>
-          <dd className="text-lg font-semibold tabular-nums">{formatMs(lang, result.overall.p95_ms)}</dd>
+          <dd className="text-2xl font-semibold tabular-nums">{formatMs(lang, result.overall.p95_ms)}</dd>
         </div>
         <div className="grid gap-0.5">
           <dt className="text-muted-foreground text-xs">{t('performance.loadtest.errorRate')}</dt>
-          <dd className="text-lg font-semibold tabular-nums">{formatPercent(lang, result.overall.error_rate)}</dd>
+          <dd className="text-2xl font-semibold tabular-nums">{formatPercent(lang, result.overall.error_rate)}</dd>
         </div>
       </dl>
-      <p className="bg-muted/50 border p-3 text-xs break-words">{t('performance.loadtest.note')}</p>
-      {result.timed_out && (
-        <p className="text-xs font-medium break-words text-[var(--status-warn-fg)]">{t('performance.loadtest.timedOut')}</p>
-      )}
       <details className="group text-sm">
         <summary className="focus-visible:ring-ring/50 pointer-coarse:min-h-11 flex cursor-pointer list-none items-center gap-2 font-medium outline-none focus-visible:ring-[3px] [&::-webkit-details-marker]:hidden">
           <ChevronRight aria-hidden="true" className="text-muted-foreground size-4 transition-transform group-open:rotate-90" />
@@ -265,7 +271,7 @@ export function LoadTestSheet({
       onOpenChange={(next) => !next && close()}
       title={t('performance.loadtest.title')}
       subtitle={display}
-      size="lg"
+      size="md"
       loading={open && perf.isPending}
       busy={running}
     >
@@ -277,19 +283,21 @@ export function LoadTestSheet({
           </Button>
         </div>
       )}
-      {!perf.isPending && !perf.isError && running && (
-        <div role="status" className="grid justify-items-center gap-3 py-8 text-center text-sm">
-          <RefreshCw aria-hidden="true" className="text-primary size-6 animate-spin motion-reduce:animate-none" />
-          <p className="font-medium">{stateText}</p>
+      {!perf.isPending && !perf.isError && (
+        <div className="pb-5">
+          <Steps step={running ? 2 : showResult ? 3 : 1} labels={[t('performance.loadtest.preset'), t('performance.loadtest.step.run'), t('performance.step.result')]} />
         </div>
+      )}
+      {!perf.isPending && !perf.isError && running && (
+        <ToolRunning title={stateText} />
       )}
       {!perf.isPending && !perf.isError && showResult && data?.loadtest && (
         <ResultView loadtest={data.loadtest} onAgain={again} />
       )}
       {!perf.isPending && !perf.isError && showSetup && (
         <form noValidate className="grid gap-5" onSubmit={(e) => void submit(e)}>
-          <p className="text-muted-foreground text-sm">{t('performance.loadtest.intro')}</p>
           {submitError !== null && <ErrorAlert message={errorMessage(t, submitError)} />}
+          <Notice>{t('performance.loadtest.note')}</Notice>
           <fieldset className="grid gap-2">
             <legend className="text-sm font-medium">{t('performance.loadtest.preset')}</legend>
             {presets.map((item) => (
@@ -378,7 +386,6 @@ export function LoadTestSheet({
               {submitting ? t('performance.loadtest.starting') : t('performance.loadtest.start')}
             </Button>
           </div>
-          <p className="bg-muted/50 border p-3 text-xs break-words">{t('performance.loadtest.note')}</p>
         </form>
       )}
     </StackableSheet>
