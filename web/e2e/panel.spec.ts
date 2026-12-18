@@ -19,16 +19,18 @@ test('full site workflow', async ({ page }, info) => {
   await signIn(page)
   await page.screenshot({ path: info.outputPath('01-sites.png'), fullPage: true })
 
-  // New site: name → domain (with a scheme, refused with a suggestion) → expiry → ZIP.
+  // New site: name → domain (a pasted link becomes the domain) → expiry → ZIP.
   await page.getByRole('button', { name: 'New site' }).first().click()
   const sheet = page.getByRole('dialog', { name: 'New site' })
   await expectNoSideScroll(sheet)
   await sheet.getByLabel('Site name').fill(name)
+  await sheet.getByLabel('Domain').fill('not a domain')
+  await sheet.getByLabel('Site name').focus()
+  await expect(sheet.getByText('Enter a valid address')).toBeVisible()
   await sheet.getByLabel('Domain').fill(`https://${domain}/`)
+  await sheet.getByLabel('Site name').focus()
+  await expect(sheet.getByLabel('Domain')).toHaveValue(domain)
   await sheet.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
-  await sheet.getByRole('button', { name: 'Create site' }).click()
-  await expect(sheet.getByText('Enter only the domain')).toBeVisible()
-  await sheet.getByRole('button', { name: `Use ${domain}` }).click()
   await sheet.getByRole('button', { name: 'Create site' }).click()
   await expect(sheet.getByText(`${name} is published.`)).toBeVisible()
   await expect(sheet.getByText('1 file was not published:')).toBeVisible()

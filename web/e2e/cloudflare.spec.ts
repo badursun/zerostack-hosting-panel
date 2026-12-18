@@ -75,6 +75,10 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
     }
     await route.continue()
   })
+  await page.route('**/api/cloudflare/zones', async (route) => {
+    const zones = [...Array.from({ length: 60 }, (_, i) => `z${String(i).padStart(2, '0')}.example`), 'free.example.com'].map((name) => ({ name, status: 'active', account_label: 'Production' }))
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ zones, in_use: 2, account_problems: [] }) })
+  })
   await page.route('**/api/cloudflare/accounts/*', async (route) => {
     if (route.request().method() === 'DELETE') {
       accounts = accounts.filter((a) => a.id !== route.request().url().split('/').pop())
@@ -213,6 +217,16 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await page.getByRole('button', { name: 'New site' }).first().click()
   const newSite = page.getByRole('dialog', { name: 'New site' })
   await newSite.getByLabel('Site name').fill(name)
+  // A domain of the account can be chosen; a subdomain may go in front of it.
+  await newSite.getByRole('button', { name: 'Choose from Cloudflare' }).click()
+  const zones = page.getByRole('dialog', { name: 'Choose from Cloudflare' })
+  await expect(zones.getByText('11 more. Search to find them.')).toBeVisible()
+  await zones.getByLabel('Search domains').fill('free')
+  await page.screenshot({ path: info.outputPath('01b-zones.png') })
+  await zones.getByRole('button', { name: /^free\.example\.com/ }).click()
+  await expect(zones).toBeHidden()
+  await expect(newSite.getByLabel('Domain')).toHaveValue('free.example.com')
+  await page.screenshot({ path: info.outputPath('01c-new-site.png') })
   await newSite.getByLabel('Domain').fill(domain)
   await newSite.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
   await newSite.getByRole('button', { name: 'Create site' }).click()

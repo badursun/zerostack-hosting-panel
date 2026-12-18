@@ -150,7 +150,7 @@
   "new.title": "New site",
   "new.name": "Site name",
   "new.domain": "Domain",
-  "new.domainHint": "Only the domain, e.g. example.com — no https:// and no path.",
+  "new.domainHint": "With or without a subdomain, e.g. example.com or blog.example.com.",
   "new.useSuggestion": "Use {domain}",
   "new.expires": "Hosting expires on",
   "new.opensToday": "Opening date: today.",
@@ -1091,5 +1091,21 @@
   "cloudflare.allow.dns": "May correct DNS records",
   "cloudflare.allow.certificate": "May create the server certificate",
   "cloudflare.createHow": "The permissions are filled in already. At the bottom of that page choose “Continue to summary”, then “Create Token”, and copy the token.",
-  "cloudflare.permissions": "Permissions that should be listed there"
+  "cloudflare.permissions": "Permissions that should be listed there",
+  "domains.taken": "{domain} already belongs to the site {site}.",
+  "zones.open": "Choose from Cloudflare",
+  "zones.title": "Choose from Cloudflare",
+  "zones.hint": "Domains in your account that no site here uses yet. After choosing one you can still put a subdomain in front of it.",
+  "zones.search": "Search domains",
+  "zones.noMatches": "No domain matches.",
+  "zones.none": "There is no unused domain in your account.",
+  "zones.inactive": "not active at Cloudflare yet",
+  "zones.more": {
+    "one": "{count} more. Search to find it.",
+    "other": "{count} more. Search to find them."
+  },
+  "zones.inUse": {
+    "one": "{count} domain is already used here and not shown.",
+    "other": "{count} domains are already used here and not shown."
+  }
 }

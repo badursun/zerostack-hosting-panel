@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A domain can be chosen from the connected Cloudflare accounts, from those no site uses yet. Wrong
+  spelling and a domain another site has are shown before anything is sent.
 - Connecting Cloudflare opens its token form with the permissions filled in; pasting the token connects.
 - Adding an address, changing the domain and Cloudflare have their own sheets: first the address, then
   the DNS record it needs, and what changes is shown before it happens.
