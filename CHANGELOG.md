@@ -22,6 +22,13 @@ All notable changes to this project are documented here. The format follows
   site, cold/warm/conditional rows, mixed encodings and ETag 304s, origin CPU/RSS from
   `/metrics` after `/cache/drop`), and a `make bench` harness that appends measured numbers
   to `docs/benchmarks.md`.
+- Cloudflare DNS record management (P11.3 backend, ADR-0017): read-only preview per site
+  domain with old/new values and a confirmation token, explicit-confirmation apply that
+  creates/fixes the exact-name A/AAAA records from `ZEROSTACK_PUBLIC_IPS` (content-only
+  updates, CNAME replacement with restore on failed create, proxy inheritance/optional
+  `proxied` parameter, stale address records removed, other records untouched), rejects
+  stale previews, queues proxy reconcile after success, and audits `cloudflare.dns_apply`
+  with old/new values.
 - Optional Cloudflare integration (P11.1-2 backend, ADR-0017): connect one or more scoped API
   tokens (stored encrypted, sent only to api.cloudflare.com with redirects refused), per-site
   status (longest-suffix zone match, proxied flag, SSL mode with a Flexible warning, missing
