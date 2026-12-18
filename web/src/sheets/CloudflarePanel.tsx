@@ -7,7 +7,7 @@ import type { CloudflareDomainStatus, CloudflarePurgeResult, CloudflareSiteStatu
 import { useI18n } from '@/i18n/provider'
 import { accountProblemText, cloudflareErrorText, codeText, permissionLabel, sslModeText, warningText } from '@/lib/cloudflare'
 import { formatDateTime } from '@/lib/format'
-import { ErrorAlert, Section } from '@/ui/form'
+import { ErrorAlert } from '@/ui/form'
 import { Status } from '@/ui/status'
 
 function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
@@ -35,7 +35,7 @@ function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
   )
 }
 
-/** Cloudflare status and cache purge for one site, shown at the bottom of the Domains sheet. */
+/** Cloudflare status and cache purge for one site, shown in its own sheet. */
 export function CloudflareSitePanel({ siteId, status }: { siteId: string; status: CloudflareSiteStatus }) {
   const { t, lang } = useI18n()
   const qc = useQueryClient()
@@ -55,7 +55,7 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
   const hasZones = matched.length > 0
   const showControls = hasZones || status.auto_purge || !!status.last_purge
   return (
-    <Section title={t('settings.nav.cloudflare')}>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {status.missing_permissions.length > 0 && (
         <p className="text-xs font-medium break-words text-[var(--status-warn-fg)]">
           {t('cloudflare.missingPermissions', {
@@ -151,6 +151,6 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
           )}
         </div>
       )}
-    </Section>
+    </div>
   )
 }
