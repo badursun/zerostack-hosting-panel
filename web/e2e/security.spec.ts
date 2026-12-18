@@ -86,6 +86,27 @@ test('secrets never reach the browser bundle', async ({ page }, info) => {
       }
     }
   } finally {
+    // Leave the shared server as it was found: the other tests start without storage and services.
+    const left = await page.evaluate(async () => {
+      const info = (await (await fetch('/api/session')).json()) as { csrf_token?: string }
+      const send = async (method: string, path: string, body?: unknown) =>
+        (await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': info.csrf_token ?? '' }, body: body ? JSON.stringify(body) : undefined })).ok
+      return [
+        await send('DELETE', '/api/mail/services/resend'),
+        await send('PUT', '/api/mail/settings', {
+          primary: '',
+          fallback_enabled: false,
+          digest_enabled: true,
+          recipients: [],
+          retention_days: 180,
+          language: 'auto',
+          smtp: { host: '', port: 587, username: '', tls: 'starttls', from: '', password: '' },
+          resend: { from: '', api_key: '' },
+        }),
+        await send('DELETE', '/api/backups/storage'),
+      ]
+    })
     s3.stop()
+    expect(left).toEqual([true, true, true])
   }
 })
