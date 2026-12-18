@@ -58,6 +58,8 @@ type Publisher struct {
 	BrotliQuality int
 	// OnChange is called after the manifest changed (proxy reconcile hooks in here).
 	OnChange func(siteID string)
+	// PreviewHost enables previews on this host (ADR-0010); empty disables them.
+	PreviewHost string
 
 	locks      sync.Map // site id → *sync.Mutex
 	manifestMu sync.Mutex
@@ -358,6 +360,13 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		return err
 	}
 	m.ProbeToken = token
+	if p.PreviewHost != "" {
+		key, err := p.PreviewKey(ctx)
+		if err != nil {
+			return err
+		}
+		m.PreviewHost, m.PreviewKey = p.PreviewHost, hex.EncodeToString(key)
+	}
 	rows, err := p.db.W.QueryContext(ctx, `SELECT id, state, current_generation FROM sites WHERE deleted_at IS NULL AND current_generation > 0`)
 	if err != nil {
 		return err
@@ -419,21 +428,34 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 
 // ProbeToken returns the installation's routing-probe token, creating it on first use.
 func (p *Publisher) ProbeToken(ctx context.Context) (string, error) {
-	var token string
-	err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'probe_token'`).Scan(&token)
-	if err == nil && token != "" {
-		return token, nil
-	}
-	b := make([]byte, 24)
-	rand.Read(b)
-	token = hex.EncodeToString(b)
-	_, err = p.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES ('probe_token', ?, ?)
-		ON CONFLICT(key) DO NOTHING`, token, p.now().UnixMilli())
+	return p.randomSetting(ctx, "probe_token", 24)
+}
+
+// PreviewKey returns the key that signs preview links (ADR-0010), creating it on first use.
+// It is shared with origin through the manifest, never with browsers.
+func (p *Publisher) PreviewKey(ctx context.Context) ([]byte, error) {
+	v, err := p.randomSetting(ctx, "preview_key", 32)
 	if err != nil {
+		return nil, err
+	}
+	return hex.DecodeString(v)
+}
+
+// randomSetting returns a random hex value stored under name, creating it once.
+func (p *Publisher) randomSetting(ctx context.Context, name string, size int) (string, error) {
+	var v string
+	err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, name).Scan(&v)
+	if err == nil && v != "" {
+		return v, nil
+	}
+	b := make([]byte, size)
+	rand.Read(b)
+	if _, err := p.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(key) DO NOTHING`, name, hex.EncodeToString(b), p.now().UnixMilli()); err != nil {
 		return "", err
 	}
-	err = p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'probe_token'`).Scan(&token)
-	return token, err
+	err = p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, name).Scan(&v)
+	return v, err
 }
 
 // Recover runs at startup: interrupted publications are marked failed (their partial files

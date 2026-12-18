@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FileCode2,
   FolderOpen,
+  Eye,
   Globe,
   History,
   Power,
@@ -14,6 +15,9 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { siteApi } from '@/api/hooks'
+import { errorMessage } from '@/i18n/errors'
+import { useToast } from '@/ui/toast'
 import type { Site } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { formatDate } from '@/lib/format'
@@ -81,6 +85,21 @@ export function SiteOverview({ site }: { site: Site }) {
   const primary = site.domains.find((d) => d.primary)
   const go = (panel: string, extra: Record<string, string> = {}) => open({ panel, ...extra })
   const active = site.state === 'active'
+  const toast = useToast()
+  // Open the tab synchronously (popup blockers), then send it to the signed preview link.
+  async function openPreview() {
+    const tab = window.open('about:blank', '_blank')
+    try {
+      const { url } = await siteApi.previewLink(site.id)
+      if (tab) {
+        tab.opener = null
+        tab.location.href = url
+      } else window.location.assign(url)
+    } catch (e) {
+      tab?.close()
+      toast(errorMessage(t, e), 'error')
+    }
+  }
 
   return (
     <div className="grid gap-7">
@@ -119,6 +138,10 @@ export function SiteOverview({ site }: { site: Site }) {
               </a>
             </Button>
           )}
+          <Button size="sm" variant="outline" onClick={() => void openPreview()}>
+            <Eye aria-hidden="true" />
+            {t('site.preview')}
+          </Button>
           <Button size="sm" variant="outline" onClick={() => go('files')}>
             <FolderOpen aria-hidden="true" />
             {t('site.files')}

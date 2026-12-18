@@ -13,6 +13,9 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 )
 
+// PreviewSite is the pseudo-site whose route serves the preview host (ADR-0010).
+const PreviewSite = "s_preview"
+
 // RoutePrefix starts every route identifier ZeroStack owns.
 const RoutePrefix = "zerostack-site-"
 

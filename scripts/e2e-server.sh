@@ -13,6 +13,8 @@ export ZEROSTACK_CONTROL_ADDR=127.0.0.1:${E2E_CONTROL_PORT:-18580}
 export ZEROSTACK_ORIGIN_ADDR=127.0.0.1:${E2E_ORIGIN_PORT:-18581}
 export ZEROSTACK_ORIGIN_ADMIN_ADDR=127.0.0.1:${E2E_ADMIN_PORT:-18591}
 export ZEROSTACK_ORIGIN_RELOAD=200ms
+export ZEROSTACK_PREVIEW_HOST=p.localhost
+export ZEROSTACK_PREVIEW_URL=http://p.localhost:${E2E_ORIGIN_PORT:-18581}
 export ZEROSTACK_LOG_FORMAT=text
 printf '%s\n' "${E2E_PASSWORD:-e2e test password}" | "$BIN" admin create --username admin --password-stdin >/dev/null
 "$BIN" origin &

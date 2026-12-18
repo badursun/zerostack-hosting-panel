@@ -58,7 +58,7 @@ func validName(name string) (string, error) {
 }
 
 func (p *Publisher) normalizeDomain(raw string) (string, error) {
-	d, err := sites.NormalizeDomain(raw, p.panelHost)
+	d, err := sites.NormalizeDomain(raw, p.panelHost, p.PreviewHost)
 	if err != nil {
 		var de *sites.DomainError
 		if errors.As(err, &de) {

@@ -66,6 +66,8 @@ type Config struct {
 	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" default:"8760h" help:"How long audit log entries are kept."`
 	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
 	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
+	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (default p.<panel host>; \"off\" disables). Needs a DNS record."`
+	PreviewURL             string        `env:"ZEROSTACK_PREVIEW_URL" help:"Base URL of the preview host as browsers reach it (default https://<preview host>)."`
 	Proxy                  string        `env:"ZEROSTACK_PROXY" default:"none" help:"Reverse proxy integration: caddy, traefik or none (routes managed by hand)."`
 	OriginUpstream         string        `env:"ZEROSTACK_ORIGIN_UPSTREAM" default:"http://127.0.0.1:8081" help:"Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081."`
 	CaddyAdmin             string        `env:"ZEROSTACK_CADDY_ADMIN" help:"Caddy Admin API URL on a private network, e.g. http://caddy:2019."`
@@ -241,6 +243,22 @@ func (c *Config) validate() []error {
 	}
 	if c.SessionIdle <= 0 || c.SessionMax < c.SessionIdle {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_SESSION_IDLE must be positive and not longer than ZEROSTACK_SESSION_MAX"))
+	}
+	switch {
+	case c.PreviewHost == "off":
+		c.PreviewHost, c.PreviewURL = "", ""
+	case c.PreviewHost == "" && c.PanelHost != "":
+		c.PreviewHost = "p." + c.PanelHost
+	}
+	if c.PreviewHost != "" {
+		c.PreviewHost = strings.ToLower(strings.TrimSuffix(c.PreviewHost, "."))
+		if c.PreviewHost == c.PanelHost || strings.ContainsAny(c.PreviewHost, ":/ ") {
+			errs = append(errs, fmt.Errorf("ZEROSTACK_PREVIEW_HOST must be a host name different from the panel host"))
+		}
+		if c.PreviewURL == "" {
+			c.PreviewURL = "https://" + c.PreviewHost
+		}
+		c.PreviewURL = strings.TrimSuffix(c.PreviewURL, "/")
 	}
 	switch c.Proxy {
 	case "none", "caddy", "traefik":

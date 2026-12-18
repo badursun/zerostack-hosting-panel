@@ -40,3 +40,11 @@ docker compose logs control | grep setup_code   # one-time code for the first si
 Open `https://panel.example.com`, create the administrator with the setup code, and publish
 the first site. Point the site's DNS A/AAAA records to this server; the panel shows
 "Waiting for DNS", "Waiting for certificate" and "Live" from what it actually observes.
+
+## Previews
+
+Sites can be checked before their DNS points here on the preview host `p.<panel host>`
+(for example `p.panel.example.com`; change with `ZEROSTACK_PREVIEW_HOST`, or `off`). Point
+that name to this server too; ZeroStack adds its proxy route and the proxy obtains the
+certificate. The panel's "Preview" button opens a signed link valid for one hour; nothing is
+served on the preview host without it.

@@ -369,5 +369,7 @@
   "release.reason.rollback": "Geri dönüldü",
   "errors.release.not_found": "Bu sürüm artık saklanmıyor.",
   "errors.release.current": "Bu sürüm zaten yayında.",
-  "errors.release.incomplete": "Bu sürümün dosyaları eksik; geri yüklenemez."
+  "errors.release.incomplete": "Bu sürümün dosyaları eksik; geri yüklenemez.",
+  "site.preview": "Önizle",
+  "errors.preview.disabled": "Bu kurulumda önizleme kapalı."
 }

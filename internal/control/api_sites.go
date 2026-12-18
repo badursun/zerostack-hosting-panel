@@ -14,6 +14,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/archive"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
@@ -38,6 +39,7 @@ func (s *Server) siteRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/files/rename", true, s.renameFile},
 		{http.MethodDelete, "/api/sites/{id}/files", true, s.removeFile},
 		{http.MethodGet, "/api/sites/{id}/releases", true, s.listReleases},
+		{http.MethodPost, "/api/sites/{id}/preview", true, s.previewLink},
 		{http.MethodPost, "/api/sites/{id}/releases/{gen}/rollback", true, s.rollback},
 	}
 }
@@ -509,4 +511,29 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"generation": newGen})
+}
+
+// previewLink issues a signed, short-lived link that opens the site on the preview host
+// (ADR-0010), so it can be checked before its DNS points here.
+func (s *Server) previewLink(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.PreviewHost == "" {
+		writeError(w, http.StatusNotFound, "preview.disabled", nil)
+		return
+	}
+	site, err := s.pub.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	key, err := s.pub.PreviewKey(r.Context())
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	exp := time.Now().Add(preview.TTL)
+	s.audited(r, "site.preview", site.ID, nil, nil)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"url":        s.cfg.PreviewURL + preview.OpenPath + preview.Sign(key, site.ID, exp),
+		"expires_at": exp.UTC(),
+	})
 }

@@ -28,6 +28,12 @@ test('full site workflow', async ({ page }, info) => {
   await expectOrigin(domain, '/', (r) => r.status === 200 && r.body.includes(`<h1>${name}</h1>`))
   expect((await originGet(domain, '/hakkimizda.asp')).status).toBe(404)
 
+  // Preview on the preview host, independent of DNS (opens a new tab).
+  const [preview] = await Promise.all([page.waitForEvent('popup'), page.getByRole('dialog', { name }).getByRole('button', { name: 'Preview' }).click()])
+  await expect(preview.getByRole('heading', { name })).toBeVisible()
+  expect(new URL(preview.url()).hostname).toBe('p.localhost')
+  await preview.close()
+
   // Site sheet → Files → editor.
   const site = page.getByRole('dialog', { name })
   await expect(site).toBeVisible()

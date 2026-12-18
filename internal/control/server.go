@@ -93,6 +93,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	s.pub.PreviewHost = cfg.PreviewHost
 	s.registerJobs()
 	s.pub.OnChange = func(string) { s.requestReconcile() }
 	if err := s.pub.Recover(ctx); err != nil {

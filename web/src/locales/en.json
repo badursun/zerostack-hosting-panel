@@ -369,5 +369,7 @@
   "release.reason.rollback": "Rolled back",
   "errors.release.not_found": "This release is no longer kept.",
   "errors.release.current": "This release is already live.",
-  "errors.release.incomplete": "Files of this release are missing; it cannot be restored."
+  "errors.release.incomplete": "Files of this release are missing; it cannot be restored.",
+  "site.preview": "Preview",
+  "errors.preview.disabled": "Previews are turned off on this installation."
 }
