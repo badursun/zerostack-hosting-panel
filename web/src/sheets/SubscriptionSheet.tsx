@@ -55,10 +55,10 @@ function Subscription({ site }: { site: Site }) {
           </div>
         </div>
         <div>
-          <div className="bg-muted h-2 overflow-hidden rounded-full" aria-hidden="true">
+          <div className="bg-muted h-2 overflow-hidden" aria-hidden="true">
             <div
               className={cn(
-                'h-full rounded-full',
+                'h-full',
                 site.renewal === 'expired' ? 'bg-[var(--status-bad)]' : site.renewal === 'due_soon' ? 'bg-[var(--status-warn)]' : 'bg-primary',
               )}
               style={{ width: `${used}%` }}
