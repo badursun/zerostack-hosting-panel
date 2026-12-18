@@ -20,6 +20,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
+	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
@@ -60,6 +61,8 @@ type Server struct {
 	checker     *proxy.Checker
 	mailer      *mail.Service
 	mailTest    windowLimiter
+	cf          *cloudflare.Client
+	cfPurgeMu   sync.Mutex // serializes cloudflare purge job scheduling
 	routes      []route
 }
 
@@ -100,6 +103,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.mailer = mail.NewService(d, s.secrets, s.jobs, cats, cfg.PanelHost, s.panelBase(), cfg.Location, log)
 	s.mailTest = windowLimiter{limit: 5, window: time.Minute, now: time.Now}
+	s.cf = cloudflare.NewClient(cloudflare.DefaultBaseURL, nil)
 	if s.pub, err = publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log); err != nil {
 		d.Close()
 		return nil, err
@@ -128,7 +132,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s.registerJobs()
-	s.pub.OnChange = func(string) { s.requestReconcile() }
+	s.pub.OnChange = func(siteID string) {
+		s.requestReconcile()
+		s.requestCloudflarePurge(siteID)
+	}
 	if err := s.pub.Recover(ctx); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("recover publications: %w", err)
@@ -147,6 +154,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.mailRoutes()...)
 	s.routes = append(s.routes, s.backupRoutes()...)
 	s.routes = append(s.routes, s.auditRoutes()...)
+	s.routes = append(s.routes, s.cloudflareRoutes()...)
 	return s, nil
 }
 
@@ -176,6 +184,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: mail.JobReminders, Handler: s.mailer.RunReminders})
 	s.jobs.Register(jobs.Kind{Name: mail.JobDeliver, MaxAttempts: 5, Lease: 5 * time.Minute, Handler: s.mailer.RunDeliver})
 	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.mailer.RunRetention})
+	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfPurgeJob})
 }
 
 func (s *Server) apiRoutes() []route {
