@@ -41,6 +41,18 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     await page.keyboard.type('broken page')
     await page.keyboard.press('Control+S')
     await expectOrigin(domain, '/', (r) => r.body.includes('broken page'))
+    // Add a redirect after the snapshot so the restore sheet reports the rules differing.
+    const added = await page.evaluate(async (siteId) => {
+      const info = (await (await fetch('/api/session')).json()) as { csrf_token?: string }
+      const res = await fetch(`/api/sites/${siteId}/redirects`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': info.csrf_token ?? '' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ redirects: [{ from: '/old', to: '/', code: 301 }] }),
+      })
+      return res.ok
+    }, id)
+    expect(added).toBe(true)
 
     await page.goto('/settings/backups')
     await page.screenshot({ path: info.outputPath('02-backups.png'), fullPage: true })
@@ -49,6 +61,10 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     const row = restore.getByRole('listitem').filter({ hasText: name })
     await expect(row.getByText('Files differ')).toBeVisible()
     await row.getByRole('checkbox').check()
+    await restore.getByLabel(/Include site details/).check()
+    await expect(row.getByText('Redirect rules differ')).toBeVisible()
+    // The primary action lives in the sheet footer, visible without scrolling the list.
+    await expect(restore.getByRole('button', { name: 'Restore 1 site' })).toBeInViewport()
     await page.screenshot({ path: info.outputPath('03-restore.png'), fullPage: true })
     await restore.getByRole('button', { name: 'Restore 1 site' }).click()
     const confirm = page.getByRole('alertdialog')
@@ -57,6 +73,7 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     await confirm.getByRole('button', { name: 'Restore', exact: true }).click()
     await expect(row.getByText('Restored.')).toBeVisible()
     await expectOrigin(domain, '/', (r) => r.body.includes(`<h1>${name}</h1>`))
+    await expectOrigin(domain, '/old', (r) => r.status === 404)
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(restore).toBeHidden()
