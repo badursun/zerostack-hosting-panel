@@ -44,6 +44,7 @@ afterEach(() => vi.unstubAllGlobals())
 const status: CloudflareSiteStatus = {
   configured: true,
   auto_purge: false,
+  certificate_available: false,
   domains: [
     {
       domain: 'a.example.com',

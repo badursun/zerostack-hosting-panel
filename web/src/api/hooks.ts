@@ -6,6 +6,7 @@ import type {
   AuditQuery,
   AuditSettings,
   CloudflareAccount,
+  CloudflareOriginCertificate,
   CloudflarePurgeResult,
   CloudflareSiteStatus,
   FileInfo,
@@ -188,6 +189,10 @@ export const cloudflareApi = {
   setAutoPurge: (siteId: string, auto_purge: boolean) =>
     api<{ auto_purge: boolean }>('PUT', `/api/sites/${enc(siteId)}/cloudflare`, { auto_purge }),
   purge: (siteId: string) => api<CloudflarePurgeResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/purge`, {}),
+  issueCertificate: (siteId: string) =>
+    api<CloudflareOriginCertificate>('POST', `/api/sites/${enc(siteId)}/cloudflare/certificate`, {}),
+  removeCertificate: (siteId: string) =>
+    api<{ removed: boolean }>('DELETE', `/api/sites/${enc(siteId)}/cloudflare/certificate`),
 }
 
 export function useCloudflareAccounts() {
