@@ -24,10 +24,11 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
         account_label: 'Production',
         proxied: true,
         ssl_mode: 'flexible',
-        warnings: ['ssl_flexible', 'missing_permission:dns_read'],
+        warnings: ['ssl_flexible', 'missing_permission:dns_read', 'zone_error:cloudflare.api', 'dns_error:cloudflare.timeout'],
       },
     ],
     missing_permissions: ['ssl_read'],
+    account_problems: [{ account_id: 'cf_bad', account_label: 'Broken', error: 'cloudflare.token_invalid' }],
   })
   await page.route('**/api/cloudflare/accounts', async (route) => {
     const method = route.request().method()
@@ -74,6 +75,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
       body: JSON.stringify({
         zones: [{ zone_id: 'z1', zone_name: 'example.com', hosts: [domain], accepted: true }],
         unmatched: ['other.example'],
+        account_problems: [{ account_id: 'cf_old', account_label: 'Old', error: 'cloudflare.api' }],
       }),
     })
   })
@@ -131,6 +133,9 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await expect(domains.getByText('SSL: Flexible')).toBeVisible()
   await expect(domains.getByText(/Cloudflare does not verify HTTPS/)).toBeVisible()
   await expect(domains.getByText('The token is missing permissions: Zone Settings: Read.')).toBeVisible()
+  await expect(domains.getByText('Could not read the zone status: Cloudflare returned an error.')).toBeVisible()
+  await expect(domains.getByText('Could not read the DNS record: Cloudflare did not answer in time.')).toBeVisible()
+  await expect(domains.getByText('Broken: Cloudflare refused the token. Check that it is a valid API token.')).toBeVisible()
 
   const auto = domains.getByRole('checkbox', { name: /Purge cache after each publication/ })
   await auto.scrollIntoViewIfNeeded()
@@ -140,6 +145,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await domains.getByRole('button', { name: 'Purge cache now' }).click()
   await expect(domains.getByText(`example.com: purged ${domain}`)).toBeVisible()
   await expect(domains.getByText('No Cloudflare zone matched: other.example')).toBeVisible()
+  await expect(domains.getByText('Old: Cloudflare returned an error.')).toBeVisible()
   await domains.getByText(`example.com: purged ${domain}`).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('02-cloudflare-domains.png') })
 

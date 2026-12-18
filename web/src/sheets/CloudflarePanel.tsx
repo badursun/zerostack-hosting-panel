@@ -21,6 +21,12 @@ function warningText(t: ReturnType<typeof useI18n>['t'], warning: string): strin
   if (warning.startsWith('missing_permission:')) {
     return t('cloudflare.warn.missing_permission', { permission: permissionLabel(t, warning.slice('missing_permission:'.length)) })
   }
+  if (warning.startsWith('zone_error:')) {
+    return t('cloudflare.warn.zone_error', { error: codeText(t, warning.slice('zone_error:'.length)) })
+  }
+  if (warning.startsWith('dns_error:')) {
+    return t('cloudflare.warn.dns_error', { error: codeText(t, warning.slice('dns_error:'.length)) })
+  }
   const key = `cloudflare.warn.${warning}` as MessageKey
   const text = t(key)
   return text === key ? warning : text
@@ -89,7 +95,17 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
           })}
         </p>
       )}
-      {matched.length === 0 && status.missing_permissions.length === 0 && <p className="text-muted-foreground text-xs">{t('cloudflare.noZones')}</p>}
+      {status.account_problems.map((problem) => (
+        <p key={`${problem.account_id}:${problem.error}`} className="text-xs font-medium break-words text-[var(--status-warn-fg)]">
+          {t('cloudflare.accountProblem', {
+            account: problem.account_label || problem.account_id,
+            error: codeText(t, problem.error),
+          })}
+        </p>
+      ))}
+      {matched.length === 0 && status.missing_permissions.length === 0 && status.account_problems.length === 0 && (
+        <p className="text-muted-foreground text-xs">{t('cloudflare.noZones')}</p>
+      )}
       {matched.map((domain) => (
         <DomainStatus key={domain.domain} status={domain} />
       ))}
@@ -139,6 +155,14 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
                 {zone.accepted
                   ? t('cloudflare.purgedZone', { zone: zone.zone_name, hosts: zone.hosts.join(', ') })
                   : t('cloudflare.purgeZoneFailed', { zone: zone.zone_name, error: codeText(t, zone.error ?? 'internal') })}
+              </span>
+            ))}
+            {result.account_problems.map((problem) => (
+              <span key={`${problem.account_id}:${problem.error}`} className="text-destructive font-medium break-words">
+                {t('cloudflare.accountProblem', {
+                  account: problem.account_label || problem.account_id,
+                  error: codeText(t, problem.error),
+                })}
               </span>
             ))}
             {result.unmatched.length > 0 && (

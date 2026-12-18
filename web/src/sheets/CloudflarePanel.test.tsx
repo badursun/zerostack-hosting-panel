@@ -24,6 +24,7 @@ beforeEach(() => {
           JSON.stringify({
             zones: [{ zone_id: 'z1', zone_name: 'example.com', hosts: ['a.example.com'], accepted: true }],
             unmatched: ['other.test'],
+            account_problems: [{ account_id: 'cf_old', account_label: 'Old', error: 'cloudflare.api' }],
           }),
           { headers: { 'Content-Type': 'application/json' } },
         )
@@ -46,11 +47,12 @@ const status: CloudflareSiteStatus = {
       account_label: 'Production',
       proxied: true,
       ssl_mode: 'flexible',
-      warnings: ['ssl_flexible', 'missing_permission:dns_read'],
+      warnings: ['ssl_flexible', 'missing_permission:dns_read', 'zone_error:cloudflare.api', 'dns_error:cloudflare.timeout'],
     },
     { domain: 'other.test', zone_found: false, proxied: null, ssl_mode: 'unknown', warnings: ['zone_missing'] },
   ],
   missing_permissions: ['ssl_read'],
+  account_problems: [{ account_id: 'cf_bad', account_label: 'Broken', error: 'cloudflare.token_invalid' }],
   last_purge: { at: 1_766_000_000_000, status: 'accepted' },
 }
 
@@ -68,6 +70,11 @@ it('shows matched zone status, warnings, permissions and last purge', async () =
   expect(screen.getByText(/Cloudflare does not verify HTTPS/)).toBeInTheDocument()
   expect(screen.getByText('The token lacks permission to read DNS: Read.')).toBeInTheDocument()
   expect(screen.getByText('The token is missing permissions: Zone Settings: Read.')).toBeInTheDocument()
+  expect(screen.getByText('Could not read the zone status: Cloudflare returned an error.')).toBeInTheDocument()
+  expect(screen.getByText('Could not read the DNS record: Cloudflare did not answer in time.')).toBeInTheDocument()
+  expect(
+    screen.getByText('Broken: Cloudflare refused the token. Check that it is a valid API token.'),
+  ).toBeInTheDocument()
   expect(screen.queryByText(/other\.test/)).toBeNull()
   expect(screen.getByText(/Last purge:/)).toBeInTheDocument()
   expect(screen.getByText('Accepted')).toBeInTheDocument()
@@ -90,5 +97,6 @@ it('saves auto purge and shows purge results per zone', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Purge cache now' }))
   expect(await screen.findByText('example.com: purged a.example.com')).toBeInTheDocument()
   expect(screen.getByText('No Cloudflare zone matched: other.test')).toBeInTheDocument()
+  expect(screen.getByText('Old: Cloudflare returned an error.')).toBeInTheDocument()
   expect(calls.some((c) => c.key === 'POST /api/sites/s_1/cloudflare/purge')).toBe(true)
 })

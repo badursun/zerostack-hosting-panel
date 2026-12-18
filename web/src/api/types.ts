@@ -254,11 +254,14 @@ export type CloudflareDomainStatus = {
 
 export type CloudflareLastPurge = { at: number; status: 'accepted' | 'failed' | string; error?: string }
 
+export type CloudflareAccountProblem = { account_id: string; account_label: string; error: string }
+
 export type CloudflareSiteStatus = {
   configured: boolean
   auto_purge: boolean
   domains: CloudflareDomainStatus[]
   missing_permissions: string[]
+  account_problems: CloudflareAccountProblem[]
   last_purge?: CloudflareLastPurge
 }
 
@@ -271,4 +274,8 @@ export type CloudflarePurgeZone = {
   error?: string
 }
 
-export type CloudflarePurgeResult = { zones: CloudflarePurgeZone[]; unmatched: string[] }
+export type CloudflarePurgeResult = {
+  zones: CloudflarePurgeZone[]
+  unmatched: string[]
+  account_problems: CloudflareAccountProblem[]
+}
