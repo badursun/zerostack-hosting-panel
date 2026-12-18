@@ -10,7 +10,9 @@ import (
 )
 
 // Reader opens content through os.Root handles, so nothing outside the content directory can
-// be reached even if the store were tampered with (symlinks pointing outside are refused).
+// be reached even if the store were tampered with. Objects, derivatives and indexes are
+// opened with O_NOFOLLOW and must be regular files with one link (planted symlinks or
+// hardlinks are refused like a size mismatch).
 // Handles to each site's objects/ and derived/ directories are cached: serving a file then
 // costs a single openat of the final name instead of a walk through every directory.
 type Reader struct {
@@ -52,6 +54,21 @@ func (r *Reader) dir(rel string) (*os.Root, error) {
 	return d, nil
 }
 
+// openNoFollow opens name inside d only when the final component is not a symbolic link.
+// os.Root follows symlinks that stay inside the root (even with O_NOFOLLOW in the flags),
+// so the link itself is rejected before opening. A symlink where an object/derivative/index
+// must be is reported as ErrMismatch.
+func openNoFollow(d *os.Root, name string) (*os.File, error) {
+	st, err := d.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return nil, ErrMismatch
+	}
+	return d.Open(name)
+}
+
 // openIn opens name inside the cached directory rel. A stale handle (directory deleted and
 // recreated) is dropped and the open retried once.
 func (r *Reader) openIn(rel, name string, size int64) (*os.File, error) {
@@ -60,8 +77,11 @@ func (r *Reader) openIn(rel, name string, size int64) (*os.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		f, err := d.Open(name)
+		f, err := openNoFollow(d, name)
 		if err != nil {
+			if errors.Is(err, ErrMismatch) {
+				return nil, err
+			}
 			if attempt == 0 && errors.Is(err, fs.ErrNotExist) {
 				if old, ok := r.dirs.LoadAndDelete(rel); ok {
 					old.(*os.Root).Close()
@@ -79,7 +99,7 @@ func (r *Reader) LoadIndex(site string, generation int64) (*Index, error) {
 	if !ValidSiteID(site) || generation <= 0 {
 		return nil, fmt.Errorf("invalid site %q or generation %d", site, generation)
 	}
-	f, err := r.root.Open(IndexPath(site, generation))
+	f, err := openNoFollow(r.root, IndexPath(site, generation))
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +122,7 @@ func checkFile(f *os.File, rel string, size int64) (*os.File, error) {
 	}
 	// A negative size means "do not check": derived files are shared by generations
 	// and Optimize may replace them at a different brotli quality (and size).
-	if !st.Mode().IsRegular() || (size >= 0 && st.Size() != size) {
+	if !st.Mode().IsRegular() || linkCount(st) > 1 || (size >= 0 && st.Size() != size) {
 		f.Close()
 		return nil, fmt.Errorf("%s: %w", rel, ErrMismatch)
 	}
