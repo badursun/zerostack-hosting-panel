@@ -1,5 +1,5 @@
 import { useCallback, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { CalendarDays, ChevronDown, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronsLeft, ChevronsRight, X } from 'lucide-react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 import { DayPicker } from 'react-day-picker'
 import { enUS } from 'react-day-picker/locale/en-US'
@@ -204,6 +204,7 @@ export function DatePicker({
   const { t, lang } = useI18n()
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const valueId = useId()
   const parsed = parseYMD(value)
   const display = parsed ? formatDate(lang, toYMD(parsed)) : ''
   const text = display || placeholder || t('picker.chooseDate')
@@ -218,11 +219,14 @@ export function DatePicker({
           disabled={disabled}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledby}
-          aria-describedby={ariaDescribedBy}
+          aria-describedby={[ariaDescribedBy, valueId].filter(Boolean).join(' ')}
           className={cn('w-full justify-start gap-2 text-start font-normal', !display && 'text-muted-foreground', className)}
         >
           <CalendarDays aria-hidden="true" className="size-4 shrink-0 opacity-70" />
-          <span className="min-w-0 flex-1 truncate">{text}</span>
+          {/* A <label> replaces this text as the name, so it is the description too. */}
+          <span id={valueId} className="min-w-0 flex-1 truncate">
+            {text}
+          </span>
           <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-60" />
         </Button>
       </PopoverPrimitive.Trigger>
@@ -247,6 +251,8 @@ function SingleCalendar({
   const { t, lang } = useI18n()
   const [draft, setDraft] = useState<Date | undefined>(() => parseYMD(value))
   const today = parseYMD(todayISO())
+  const [month, setMonth] = useState(() => startOfMonth(draft ?? today ?? new Date()))
+  const year = (by: number) => setMonth(new Date(month.getFullYear() + by, month.getMonth(), 1, 12))
   function choose(date: Date | undefined) {
     if (!date && required) return
     setDraft(date)
@@ -255,8 +261,22 @@ function SingleCalendar({
   }
   return (
     <div className="grid gap-3">
+      {/* End dates are often a year or more away. */}
+      <div className="flex items-center justify-between border-b pb-2">
+        <Button type="button" variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label={t('picker.previousYear')} onClick={() => year(-1)}>
+          <ChevronsLeft aria-hidden="true" />
+        </Button>
+        <span aria-live="polite" className="text-sm font-medium tabular-nums">
+          {month.getFullYear()}
+        </span>
+        <Button type="button" variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label={t('picker.nextYear')} onClick={() => year(1)}>
+          <ChevronsRight aria-hidden="true" />
+        </Button>
+      </div>
       <DayPicker
         mode="single"
+        month={month}
+        onMonthChange={setMonth}
         selected={draft}
         onSelect={(date) => choose(date)}
         locale={localeFor(lang)}
@@ -295,6 +315,7 @@ export function DateRangePicker({
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const contentId = useId()
+  const valueId = useId()
   const text = formatRange(lang, value, placeholder || t('picker.dateRange'))
   const empty = !value.from && !value.to
   return (
@@ -308,11 +329,14 @@ export function DateRangePicker({
           disabled={disabled}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledby}
-          aria-describedby={ariaDescribedBy}
+          aria-describedby={[ariaDescribedBy, valueId].filter(Boolean).join(' ')}
           className={cn('w-full justify-start gap-2 text-start font-normal', empty && 'text-muted-foreground', className)}
         >
           <CalendarDays aria-hidden="true" className="size-4 shrink-0 opacity-70" />
-          <span className="min-w-0 flex-1 truncate">{text}</span>
+          {/* A <label> replaces this text as the name, so it is the description too. */}
+          <span id={valueId} className="min-w-0 flex-1 truncate">
+            {text}
+          </span>
           <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-60" />
         </Button>
       </PopoverPrimitive.Trigger>
@@ -337,6 +361,7 @@ function RangeCalendar({
   const { t, lang } = useI18n()
   const twoMonths = useTwoMonths()
   const [draft, setDraft] = useState<DraftRange | undefined>(() => rangeFromStrings(value))
+  const [today] = useState(() => parseYMD(todayISO()) ?? new Date())
   function commit(next: DateRangeValue) {
     onChange(next)
     onClose()
@@ -393,10 +418,15 @@ function RangeCalendar({
               setDraft(range ?? undefined)
             }
           }}
+          // The chosen range, or the latest months: ranges filter what already happened.
+          defaultMonth={draft?.from ?? startOfMonth(twoMonths ? addDays(startOfMonth(today), -1) : today)}
+          endMonth={today}
+          disabled={{ after: today }}
           numberOfMonths={twoMonths ? 2 : 1}
           locale={localeFor(lang)}
           weekStartsOn={weekStart(lang)}
-          showOutsideDays
+          // Side by side, a day of the next month would be shown twice.
+          showOutsideDays={!twoMonths}
           resetOnSelect
           classNames={calendarClassNames}
         />

@@ -892,5 +892,7 @@
   "backup.points.newest": "newest",
   "storage.none": "No storage connected, so nothing is backed up yet.",
   "storage.add": "Connect storage",
-  "errors.backup.invalid_filter": "Unknown filter."
+  "errors.backup.invalid_filter": "Unknown filter.",
+  "picker.previousYear": "Previous year",
+  "picker.nextYear": "Next year"
 }

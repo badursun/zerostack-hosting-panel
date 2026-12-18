@@ -76,3 +76,39 @@ it('DateRangePicker applies a preset and clears it', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Clear' }))
   await waitFor(() => expect(screen.getByTestId('value').textContent).toBe('|'))
 })
+
+it('DatePicker opens at the chosen date, jumps by a year and is described by its value', async () => {
+  function Wrapper() {
+    const [value, setValue] = useState('2031-02-14')
+    return (
+      <>
+        <label htmlFor="d">Ends on</label>
+        <DatePicker id="d" value={value} onChange={setValue} />
+        <output data-testid="value">{value}</output>
+      </>
+    )
+  }
+  render(
+    <I18nProvider>
+      <Wrapper />
+    </I18nProvider>,
+  )
+  const trigger = screen.getByRole('button', { name: 'Ends on' })
+  expect(trigger).toHaveAccessibleDescription('Feb 14, 2031')
+  fireEvent.click(trigger)
+  expect(await screen.findByRole('grid', { name: 'February 2031' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Next year' }))
+  fireEvent.click(await screen.findByRole('button', { name: /February 10th, 2032/ }))
+  await waitFor(() => expect(screen.getByTestId('value').textContent).toBe('2032-02-10'))
+})
+
+it('DateRangePicker cannot choose a day that has not come yet', async () => {
+  render(
+    <I18nProvider>
+      <DateRangePicker aria-label="Range" value={{ from: '', to: '' }} onChange={() => undefined} />
+    </I18nProvider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Range' }))
+  await screen.findByText('Quick ranges')
+  expect(screen.getByRole('button', { name: /^Go to the Next Month$/i })).toHaveAttribute('aria-disabled', 'true')
+})

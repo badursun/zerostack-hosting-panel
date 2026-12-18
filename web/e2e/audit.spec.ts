@@ -52,6 +52,16 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
   await expect(page.locator('li').filter({ hasText: 'Create site' }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters' }).click()
 
+  // Dates: one field for the range, kept in the address bar.
+  const range = page.getByRole('button', { name: 'Date range' })
+  await range.click()
+  await page.screenshot({ path: info.outputPath('00-range.png') })
+  await page.getByRole('button', { name: 'Last 7 days' }).click()
+  await expect(page).toHaveURL(/from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}/)
+  await expect(page.locator('li').filter({ hasText: 'Create site' }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(page).not.toHaveURL(/from=/)
+
   // Enough redirect updates to need a second page (page size 50).
   const token = await csrf(page)
   await page.evaluate(

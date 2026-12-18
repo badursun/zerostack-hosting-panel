@@ -890,5 +890,7 @@
   "backup.points.newest": "en yeni",
   "storage.none": "Depo bağlı değil, bu yüzden henüz hiçbir şey yedeklenmiyor.",
   "storage.add": "Depo bağla",
-  "errors.backup.invalid_filter": "Bilinmeyen filtre."
+  "errors.backup.invalid_filter": "Bilinmeyen filtre.",
+  "picker.previousYear": "Önceki yıl",
+  "picker.nextYear": "Sonraki yıl"
 }
