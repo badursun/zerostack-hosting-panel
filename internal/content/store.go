@@ -167,6 +167,30 @@ func (s Store) Derive(site, hash, contentType string, size int64, brotliQuality 
 	return out, nil
 }
 
+// DeriveForce recompresses an object at the given brotli quality and gzip 9, overwriting
+// existing derivatives (used by the Optimize action at brotli 11). It returns the new
+// derivative sizes, or nil when the file is not worth compressing.
+func (s Store) DeriveForce(site, hash, contentType string, size int64, brotliQuality int) (map[string]int64, error) {
+	if !policy.Compressible(contentType) || size < policy.MinCompressSize || size > MaxCompressSize {
+		return nil, nil
+	}
+	data, err := os.ReadFile(s.abs(ObjectPath(site, hash)))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int64{}
+	for enc, b := range Compress(data, brotliQuality) {
+		if err := s.PutDerived(site, hash, enc, b); err != nil {
+			return nil, err
+		}
+		out[enc] = int64(len(b))
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
 // ObjectFile returns the absolute path of an object (control-plane use only).
 func (s Store) ObjectFile(site, hash string) string { return s.abs(ObjectPath(site, hash)) }
 
