@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
 ### Added
+- Installation with one command on a server whose ports 80 and 443 are free: `deploy/install.sh` brings ZeroStack
+  with its own Caddy, shows what it will do and asks first, and ends with the one-time code for the first sign-in.
 - In-app updates (P9 backend): daily and on-demand check of a signed `release.json` (plain GET, no
   identifiers; `ZEROSTACK_UPDATE_MODE=in-app|image|off`, `ZEROSTACK_UPDATE_URL`, pre-release
   setting), cached result in the database, exclusive update job with password re-entry, disk

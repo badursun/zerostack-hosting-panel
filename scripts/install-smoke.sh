@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# From-scratch install smoke test for the two compose examples (Caddy and Traefik).
+# From-scratch install smoke test for the compose examples (Caddy and Traefik) and for
+# deploy/install.sh, which brings a web server of its own.
 #
 # Builds a local image (never pushed), starts each compose example one at a time under a
 # unique project name with a private external network and random localhost HTTPS ports,
@@ -71,8 +72,8 @@ cleanup_instance() {
   fi
   if [ -n "${CUR_PROJECT:-}" ]; then
     # Exact own volume names only; compose names them <project>_<volume>.
-    for v in "${CUR_PROJECT}_control" "${CUR_PROJECT}_content" "${CUR_PROJECT}_releases"; do
-      docker volume rm "$v" >/dev/null 2>&1 || true
+    for v in control content releases caddy_data caddy_config; do
+      docker volume rm "${CUR_PROJECT}_$v" >/dev/null 2>&1 || true
     done
   fi
   CUR_PROJECT=""
@@ -424,6 +425,70 @@ PY
   ok "[$proxy] instance cleaned up (project containers/volumes, network, proxy container)"
 }
 
+run_installer() {
+  local proxy=standalone http_port code before out
+  CUR_PROJECT="zs-smoke-$proxy-$$-$RANDOM"
+  CUR_DIR="$TMP/$proxy"
+  HTTPS_PORT=$(free_port)
+  http_port=$(free_port)
+  log "[$proxy] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
+  installer() {
+    COMPOSE_PROJECT_NAME="$CUR_PROJECT" ZEROSTACK_IMAGE="$IMAGE" ZEROSTACK_HTTP_PORT="$http_port" ZEROSTACK_HTTPS_PORT="$HTTPS_PORT" \
+      ZEROSTACK_CADDY_OPTION=local_certs bash -s -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 "$@" <"$ROOT/deploy/install.sh"
+  }
+
+  # What it must refuse, without leaving anything behind.
+  if installer --domain "not a domain" --yes >"$TMP/refused.log" 2>&1 || [ -e "$CUR_DIR" ]; then die "[$proxy] accepted a wrong domain"; fi
+  python3 -m http.server "$HTTPS_PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+  local busy=$!
+  port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$HTTPS_PORT") 2>/dev/null; }
+  wait_until "a busy port" 10 port_open
+  if installer --domain "$PANEL_HOST" --yes >"$TMP/refused.log" 2>&1 || [ -e "$CUR_DIR" ]; then kill "$busy"; die "[$proxy] accepted a port in use"; fi
+  kill "$busy"
+  wait "$busy" 2>/dev/null || true
+  grep -q "is in use" "$TMP/refused.log" || die "[$proxy] did not say why: $(cat "$TMP/refused.log")"
+  ok "[$proxy] refuses a wrong domain and a port in use"
+
+  out="$TMP/installer.log"
+  installer --domain "$PANEL_HOST" --yes >"$out" 2>&1 || { cat "$out" >&2; die "[$proxy] installer failed"; }
+  echo "services: {}" >"$CUR_DIR/override.yml"
+  [ "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$CUR_DIR/.env")" = 0o600 ] || die "[$proxy] .env is readable by others"
+  SETUP_CODE=$(sed -n 's/.*one-time code: \([A-Za-z0-9_-]*\)$/\1/p' "$out")
+  [ -n "$SETUP_CODE" ] || { cat "$out" >&2; die "[$proxy] no one-time code shown"; }
+  ok "[$proxy] installed; panel address and one-time code shown"
+
+  local old_ca=$CA_CERT
+  CA_CERT="$TMP/standalone-ca.crt"
+  docker cp "$(container_ids caddy):/data/caddy/pki/authorities/local/root.crt" "$CA_CERT" >/dev/null
+  wait_until "panel HTTPS /api/health" 60 panel_healthy
+  code=$(panel -c "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H 'Content-Type: application/json' \
+    -d "{\"token\":\"$SETUP_CODE\",\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" \
+    -o "$CUR_DIR/setup.json" -w '%{http_code}' "https://$PANEL_HOST/api/setup" || true)
+  [ "$code" = 200 ] || die "[$proxy] first-install setup returned HTTP $code"
+  CSRF=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrf_token"])' "$CUR_DIR/setup.json")
+  code=$(panel -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $CSRF" \
+    -F "name=Install Smoke" -F "domain=$SITE_HOST" -F "expires_on=2030-01-01" -F "file=@$TMP/site.zip" \
+    -o "$CUR_DIR/site.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites" || true)
+  [ "$code" = 201 ] || die "[$proxy] create site returned HTTP $code"
+  wait_until "site HTTPS through its own Caddy" 60 site_serves
+  ok "[$proxy] site published and served over HTTPS"
+
+  # The sites stay reachable when the web server restarts, without waiting for ZeroStack.
+  dc stop control >/dev/null 2>&1
+  before=$(started_at caddy)
+  dc restart caddy >/dev/null 2>&1
+  wait_restarted_healthy caddy "$before" 60
+  wait_until "site HTTPS after a Caddy restart" 30 site_serves
+  ok "[$proxy] routes survive a restart of the web server"
+
+  if installer --domain "$PANEL_HOST" --yes >"$TMP/refused.log" 2>&1; then die "[$proxy] installed over an installation"; fi
+  [ -f "$CUR_DIR/.env" ] || die "[$proxy] a second run touched the installation"
+  ok "[$proxy] a second run changes nothing"
+  CA_CERT=$old_ca
+  cleanup_instance
+  ok "[$proxy] instance cleaned up"
+}
+
 for tool in docker openssl curl python3; do require_tool "$tool"; done
 docker info >/dev/null 2>&1 || die "docker is not available"
 docker compose version >/dev/null 2>&1 || die "docker compose is not available"
@@ -448,8 +513,8 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 
-for proxy in caddy traefik; do
-  run_example "$proxy"
+for proxy in ${SMOKE_ONLY:-caddy traefik standalone}; do
+  if [ "$proxy" = standalone ]; then run_installer; else run_example "$proxy"; fi
 done
 
-log "install smoke passed (caddy, traefik)"
+log "install smoke passed (${SMOKE_ONLY:-caddy, traefik, standalone})"
