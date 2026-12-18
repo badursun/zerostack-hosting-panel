@@ -75,7 +75,14 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 		}
 		out[len(out)-1].Domains = append(out[len(out)-1].Domains, domain)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The preview host routes to origin like a site (ADR-0010).
+	if s.cfg.PreviewHost != "" {
+		out = append(out, proxy.Route{Site: proxy.PreviewSite, Domains: []string{s.cfg.PreviewHost}})
+	}
+	return out, nil
 }
 
 // reconcile applies every site's routes to the proxy, then observes each domain's real
@@ -92,6 +99,9 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 	}
 	now := time.Now().UnixMilli()
 	for _, r := range routes {
+		if r.Site == proxy.PreviewSite {
+			continue // no site_domains rows to update
+		}
 		proxyState, lastErr := "applied", ""
 		if ok, err := s.provider.Inspect(ctx, r); err != nil || !ok {
 			proxyState, lastErr = "error", "route missing in proxy"

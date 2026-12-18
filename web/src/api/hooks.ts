@@ -67,6 +67,7 @@ export function useReleases(id: string | null) {
 }
 
 export const siteApi = {
+  previewLink: (id: string) => api<{ url: string; expires_at: string }>('POST', `/api/sites/${id}/preview`),
   rollback: (id: string, generation: number) => api<{ generation: number }>('POST', `/api/sites/${id}/releases/${generation}/rollback`),
   setState: (id: string, state: Site['state']) => api('POST', `/api/sites/${id}/state`, { state }),
   extend: (id: string, dryRun: boolean) =>

@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Preview host `p.<panel host>`: the panel's "Preview" button opens a signed, one-hour link;
+  origin turns it into a host-only cookie and serves that site (also when suspended) without
+  caching or indexing, so a site can be checked before its DNS points here. The proxy route for
+  the preview host is managed automatically.
 - Release catalog: every publication (ZIP, edit, upload, rename, delete, redirects,
   rollback) is a release with time, reason, source, file count and size; the newest 10 per
   site are kept and can be made live again in one click (typed confirmation). A rollback is

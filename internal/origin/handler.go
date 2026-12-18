@@ -13,11 +13,13 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
+	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 )
 
 // maxNotFoundPage caps a site's own 404.html, which is read into memory.
@@ -46,6 +48,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host, ok := normalizeHost(r.Host)
+	if ok && snap.previewHost != "" && host == snap.previewHost {
+		h.servePreview(w, r, snap)
+		return
+	}
 	ref, found := snap.hosts[host]
 	if !ok || !found {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
@@ -65,7 +71,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.pages.write(w, r, pageUnavailable, snap.publicLang)
 		return
 	}
+	h.serveSite(w, r, snap, s, false)
+}
 
+// serveSite answers a request for one site: path checks, redirects, files, 404.
+// private marks preview responses (never cached, never indexed).
+func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapshot, s *site, private bool) {
 	p, canonical, ok := cleanPath(r)
 	if !ok {
 		h.pages.write(w, r, pageBadRequest, snap.publicLang)
@@ -90,7 +101,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		lookup = p + "index.html"
 	}
 	if e, ok := files[lookup]; ok {
-		h.serveEntry(w, r, s, e, http.StatusOK, snap.publicLang)
+		h.serveEntry(w, r, s, e, http.StatusOK, snap.publicLang, private)
 		return
 	}
 	if !strings.HasSuffix(p, "/") {
@@ -100,7 +111,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if e, ok := files["/404.html"]; ok && e.Size <= maxNotFoundPage {
-		h.serveEntry(w, r, s, e, http.StatusNotFound, snap.publicLang)
+		h.serveEntry(w, r, s, e, http.StatusNotFound, snap.publicLang, private)
 		return
 	}
 	h.pages.write(w, r, pageNotFound, snap.publicLang)
@@ -162,7 +173,11 @@ func redirect(w http.ResponseWriter, r *http.Request, location string, code int)
 	w.WriteHeader(code)
 }
 
-func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e *content.Entry, status int, lang string) {
+func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e *content.Entry, status int, lang string, private bool) {
+	cacheControl := policy.CacheControl(e.Cache)
+	if private {
+		cacheControl = "private, no-store"
+	}
 	hdr := w.Header()
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -184,7 +199,7 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 		}
 		if inm := r.Header.Get("If-None-Match"); inm != "" && etagMatches(inm, tag) {
 			hdr.Set("ETag", tag)
-			hdr.Set("Cache-Control", policy.CacheControl(e.Cache))
+			hdr.Set("Cache-Control", cacheControl)
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
@@ -234,7 +249,7 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 		}
 		return
 	}
-	hdr.Set("Cache-Control", policy.CacheControl(e.Cache))
+	hdr.Set("Cache-Control", cacheControl)
 	http.ServeContent(w, r, "", e.MTime, f)
 }
 
@@ -248,4 +263,46 @@ func etagMatches(header, etag string) bool {
 		}
 	}
 	return false
+}
+
+// servePreview handles the preview host (ADR-0010). /_zs/preview/<token> turns a signed link
+// into a host-only cookie; every other path is served from the cookie's site, whatever its
+// state, never cached and never indexed. Without a valid cookie nothing is served.
+func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *snapshot) {
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	now := time.Now()
+	if token, ok := strings.CutPrefix(r.URL.Path, preview.OpenPath); ok {
+		site, exp, valid := preview.Verify(snap.previewKey, token, now)
+		if !valid || snap.siteByID[site] == nil {
+			h.pages.write(w, r, pageNotFound, snap.publicLang)
+			return
+		}
+		host, _ := normalizeHost(r.Host)
+		http.SetCookie(w, &http.Cookie{
+			Name: preview.CookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			// Secure everywhere except a plain-HTTP *.localhost development setup.
+			Secure: !(r.TLS == nil && strings.HasSuffix(host, ".localhost")),
+			MaxAge: int(time.Until(exp).Seconds()),
+		})
+		w.Header().Set("Location", "/")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusFound)
+		return
+	}
+	c, err := r.Cookie(preview.CookieName)
+	if err != nil {
+		h.pages.write(w, r, pageNotFound, snap.publicLang)
+		return
+	}
+	id, _, valid := preview.Verify(snap.previewKey, c.Value, now)
+	s := snap.siteByID[id]
+	if !valid || s == nil {
+		h.pages.write(w, r, pageNotFound, snap.publicLang)
+		return
+	}
+	if s.index == nil {
+		h.pages.write(w, r, pageUnavailable, snap.publicLang)
+		return
+	}
+	h.serveSite(w, r, snap, s, true)
 }

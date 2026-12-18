@@ -56,9 +56,13 @@ type Manifest struct {
 	PublicLang  string    `json:"public_pages_language,omitempty"` // "en", "tr", ... or "auto"
 	// ProbeToken lets the control plane ask origin, through the proxy, which site answers
 	// for a domain (see ProbeHeader). Never sent to visitors.
-	ProbeToken string          `json:"probe_token,omitempty"`
-	Sites      map[string]Site `json:"sites"`
-	Hosts      map[string]Host `json:"hosts"`
+	ProbeToken string `json:"probe_token,omitempty"`
+	// PreviewHost serves any site to a browser holding a preview cookie signed with
+	// PreviewKey (hex); see ADR-0010. Empty disables previews.
+	PreviewHost string          `json:"preview_host,omitempty"`
+	PreviewKey  string          `json:"preview_key,omitempty"`
+	Sites       map[string]Site `json:"sites"`
+	Hosts       map[string]Host `json:"hosts"`
 }
 
 // ValidHost reports whether h is a normalized host name (lowercase ASCII/punycode, no port,
@@ -95,6 +99,17 @@ func (m *Manifest) Validate() error {
 		}
 		if s.Index <= 0 {
 			errs = append(errs, fmt.Errorf("site %s: invalid index generation %d", id, s.Index))
+		}
+	}
+	if m.PreviewHost != "" {
+		if !ValidHost(m.PreviewHost) {
+			errs = append(errs, fmt.Errorf("invalid preview host %q", m.PreviewHost))
+		}
+		if _, clash := m.Hosts[m.PreviewHost]; clash {
+			errs = append(errs, fmt.Errorf("preview host %q is also a site domain", m.PreviewHost))
+		}
+		if len(m.PreviewKey) < 32 {
+			errs = append(errs, fmt.Errorf("preview key missing"))
 		}
 	}
 	for h, target := range m.Hosts {
