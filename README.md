@@ -59,6 +59,21 @@ The **control** process runs the admin panel and writes a publication manifest. 
 process only reads that manifest and the site files and answers `GET`/`HEAD`. Public traffic
 never touches the database or the panel.
 
+## Install
+
+> Available with the first release, `v0.1.0`. There is nothing to download yet.
+
+On a Linux server with Docker whose ports 80 and 443 are free:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
+  | sudo bash -s -- --domain panel.example.com
+```
+
+It shows what it will do and asks first. Details and the steps by hand:
+[a server of its own](deploy/compose/standalone/README.md) · behind an existing
+[Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md).
+
 ## Roadmap
 
 | Phase | Scope |
