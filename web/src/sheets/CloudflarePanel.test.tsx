@@ -54,7 +54,7 @@ const status: CloudflareSiteStatus = {
       account_label: 'Production',
       proxied: true,
       ssl_mode: 'flexible',
-      warnings: ['ssl_flexible', 'missing_permission:dns_read', 'zone_error:cloudflare.api', 'dns_error:cloudflare.timeout'],
+      warnings: ['ssl_flexible', 'missing_permission:dns_read', 'zone_error:cloudflare.api', 'dns_error:cloudflare.timeout', 'origin_cert_unproxied'],
     },
     { domain: 'other.test', zone_found: false, proxied: null, ssl_mode: 'unknown', warnings: ['zone_missing'] },
   ],
@@ -99,6 +99,7 @@ it('shows matched zone status, warnings, permissions and last purge', async () =
     screen.getByText('Broken: Cloudflare refused the token. Check that it is a valid API token.'),
   ).toBeInTheDocument()
   expect(screen.getByText('Rate: Cloudflare asked to wait; try again shortly.')).toBeInTheDocument()
+  expect(screen.getByText(/This domain uses the server certificate but no longer goes through Cloudflare/)).toHaveClass('text-destructive')
   expect(screen.queryByText(/other\.test/)).toBeNull()
   expect(screen.getByText(/Last purge:/)).toBeInTheDocument()
   expect(screen.getByText('Accepted')).toBeInTheDocument()
