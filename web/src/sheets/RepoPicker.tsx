@@ -54,7 +54,7 @@ export function RepoPicker({ value, onChange }: { value: RepoChoice; onChange: (
         <div className="grid gap-2">
           <Label htmlFor="git-search">{t('git.repo')}</Label>
           <div className="relative">
-            <Search aria-hidden="true" className="text-muted-foreground absolute start-2.5 top-2.5 size-4" />
+            <Search aria-hidden="true" className="text-muted-foreground absolute start-2.5 top-1/2 size-4 -translate-y-1/2" />
             <Input id="git-search" type="search" className="ps-8" placeholder={t('repo.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           <ErrorAlert message={repos.isError ? errorMessage(t, repos.error) : ''} />
