@@ -4,10 +4,33 @@ ZeroStack adds one route per site to your running Caddy through its Admin API. R
 the ID `zerostack-site-<site id>`; ZeroStack never reads, replaces or reloads anything else.
 Caddy obtains and renews certificates as usual.
 
+## Automatic setup with Docker
+
+When Caddy runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
+you. It checks that Caddy's Admin API is reachable on the shared network from another
+container, finds the HTTP server name (`srv0`) and the shared network, and shows what it
+found and what it will do before changing anything. On approval it adds the panel route
+(`@id: zero-panel`, pointing at `zerostack-control:8080`) through the Admin API without
+changing the Caddyfile or restarting Caddy, then creates `/opt/zerostack` and starts ZeroStack.
+If the Admin API is not reachable it prints the exact `admin` block for the Caddyfile, where
+to put it, and that Caddy must be restarted; nothing is installed in that case.
+
+```sh
+sudo bash deploy/install.sh --domain panel.example.com --check   # findings and plan only
+sudo bash deploy/install.sh --domain panel.example.com
+```
+
+Pass `--proxy caddy`, `--network NAME`, `--preview-host NAME` (or `off`) when detection needs
+a choice; `--yes` never asks and fails clearly if a value is missing. Run Caddy with
+`--resume` (or keep autosave on) so the panel route added through the Admin API survives a
+Caddy restart.
+
 ## 1. Caddy prerequisites
 
 - Caddy and ZeroStack share a Docker network (here: `proxy`, created with
-  `docker network create proxy`).
+  `docker network create proxy`). On a shared network ZeroStack's containers are
+  reachable as `zerostack-control` and `zerostack-origin`, so they do not clash with another
+  project's `control` or `origin` container.
 - The Admin API listens on that network and accepts the host name ZeroStack uses. In a
   Caddyfile:
 
@@ -19,7 +42,7 @@ Caddy obtains and renews certificates as usual.
   }
 
   panel.example.com {
-      reverse_proxy control:8080
+      reverse_proxy zerostack-control:8080
   }
   ```
 
@@ -48,6 +71,11 @@ Sites can be checked before their DNS points here on the preview host `p.<panel 
 that name to this server too; ZeroStack adds its proxy route and the proxy obtains the
 certificate. The panel's "Preview" button opens a signed link valid for one hour; nothing is
 served on the preview host without it.
+
+When the panel address is already third-level (for example `panel.example.com`), the default
+`p.panel.example.com` is below `*.example.com`, which Cloudflare's free universal certificate
+does not cover. Use a single-level name such as `p.example.com` (`--preview-host p.example.com`)
+or turn previews off (`--preview-host off`). The installer prints this warning.
 
 ## Git deploys
 

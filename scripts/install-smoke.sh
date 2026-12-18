@@ -30,7 +30,9 @@ CUR_DIR=""
 CUR_PROXY_CONTAINER=""
 CUR_NETWORK=""
 HTTPS_PORT=""
+HTTP_PORT=""
 ADMIN_PORT=""
+CUR_CONFLICT_CONTAINER=""
 CA_CERT=""
 CERTS_PROXY_DIR=""
 PROBE_DIR=""
@@ -56,7 +58,9 @@ die() {
 }
 
 dc() {
-  docker compose -p "$CUR_PROJECT" -f "$CUR_DIR/compose.yml" -f "$CUR_DIR/override.yml" \
+  local files=(-f "$CUR_DIR/compose.yml")
+  [ -f "$CUR_DIR/override.yml" ] && files+=(-f "$CUR_DIR/override.yml")
+  docker compose -p "$CUR_PROJECT" "${files[@]}" \
     --project-directory "$CUR_DIR" --env-file "$CUR_DIR/.env" "$@"
 }
 
@@ -66,6 +70,9 @@ cleanup_instance() {
   fi
   if [ -n "${CUR_PROXY_CONTAINER:-}" ]; then
     docker rm -f "$CUR_PROXY_CONTAINER" >/dev/null 2>&1 || true
+  fi
+  if [ -n "${CUR_CONFLICT_CONTAINER:-}" ]; then
+    docker rm -f "$CUR_CONFLICT_CONTAINER" >/dev/null 2>&1 || true
   fi
   if [ -n "${CUR_NETWORK:-}" ]; then
     docker network rm "$CUR_NETWORK" >/dev/null 2>&1 || true
@@ -81,7 +88,9 @@ cleanup_instance() {
   CUR_PROXY_CONTAINER=""
   CUR_NETWORK=""
   HTTPS_PORT=""
+  HTTP_PORT=""
   ADMIN_PORT=""
+  CUR_CONFLICT_CONTAINER=""
 }
 
 cleanup_all() {
@@ -240,7 +249,7 @@ start_proxy() { # start_proxy <caddy|traefik>
 }
 https://$PANEL_HOST {
 	tls /certs/server.crt /certs/server.key
-	reverse_proxy control:8080
+	reverse_proxy zerostack-control:8080
 }
 CADDYFILE
       chmod 644 "$CUR_DIR/Caddyfile"
@@ -267,7 +276,7 @@ http:
   services:
     zerostack-panel:
       loadBalancer:
-        servers: [{url: "http://control:8080"}]
+        servers: [{url: "http://zerostack-control:8080"}]
 PANELFILE
       cat > "$dyn/certs.yml" <<CERTSFILE
 tls:
@@ -489,6 +498,388 @@ run_installer() {
   ok "[$proxy] instance cleaned up"
 }
 
+
+# --- install.sh next to an existing Docker Traefik or Caddy -------------------------------
+
+docker_started_at() { # docker_started_at <container>
+  docker inspect -f '{{.State.StartedAt}}' "$1"
+}
+
+container_running() { # container_running <container>
+  [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null || true)" = true ]
+}
+
+docker_list() {
+  docker ps -a --format '{{.ID}} {{.Names}}' | sort
+}
+
+dir_checksum() { # dir_checksum <directory>
+  python3 - "$1" <<'PY'
+import hashlib, os, sys
+root = sys.argv[1]
+out = []
+for dirpath, dirnames, filenames in os.walk(root):
+    for name in sorted(filenames):
+        path = os.path.join(dirpath, name)
+        rel = os.path.relpath(path, root)
+        out.append(rel + ":" + hashlib.sha256(open(path, "rb").read()).hexdigest())
+print("\n".join(sorted(out)))
+PY
+}
+
+setup_existing_project() { # setup_existing_project <name>
+  CUR_PROJECT="zs-smoke-$1-$$-$RANDOM"
+  CUR_DIR="$TMP/$1-install"
+  HTTPS_PORT=$(free_port)
+  HTTP_PORT=$(free_port)
+  if [ "$HTTP_PORT" = "$HTTPS_PORT" ]; then HTTP_PORT=$(free_port); fi
+  CUR_NETWORK="${CUR_PROJECT}-net"
+  docker network create "$CUR_NETWORK" >/dev/null
+  SUBNET=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$CUR_NETWORK" 2>/dev/null || true)
+  [ -n "$SUBNET" ] || SUBNET="0.0.0.0/0"
+  CUR_PROXY_CONTAINER="${CUR_PROJECT}-proxy"
+  log "[$1] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
+}
+
+run_existing_installer() { # extra flags...; uses CUR_PROJECT/CUR_DIR/HTTP_PORT/HTTPS_PORT
+  COMPOSE_PROJECT_NAME="$CUR_PROJECT" ZEROSTACK_IMAGE="$IMAGE" \
+    ZEROSTACK_HTTP_PORT="$HTTP_PORT" ZEROSTACK_HTTPS_PORT="$HTTPS_PORT" \
+    bash -s -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 --domain "$PANEL_HOST" "$@" <"$ROOT/deploy/install.sh"
+}
+
+exercise_existing_install() { # exercise_existing_install <name> <installer output file>
+  local name=$1 out=$2 code
+  SETUP_CODE=$(sed -n 's/.*one-time code: \([A-Za-z0-9_-]*\)$/\1/p' "$out" | tail -n 1)
+  [ -n "$SETUP_CODE" ] || { cat "$out" >&2; die "[$name] no one-time code in installer output"; }
+  wait_until "[$name] panel HTTPS /api/health" 90 panel_healthy
+  code=$(panel -c "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H 'Content-Type: application/json' \
+    -d "{\"token\":\"$SETUP_CODE\",\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" \
+    -o "$CUR_DIR/setup.json" -w '%{http_code}' "https://$PANEL_HOST/api/setup" || true)
+  [ "$code" = 200 ] || die "[$name] first-install setup returned HTTP $code: $(cat "$CUR_DIR/setup.json" 2>/dev/null || true)"
+  CSRF=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrf_token"])' "$CUR_DIR/setup.json")
+  [ -n "$CSRF" ] || die "[$name] setup response missing csrf_token"
+  code=$(panel -b "$CUR_DIR/cookies" -c "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $CSRF" \
+    -F "name=Install Smoke" -F "domain=$SITE_HOST" -F "expires_on=2030-01-01" -F "file=@$TMP/site.zip" \
+    -o "$CUR_DIR/site.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites" || true)
+  [ "$code" = 201 ] || die "[$name] create site returned HTTP $code: $(cat "$CUR_DIR/site.json" 2>/dev/null || true)"
+  wait_until "[$name] site HTTPS through existing proxy" 120 site_serves
+  ok "[$name] admin and site reachable through the existing proxy over HTTPS"
+}
+
+write_existing_traefik_config() { # write_existing_traefik_config <fixture dir> <directory|filename|resolver>
+  local dir=$1 mode=$2
+  mkdir -p "$dir/dynamic"
+  chmod 755 "$dir"
+  chmod 755 "$dir/dynamic"
+  case "$mode" in
+    directory)
+      cat > "$dir/traefik.yml" <<YAML
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+providers:
+  file:
+    directory: /dyn
+    watch: true
+YAML
+      cat > "$dir/dynamic/certs.yml" <<CERTSFILE
+tls:
+  certificates:
+    - certFile: /certs/server.crt
+      keyFile: /certs/server.key
+CERTSFILE
+      ;;
+    filename)
+      cat > "$dir/traefik.yml" <<YAML
+entryPoints:
+  websecure:
+    address: ":443"
+providers:
+  file:
+    filename: /dyn/sites.yml
+    watch: true
+YAML
+      printf 'http: {}\n' > "$dir/dynamic/sites.yml"
+      ;;
+    resolver)
+      cat > "$dir/traefik.yml" <<YAML
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+providers:
+  file:
+    directory: /dyn
+    watch: true
+certificatesResolvers:
+  le:
+    acme:
+      email: ops@example.com
+      storage: /tmp/acme.json
+      httpChallenge:
+        entryPoint: web
+YAML
+      cat > "$dir/dynamic/certs.yml" <<CERTSFILE
+tls:
+  certificates:
+    - certFile: /certs/server.crt
+      keyFile: /certs/server.key
+CERTSFILE
+      ;;
+  esac
+  chmod 644 "$dir/traefik.yml" "$dir"/dynamic/*
+}
+
+start_existing_traefik_proxy() { # start_existing_traefik_proxy <fixture dir>
+  local dir=$1
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" \
+    -v "$dir/traefik.yml:/etc/traefik/traefik.yml:ro" \
+    -v "$dir/dynamic:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
+    traefik:v3.6 --configfile=/etc/traefik/traefik.yml --log.level=ERROR >/dev/null
+  wait_until "existing traefik running" 30 container_running "$CUR_PROXY_CONTAINER"
+}
+
+run_existing_traefik() {
+  setup_existing_project existing-traefik
+  local fx="$TMP/existing-traefik-fixture" dyn="$TMP/existing-traefik-fixture/dynamic" before after out started list_before
+  write_existing_traefik_config "$fx" directory
+  start_existing_traefik_proxy "$fx"
+  wait_until "existing traefik HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  list_before=$(docker_list)
+
+  out="$TMP/existing-traefik-permission.log"
+  if run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] accepted a dynamic directory not writable by UID 65532"; fi
+  grep -q "chown 65532:65532" "$out" || die "[existing-traefik] permission guidance missing: $(cat "$out")"
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik] permission failure created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] permission failure changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] permission failure restarted the proxy"
+  chmod 777 "$dyn"
+  ok "[existing-traefik] dynamic directory permission is explained and refused before any change"
+
+  out="$TMP/existing-traefik-check.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] --check failed"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik] --check created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] --check changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] --check restarted the proxy"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik] --check created a container"
+  grep -q "Found:" "$out" && grep -q "Will do:" "$out" && grep -q "Will not touch:" "$out" || die "[existing-traefik] --check did not print a plan"
+  grep -q "HTTPS entry point: websecure" "$out" || die "[existing-traefik] entry point not detected: $(cat "$out")"
+  grep -q "Certificate resolver: none" "$out" || die "[existing-traefik] missing no-resolver finding"
+  grep -q "Shared network: $CUR_NETWORK" "$out" || die "[existing-traefik] network not detected"
+  grep -q "Cloudflare" "$out" && grep -q "p.example.com" "$out" || die "[existing-traefik] preview warning missing"
+  grep -q "Check only: nothing was changed" "$out" || die "[existing-traefik] --check did not say nothing changed"
+  ok "[existing-traefik] --check changed nothing and showed the plan"
+
+  if docker inspect control >/dev/null 2>&1; then die "[existing-traefik] a container named control already exists"; fi
+  docker run -d --name control --network "$CUR_NETWORK" --network-alias control --entrypoint /bin/sleep caddy:2.10 infinity >/dev/null
+  CUR_CONFLICT_CONTAINER=control
+
+  out="$TMP/existing-traefik-install.log"
+  if ! run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] installer failed"; fi
+  [ -f "$dyn/zero-panel.yml" ] || die "[existing-traefik] panel route file missing"
+  case "$(basename "$dyn/zero-panel.yml")" in zerostack-*) die "[existing-traefik] panel route file uses the managed prefix" ;; esac
+  grep -q "Host(\`$PANEL_HOST\`)" "$dyn/zero-panel.yml" || die "[existing-traefik] panel route lacks Host rule"
+  grep -q "entryPoints: \[websecure\]" "$dyn/zero-panel.yml" || die "[existing-traefik] panel route lacks entry point"
+  grep -q "tls: {}" "$dyn/zero-panel.yml" || die "[existing-traefik] resolver-less panel route should have empty tls"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] existing Traefik container was restarted"
+  grep -q "was not restarted" "$out" || die "[existing-traefik] installer did not mention not restarting the proxy"
+  ok "[existing-traefik] installed with existing proxy untouched (start time unchanged) and conflicting control container present"
+
+  exercise_existing_install existing-traefik "$out"
+  cleanup_instance
+}
+
+run_existing_traefik_filename() {
+  setup_existing_project existing-traefik-filename
+  local fx="$TMP/existing-traefik-filename-fixture" dyn="$TMP/existing-traefik-filename-fixture/dynamic" before out started
+  write_existing_traefik_config "$fx" filename
+  start_existing_traefik_proxy "$fx"
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  out="$TMP/existing-traefik-filename.log"
+  if run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-filename] accepted a filename provider"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-filename] created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-filename] changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-filename] restarted Traefik"
+  grep -qi "filename" "$out" && grep -q "directory:" "$out" && grep -q "watch: true" "$out" || die "[existing-traefik-filename] guidance is incomplete: $(cat "$out")"
+  grep -qi "restart" "$out" || die "[existing-traefik-filename] guidance does not mention restarting Traefik"
+  grep -q "Nothing was installed" "$out" || die "[existing-traefik-filename] missing nothing-changed message"
+  ok "[existing-traefik-filename] stopped with the filename -> directory guidance and changed nothing"
+  cleanup_instance
+}
+
+run_existing_traefik_conflict() {
+  setup_existing_project existing-traefik-conflict
+  local fx="$TMP/existing-traefik-conflict-fixture" dyn="$TMP/existing-traefik-conflict-fixture/dynamic" before out started
+  write_existing_traefik_config "$fx" directory
+  chmod 777 "$dyn"
+  cat > "$dyn/other.yml" <<RULEFILE
+http:
+  routers:
+    other-panel:
+      rule: Host(\`$PANEL_HOST\`)
+      entryPoints: [websecure]
+      service: other-panel
+  services:
+    other-panel:
+      loadBalancer:
+        servers: [{url: "http://other:8080"}]
+RULEFILE
+  chmod 644 "$dyn/other.yml"
+  start_existing_traefik_proxy "$fx"
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  out="$TMP/existing-traefik-conflict.log"
+  if run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-conflict] installed over an existing host rule"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-conflict] created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-conflict] changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-conflict] restarted Traefik"
+  grep -q "already has a host rule" "$out" && grep -q "$PANEL_HOST" "$out" || die "[existing-traefik-conflict] conflict message missing: $(cat "$out")"
+  ok "[existing-traefik-conflict] existing panel host rule detected and nothing changed"
+  cleanup_instance
+}
+
+run_existing_traefik_flags() {
+  setup_existing_project existing-traefik-flags
+  local fx="$TMP/existing-traefik-flags-fixture" dyn="$TMP/existing-traefik-flags-fixture/dynamic" before out started
+  mkdir -p "$dyn"
+  chmod 755 "$fx"
+  chmod 777 "$dyn"
+  cat > "$dyn/certs.yml" <<CERTSFILE
+tls:
+  certificates:
+    - certFile: /certs/server.crt
+      keyFile: /certs/server.key
+CERTSFILE
+  chmod 644 "$dyn/certs.yml"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" \
+    -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
+    traefik:v3.6 --providers.file.directory=/dyn --providers.file.watch=true \
+    --entrypoints.websecure.address=:443 --log.level=ERROR >/dev/null
+  wait_until "existing traefik (flags) HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  out="$TMP/existing-traefik-flags.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-flags] --check failed"; fi
+  grep -q "HTTPS entry point: websecure" "$out" && grep -q "Traefik file provider: directory /dyn (host" "$out" || die "[existing-traefik-flags] static flags not detected: $(cat "$out")"
+  grep -q "Shared network: $CUR_NETWORK" "$out" || die "[existing-traefik-flags] network not detected"
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-flags] --check created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-flags] --check changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-flags] --check restarted Traefik"
+  ok "[existing-traefik-flags] static configuration from Traefik arguments detected"
+  cleanup_instance
+}
+
+run_existing_traefik_resolver_check() {
+  setup_existing_project existing-traefik-resolver
+  local fx="$TMP/existing-traefik-resolver-fixture" dyn="$TMP/existing-traefik-resolver-fixture/dynamic" before out started list_before
+  write_existing_traefik_config "$fx" resolver
+  chmod 777 "$dyn"
+  start_existing_traefik_proxy "$fx"
+  wait_until "existing traefik with resolver HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  list_before=$(docker_list)
+  out="$TMP/existing-traefik-resolver.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-resolver] --check failed"; fi
+  grep -q "Certificate resolver: le" "$out" || die "[existing-traefik-resolver] resolver not detected: $(cat "$out")"
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-resolver] --check created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-resolver] --check changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-resolver] --check restarted the proxy"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik-resolver] --check created a container"
+  out="$TMP/existing-traefik-resolver-flags.log"
+  if ! run_existing_installer --check --proxy traefik --network "$CUR_NETWORK" --dynamic-dir "$dyn" \
+    --entrypoint websecure --cert-resolver "" --preview-host p.example.com >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-resolver] --check with explicit flags failed"; fi
+  grep -q "Certificate resolver: none" "$out" || die "[existing-traefik-resolver] --cert-resolver '' was not honoured"
+  grep -q "Preview host: p.example.com" "$out" || die "[existing-traefik-resolver] --preview-host was not honoured"
+  if grep -q "Cloudflare" "$out"; then die "[existing-traefik-resolver] warning shown for an explicit single-level preview host"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-resolver] flag check created the install directory"
+  ok "[existing-traefik-resolver] certificate resolver detected; manual flags override without prompts"
+  cleanup_instance
+}
+
+run_existing_caddy() {
+  setup_existing_project existing-caddy
+  local fx="$TMP/existing-caddy-fixture" before out started list_before routes_before routes_after
+  mkdir -p "$fx"
+  chmod 755 "$fx"
+  ADMIN_PORT=$(free_port)
+  if [ "$ADMIN_PORT" = "$HTTPS_PORT" ] || [ "$ADMIN_PORT" = "$HTTP_PORT" ]; then ADMIN_PORT=$(free_port); fi
+  cat > "$fx/Caddyfile" <<CADDYFILE
+{
+	admin 0.0.0.0:2019 {
+		origins caddy:2019 127.0.0.1:$ADMIN_PORT
+	}
+}
+:443 {
+	tls /certs/server.crt /certs/server.key
+	respond "existing caddy" 404
+}
+CADDYFILE
+  chmod 644 "$fx/Caddyfile"
+  before=$(dir_checksum "$fx")
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias caddy \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -p "127.0.0.1:$ADMIN_PORT:2019" \
+    -v "$fx/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CERTS_PROXY_DIR:/certs:ro" \
+    caddy:2.10 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --resume >/dev/null
+  wait_until "existing caddy admin API" 30 caddy_admin_ready
+  wait_until "existing caddy HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  list_before=$(docker_list)
+  routes_before=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+
+  out="$TMP/existing-caddy-check.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-caddy] --check failed"; fi
+  grep -q "Caddy admin API:" "$out" && grep -q "Caddy HTTP server: srv0" "$out" && grep -q "Shared network: $CUR_NETWORK" "$out" || die "[existing-caddy] findings missing: $(cat "$out")"
+  grep -q "Cloudflare" "$out" && grep -q "p.example.com" "$out" || die "[existing-caddy] preview warning missing"
+  [ ! -e "$CUR_DIR" ] || die "[existing-caddy] --check created the install directory"
+  [ "$(dir_checksum "$fx")" = "$before" ] || die "[existing-caddy] --check changed the Caddyfile"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] --check restarted Caddy"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-caddy] --check created a container"
+  routes_after=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  [ "$routes_after" = "$routes_before" ] || die "[existing-caddy] --check changed Caddy routes"
+  ok "[existing-caddy] --check changed nothing and showed the plan"
+
+  out="$TMP/existing-caddy-install.log"
+  if ! run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-caddy] installer failed"; fi
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy container was restarted"
+  [ "$(dir_checksum "$fx")" = "$before" ] || die "[existing-caddy] installer changed the Caddyfile"
+  routes_after=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  printf '%s' "$routes_after" | grep -q '"zero-panel"' || die "[existing-caddy] panel route not added through admin API"
+  printf '%s' "$routes_after" | grep -q "$PANEL_HOST" || die "[existing-caddy] panel route lacks the panel host"
+  ok "[existing-caddy] installed through the admin API with existing Caddy untouched (start time unchanged)"
+
+  exercise_existing_install existing-caddy "$out"
+  cleanup_instance
+}
+
+run_existing_nginx() {
+  setup_existing_project existing-nginx
+  CUR_PROXY_CONTAINER="${CUR_PROJECT}-nginx"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" nginx:alpine >/dev/null
+  wait_until "existing nginx running" 60 container_running "$CUR_PROXY_CONTAINER"
+  local started out
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  out="$TMP/existing-nginx.log"
+  if run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-nginx] installer accepted nginx"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-nginx] installer created the install directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-nginx] installer restarted nginx"
+  grep -qi "nginx" "$out" || die "[existing-nginx] message does not name nginx: $(cat "$out")"
+  grep -q "is in use" "$out" || die "[existing-nginx] message does not say the port is in use"
+  grep -q "Nothing was installed" "$out" || die "[existing-nginx] message does not say nothing changed"
+  ok "[existing-nginx] recognised nginx and stopped with a clear message"
+  cleanup_instance
+}
+
+
 for tool in docker openssl curl python3; do require_tool "$tool"; done
 docker info >/dev/null 2>&1 || die "docker is not available"
 docker compose version >/dev/null 2>&1 || die "docker compose is not available"
@@ -513,8 +904,19 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 
-for proxy in ${SMOKE_ONLY:-caddy traefik standalone}; do
-  if [ "$proxy" = standalone ]; then run_installer; else run_example "$proxy"; fi
+for proxy in ${SMOKE_ONLY:-caddy traefik standalone existing-traefik existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx}; do
+  case "$proxy" in
+    caddy | traefik) run_example "$proxy" ;;
+    standalone) run_installer ;;
+    existing-traefik) run_existing_traefik ;;
+    existing-traefik-flags) run_existing_traefik_flags ;;
+    existing-traefik-filename) run_existing_traefik_filename ;;
+    existing-traefik-conflict) run_existing_traefik_conflict ;;
+    existing-traefik-resolver) run_existing_traefik_resolver_check ;;
+    existing-caddy) run_existing_caddy ;;
+    existing-nginx) run_existing_nginx ;;
+    *) die "unknown install-smoke target $proxy" ;;
+  esac
 done
 
-log "install smoke passed (${SMOKE_ONLY:-caddy, traefik, standalone})"
+log "install smoke passed (${SMOKE_ONLY:-caddy, traefik, standalone, existing-proxies})"

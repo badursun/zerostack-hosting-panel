@@ -76,14 +76,20 @@ never touches the database or the panel.
 
 > Available with the first release, `v0.1.0`. There is nothing to download yet.
 
-On a Linux server with Docker whose ports 80 and 443 are free:
+On a Linux server with Docker:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
   | sudo bash -s -- --domain panel.example.com
 ```
 
-It shows what it will do and asks first. Details and the steps by hand:
+It shows what it will do and asks first. On a server whose ports 80 and 443 are free it brings
+its own Caddy. If they are already held by a Docker-based Traefik or Caddy, the installer detects
+it, shows a plan and sets ZeroStack up beside it without touching or restarting the running proxy
+(add `--check` to print the findings and plan only; `--proxy`, `--network`, `--dynamic-dir`,
+`--entrypoint`, `--cert-resolver` and `--preview-host` supply values by hand). Other web servers
+(nginx, Apache, host Caddy/Traefik) are recognised and reported with a message; they are not
+configured automatically in this release. Details and the steps by hand:
 [a server of its own](deploy/compose/standalone/README.md) · behind an existing
 [Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) ·
 [without Docker](deploy/systemd/README.md).

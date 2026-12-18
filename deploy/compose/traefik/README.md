@@ -4,6 +4,30 @@ ZeroStack writes one file per site, `zerostack-<site id>.yml`, plus `zerostack-o
 into a directory that Traefik's file provider watches. Files are written atomically; files
 without the `zerostack-` prefix are never touched. Traefik keeps handling TLS and ACME.
 
+## Automatic setup with Docker
+
+When Traefik runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
+you. It reads Traefik's static configuration (arguments, environment and mounted config file)
+without changing or restarting it: the file provider directory and `watch`, the HTTPS entry
+point, the certificate resolver (empty when certificates come from files), the shared network
+and its subnet for `ZEROSTACK_TRUSTED_PROXIES`. Then it shows what it found and what it will
+do, creates `/opt/zerostack`, writes its own panel route file `zero-panel.yml` (a name that
+does not start with `zerostack-`) and starts ZeroStack beside Traefik.
+
+```sh
+sudo bash deploy/install.sh --domain panel.example.com --check   # findings and plan only
+sudo bash deploy/install.sh --domain panel.example.com
+```
+
+If detection is ambiguous, the installer asks; pass `--proxy traefik`, `--network NAME`,
+`--dynamic-dir /host/path`, `--entrypoint NAME`, `--cert-resolver NAME` (empty for none) or
+`--preview-host NAME` to give a value yourself (`--yes` never asks and fails with the missing
+flag instead). When Traefik's file provider uses a single `filename:` instead of a `directory:`,
+or `watch: false`, the installer explains the exact static-configuration lines to change and
+stops before changing anything. The dynamic directory must be writable by UID 65532; if it is
+not, the installer prints the needed `chown`/`setfacl` command and asks before changing the
+directory itself (it never changes ownership of the files inside it).
+
 ## 1. Traefik prerequisites
 
 - File provider watching the directory ZeroStack writes into, for example in the static
@@ -21,24 +45,30 @@ without the `zerostack-` prefix are never touched. Traefik keeps handling TLS an
   writes only `zerostack-*.yml` files directly into it and never touches files without
   that prefix. Point `directory` at this exact folder: Traefik's file provider watches new
   files created directly in the configured directory, not in subdirectories below it.
-- Traefik and ZeroStack share a Docker network (here: `proxy`).
+- Traefik and ZeroStack share a Docker network (here: `proxy`). On a shared network
+  ZeroStack's containers are reachable as `zerostack-control` and `zerostack-origin`, so they
+  do not clash with another project's `control` or `origin` container.
 - The panel route is yours to define once (ZeroStack does not manage it), e.g. in
-  `/opt/traefik/dynamic/panel.yml` in the same watched directory (files without the
+  `/opt/traefik/dynamic/zero-panel.yml` in the same watched directory (files without the
   `zerostack-` prefix are left alone):
 
   ```yaml
   http:
     routers:
-      zerostack-panel:
+      zero-panel:
         rule: Host(`panel.example.com`)
         entryPoints: [websecure]
-        service: zerostack-panel
+        service: zero-panel
         tls: {certResolver: le}
     services:
-      zerostack-panel:
+      zero-panel:
         loadBalancer:
-          servers: [{url: "http://control:8080"}]
+          servers: [{url: "http://zerostack-control:8080"}]
   ```
+
+  The panel route file must not start with `zerostack-`: ZeroStack manages that prefix
+  (`zerostack-site-<site id>.yml`, `zerostack-origin.yml`, and certificates) and removes
+  files there that it does not own.
 
 ## 2. Start ZeroStack
 
@@ -58,6 +88,11 @@ Sites can be checked before their DNS points here on the preview host `p.<panel 
 that name to this server too; ZeroStack adds its proxy route and the proxy obtains the
 certificate. The panel's "Preview" button opens a signed link valid for one hour; nothing is
 served on the preview host without it.
+
+When the panel address is already third-level (for example `panel.example.com`), the default
+`p.panel.example.com` is below `*.example.com`, which Cloudflare's free universal certificate
+does not cover. Use a single-level name such as `p.example.com` (`--preview-host p.example.com`)
+or turn previews off (`--preview-host off`). The installer prints this warning.
 
 ## Git deploys
 
