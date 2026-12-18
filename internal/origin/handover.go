@@ -129,6 +129,24 @@ func (g *gate) park(ctx context.Context) {
 	}
 }
 
+// openConns counts the connections of the server.
+type openConns struct{ n atomic.Int64 }
+
+func (o *openConns) hook(_ net.Conn, st http.ConnState) {
+	switch st {
+	case http.StateNew:
+		o.n.Add(1)
+	case http.StateClosed, http.StateHijacked:
+		o.n.Add(-1)
+	}
+}
+
+func (o *openConns) wait(ctx context.Context) {
+	for o.n.Load() > 0 && ctx.Err() == nil {
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 // handOver ends the service of srv and lets next take the socket. If it returns without an error the
 // caller goes on with the returned listener: the new release could not be started.
 func (s *Server) handOver(ctx context.Context, ln *gate, srv, admin *http.Server, next Takeover) (net.Listener, error) {
@@ -141,6 +159,9 @@ func (s *Server) handOver(ctx context.Context, ln *gate, srv, admin *http.Server
 	sctx, cancel := context.WithTimeout(ctx, drainLast)
 	defer cancel()
 	ln.park(sctx)
+	// Not Shutdown yet: from then on the server drops a connection whose request it has only just read.
+	srv.SetKeepAlivesEnabled(false)
+	s.open.wait(sctx)
 	_ = admin.Shutdown(sctx)
 	if err := srv.Shutdown(sctx); err != nil {
 		s.log.Warn("requests cut off for the new version", "error", err)
