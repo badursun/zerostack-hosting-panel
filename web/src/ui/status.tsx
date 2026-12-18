@@ -16,7 +16,7 @@ const tone = {
 export function Status({ kind, children, className }: { kind: keyof typeof tone; children: React.ReactNode; className?: string }) {
   return (
     <span className={cn('inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs font-medium whitespace-nowrap', tone[kind], className)}>
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--dot)]" />
+      <span aria-hidden="true" className="size-1.5 shrink-0 bg-[var(--dot)]" />
       {children}
     </span>
   )

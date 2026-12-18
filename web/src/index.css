@@ -10,7 +10,6 @@
 [data-theme] {
   --h: 264;
   --c: 0;
-  --radius: 0.625rem;
   --background: oklch(0.985 calc(0.002 + 0.01 * var(--c)) var(--h));
   --foreground: oklch(0.21 calc(0.006 + 0.02 * var(--c)) var(--h));
   --card: oklch(1 0 0);
@@ -130,10 +129,13 @@
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Square corners everywhere (owner's choice); only the stacked sheet's outer edge, which
+     uses rounded-s-2xl, stays round. */
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

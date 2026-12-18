@@ -52,7 +52,7 @@ export function Progress({ value, label }: { value: number | null; label: string
   return (
     <div className="grid gap-1.5">
       <div className="text-muted-foreground text-sm">{label}</div>
-      <div className="bg-muted h-1.5 overflow-hidden rounded-full" role="progressbar" aria-label={label} aria-valuenow={value === null ? undefined : Math.round(value * 100)}>
+      <div className="bg-muted h-1.5 overflow-hidden" role="progressbar" aria-label={label} aria-valuenow={value === null ? undefined : Math.round(value * 100)}>
         <ProgressBar value={value} />
       </div>
     </div>
