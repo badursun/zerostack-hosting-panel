@@ -378,10 +378,12 @@ func (s *Server) updateCheckJob(ctx context.Context, _ json.RawMessage) error {
 	return err
 }
 
-// activeJobKinds returns which of the exclusive job kinds are queued or running.
+// activeJobKinds returns which of the exclusive job kinds are running or ready to run. A job
+// queued for a later schedule (e.g. the daily backup) is not running yet and does not block.
 func (s *Server) activeJobKinds(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.db.R.QueryContext(ctx, `SELECT DISTINCT kind FROM jobs WHERE state IN ('queued', 'running')
-		AND kind IN ('backup', 'git.deploy', 'update')`)
+	rows, err := s.db.R.QueryContext(ctx, `SELECT DISTINCT kind FROM jobs
+		WHERE (state = 'running' OR (state = 'queued' AND run_after <= ?))
+		AND kind IN ('backup', 'git.deploy', 'update')`, s.nowMillis())
 	if err != nil {
 		return nil, err
 	}
@@ -475,6 +477,43 @@ func (s *Server) recordUpdateAudit(ctx context.Context, actor, ip, result string
 	if err := s.audit.Record(ctx, audit.Entry{Actor: actor, IP: ip, Action: "update.apply", Result: result, Details: details}); err != nil {
 		s.log.Error("audit write failed", "action", "update.apply", "error", err)
 	}
+}
+
+func (s *Server) loadRollback(ctx context.Context) (launcher.RollbackRecord, bool, error) {
+	var raw string
+	err := s.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, launcher.RollbackSettingKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return launcher.RollbackRecord{}, false, nil
+	}
+	if err != nil {
+		return launcher.RollbackRecord{}, false, err
+	}
+	rec, err := launcher.ParseRollback(raw)
+	if err != nil {
+		return launcher.RollbackRecord{}, false, err
+	}
+	return rec, true, nil
+}
+
+func (s *Server) saveRollback(ctx context.Context, rec launcher.RollbackRecord) error {
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		launcher.RollbackSettingKey, string(b), s.nowMillis())
+	return err
+}
+
+func (s *Server) restoreRollbackRaw(ctx context.Context, previous sql.NullString) {
+	if previous.Valid {
+		_, _ = s.db.W.ExecContext(context.WithoutCancel(ctx), `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+			launcher.RollbackSettingKey, previous.String, s.nowMillis())
+		return
+	}
+	_, _ = s.db.W.ExecContext(context.WithoutCancel(ctx), `DELETE FROM settings WHERE key = ?`, launcher.RollbackSettingKey)
 }
 
 // updateApplyJob installs the checked release on trial and asks control to restart. Every
@@ -610,7 +649,13 @@ func (s *Server) updateApplyJob(ctx context.Context, raw json.RawMessage) error 
 		FromVersion: p.From, FromSchemaVersion: db.SchemaVersion(), FromInstalled: fromInstalled,
 		ToVersion: r.Version, Snapshot: snapshotName,
 	}
-	if err := launcher.SaveRollback(s.cfg.DataDir, rec); err != nil {
+	// The snapshot was taken before this record is written, so restoring it when the trial
+	// fails also brings back the rollback record of the update before.
+	var prevRaw sql.NullString
+	if err := s.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, launcher.RollbackSettingKey).Scan(&prevRaw); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fail("update.state_failed", err)
+	}
+	if err := s.saveRollback(ctx, rec); err != nil {
 		return fail("update.state_failed", err)
 	}
 	st.Trial = &launcher.Trial{
@@ -619,6 +664,7 @@ func (s *Server) updateApplyJob(ctx context.Context, raw json.RawMessage) error 
 		Snapshot:  snapshotName,
 	}
 	if err := st.Save(s.cfg.DataDir); err != nil {
+		s.restoreRollbackRaw(ctx, prevRaw)
 		return fail("update.state_failed", err)
 	}
 	prunePreUpdateSnapshots(controlDir, 2, snapshotName)

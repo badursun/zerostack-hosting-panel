@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
@@ -123,6 +124,40 @@ func writeInstalled(t *testing.T, dataDir, version string) launcher.Installed {
 	return launcher.Installed{Version: version, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body))}
 }
 
+func putRollback(t *testing.T, dir string, rec launcher.RollbackRecord) {
+	t.Helper()
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(context.Background(), control.DBPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, launcher.RollbackSettingKey, string(b)); err != nil {
+		d.Close()
+		t.Fatal(err)
+	}
+	d.Close()
+}
+
+func rollbackRecord(t *testing.T, dir string) (launcher.RollbackRecord, bool) {
+	t.Helper()
+	raw, ok, err := db.ReadSetting(context.Background(), control.DBPath(dir), launcher.RollbackSettingKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		return launcher.RollbackRecord{}, false
+	}
+	rec, err := launcher.ParseRollback(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec, true
+}
+
 func runAdminRollback(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -147,12 +182,10 @@ func TestAdminRollback(t *testing.T) {
 		if err := (launcher.State{Healthy: &cur}).Save(dir); err != nil {
 			t.Fatal(err)
 		}
-		if err := launcher.SaveRollback(dir, launcher.RollbackRecord{
+		putRollback(t, dir, launcher.RollbackRecord{
 			FromVersion: "v0.1.0", FromSchemaVersion: schema, FromInstalled: &prev,
 			ToVersion: "v0.2.0", Snapshot: "pre-update-v0.1.0-to-v0.2.0.db",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})
 		code, out, errOut := runAdminRollback(t)
 		if code != 0 {
 			t.Fatalf("rollback: %d %s", code, errOut)
@@ -164,8 +197,8 @@ func TestAdminRollback(t *testing.T) {
 		if st.Healthy == nil || st.Healthy.Version != "v0.1.0" || !containsString(st.Blocked, "v0.2.0") {
 			t.Fatalf("state: %+v", st)
 		}
-		if _, err := os.Stat(launcher.RollbackPath(dir)); !os.IsNotExist(err) {
-			t.Fatalf("rollback record left: %v", err)
+		if _, ok := rollbackRecord(t, dir); ok {
+			t.Fatal("rollback record left in settings")
 		}
 	})
 
@@ -181,12 +214,10 @@ func TestAdminRollback(t *testing.T) {
 		if err := (launcher.State{Healthy: &cur}).Save(dir); err != nil {
 			t.Fatal(err)
 		}
-		if err := launcher.SaveRollback(dir, launcher.RollbackRecord{
+		putRollback(t, dir, launcher.RollbackRecord{
 			FromVersion: "v0.1.0", FromSchemaVersion: db.SchemaVersion(), ToVersion: "v0.2.0",
 			Snapshot: "pre-update-v0.1.0-to-v0.2.0.db",
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})
 		code, out, errOut := runAdminRollback(t)
 		if code != 0 {
 			t.Fatalf("rollback: %d %s", code, errOut)
@@ -217,12 +248,10 @@ func TestAdminRollback(t *testing.T) {
 		if err := (launcher.State{Healthy: &cur}).Save(dir); err != nil {
 			t.Fatal(err)
 		}
-		if err := launcher.SaveRollback(dir, launcher.RollbackRecord{
+		putRollback(t, dir, launcher.RollbackRecord{
 			FromVersion: "v0.1.0", FromSchemaVersion: db.SchemaVersion() - 1, FromInstalled: &prev,
 			ToVersion: "v0.2.0", Snapshot: snapshot,
-		}); err != nil {
-			t.Fatal(err)
-		}
+		})
 		code, _, errOut := runAdminRollback(t)
 		if code != 1 || !strings.Contains(errOut, "--restore-database") {
 			t.Fatalf("without flag: %d %s", code, errOut)
