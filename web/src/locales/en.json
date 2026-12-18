@@ -913,10 +913,9 @@
   "cloudflare.removeExplain": "Cloudflare status and automatic cache purge stop for this account's zones. Cached copies already at Cloudflare stay until their normal expiry.",
   "cloudflare.removed": "Cloudflare account removed.",
   "cloudflare.addTitle": "Add Cloudflare account",
-  "cloudflare.steps": "Create an API token with these permissions: Zone: Read, Zone Settings: Read, DNS: Read, DNS: Edit and Cache Purge: Purge. For the server certificate, add SSL and Certificates: Edit (optional).",
-  "cloudflare.tokenLink": "Open Cloudflare API tokens",
+  "cloudflare.tokenLink": "Create the token",
   "cloudflare.token": "API token",
-  "cloudflare.tokenHint": "Stored encrypted and never shown again.",
+  "cloudflare.tokenHint": "Connects as soon as it is pasted. Stored encrypted and never shown again.",
   "cloudflare.label": "Label (optional)",
   "cloudflare.labelHint": "A name to recognise the account, for example Production.",
   "cloudflare.code.token_inactive": "The Cloudflare token is inactive.",
@@ -1086,5 +1085,11 @@
   "cloudflare.dns.appliedHint": "The site's DNS and SSL status refreshes shortly.",
   "cloudflare.dns.noApplied": "Nothing was changed; Cloudflare DNS records already matched.",
   "cloudflare.dns.oldValues": "Old records to enter manually in Cloudflare",
-  "cloudflare.dns.oldValuesHint": "Enter these values in the Cloudflare dashboard:"
+  "cloudflare.dns.oldValuesHint": "Enter these values in the Cloudflare dashboard:",
+  "cloudflare.step.create": "1. Create a token at Cloudflare",
+  "cloudflare.step.paste": "2. Paste it here",
+  "cloudflare.allow.dns": "May correct DNS records",
+  "cloudflare.allow.certificate": "May create the server certificate",
+  "cloudflare.createHow": "The permissions are filled in already. At the bottom of that page choose “Continue to summary”, then “Create Token”, and copy the token.",
+  "cloudflare.permissions": "Permissions that should be listed there"
 }
