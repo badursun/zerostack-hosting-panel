@@ -133,3 +133,17 @@ func (p *Publisher) Rollback(ctx context.Context, id string, generation int64) (
 			return nil
 		}})
 }
+
+// keepHistory is how many publication records of a site are kept, failed ones included.
+const keepHistory = 100
+
+// PruneHistory drops old publication records, so that a site published by a webhook all day does
+// not grow the database forever. Records that a rollback needs always stay.
+func (p *Publisher) PruneHistory(ctx context.Context) error {
+	_, err := p.db.W.ExecContext(ctx, `DELETE FROM publications WHERE state != 'staging' AND id IN (
+		SELECT id FROM (SELECT id,
+			row_number() OVER (PARTITION BY site_id ORDER BY generation DESC) AS place,
+			sum(state = 'committed') OVER (PARTITION BY site_id ORDER BY generation DESC) AS committed
+			FROM publications) WHERE place > ? AND committed > ?)`, keepHistory, RetainReleases)
+	return err
+}

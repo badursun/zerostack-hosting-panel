@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
+	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
@@ -31,11 +32,12 @@ type cfDomainStatus struct {
 }
 
 type cfSiteStatus struct {
-	Configured         bool             `json:"configured"`
-	AutoPurge          bool             `json:"auto_purge"`
-	Domains            []cfDomainStatus `json:"domains"`
-	MissingPermissions []string         `json:"missing_permissions"`
-	LastPurge          *cfLastPurge     `json:"last_purge,omitempty"`
+	Configured         bool               `json:"configured"`
+	AutoPurge          bool               `json:"auto_purge"`
+	Domains            []cfDomainStatus   `json:"domains"`
+	MissingPermissions []string           `json:"missing_permissions"`
+	AccountProblems    []cfAccountProblem `json:"account_problems"`
+	LastPurge          *cfLastPurge       `json:"last_purge,omitempty"`
 }
 
 type cfPurgeZoneResult struct {
@@ -48,8 +50,10 @@ type cfPurgeZoneResult struct {
 }
 
 type cfPurgeResult struct {
-	Zones     []cfPurgeZoneResult `json:"zones"`
-	Unmatched []string            `json:"unmatched"`
+	Zones           []cfPurgeZoneResult `json:"zones"`
+	Unmatched       []string            `json:"unmatched"`
+	AccountProblems []cfAccountProblem  `json:"account_problems"`
+	Error           string              `json:"error,omitempty"`
 }
 
 type cfPurgePayload struct {
@@ -87,8 +91,10 @@ func addMissing(list []string, p string) []string {
 
 // cloudflareSiteStatus builds the read-only Cloudflare view of one site: zone match per domain,
 // proxy status, SSL mode, warnings and missing token permissions. Only GET API calls are made.
+// A failing account or zone is reported in account_problems/warnings instead of failing the
+// whole response.
 func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (cfSiteStatus, error) {
-	view := cfSiteStatus{Domains: []cfDomainStatus{}, MissingPermissions: []string{}}
+	view := cfSiteStatus{Domains: []cfDomainStatus{}, MissingPermissions: []string{}, AccountProblems: []cfAccountProblem{}}
 	row, err := s.loadCFSite(ctx, site.ID)
 	if err != nil {
 		return view, err
@@ -108,11 +114,9 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 	if len(accounts) == 0 {
 		return view, nil
 	}
-	zones, missing, err := s.collectCFZones(ctx, accounts)
-	if err != nil {
-		return view, err
-	}
+	zones, missing, problems := s.collectCFZones(ctx, accounts)
 	view.MissingPermissions = missing
+	view.AccountProblems = problems
 	for _, p := range missing {
 		if p == "zone_read" {
 			for i := range view.Domains {
@@ -124,6 +128,7 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 		mode    string
 		missing bool
 		gone    bool
+		warn    string
 	}
 	sslCache := map[string]sslInfo{}
 	for i := range view.Domains {
@@ -147,7 +152,12 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 			case cloudflare.CodeOf(serr) == cloudflare.CodeZoneMissing:
 				info.gone = true
 			default:
-				return view, serr
+				code := cloudflare.CodeOf(serr)
+				if code == "" {
+					code = cloudflare.CodeAPI
+				}
+				info.warn = code
+				s.log.Warn("cloudflare zone ssl status failed", "zone", z.Name, "error", serr.Error())
 			}
 			sslCache[z.ID] = info
 		}
@@ -159,6 +169,8 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 		case info.missing:
 			view.MissingPermissions = addMissing(view.MissingPermissions, "ssl_read")
 			ds.Warnings = addWarn(ds.Warnings, "missing_permission:ssl_read")
+		case info.warn != "":
+			ds.Warnings = addWarn(ds.Warnings, "zone_error:"+info.warn)
 		default:
 			ds.SSLMode = info.mode
 			if info.mode == "flexible" {
@@ -184,7 +196,12 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 		case cloudflare.CodeOf(derr) == cloudflare.CodeZoneMissing:
 			ds.Warnings = addWarn(ds.Warnings, "zone_missing")
 		default:
-			return view, derr
+			code := cloudflare.CodeOf(derr)
+			if code == "" {
+				code = cloudflare.CodeAPI
+			}
+			ds.Warnings = addWarn(ds.Warnings, "dns_error:"+code)
+			s.log.Warn("cloudflare dns status failed", "zone", z.Name, "domain", ds.Domain, "error", derr.Error())
 		}
 	}
 	sort.Strings(view.MissingPermissions)
@@ -192,9 +209,10 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 }
 
 // purgeCFHosts purges exactly the given hostnames, grouped by the matched zone of the
-// connected accounts. It never sends purge_everything or any host that is not in hosts.
+// connected accounts. It never sends purge_everything or any host that is not in hosts. A
+// failing account is reported in account_problems and the others continue.
 func (s *Server) purgeCFHosts(ctx context.Context, hosts []string) (cfPurgeResult, error) {
-	res := cfPurgeResult{Zones: []cfPurgeZoneResult{}, Unmatched: []string{}}
+	res := cfPurgeResult{Zones: []cfPurgeZoneResult{}, Unmatched: []string{}, AccountProblems: []cfAccountProblem{}}
 	accounts, err := s.cloudflareAccounts(ctx)
 	if err != nil {
 		return res, err
@@ -202,12 +220,19 @@ func (s *Server) purgeCFHosts(ctx context.Context, hosts []string) (cfPurgeResul
 	if len(accounts) == 0 {
 		return res, &cloudflare.Error{Code: cloudflare.CodeNotConfigured}
 	}
-	zones, missing, err := s.collectCFZones(ctx, accounts)
-	if err != nil {
-		return res, err
-	}
-	if len(zones) == 0 && len(missing) > 0 {
-		return res, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": missing[0]}}
+	zones, missing, problems := s.collectCFZones(ctx, accounts)
+	res.AccountProblems = problems
+	if len(zones) == 0 {
+		if len(missing) > 0 {
+			return res, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": missing[0]}}
+		}
+		if len(problems) > 0 {
+			code := problems[0].Error
+			if code == cloudflare.CodeMissingPermission {
+				return res, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": "zone_read"}}
+			}
+			return res, &cloudflare.Error{Code: code}
+		}
 	}
 	type key struct{ account, zone string }
 	groupHosts := map[key][]string{}
@@ -248,17 +273,54 @@ func (s *Server) purgeCFHosts(ctx context.Context, hosts []string) (cfPurgeResul
 		}
 		res.Zones = append(res.Zones, zr)
 	}
+	if firstErr == nil && len(res.Unmatched) > 0 && len(res.AccountProblems) > 0 {
+		// Some hosts could not be matched to any zone while an account failed: they may
+		// belong to that account's zones, so the attempt is not a success.
+		code := res.AccountProblems[0].Error
+		if code == cloudflare.CodeMissingPermission {
+			perm := "zone_read"
+			if len(missing) > 0 {
+				perm = missing[0]
+			}
+			firstErr = &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": perm}}
+		} else {
+			firstErr = &cloudflare.Error{Code: code}
+		}
+	}
+	if firstErr != nil {
+		if ce, ok := firstErr.(*cloudflare.Error); ok {
+			res.Error = ce.Code
+		} else {
+			res.Error = cloudflare.CodeAPI
+		}
+	}
 	return res, firstErr
 }
 
+func (s *Server) cfPurgeDelay() time.Duration {
+	reload := s.cfg.OriginReload
+	if reload <= 0 {
+		reload = time.Second
+	}
+	return reload + time.Second
+}
+
+// cfPurgeDebounceMax is how long after its creation a queued purge job may still be postponed by
+// further publications; later ones get a job of their own.
+const cfPurgeDebounceMax = 30 * time.Second
+
 // requestCloudflarePurge is called from the publisher's OnChange hook after a manifest
-// change. With auto_purge enabled it queues a purge job that runs after origin had time to
-// reload the new manifest (ZEROSTACK_ORIGIN_RELOAD plus one second). It never blocks the
-// publication.
+// change. With auto_purge enabled it records the work as one job per site: a queued job is
+// debounced (bounded to 30 s from its creation) to run after origin had time to reload the
+// latest manifest; a running job is not touched and a new job is queued, which runs after the
+// running one because the job kind's concurrency is 1. It never blocks the publication and
+// never resolves site domains.
 func (s *Server) requestCloudflarePurge(siteID string) {
 	if siteID == "" || s.jobs == nil {
 		return
 	}
+	s.cfPurgeMu.Lock()
+	defer s.cfPurgeMu.Unlock()
 	ctx := context.Background()
 	row, err := s.loadCFSite(ctx, siteID)
 	if err != nil {
@@ -272,20 +334,33 @@ func (s *Server) requestCloudflarePurge(siteID string) {
 	if err := s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM cloudflare_accounts`).Scan(&n); err != nil || n == 0 {
 		return
 	}
-	reload := s.cfg.OriginReload
-	if reload <= 0 {
-		reload = time.Second
+	now := time.Now()
+	runAfter := now.Add(s.cfPurgeDelay())
+	id, createdAt, found, err := s.cfQueuedPurgeJob(ctx, siteID)
+	if err != nil {
+		s.log.Error("cannot check cloudflare purge job", "site", siteID, "error", err)
+		return
 	}
-	runAfter := time.Now().Add(reload + time.Second)
+	// A job that already waited long enough keeps its time; this change then gets a job of its
+	// own, because a purge before origin has the new files would let the old ones be cached again.
+	if found && !runAfter.After(time.UnixMilli(createdAt).Add(cfPurgeDebounceMax)) {
+		res, err := s.db.W.ExecContext(ctx, `UPDATE jobs SET run_after = ? WHERE id = ? AND state = 'queued'`, runAfter.UnixMilli(), id)
+		if err != nil {
+			s.log.Error("cannot debounce cloudflare purge", "site", siteID, "error", err)
+		} else if n, _ := res.RowsAffected(); n == 1 {
+			return
+		}
+		// It started in the meantime: queue another one behind it.
+	}
 	key := fmt.Sprintf("cloudflare.purge:%s:%d", siteID, time.Now().UnixNano())
-	if _, err := s.jobs.Enqueue(ctx, CFJobPurge, key, cfPurgePayload{SiteID: siteID}, runAfter); err != nil {
+	if _, err := s.jobs.Enqueue(ctx, CFJobPurge, key, cfPurgePayload{SiteID: siteID}, runAfter); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
 		s.log.Error("cannot queue cloudflare purge", "site", siteID, "error", err)
 	}
 }
 
 // cfPurgeJob purges the site's current and previously known hostnames after a publication.
-// A Cloudflare failure only updates last_purge_* and makes the job retry; the publication
-// itself has already succeeded.
+// A Cloudflare failure only updates last_purge_* and known_hosts and makes the job retry; the
+// publication itself has already succeeded.
 func (s *Server) cfPurgeJob(ctx context.Context, payload json.RawMessage) error {
 	var p cfPurgePayload
 	if err := json.Unmarshal(payload, &p); err != nil || p.SiteID == "" {
@@ -310,29 +385,28 @@ func (s *Server) cfPurgeJob(ctx context.Context, payload json.RawMessage) error 
 		return err
 	}
 	hosts := uniqueHosts(current, row.KnownHosts)
-	if len(hosts) == 0 {
-		return nil
+	var res cfPurgeResult
+	var perr error
+	if len(hosts) > 0 {
+		res, perr = s.purgeCFHosts(bg, hosts)
 	}
-	res, perr := s.purgeCFHosts(bg, hosts)
 	now := time.Now().UnixMilli()
 	if perr != nil {
 		code := cloudflare.CodeOf(perr)
 		if code == "" {
 			code = cloudflare.CodeAPI
 		}
-		if code == cloudflare.CodeNotConfigured {
-			return nil
-		}
-		if uerr := s.updateCFPurgeResult(bg, p.SiteID, &row, now, "failed", code); uerr != nil {
+		known := cfKnownAfterAttempt(current, row.KnownHosts, false)
+		if uerr := s.updateCFPurgeOutcome(bg, p.SiteID, now, "failed", code, known); uerr != nil {
 			s.log.Error("cannot store cloudflare purge result", "site", p.SiteID, "error", uerr)
 		}
-		if code == cloudflare.CodeNoZone {
+		if code == cloudflare.CodeNotConfigured || code == cloudflare.CodeNoZone {
 			return nil
 		}
 		return perr
 	}
-	row.KnownHosts = uniqueHosts(current)
-	if err := s.updateCFPurgeResult(bg, p.SiteID, &row, now, "accepted", ""); err != nil {
+	known := cfKnownAfterAttempt(current, row.KnownHosts, true)
+	if err := s.updateCFPurgeOutcome(bg, p.SiteID, now, "accepted", "", known); err != nil {
 		return err
 	}
 	s.log.Info("cloudflare purge done", "site", p.SiteID, "zones", len(res.Zones), "hosts", len(hosts), "unmatched", len(res.Unmatched))

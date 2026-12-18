@@ -19,12 +19,16 @@ import (
 )
 
 type fakeCFAccount struct {
-	status    string // active/disabled/invalid
+	status    string // active, disabled, verify_denied (verify fails but zones works)
 	zones     []cloudflare.Zone
 	sslModes  map[string]string
+	sslFail   map[string]int            // zone id -> HTTP status for settings/ssl
+	dnsFail   map[string]int            // zone id -> HTTP status for dns_records
+	zonesFail int                       // HTTP status for /zones (0 = none)
 	records   map[string][]fakeCFRecord // zone id -> records
 	missing   map[string]bool           // permission keys: zone_read, ssl_read, dns_read, cache_purge
 	purgeFail map[string]int            // zone id -> HTTP status to return
+	onPurge   func(zone string)         // test hook, called without the fake's lock
 }
 
 type fakeCFRecord struct {
@@ -71,6 +75,12 @@ func (f *fakeCloudflare) add(token string, acct *fakeCFAccount) {
 	if acct.purgeFail == nil {
 		acct.purgeFail = map[string]int{}
 	}
+	if acct.sslFail == nil {
+		acct.sslFail = map[string]int{}
+	}
+	if acct.dnsFail == nil {
+		acct.dnsFail = map[string]int{}
+	}
 	f.mu.Lock()
 	f.accounts[token] = acct
 	f.mu.Unlock()
@@ -98,28 +108,39 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
-	switch {
-	case path == "/user/tokens/verify":
-		if acct.status == "invalid" {
+	if path == "/user/tokens/verify" {
+		if acct.status == "invalid" || acct.status == "verify_denied" {
 			writeCFJSON(w, 401, false, []map[string]any{{"code": 1000, "message": "Invalid API Token"}}, nil)
 			return
 		}
 		writeCFJSON(w, 200, true, nil, map[string]any{"id": "tok-" + token, "status": acct.status, "expires_on": nil})
+		return
+	}
+	if acct.status == "disabled" || acct.status == "invalid" {
+		writeCFJSON(w, 401, false, []map[string]any{{"code": 1000, "message": "Invalid API Token"}}, nil)
+		return
+	}
+	switch {
 	case path == "/zones" && r.Method == http.MethodGet:
+		if acct.zonesFail != 0 {
+			writeCFJSON(w, acct.zonesFail, false, []map[string]any{{"code": 10000, "message": "simulated zones failure"}}, nil)
+			return
+		}
 		if acct.missing["zone_read"] {
 			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Zone Read"}}, nil)
 			return
 		}
-		// Return all zones one page.
 		writeCFJSON(w, 200, true, nil, acct.zones)
-		// result_info is needed for pagination termination, but the client also stops when
-		// len(zones)==0 or TotalPages<=page; with nil result_info it stops after page 1.
 	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, "/settings/ssl"):
 		if acct.missing["ssl_read"] {
 			writeCFJSON(w, 403, false, []map[string]any{{"code": 10000, "message": "Authentication error: missing Zone Settings Read"}}, nil)
 			return
 		}
 		zid := strings.TrimSuffix(strings.TrimPrefix(path, "/zones/"), "/settings/ssl")
+		if fail := acct.sslFail[zid]; fail != 0 {
+			writeCFJSON(w, fail, false, []map[string]any{{"code": 10000, "message": "simulated ssl failure"}}, nil)
+			return
+		}
 		writeCFJSON(w, 200, true, nil, map[string]any{"id": "ssl", "value": acct.sslModes[zid]})
 	case strings.HasPrefix(path, "/zones/") && strings.HasSuffix(path, "/dns_records"):
 		if acct.missing["dns_read"] {
@@ -127,6 +148,10 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		zid := strings.TrimSuffix(strings.TrimPrefix(path, "/zones/"), "/dns_records")
+		if fail := acct.dnsFail[zid]; fail != 0 {
+			writeCFJSON(w, fail, false, []map[string]any{{"code": 10000, "message": "simulated dns failure"}}, nil)
+			return
+		}
 		name := r.URL.Query().Get("name")
 		var out []fakeCFRecord
 		for _, rec := range acct.records[zid] {
@@ -148,7 +173,11 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.purges = append(f.purges, fakeCFPurge{token: token, zone: zid, hosts: body.Hosts})
 		fail := acct.purgeFail[zid]
+		hook := acct.onPurge
 		f.mu.Unlock()
+		if hook != nil {
+			hook(zid)
+		}
 		if fail != 0 {
 			if fail == http.StatusTooManyRequests {
 				w.Header().Set("Retry-After", "9")
@@ -637,4 +666,456 @@ func TestCloudflareDownDoesNotBlockPublicationAndRetries(t *testing.T) {
 	var purgesSeen int
 	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'cloudflare.purge'`).Scan(&purgesSeen)
 	_ = secrets.Hint("x")
+}
+
+func TestCloudflareAccountsFallbackDeleteMissingAuditAndSecretRollback(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
+	fake.add("tok-verify-fail", &fakeCFAccount{status: "verify_denied", zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
+	fake.add("tok-noper", &fakeCFAccount{status: "verify_denied", missing: map[string]bool{"zone_read": true}})
+	fake.add("tok-other", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z2", Name: "other.com"}}})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	ctx := context.Background()
+
+	// A token rejected by /user/tokens/verify but able to list zones is accepted.
+	rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-verify-fail","label":"Account token"}`)
+	if rec.Code != 201 {
+		t.Fatalf("fallback verify: %d %s", rec.Code, rec.Body.String())
+	}
+	var fallback cfAccountView
+	_ = json.Unmarshal(rec.Body.Bytes(), &fallback)
+	var tokenID string
+	_ = e.s.db.R.QueryRow(`SELECT token_id FROM cloudflare_accounts WHERE id = ?`, fallback.ID).Scan(&tokenID)
+	if !strings.HasPrefix(tokenID, "sha256:") {
+		t.Fatalf("fallback token id: %q", tokenID)
+	}
+	// Reconnecting the same fallback token matches by the fingerprint.
+	rec = cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-verify-fail","label":"Renamed"}`)
+	if rec.Code != 201 || !strings.Contains(rec.Body.String(), fallback.ID) {
+		t.Fatalf("fallback reconnect: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify fails and /zones is denied too: still rejected.
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-noper"}`); rec.Code != 422 || errCode(t, rec) != cloudflare.CodeTokenInvalid {
+		t.Fatalf("unusable token: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Deleting an unknown account is 404.
+	rec = e.do(req{method: "DELETE", path: "/api/cloudflare/accounts/cf_missing", cookie: cookie, csrf: csrf, origin: origin})
+	if rec.Code != 404 || errCode(t, rec) != codeCFAccountNotFound {
+		t.Fatalf("delete missing: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Connecting succeeds with exactly one audit entry; reconnecting adds one more.
+	rec = cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid","label":"One"}`)
+	if rec.Code != 201 {
+		t.Fatalf("connect valid: %d %s", rec.Code, rec.Body.String())
+	}
+	var valid cfAccountView
+	_ = json.Unmarshal(rec.Body.Bytes(), &valid)
+	countAudits := func() int {
+		var n int
+		_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'cloudflare.account_connected' AND target = ? AND result = 'ok'`, valid.ID).Scan(&n)
+		return n
+	}
+	if countAudits() != 1 {
+		t.Fatalf("success audits after connect: %d", countAudits())
+	}
+	rec = cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid","label":"Two"}`)
+	if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"label":"Two"`) {
+		t.Fatalf("reconnect valid: %d %s", rec.Code, rec.Body.String())
+	}
+	if countAudits() != 2 {
+		t.Fatalf("success audits after reconnect: %d", countAudits())
+	}
+	// Updating an existing account when the secret cannot be written keeps the row and old secret.
+	if _, err := e.s.db.W.Exec(`CREATE TRIGGER fail_cf_secret_update BEFORE UPDATE ON secrets
+		WHEN NEW.name LIKE 'cloudflare.token.%' BEGIN SELECT RAISE(ABORT, 'secret update failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	rec = cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid","label":"Three"}`)
+	if rec.Code == 201 {
+		t.Fatalf("secret update failure accepted: %s", rec.Body.String())
+	}
+	var rows int
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM cloudflare_accounts WHERE id = ?`, valid.ID).Scan(&rows)
+	if rows != 1 {
+		t.Fatal("existing account row removed after secret update failure")
+	}
+	if tok, err := e.s.secrets.Get(ctx, cfTokenSecret(valid.ID)); err != nil || tok != "tok-valid" {
+		t.Fatalf("old secret lost: %q %v", tok, err)
+	}
+	if _, err := e.s.db.W.Exec(`DROP TRIGGER fail_cf_secret_update`); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new account whose secret cannot be written is rolled back completely.
+	var before int
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM cloudflare_accounts`).Scan(&before)
+	if _, err := e.s.db.W.Exec(`CREATE TRIGGER fail_cf_secret_insert BEFORE INSERT ON secrets
+		WHEN NEW.name LIKE 'cloudflare.token.%' BEGIN SELECT RAISE(ABORT, 'secret insert failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	rec = cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-other","label":"New"}`)
+	if rec.Code == 201 {
+		t.Fatalf("secret insert failure accepted: %s", rec.Body.String())
+	}
+	var after int
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM cloudflare_accounts`).Scan(&after)
+	if after != before {
+		t.Fatalf("orphan account row left: before=%d after=%d", before, after)
+	}
+	if _, err := e.s.db.W.Exec(`DROP TRIGGER fail_cf_secret_insert`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleting the existing account works once and is 404 afterwards.
+	rec = e.do(req{method: "DELETE", path: "/api/cloudflare/accounts/" + valid.ID, cookie: cookie, csrf: csrf, origin: origin})
+	if rec.Code != 200 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.do(req{method: "DELETE", path: "/api/cloudflare/accounts/" + valid.ID, cookie: cookie, csrf: csrf, origin: origin})
+	if rec.Code != 404 || errCode(t, rec) != codeCFAccountNotFound {
+		t.Fatalf("delete twice: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCloudflarePurgeCoalescingDebounceAndPreserveAutoPurge(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		sslModes:  map[string]string{"z1": "full"},
+		records:   map[string][]fakeCFRecord{"z1": {{Type: "A", Name: "a.example.com", Proxied: true}}},
+		purgeFail: map[string]int{},
+	})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	ctx := context.Background()
+	siteID := e.createSite(cookie, csrf, "Coalesce", "a.example.com")
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`); rec.Code != 201 {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cfPut(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare", `{"auto_purge":true}`); rec.Code != 200 {
+		t.Fatalf("enable: %d", rec.Code)
+	}
+	deployZip(t, e, siteID, "v1")
+	activeJobs := func() (queued, running int) {
+		_ = e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND key LIKE ? AND state = 'queued'`, CFJobPurge, "cloudflare.purge:"+siteID+":%").Scan(&queued)
+		_ = e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND key LIKE ? AND state = 'running'`, CFJobPurge, "cloudflare.purge:"+siteID+":%").Scan(&running)
+		return
+	}
+	if q, r := activeJobs(); q != 1 || r != 0 {
+		t.Fatalf("after first deploy: queued=%d running=%d", q, r)
+	}
+	var firstRunAfter int64
+	_ = e.s.db.R.QueryRow(`SELECT run_after FROM jobs WHERE kind = ? AND state = 'queued'`, CFJobPurge).Scan(&firstRunAfter)
+	time.Sleep(15 * time.Millisecond)
+	deployZip(t, e, siteID, "v2")
+	mid := time.Now().UnixMilli()
+	if q, _ := activeJobs(); q != 1 {
+		t.Fatalf("rapid publications created %d queued jobs", q)
+	}
+	var secondRunAfter int64
+	_ = e.s.db.R.QueryRow(`SELECT run_after FROM jobs WHERE kind = ? AND state = 'queued'`, CFJobPurge).Scan(&secondRunAfter)
+	if secondRunAfter <= firstRunAfter || secondRunAfter < mid+900 {
+		t.Fatalf("queued job not debounced: first=%d second=%d mid=%d", firstRunAfter, secondRunAfter, mid)
+	}
+
+	// A change while the job is running is not lost, and disabling auto_purge during the
+	// run is not reverted when the job finishes.
+	entered := make(chan string, 4)
+	release := make(chan struct{})
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].onPurge = func(zone string) {
+		entered <- zone
+		<-release
+	}
+	fake.mu.Unlock()
+	makeCFPurgeJobsReady(t, e)
+	done := make(chan error, 1)
+	go func() { done <- e.s.jobs.RunOnce(ctx) }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("purge did not start")
+	}
+	deployZip(t, e, siteID, "v3 while running")
+	// A change during a running job queues a new job (kind concurrency 1 runs it later).
+	if q, r := activeJobs(); q != 1 || r != 1 {
+		t.Fatalf("during running job: queued=%d running=%d", q, r)
+	}
+	if rec := cfPut(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare", `{"auto_purge":false}`); rec.Code != 200 {
+		t.Fatalf("disable during run: %d %s", rec.Code, rec.Body.String())
+	}
+	// Keep the queued job from being claimed by this RunOnce; later it no-ops because
+	// auto_purge is off.
+	if _, err := e.s.db.W.Exec(`UPDATE jobs SET run_after = ? WHERE kind = ? AND state = 'queued'`, time.Now().Add(time.Minute).UnixMilli(), CFJobPurge); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("purge job did not finish")
+	}
+	row, _ := e.s.loadCFSite(ctx, siteID)
+	if row.AutoPurge {
+		t.Fatal("finishing purge re-enabled auto_purge")
+	}
+	if row.LastPurgeStatus != "accepted" {
+		t.Fatalf("last purge: %+v", row)
+	}
+	// The job queued for the change during the run stays queued and will no-op.
+	if _, err := e.s.db.W.Exec(`DELETE FROM jobs WHERE kind = ? AND state = 'queued'`, CFJobPurge); err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-enable auto purge: a change while the next job runs queues one follow-up.
+	if rec := cfPut(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare", `{"auto_purge":true}`); rec.Code != 200 {
+		t.Fatalf("re-enable: %d", rec.Code)
+	}
+	entered2 := make(chan string, 4)
+	release2 := make(chan struct{})
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].onPurge = func(zone string) {
+		entered2 <- zone
+		<-release2
+	}
+	fake.mu.Unlock()
+	deployZip(t, e, siteID, "v4")
+	makeCFPurgeJobsReady(t, e)
+	done2 := make(chan error, 1)
+	go func() { done2 <- e.s.jobs.RunOnce(ctx) }()
+	select {
+	case <-entered2:
+	case <-time.After(3 * time.Second):
+		t.Fatal("second purge did not start")
+	}
+	deployZip(t, e, siteID, "v5 while running")
+	if q, r := activeJobs(); q != 1 || r != 1 {
+		t.Fatalf("change during running purge did not queue a job: queued=%d running=%d", q, r)
+	}
+	close(release2)
+	select {
+	case err := <-done2:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("second purge did not finish")
+	}
+	if q, _ := activeJobs(); q != 1 {
+		t.Fatalf("queued purge job missing after running one finished: queued=%d", q)
+	}
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].onPurge = nil
+	fake.mu.Unlock()
+	makeCFPurgeJobsReady(t, e)
+	if err := e.s.jobs.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if q, r := activeJobs(); q != 0 || r != 0 {
+		t.Fatalf("queued job not finished: queued=%d running=%d", q, r)
+	}
+	if len(fake.purgeCalls()) < 3 {
+		t.Fatalf("expected at least three purge calls, got %d", len(fake.purgeCalls()))
+	}
+}
+
+func TestCloudflareFailedPurgeRemembersRemovedHosts(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		sslModes:  map[string]string{"z1": "full"},
+		records:   map[string][]fakeCFRecord{"z1": {{Type: "A", Name: "a.example.com", Proxied: true}}},
+		purgeFail: map[string]int{"z1": http.StatusInternalServerError},
+	})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	ctx := context.Background()
+	siteID := e.createSite(cookie, csrf, "Remember", "a.example.com")
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`); rec.Code != 201 {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cfPut(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare", `{"auto_purge":true}`); rec.Code != 200 {
+		t.Fatalf("enable: %d", rec.Code)
+	}
+	// Add x.example.com, its purge fails; then remove x before any successful purge.
+	details := publish.DetailsInput{Domains: &[]publish.DomainInput{
+		{Name: "a.example.com", Primary: true},
+		{Name: "x.example.com", Primary: false, Redirect: true},
+	}}
+	if _, err := e.s.pub.UpdateDetails(ctx, siteID, details); err != nil {
+		t.Fatal(err)
+	}
+	makeCFPurgeJobsReady(t, e)
+	if err := e.s.jobs.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := e.s.loadCFSite(ctx, siteID)
+	if row.LastPurgeStatus != "failed" || strings.Join(row.KnownHosts, ",") != "a.example.com,x.example.com" {
+		t.Fatalf("after failed purge: %+v", row)
+	}
+	// Remove x and let the next purge succeed: x must still be purged once.
+	details = publish.DetailsInput{Domains: &[]publish.DomainInput{{Name: "a.example.com", Primary: true}}}
+	if _, err := e.s.pub.UpdateDetails(ctx, siteID, details); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].purgeFail["z1"] = 0
+	fake.mu.Unlock()
+	makeCFPurgeJobsReady(t, e)
+	if err := e.s.jobs.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls := fake.purgeCalls()
+	if len(calls) < 2 {
+		t.Fatalf("purge calls: %+v", calls)
+	}
+	last := calls[len(calls)-1]
+	if strings.Join(last.hosts, ",") != "a.example.com,x.example.com" {
+		t.Fatalf("removed host not retried from known_hosts: %v", last.hosts)
+	}
+	row, _ = e.s.loadCFSite(ctx, siteID)
+	if row.LastPurgeStatus != "accepted" || strings.Join(row.KnownHosts, ",") != "a.example.com" {
+		t.Fatalf("after successful purge: %+v", row)
+	}
+}
+
+func TestCloudflareAccountProblemsDoNotBreakStatusOrPurge(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	ctx := context.Background()
+	fake.add("tok-valid", &fakeCFAccount{
+		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}, {ID: "z2", Name: "other.org"}},
+		sslModes:  map[string]string{"z1": "full", "z2": "full"},
+		sslFail:   map[string]int{"z2": http.StatusInternalServerError},
+		dnsFail:   map[string]int{"z2": http.StatusInternalServerError},
+		records:   map[string][]fakeCFRecord{"z1": {{Type: "A", Name: "a.example.com", Proxied: true}}},
+		purgeFail: map[string]int{},
+	})
+	fake.add("tok-broken", &fakeCFAccount{zonesFail: http.StatusInternalServerError})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	siteID := e.createSite(cookie, csrf, "Multi", "a.example.com")
+	if _, err := e.s.db.W.Exec(`INSERT INTO site_domains (domain, site_id, is_primary) VALUES ('b.other.org', ?, 0)`, siteID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.db.W.Exec(`INSERT INTO site_domains (domain, site_id, is_primary) VALUES ('c.unmatched.net', ?, 0)`, siteID); err != nil {
+		t.Fatal(err)
+	}
+	rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`)
+	if rec.Code != 201 {
+		t.Fatalf("connect valid: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-broken","label":"Broken"}`)
+	if rec.Code != 201 {
+		t.Fatalf("connect broken: %d %s", rec.Code, rec.Body.String())
+	}
+	var broken cfAccountView
+	_ = json.Unmarshal(rec.Body.Bytes(), &broken)
+
+	// One failing account is reported but the status still resolves the healthy account and
+	// a failing zone only adds warnings.
+	rec, m := auditGet(t, e, cookie, "/api/sites/"+siteID+"/cloudflare")
+	if rec.Code != 200 {
+		t.Fatalf("status with bad account: %d %s", rec.Code, rec.Body.String())
+	}
+	var status cfSiteStatus
+	raw, _ := json.Marshal(m)
+	_ = json.Unmarshal(raw, &status)
+	if len(status.AccountProblems) != 1 || status.AccountProblems[0].AccountID != broken.ID || status.AccountProblems[0].Error != cloudflare.CodeAPI {
+		t.Fatalf("account problems: %+v", status.AccountProblems)
+	}
+	by := map[string]cfDomainStatus{}
+	for _, d := range status.Domains {
+		by[d.Domain] = d
+	}
+	if a := by["a.example.com"]; !a.ZoneFound || a.SSLMode != "full" || a.Proxied == nil || !*a.Proxied {
+		t.Fatalf("healthy domain: %+v", a)
+	}
+	b := by["b.other.org"]
+	if !b.ZoneFound || b.SSLMode != "unknown" || !cbHas(b.Warnings, "zone_error:cloudflare.api") || !cbHas(b.Warnings, "dns_error:cloudflare.api") {
+		t.Fatalf("zone-error domain: %+v", b)
+	}
+
+	// A manual purge runs the healthy account's zones but, because c.unmatched.net could
+	// belong to the failing account, the attempt counts as failed (code + known_hosts kept).
+	rec = cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/purge", `{}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"accepted":true`) ||
+		!strings.Contains(rec.Body.String(), `"unmatched":["c.unmatched.net"]`) ||
+		!strings.Contains(rec.Body.String(), `"error":"cloudflare.api"`) {
+		t.Fatalf("purge with bad account: %d %s", rec.Code, rec.Body.String())
+	}
+	row, _ := e.s.loadCFSite(ctx, siteID)
+	if row.LastPurgeStatus != "failed" || row.LastPurgeError != cloudflare.CodeAPI {
+		t.Fatalf("unmatched host with bad account not failed: %+v", row)
+	}
+	if !cbHas(row.KnownHosts, "c.unmatched.net") || !cbHas(row.KnownHosts, "a.example.com") {
+		t.Fatalf("known_hosts lost unmatched host: %v", row.KnownHosts)
+	}
+
+	// With only the broken account there is no match and the provider error is returned.
+	e2 := newCFEnv(t, fake)
+	cookie2, csrf2 := e2.login()
+	site2 := e2.createSite(cookie2, csrf2, "OnlyBroken", "a.example.com")
+	if rec := cfPost(e2, cookie2, csrf2, "/api/cloudflare/accounts", `{"token":"tok-broken"}`); rec.Code != 201 {
+		t.Fatalf("connect only broken: %d %s", rec.Code, rec.Body.String())
+	}
+	rec, _ = auditGet(t, e2, cookie2, "/api/sites/"+site2+"/cloudflare")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"error":"cloudflare.api"`) {
+		t.Fatalf("status only broken: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cfPost(e2, cookie2, csrf2, "/api/sites/"+site2+"/cloudflare/purge", `{}`); rec.Code != 502 || errCode(t, rec) != cloudflare.CodeAPI {
+		t.Fatalf("purge only broken: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCloudflarePurgeDebounceCap30s(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		sslModes:  map[string]string{"z1": "full"},
+		records:   map[string][]fakeCFRecord{"z1": {{Type: "A", Name: "a.example.com", Proxied: true}}},
+		purgeFail: map[string]int{},
+	})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	siteID := e.createSite(cookie, csrf, "Cap", "a.example.com")
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`); rec.Code != 201 {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := cfPut(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare", `{"auto_purge":true}`); rec.Code != 200 {
+		t.Fatalf("enable: %d", rec.Code)
+	}
+	deployZip(t, e, siteID, "v1")
+	var id, createdAt int64
+	if err := e.s.db.R.QueryRow(`SELECT id, created_at FROM jobs WHERE kind = ? AND state = 'queued'`, CFJobPurge).Scan(&id, &createdAt); err != nil {
+		t.Fatal(err)
+	}
+	// The first request was 40 seconds ago: its job is not postponed any more, and the new
+	// publication gets its own job, which waits until origin has the new files.
+	var before int64
+	if err := e.s.db.W.QueryRow(`UPDATE jobs SET created_at = ? WHERE id = ? RETURNING run_after`,
+		time.Now().Add(-40*time.Second).UnixMilli(), id).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	deployed := time.Now()
+	deployZip(t, e, siteID, "v2")
+	var runAfter, next int64
+	if err := e.s.db.R.QueryRow(`SELECT run_after FROM jobs WHERE id = ?`, id).Scan(&runAfter); err != nil {
+		t.Fatal(err)
+	}
+	if runAfter != before {
+		t.Fatalf("old job postponed: %d -> %d", before, runAfter)
+	}
+	if err := e.s.db.R.QueryRow(`SELECT run_after FROM jobs WHERE kind = ? AND state = 'queued' AND id != ?`, CFJobPurge, id).Scan(&next); err != nil {
+		t.Fatalf("no job for the new publication: %v", err)
+	}
+	if next < deployed.Add(e.s.cfPurgeDelay()).UnixMilli() {
+		t.Fatalf("the new job runs before origin has the files: %d", next)
+	}
 }

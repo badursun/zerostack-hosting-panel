@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/sites"
@@ -17,9 +18,19 @@ type LogFilter struct {
 	Before   int64
 	Limit    int
 	SiteID   string
-	Outcome  string
+	Outcome  string // an Outcome, or OutcomeSending for attempts without a result yet
 	Provider string
+	FromMs   int64  // inclusive, 0 = open
+	ToMs     int64  // exclusive, 0 = open
+	Query    string // part of the recipient or subject
 }
+
+// OutcomeSending selects attempts that have no result yet.
+const OutcomeSending = "sending"
+
+const maxLogPage = 100
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // LogEntry is one delivery attempt as the mail log shows it.
 type LogEntry struct {
@@ -49,14 +60,16 @@ type LogEntry struct {
 // LogPage is a page of mail log entries plus the retention setting.
 type LogPage struct {
 	Entries       []LogEntry `json:"entries"`
+	NextCursor    string     `json:"next_cursor"` // empty on the last page
 	RetentionDays int        `json:"retention_days"`
 }
 
 // Log returns delivery attempts, newest first, with optional filters.
 func (s *Service) Log(ctx context.Context, f LogFilter) (LogPage, error) {
-	if f.Limit <= 0 || f.Limit > 200 {
+	if f.Limit <= 0 {
 		f.Limit = 50
 	}
+	f.Limit = min(f.Limit, maxLogPage)
 	var where []string
 	var args []any
 	if f.Before > 0 {
@@ -67,13 +80,28 @@ func (s *Service) Log(ctx context.Context, f LogFilter) (LogPage, error) {
 		where = append(where, "e.site_id = ?")
 		args = append(args, f.SiteID)
 	}
-	if f.Outcome != "" {
+	if f.Outcome == OutcomeSending {
+		where = append(where, "a.outcome IS NULL")
+	} else if f.Outcome != "" {
 		where = append(where, "a.outcome = ?")
 		args = append(args, f.Outcome)
 	}
 	if f.Provider != "" {
 		where = append(where, "a.provider = ?")
 		args = append(args, f.Provider)
+	}
+	if f.FromMs > 0 {
+		where = append(where, "a.started_at >= ?")
+		args = append(args, f.FromMs)
+	}
+	if f.ToMs > 0 {
+		where = append(where, "a.started_at < ?")
+		args = append(args, f.ToMs)
+	}
+	if f.Query != "" {
+		where = append(where, `(m.recipient LIKE ? ESCAPE '\' OR m.subject LIKE ? ESCAPE '\')`)
+		like := "%" + likeEscaper.Replace(f.Query) + "%"
+		args = append(args, like, like)
 	}
 	q := `SELECT a.id, a.started_at, a.finished_at, a.provider, a.attempt_no, a.outcome, a.provider_fault,
 		a.provider_message_id, a.error_sanitized, a.fallback_of_attempt_id,
@@ -88,7 +116,7 @@ func (s *Service) Log(ctx context.Context, f LogFilter) (LogPage, error) {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
 	q += " ORDER BY a.id DESC LIMIT ?"
-	args = append(args, f.Limit)
+	args = append(args, f.Limit+1)
 	rows, err := s.db.R.QueryContext(ctx, q, args...)
 	if err != nil {
 		return LogPage{}, err
@@ -124,6 +152,10 @@ func (s *Service) Log(ctx context.Context, f LogFilter) (LogPage, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return LogPage{}, err
+	}
+	if len(page.Entries) > f.Limit {
+		page.Entries = page.Entries[:f.Limit]
+		page.NextCursor = strconv.FormatInt(page.Entries[f.Limit-1].ID, 10)
 	}
 	st, err := s.store.Load(ctx)
 	if err != nil {

@@ -14,6 +14,11 @@ All notable changes to this project are documented here. The format follows
   button and optional automatic purge after each publication (delayed for origin reload,
   covers domain changes, suspend and delete through remembered hosts; failures never block
   publishing and retry as a job).
+- Lists that grow have limits, filters and pages: the e-mail log has its own page, the backup
+  history opens in a sheet, the audit log shows one page at a time. Old backup runs (one year) and
+  publication records (the last 100 per site) are cleaned up.
+- E-mail recipients are tags that are checked while adding; storage and Git accounts are connected
+  in a sheet, so the settings pages only show what is there.
 - The header stays in place while a page scrolls; the settings menu fills the height and stays too.
 - E-mail services are one ordered list: add, move, switch off, test or remove each of them.
 - Audit log backend: server-side filters (date range, action group or exact code, result, site,
