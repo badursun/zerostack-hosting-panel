@@ -392,9 +392,13 @@ func (m *Manager) backupSite(ctx context.Context, reader *content.Reader, work, 
 	if err != nil {
 		return sb, 0, err
 	}
+	redirects := p.Index.Redirects
+	if redirects == nil {
+		redirects = []content.Redirect{}
+	}
 	sb = SiteBackup{ID: id, Fingerprint: publish.Fingerprint(p.Index.Files), Files: len(p.Index.Files), Dirs: p.Index.Dirs,
 		SiteMeta: publish.SiteMeta{Name: p.Site.Name, State: p.Site.State, OpensOn: p.Site.OpensOn, ExpiresOn: p.Site.ExpiresOn,
-			Redirects: p.Index.Redirects}}
+			Domains: []publish.DomainInput{}, Redirects: redirects}}
 	for _, d := range p.Site.Domains {
 		sb.Domains = append(sb.Domains, publish.DomainInput{Name: d.Name, Primary: d.Primary, Redirect: d.Redirect})
 	}
