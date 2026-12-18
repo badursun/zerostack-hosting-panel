@@ -53,3 +53,9 @@ Sites can be checked before their DNS points here on the preview host `p.<panel 
 that name to this server too; ZeroStack adds its proxy route and the proxy obtains the
 certificate. The panel's "Preview" button opens a signed link valid for one hour; nothing is
 served on the preview host without it.
+
+## Git deploys
+
+Push webhooks are delivered to `https://<panel host>/hooks/git/<site id>`, so the panel host
+must be reachable from GitHub/GitLab for automatic deploys. Manual "Deploy now" only needs
+outgoing HTTPS (or SSH, port 22, for private repositories).

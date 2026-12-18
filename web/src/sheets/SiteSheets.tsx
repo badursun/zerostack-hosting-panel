@@ -7,11 +7,12 @@ import { EditorSheet } from './EditorSheet'
 import { FilesSheet } from './FilesSheet'
 import { NewSiteSheet } from './NewSiteSheet'
 import { RedirectsSheet } from './RedirectsSheet'
+import { GitSheet } from './GitSheet'
 import { ReleasesSheet } from './ReleasesSheet'
 import { ReplaceSheet } from './ReplaceSheet'
 import { SiteOverview } from './SiteOverview'
 
-export const panels = ['details', 'files', 'replace', 'redirects', 'releases'] as const
+export const panels = ['details', 'files', 'replace', 'redirects', 'releases', 'git'] as const
 export type Panel = (typeof panels)[number]
 
 /** Every sheet of the site workflow, driven by the URL (see ui/nav.ts). */
@@ -46,6 +47,7 @@ export function SiteSheets() {
           <RedirectsSheet site={s} open={panel === 'redirects'} onClose={() => close('panel')} />
           <ReplaceSheet site={s} open={panel === 'replace'} onClose={() => close('panel')} />
           <ReleasesSheet site={s} open={panel === 'releases'} onClose={() => close('panel')} />
+          <GitSheet site={s} open={panel === 'git'} onClose={() => close('panel')} />
           <FilesSheet site={s} open={panel === 'files'} onClose={() => close('panel')} />
           <EditorSheet site={s} path={panel === 'files' ? file : null} onClose={() => close('file')} />
         </>

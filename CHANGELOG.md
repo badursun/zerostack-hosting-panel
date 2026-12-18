@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Site content from a URL (new site or replace): https only, private and loopback addresses
+  refused at connect time (also after redirects and DNS changes), size and time limits.
+- Deploy from Git: repository, branch and optional folder per site; public repositories over
+  HTTPS, private ones over SSH with a generated read-only deploy key (host key pinned on first
+  use); "Deploy now", and automatic deploys from GitHub/GitLab push webhooks
+  (`/hooks/git/<site>`, HMAC signature or token, per-site secret shown once). Only static files
+  are published, nothing is built; each deploy is a release (`main@abc1234`).
 - Preview host `p.<panel host>`: the panel's "Preview" button opens a signed, one-hour link;
   origin turns it into a host-only cookie and serves that site (also when suspended) without
   caching or indexing, so a site can be checked before its DNS points here. The proxy route for

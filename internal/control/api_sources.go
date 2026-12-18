@@ -1,0 +1,447 @@
+package control
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/audit"
+	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
+	"github.com/badursun/zerostack-hosting-panel/internal/gitsrc"
+	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
+)
+
+func (s *Server) sourceRoutes() []route {
+	return []route{
+		{http.MethodPost, "/api/sites/from-url", true, s.createFromURL},
+		{http.MethodPost, "/api/sites/{id}/content/url", true, s.replaceFromURL},
+		{http.MethodGet, "/api/sites/{id}/source", true, s.getSource},
+		{http.MethodPut, "/api/sites/{id}/source", true, s.putSource},
+		{http.MethodDelete, "/api/sites/{id}/source", true, s.deleteSource},
+		{http.MethodPost, "/api/sites/{id}/source/key", true, s.newDeployKey},
+		{http.MethodPost, "/api/sites/{id}/source/webhook", true, s.newWebhookSecret},
+		{http.MethodPost, "/api/sites/{id}/source/deploy", true, s.deployNow},
+	}
+}
+
+func keySecret(site string) string  { return "git.key." + site }
+func hookSecret(site string) string { return "git.hook." + site }
+
+// writeSourceError maps fetch/git refusals; everything else goes to writeDomainError.
+func (s *Server) writeSourceError(w http.ResponseWriter, r *http.Request, err error) {
+	var fe *fetch.Error
+	var ge *gitsrc.Error
+	switch {
+	case errors.As(err, &fe):
+		writeError(w, http.StatusUnprocessableEntity, fe.Code, nil)
+	case errors.As(err, &ge):
+		writeError(w, http.StatusUnprocessableEntity, ge.Code, nil)
+	default:
+		s.writeDomainError(w, r, err)
+	}
+}
+
+func (s *Server) tmpFile(pattern string) (string, error) {
+	dir := filepath.Join(s.cfg.DataDir, "control", "tmp")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	f.Close()
+	return f.Name(), nil
+}
+
+// download fetches a ZIP from a URL into a temp file.
+func (s *Server) download(ctx context.Context, rawURL string) (path, name string, err error) {
+	path, err = s.tmpFile("url-*.zip")
+	if err != nil {
+		return "", "", err
+	}
+	name, err = s.fetcher.Download(ctx, rawURL, path)
+	if err != nil {
+		os.Remove(path)
+		return "", "", err
+	}
+	return path, name, nil
+}
+
+type fromURLRequest struct {
+	Name      string `json:"name"`
+	Domain    string `json:"domain"`
+	OpensOn   string `json:"opens_on"`
+	ExpiresOn string `json:"expires_on"`
+	URL       string `json:"url"`
+}
+
+func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
+	extendDeadlines(w)
+	var in fromURLRequest
+	if !readJSON(w, r, &in) {
+		return
+	}
+	zipPath, name, err := s.download(r.Context(), in.URL)
+	if err != nil {
+		s.writeSourceError(w, r, err)
+		return
+	}
+	defer os.Remove(zipPath)
+	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: in.Name, Domain: in.Domain, OpensOn: in.OpensOn,
+		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: name})
+	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "source": "url"})
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"site": site, "report": rep})
+}
+
+func (s *Server) replaceFromURL(w http.ResponseWriter, r *http.Request) {
+	extendDeadlines(w)
+	var in struct {
+		URL     string `json:"url"`
+		Confirm string `json:"confirm"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Confirm != "replace-all" {
+		writeError(w, http.StatusUnprocessableEntity, "site.replace_confirmation", nil)
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := s.pub.Get(r.Context(), id); err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	zipPath, name, err := s.download(r.Context(), in.URL)
+	if err != nil {
+		s.writeSourceError(w, r, err)
+		return
+	}
+	defer os.Remove(zipPath)
+	rep, err := s.pub.DeployContent(r.Context(), id, zipPath, "url", name)
+	s.audited(r, "site.replace_content", id, err, map[string]any{"files": rep.Files, "source": "url"})
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"report": rep})
+}
+
+type sourceView struct {
+	Configured   bool       `json:"configured"`
+	Repo         string     `json:"repo"`
+	Branch       string     `json:"branch"`
+	Subdir       string     `json:"subdir"`
+	AutoDeploy   bool       `json:"auto_deploy"`
+	SSH          bool       `json:"ssh"`
+	PublicKey    string     `json:"public_key,omitempty"`
+	WebhookURL   string     `json:"webhook_url"`
+	WebhookReady bool       `json:"webhook_ready"`
+	LastCommit   string     `json:"last_commit,omitempty"`
+	LastDeployAt *time.Time `json:"last_deploy_at,omitempty"`
+	LastError    string     `json:"last_error,omitempty"`
+}
+
+type sourceRow struct {
+	gitsrc.Source
+	AutoDeploy bool
+	HostKey    string
+}
+
+func (s *Server) loadSource(ctx context.Context, id string) (*sourceRow, error) {
+	var row sourceRow
+	err := s.db.W.QueryRowContext(ctx, `SELECT repo, branch, subdir, auto_deploy, host_key FROM site_sources WHERE site_id = ?`, id).
+		Scan(&row.Repo, &row.Branch, &row.Subdir, &row.AutoDeploy, &row.HostKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return &row, err
+}
+
+func (s *Server) panelBase() string {
+	if s.cfg.DevMode {
+		return "http://" + s.cfg.PanelHost
+	}
+	return "https://" + s.cfg.PanelHost
+}
+
+func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.pub.Get(r.Context(), id); err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	v := sourceView{WebhookURL: s.panelBase() + "/hooks/git/" + id}
+	var lastAt sql.NullInt64
+	err := s.db.W.QueryRowContext(r.Context(), `SELECT repo, branch, subdir, auto_deploy, last_commit, last_deploy_at, last_error
+		FROM site_sources WHERE site_id = ?`, id).Scan(&v.Repo, &v.Branch, &v.Subdir, &v.AutoDeploy, &v.LastCommit, &lastAt, &v.LastError)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		s.writeDomainError(w, r, err)
+		return
+	default:
+		v.Configured = true
+		if lastAt.Valid {
+			t := time.UnixMilli(lastAt.Int64).UTC()
+			v.LastDeployAt = &t
+		}
+		if p, err := gitsrc.ParseRepo(v.Repo); err == nil {
+			v.SSH = p.SSH
+		}
+	}
+	if pem, err := s.secrets.Get(r.Context(), keySecret(id)); err == nil {
+		v.PublicKey, _ = gitsrc.PublicKeyOf([]byte(pem), "zerostack "+id)
+	}
+	if _, err := s.secrets.Get(r.Context(), hookSecret(id)); err == nil {
+		v.WebhookReady = true
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) putSource(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var in struct {
+		Repo       string `json:"repo"`
+		Branch     string `json:"branch"`
+		Subdir     string `json:"subdir"`
+		AutoDeploy bool   `json:"auto_deploy"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if _, err := s.pub.Get(r.Context(), id); err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	src := gitsrc.Source{Repo: strings.TrimSpace(in.Repo), Branch: strings.TrimSpace(in.Branch), Subdir: strings.Trim(strings.TrimSpace(in.Subdir), "/")}
+	p, err := src.Validate()
+	if err != nil {
+		s.writeSourceError(w, r, err)
+		return
+	}
+	// A new host means a new SSH host key to learn.
+	_, err = s.db.W.ExecContext(r.Context(), `INSERT INTO site_sources (site_id, repo, branch, subdir, auto_deploy, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET
+		host_key = CASE WHEN site_sources.repo = excluded.repo THEN site_sources.host_key ELSE '' END,
+		repo = excluded.repo, branch = excluded.branch, subdir = excluded.subdir, auto_deploy = excluded.auto_deploy,
+		updated_at = excluded.updated_at`, id, src.Repo, src.Branch, src.Subdir, in.AutoDeploy, time.Now().UnixMilli())
+	s.audited(r, "site.source", id, err, map[string]any{"repo_host": p.Host, "branch": src.Branch, "auto_deploy": in.AutoDeploy})
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	s.getSource(w, r)
+}
+
+func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	_, err := s.db.W.ExecContext(r.Context(), `DELETE FROM site_sources WHERE site_id = ?`, id)
+	if err == nil {
+		_ = s.secrets.Delete(r.Context(), keySecret(id))
+		_ = s.secrets.Delete(r.Context(), hookSecret(id))
+	}
+	s.audited(r, "site.source_removed", id, err, nil)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removed": true})
+}
+
+func (s *Server) newDeployKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.pub.Get(r.Context(), id); err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	priv, pub, err := gitsrc.GenerateKey("zerostack " + id)
+	if err == nil {
+		err = s.secrets.Set(r.Context(), keySecret(id), string(priv))
+	}
+	s.audited(r, "site.deploy_key", id, err, nil)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"public_key": pub})
+}
+
+func (s *Server) newWebhookSecret(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.pub.Get(r.Context(), id); err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	b := make([]byte, 24)
+	rand.Read(b)
+	secret := hex.EncodeToString(b)
+	err := s.secrets.Set(r.Context(), hookSecret(id), secret)
+	s.audited(r, "site.webhook_secret", id, err, nil)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	// Shown once; afterwards only "a secret is set" is visible.
+	writeJSON(w, http.StatusOK, map[string]any{"secret": secret, "webhook_url": s.panelBase() + "/hooks/git/" + id})
+}
+
+// deployGit clones the configured branch and publishes it as a release.
+func (s *Server) deployGit(ctx context.Context, id string) (publish.Report, error) {
+	src, err := s.loadSource(ctx, id)
+	if err != nil {
+		return publish.Report{}, err
+	}
+	if src == nil {
+		return publish.Report{}, &publish.Error{Code: "source.not_configured"}
+	}
+	var key []byte
+	if pem, err := s.secrets.Get(ctx, keySecret(id)); err == nil {
+		key = []byte(pem)
+	} else if !errors.Is(err, secrets.ErrNotFound) {
+		return publish.Report{}, err
+	}
+	work, err := os.MkdirTemp(filepath.Join(s.cfg.DataDir, "control", "tmp"), "git-*")
+	if err != nil {
+		return publish.Report{}, err
+	}
+	defer os.RemoveAll(work)
+	res, err := gitsrc.Clone(ctx, src.Source, filepath.Join(work, "repo"), key, src.HostKey)
+	var rep publish.Report
+	if err == nil {
+		zipPath := filepath.Join(work, "site.zip")
+		if err = gitsrc.ZipTree(filepath.Join(work, "repo"), src.Subdir, zipPath, s.cfg.MaxUpload); err == nil {
+			rep, err = s.pub.DeployContent(ctx, id, zipPath, "git", src.Branch+"@"+res.Commit[:min(7, len(res.Commit))])
+		}
+	}
+	now := time.Now().UnixMilli()
+	if err != nil {
+		_, _ = s.db.W.ExecContext(context.WithoutCancel(ctx), `UPDATE site_sources SET last_error = ?, updated_at = ? WHERE site_id = ?`, errorCode(err), now, id)
+		return rep, err
+	}
+	_, err = s.db.W.ExecContext(ctx, `UPDATE site_sources SET last_commit = ?, last_deploy_at = ?, last_error = '',
+		host_key = CASE WHEN host_key = '' THEN ? ELSE host_key END, updated_at = ? WHERE site_id = ?`, res.Commit, now, res.HostKey, now, id)
+	return rep, err
+}
+
+func errorCode(err error) string {
+	var fe *fetch.Error
+	var ge *gitsrc.Error
+	var pe *publish.Error
+	switch {
+	case errors.As(err, &fe):
+		return fe.Code
+	case errors.As(err, &ge):
+		return ge.Code
+	case errors.As(err, &pe):
+		return pe.Code
+	}
+	return "internal"
+}
+
+func (s *Server) deployNow(w http.ResponseWriter, r *http.Request) {
+	extendDeadlines(w)
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Confirm != "replace-all" {
+		writeError(w, http.StatusUnprocessableEntity, "site.replace_confirmation", nil)
+		return
+	}
+	id := r.PathValue("id")
+	rep, err := s.deployGit(r.Context(), id)
+	s.audited(r, "site.git_deploy", id, err, map[string]any{"files": rep.Files})
+	if err != nil {
+		s.writeSourceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"report": rep})
+}
+
+// gitWebhook receives GitHub and GitLab push events (no session: authenticated by the
+// per-site secret) and queues a deploy of the configured branch.
+func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", nil)
+		return
+	}
+	src, err := s.loadSource(r.Context(), id)
+	secret, serr := s.secrets.Get(r.Context(), hookSecret(id))
+	if err != nil || src == nil || serr != nil {
+		writeError(w, http.StatusNotFound, "request.not_found", nil)
+		return
+	}
+	valid := false
+	if sig, ok := strings.CutPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256="); ok {
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write(body)
+		valid = hmac.Equal([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(sig)))
+	} else if tok := r.Header.Get("X-Gitlab-Token"); tok != "" {
+		valid = subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1
+	}
+	if !valid {
+		_ = s.audit.Record(r.Context(), audit.Entry{Actor: "webhook", IP: s.clientIP(r), Action: "site.git_webhook", Target: id, Result: audit.Denied})
+		writeError(w, http.StatusForbidden, "webhook.signature", nil)
+		return
+	}
+	if r.Header.Get("X-GitHub-Event") == "ping" {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "pong"})
+		return
+	}
+	var push struct {
+		Ref string `json:"ref"`
+	}
+	_ = json.Unmarshal(body, &push)
+	if push.Ref != "refs/heads/"+src.Branch || !src.AutoDeploy {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+		return
+	}
+	_, err = s.jobs.Enqueue(r.Context(), "git.deploy", id, map[string]string{"site": id}, time.Time{})
+	if err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+}
+
+// gitDeployJob runs a webhook-triggered deploy.
+func (s *Server) gitDeployJob(ctx context.Context, payload json.RawMessage) error {
+	var p struct {
+		Site string `json:"site"`
+	}
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return err
+	}
+	rep, err := s.deployGit(ctx, p.Site)
+	result := audit.OK
+	details := map[string]any{"files": rep.Files}
+	if err != nil {
+		result = audit.Failed
+		details["error"] = errorCode(err)
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Actor: "webhook", Action: "site.git_deploy", Target: p.Site, Result: result, Details: details})
+	return err
+}

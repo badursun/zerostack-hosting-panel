@@ -4,17 +4,20 @@ import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { keys } from '@/api/hooks'
 import type { Report, Site } from '@/api/types'
+import { api } from '@/api/client'
 import { uploadForm } from '@/api/upload'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
-import { Progress, ReportView, ZipPicker } from './upload'
+import { Progress, ReportView, SourcePicker, type SourceKind } from './upload'
 
 export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
+  const [kind, setKind] = useState<SourceKind>('zip')
+  const [url, setUrl] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [progress, setProgress] = useState<number | null | undefined>(undefined)
   const [error, setError] = useState('')
@@ -22,6 +25,21 @@ export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolea
   const busy = progress !== undefined
 
   async function submit() {
+    if (kind === 'url') {
+      setError('')
+      setProgress(null)
+      try {
+        const r = await api<{ report: Report }>('POST', `/api/sites/${site.id}/content/url`, { url: url.trim(), confirm: 'replace-all' })
+        setReport(r.report)
+        await qc.invalidateQueries({ queryKey: keys.site(site.id) })
+        await qc.invalidateQueries({ queryKey: keys.files(site.id) })
+      } catch (e) {
+        setError(errorMessage(t, e))
+      } finally {
+        setProgress(undefined)
+      }
+      return
+    }
     if (!file) return
     setError('')
     setProgress(0)
@@ -60,7 +78,7 @@ export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolea
             <Button variant="ghost" disabled={busy} onClick={close}>
               {t('common.cancel')}
             </Button>
-            <Button variant="destructive" disabled={!file || busy} onClick={() => setConfirming(true)}>
+            <Button variant="destructive" disabled={(kind === 'zip' ? !file : !url.trim()) || busy} onClick={() => setConfirming(true)}>
               {t('replace.submit')}
             </Button>
           </>
@@ -73,7 +91,7 @@ export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolea
         ) : (
           <>
             <p className="text-sm">{t('replace.explain')}</p>
-            <ZipPicker id="replace-zip" file={file} onFile={setFile} />
+            <SourcePicker id="replace-zip" kind={kind} onKind={setKind} file={file} onFile={setFile} url={url} onUrl={setUrl} disabled={busy} />
             <ConfirmDialog
               open={confirming}
               onOpenChange={setConfirming}
@@ -81,10 +99,10 @@ export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolea
               confirmLabel={t('replace.submit')}
               destructive
               requireText={site.domains.find((d) => d.primary)?.display ?? site.name}
-              description={<p>{t('replace.confirm', { file: file?.name ?? '' })}</p>}
+              description={<p>{t('replace.confirm', { file: kind === 'zip' ? (file?.name ?? '') : url.trim() })}</p>}
               onConfirm={async () => void submit()}
             />
-            {busy && <Progress value={progress ?? null} label={progress === null ? t('upload.publishing') : t('upload.uploading')} />}
+            {busy && <Progress value={progress ?? null} label={kind === 'url' ? t('upload.downloading') : progress === null ? t('upload.publishing') : t('upload.uploading')} />}
             <ErrorAlert message={error} />
           </>
         )}

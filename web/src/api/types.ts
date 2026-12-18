@@ -76,3 +76,18 @@ export type Release = {
   current: boolean
   available: boolean
 }
+
+export type GitSource = {
+  configured: boolean
+  repo: string
+  branch: string
+  subdir: string
+  auto_deploy: boolean
+  ssh: boolean
+  public_key?: string
+  webhook_url: string
+  webhook_ready: boolean
+  last_commit?: string
+  last_deploy_at?: string
+  last_error?: string
+}

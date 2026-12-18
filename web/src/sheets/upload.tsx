@@ -106,3 +106,70 @@ export function ReportView({ report }: { report: Report }) {
     </div>
   )
 }
+
+export type SourceKind = 'zip' | 'url'
+
+/** ZIP upload or download from a URL (ADR-0011). */
+export function SourcePicker({
+  kind,
+  onKind,
+  file,
+  onFile,
+  url,
+  onUrl,
+  id,
+  disabled,
+}: {
+  kind: SourceKind
+  onKind: (k: SourceKind) => void
+  file: File | null
+  onFile: (f: File | null) => void
+  url: string
+  onUrl: (u: string) => void
+  id: string
+  disabled?: boolean
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="grid gap-2">
+      <div role="radiogroup" aria-label={t('source.kind')} className="bg-muted inline-flex w-fit rounded-lg p-1">
+        {(['zip', 'url'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={kind === k}
+            disabled={disabled}
+            onClick={() => onKind(k)}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-sm',
+              kind === k ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {k === 'zip' ? t('source.zip') : t('source.url')}
+          </button>
+        ))}
+      </div>
+      {kind === 'zip' ? (
+        <ZipPicker id={id} file={file} onFile={onFile} />
+      ) : (
+        <div className="grid gap-1.5">
+          <label htmlFor={`${id}-url`} className="sr-only">
+            {t('source.url')}
+          </label>
+          <input
+            id={`${id}-url`}
+            type="url"
+            inputMode="url"
+            placeholder={t('source.urlPlaceholder')}
+            disabled={disabled}
+            value={url}
+            onChange={(e) => onUrl(e.target.value)}
+            className="border-input bg-background focus-visible:ring-ring/50 h-9 rounded-md border px-3 text-sm outline-none focus-visible:ring-[3px]"
+          />
+          <p className="text-muted-foreground text-xs">{t('source.urlHint')}</p>
+        </div>
+      )}
+    </div>
+  )
+}

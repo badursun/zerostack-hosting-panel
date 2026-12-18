@@ -84,6 +84,34 @@ test('full site workflow', async ({ page }, info) => {
   await page.keyboard.press('Escape')
   await expect(releases).toBeHidden()
 
+  // Git source for a private repository: deploy key and webhook secret (no network needed).
+  await site.getByRole('button', { name: /^Deploy from Git/ }).click()
+  const git = page.getByRole('dialog', { name: 'Deploy from Git' })
+  await git.getByLabel('Repository').fill('git@github.com:acme/site.git')
+  await git.getByLabel('Folder').fill('public')
+  await git.getByRole('button', { name: 'Save' }).click()
+  await expect(git.getByText('Not deployed yet.')).toBeVisible()
+  await git.getByRole('button', { name: 'Generate deploy key' }).click()
+  await expect(git.getByText(/^ssh-ed25519 \S+ zerostack s_/)).toBeVisible()
+  await git.getByRole('button', { name: 'Create webhook secret' }).click()
+  await expect(git.getByText('Shown only now.', { exact: false })).toBeVisible()
+  await expect(git.getByText(/\/hooks\/git\/s_/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(git).toBeHidden()
+
+  // Downloads from private addresses are refused (SSRF).
+  await site.getByRole('button', { name: /^Replace content/ }).click()
+  const replace = page.getByRole('dialog', { name: 'Replace content' })
+  await replace.getByRole('radio', { name: 'From a URL' }).click()
+  await replace.getByLabel('From a URL').fill('https://127.0.0.1/site.zip')
+  await replace.getByRole('button', { name: /^Replace/ }).click()
+  const confirmReplace = page.getByRole('alertdialog')
+  await confirmReplace.getByLabel(/^Type .* to confirm/).fill(domain)
+  await confirmReplace.getByRole('button', { name: /^Replace/ }).click()
+  await expect(replace.getByText('That address points into a private network')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(replace).toBeHidden()
+
   // Extend by one year: the new date is shown before anything changes.
   await site.getByRole('button', { name: /^Extend by 1 year/ }).click()
   const extend = page.getByRole('alertdialog', { name: 'Extend by 1 year' })

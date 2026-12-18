@@ -19,6 +19,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/netx"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
@@ -44,6 +45,7 @@ type Server struct {
 	setup    *auth.SetupToken
 	pub      *publish.Publisher
 	provider proxy.Provider
+	fetcher  *fetch.Fetcher
 	checker  *proxy.Checker
 	routes   []route
 }
@@ -94,6 +96,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s.pub.PreviewHost = cfg.PreviewHost
+	s.fetcher = fetch.New(cfg.MaxUpload)
 	s.registerJobs()
 	s.pub.OnChange = func(string) { s.requestReconcile() }
 	if err := s.pub.Recover(ctx); err != nil {
@@ -109,7 +112,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			"or run `zerostack admin create`", "setup_code", s.setup.Value())
 	}
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
-	s.routes = append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...)
+	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
 	return s, nil
 }
 
@@ -125,6 +128,7 @@ func (s *Server) registerJobs() {
 		_, err := s.audit.Prune(ctx, s.cfg.AuditRetention)
 		return err
 	}})
+	s.jobs.Register(jobs.Kind{Name: "git.deploy", MaxAttempts: 3, Lease: 15 * time.Minute, Handler: s.gitDeployJob})
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		st, err := s.pub.GC(ctx, 10*time.Minute, nil)
@@ -159,6 +163,8 @@ func (s *Server) Handler() http.Handler {
 	for _, rt := range s.routes {
 		mux.Handle(rt.method+" "+rt.path, s.guard(rt))
 	}
+	// Push webhooks authenticate with a per-site secret instead of a session (ADR-0011).
+	mux.HandleFunc("POST /hooks/git/{id}", s.gitWebhook)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 	})

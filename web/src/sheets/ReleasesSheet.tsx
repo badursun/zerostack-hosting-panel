@@ -25,6 +25,8 @@ const reasons: Record<string, MessageKey> = {
   delete: 'release.reason.delete',
   redirects: 'release.reason.redirects',
   rollback: 'release.reason.rollback',
+  git: 'release.reason.git',
+  url: 'release.reason.url',
 }
 
 /** The release catalog: the newest releases of the site, each one click from being live again. */
