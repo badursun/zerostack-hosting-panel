@@ -6,9 +6,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 status=0
-# LICENSE and THIRD_PARTY_NOTICES hold third-party copyright notices, including the authors'
-# contact addresses; they are generated from public dependency metadata (make notices).
-files=$(git ls-files -z | xargs -0 -n1 sh -c 'case "$1" in LICENSE|THIRD_PARTY_NOTICES|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico|*.woff|*.woff2|*.zip|*.lock|pnpm-lock.yaml|go.sum) ;; *) echo "$1";; esac' _)
+files=$(git ls-files -z | xargs -0 -I{} sh -c 'case "{}" in LICENSE|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico|*.woff|*.woff2|*.zip|*.lock|pnpm-lock.yaml|go.sum) ;; *) echo "{}";; esac')
 [ -z "$files" ] && exit 0
 
 report() { echo "scan-private: $1"; echo "$2" | sed 's/^/  /'; status=1; }

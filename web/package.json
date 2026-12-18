@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/check-bundle.mjs",
     "typecheck": "tsc -b --noEmit",
     "lint": "oxlint --deny-warnings src && node scripts/check-ui-strings.mjs && node scripts/check-native-pickers.mjs",
     "test": "vitest run",
@@ -17,6 +17,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
+    "dompurify": "^3.5.1",
     "lucide-react": "^1.93.0",
     "monaco-editor": "^0.58.0",
     "radix-ui": "^1.8.4",

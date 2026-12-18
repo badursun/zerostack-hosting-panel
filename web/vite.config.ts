@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: [
+      // Monaco carries its own, older copy of DOMPurify; the package gets the security fixes.
+      { find: /^\.\/dompurify\/dompurify\.js$/, replacement: path.resolve(import.meta.dirname, './node_modules/dompurify/dist/purify.es.mjs') },
       { find: '@', replacement: path.resolve(import.meta.dirname, './src') },
       // Deep imports into Monaco's ESM build (the package exports map hides them).
       { find: /^monaco-esm\//, replacement: path.resolve(import.meta.dirname, './node_modules/monaco-editor/esm') + '/' },

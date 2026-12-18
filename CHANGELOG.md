@@ -18,9 +18,8 @@ All notable changes to this project are documented here. The format follows
   walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
 ### Security
-- Updated DOMPurify to 3.5.1 through a pnpm override (used by the code editor's hover and
-  markdown rendering) for GHSA-hrxw-jjj6-2g2j and GHSA-qm7q-q8h9-jg8q; `pnpm audit --prod`
-  now runs in CI.
+- The code editor uses DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q) instead of the older copy
+  inside Monaco. The build checks that, and `pnpm audit --prod` runs in CI.
 
 ### Added
 - First steps after an installation: the one-time code and a password, whether the server has what it needs, then
