@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
-    "lint": "oxlint --deny-warnings src && node scripts/check-ui-strings.mjs",
+    "lint": "oxlint --deny-warnings src && node scripts/check-ui-strings.mjs && node scripts/check-native-pickers.mjs",
     "test": "vitest run",
     "i18n:check": "node scripts/i18n-check.mjs",
     "check": "pnpm lint && pnpm i18n:check && pnpm typecheck && pnpm test && pnpm build"

@@ -1,7 +1,6 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/api/client'
 import { useSites } from '@/api/hooks'
@@ -12,11 +11,13 @@ import { useDebounced } from '@/lib/debounce'
 import { formatDateTime } from '@/lib/format'
 import { usePages } from '@/lib/pages'
 import { cn } from '@/lib/utils'
+import { DateRangePicker } from '@/ui/date-picker'
 import { FilterBar, FilterField } from '@/ui/filter-bar'
-import { ErrorAlert, Select } from '@/ui/form'
+import { ErrorAlert } from '@/ui/form'
 import { brand, MailOutcomeStatus } from '@/ui/mail'
 import { PageHeader } from '@/ui/page'
 import { Pager } from '@/ui/pager'
+import { Select } from '@/ui/select'
 
 const outcomes = ['accepted', 'rejected', 'transient', 'timeout', 'sending'] as const
 // `site` is reserved for the site sheet in the address bar, so the site filter is `site_id`.
@@ -35,6 +36,18 @@ export function MailLogPage() {
         const next = new URLSearchParams(prev)
         if (v.trim()) next.set(name, v)
         else next.delete(name)
+        return next
+      },
+      { replace: true },
+    )
+  const setRange = (range: { from: string; to: string }) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        for (const [name, v] of [['from', range.from], ['to', range.to]] as const) {
+          if (v.trim()) next.set(name, v)
+          else next.delete(name)
+        }
         return next
       },
       { replace: true },
@@ -72,40 +85,41 @@ export function MailLogPage() {
               { replace: true },
             )
           }
-          className="lg:grid-cols-[minmax(9rem,1fr)_minmax(7rem,1fr)_minmax(9rem,1fr)_9.5rem_9.5rem_auto]"
+          className="lg:grid-cols-[minmax(9rem,1fr)_minmax(7rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1fr)_auto]"
         >
           <FilterField id="mail-log-outcome" label={t('audit.result')}>
-            <Select id="mail-log-outcome" className="w-full min-w-0" value={outcome} onChange={(e) => set('outcome', e.target.value)}>
-              <option value="">{t('audit.resultAll')}</option>
-              {outcomes.map((o) => (
-                <option key={o} value={o}>
-                  {t(`mail.outcome.${o}`)}
-                </option>
-              ))}
-            </Select>
+            <Select
+              id="mail-log-outcome"
+              className="w-full min-w-0"
+              value={outcome}
+              onChange={(next) => set('outcome', next)}
+              options={[{ value: '', label: t('audit.resultAll') }, ...outcomes.map((o) => ({ value: o, label: t(`mail.outcome.${o}`) }))]}
+            />
           </FilterField>
           <FilterField id="mail-log-provider" label={t('mail.log.service')}>
-            <Select id="mail-log-provider" className="w-full min-w-0" value={provider} onChange={(e) => set('provider', e.target.value)}>
-              <option value="">{t('mail.log.serviceAll')}</option>
-              <option value="smtp">{brand.smtp}</option>
-              <option value="resend">{brand.resend}</option>
-            </Select>
+            <Select
+              id="mail-log-provider"
+              className="w-full min-w-0"
+              value={provider}
+              onChange={(next) => set('provider', next)}
+              options={[
+                { value: '', label: t('mail.log.serviceAll') },
+                { value: 'smtp', label: brand.smtp },
+                { value: 'resend', label: brand.resend },
+              ]}
+            />
           </FilterField>
           <FilterField id="mail-log-site" label={t('audit.site')}>
-            <Select id="mail-log-site" className="w-full min-w-0" value={site} onChange={(e) => set('site_id', e.target.value)}>
-              <option value="">{t('audit.siteAll')}</option>
-              {(sites.data ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
+            <Select
+              id="mail-log-site"
+              className="w-full min-w-0"
+              value={site}
+              onChange={(next) => set('site_id', next)}
+              options={[{ value: '', label: t('audit.siteAll') }, ...(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+            />
           </FilterField>
-          <FilterField id="mail-log-from" label={t('audit.dateFrom')}>
-            <Input id="mail-log-from" type="date" max={to || undefined} value={from} onChange={(e) => set('from', e.target.value)} />
-          </FilterField>
-          <FilterField id="mail-log-to" label={t('audit.dateTo')}>
-            <Input id="mail-log-to" type="date" min={from || undefined} value={to} onChange={(e) => set('to', e.target.value)} />
+          <FilterField id="mail-log-range" label={t('picker.dateRange')}>
+            <DateRangePicker id="mail-log-range" className="w-full min-w-0" value={{ from, to }} onChange={setRange} />
           </FilterField>
         </FilterBar>
         {log.isError && (

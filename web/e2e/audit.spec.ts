@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, siteZip } from './helpers'
+import { chooseOption, signIn, siteZip } from './helpers'
 import { startS3 } from './s3'
 
 async function csrf(page: import('@playwright/test').Page): Promise<string> {
@@ -36,7 +36,7 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
   await expect(created.getByText('File count')).toBeVisible()
 
   if (phone) await page.getByRole('button', { name: /^Filters/ }).click()
-  await page.getByLabel('Action').selectOption('auth.login')
+  await chooseOption(page.getByLabel('Action'), 'Sign in')
   await expect(page).toHaveURL(/action=auth(\.|%2E)login/)
   await expect(page.locator('li').filter({ hasText: 'Create site' })).toHaveCount(0)
   await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
@@ -67,9 +67,9 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
     },
     { siteId: id, csrfToken: token },
   )
-  await page.getByLabel('Action').selectOption('site.redirects')
-  await expect(page.getByLabel('Site')).toContainText(name)
-  await page.getByLabel('Site').selectOption(id)
+  await chooseOption(page.getByLabel('Action'), 'Update redirects')
+  await expect(page.getByLabel('Site')).toContainText('All sites')
+  await chooseOption(page.getByLabel('Site'), name)
   const older = page.getByRole('button', { name: 'Older' })
   await expect(older).toBeEnabled()
   await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(50)
@@ -88,9 +88,10 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
   const days = page.getByLabel('Keep entries for')
   await expect(days).toBeVisible()
   const save = page.getByRole('button', { name: 'Save' })
-  if ((await days.inputValue()) === '30') {
+  if ((await days.textContent())?.includes('30 days')) {
     // Another browser project may have left the shortest period; extend first.
-    await days.selectOption('365')
+    await chooseOption(days, '365 days')
+    await expect(days).toContainText('365 days')
     const [extended] = await Promise.all([
       page.waitForResponse((r) => r.url().includes('/api/audit/settings') && r.request().method() === 'PUT'),
       save.click(),
@@ -98,7 +99,8 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
     expect(extended.ok()).toBe(true)
     await expect(save).toBeDisabled()
   }
-  await days.selectOption('30')
+  await chooseOption(days, '30 days')
+  await expect(days).toContainText('30 days')
   await save.click()
   const dialog = page.getByRole('alertdialog')
   await expect(dialog.getByText('Shorten audit log retention')).toBeVisible()
@@ -110,17 +112,18 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
     confirm.click(),
   ])
   expect(shortened.ok()).toBe(true)
-  await expect(days).toHaveValue('30')
+  await expect(days).toContainText('30 days')
   await expect(save).toBeDisabled()
   // Put the server back on the longest period for the next project.
-  await days.selectOption('365')
+  await chooseOption(days, '365 days')
+  await expect(days).toContainText('365 days')
   await expect(save).toBeEnabled()
   const [restored] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/api/audit/settings') && r.request().method() === 'PUT'),
     save.click(),
   ])
   expect(restored.ok()).toBe(true)
-  await expect(days).toHaveValue('365')
+  await expect(days).toContainText('365 days')
   await expect(save).toBeDisabled()
   await expect(page.getByText('Audit archives')).toBeVisible()
   await page.screenshot({ path: info.outputPath('02-audit-retention.png'), fullPage: true })

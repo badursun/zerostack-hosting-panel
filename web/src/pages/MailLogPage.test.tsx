@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n/provider'
+import { chooseOption } from '@/test/choose'
 import { MailLogPage } from './MailLogPage'
 
 const entry = (id: number) => ({ id, started_at: 1_766_000_000_000 + id, provider: 'smtp', attempt_no: 1, outcome: 'accepted', recipient: `r${id}@example.com`, subject: `Subject ${id}` })
@@ -42,7 +43,7 @@ it('shows one page at a time and starts again when a filter changes', async () =
   expect(await screen.findByText('Subject 1')).toBeInTheDocument()
   expect(screen.queryByText('Subject 3')).toBeNull()
   expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled()
-  fireEvent.change(screen.getByLabelText('Result'), { target: { value: 'timeout' } })
+  await chooseOption(screen.getByLabelText('Result'), 'Uncertain')
   expect(await screen.findByText('Page 1')).toBeInTheDocument()
   await waitFor(() => expect(calls.at(-1)!.searchParams.get('outcome')).toBe('timeout'))
   expect(calls.at(-1)!.searchParams.has('cursor')).toBe(false)

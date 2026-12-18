@@ -10,7 +10,8 @@ import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Select } from '@/ui/form'
+import { ErrorAlert } from '@/ui/form'
+import { Select } from '@/ui/select'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
 
@@ -84,16 +85,14 @@ function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
             id="audit-retention-days"
             className="w-full sm:w-fit"
             disabled={env || save.isPending || checking}
-            value={selectedDays}
-            onChange={(e) => setDays(Number(e.target.value))}
-          >
-            {/* The environment may ask for a number of days that is not in the list. */}
-            {(env ? [settings.retention_days] : settings.allowed_days).map((d) => (
-              <option key={d} value={d}>
-                {t('audit.retention.daysOption', { count: d })}
-              </option>
-            ))}
-          </Select>
+            value={String(selectedDays)}
+            onChange={(value) => setDays(Number(value))}
+            /* The environment may ask for a number of days that is not in the list. */
+            options={(env ? [settings.retention_days] : settings.allowed_days).map((d) => ({
+              value: String(d),
+              label: t('audit.retention.daysOption', { count: d }),
+            }))}
+          />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="audit-without-storage">{t('audit.retention.withoutStorage')}</Label>
@@ -102,11 +101,12 @@ function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
             className="w-full sm:w-fit"
             disabled={save.isPending || checking}
             value={selectedStorage}
-            onChange={(e) => setWithoutStorage(e.target.value as AuditSettingsData['without_storage'])}
-          >
-            <option value="keep">{t('audit.withoutStorage.keep')}</option>
-            <option value="delete">{t('audit.withoutStorage.delete')}</option>
-          </Select>
+            onChange={(value) => setWithoutStorage(value as AuditSettingsData['without_storage'])}
+            options={[
+              { value: 'keep', label: t('audit.withoutStorage.keep') },
+              { value: 'delete', label: t('audit.withoutStorage.delete') },
+            ]}
+          />
           <p className="text-muted-foreground text-xs">{t('audit.retention.withoutStorageHint')}</p>
         </div>
         <p className="text-muted-foreground text-xs">

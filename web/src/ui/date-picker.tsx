@@ -15,6 +15,7 @@ export type DatePickerProps = {
   value: string
   onChange: (value: string) => void
   placeholder?: string
+  required?: boolean
   disabled?: boolean
   className?: string
   'aria-label'?: string
@@ -193,6 +194,7 @@ export function DatePicker({
   value,
   onChange,
   placeholder,
+  required,
   disabled,
   className,
   'aria-label': ariaLabel,
@@ -225,17 +227,28 @@ export function DatePicker({
         </Button>
       </PopoverPrimitive.Trigger>
       <PopoverContent returnFocus={triggerRef}>
-        <SingleCalendar value={value} onChange={onChange} onClose={() => setOpen(false)} />
+        <SingleCalendar value={value} onChange={onChange} onClose={() => setOpen(false)} required={required} />
       </PopoverContent>
     </PopoverPrimitive.Root>
   )
 }
 
-function SingleCalendar({ value, onChange, onClose }: { value: string; onChange: (value: string) => void; onClose: () => void }) {
+function SingleCalendar({
+  value,
+  onChange,
+  onClose,
+  required,
+}: {
+  value: string
+  onChange: (value: string) => void
+  onClose: () => void
+  required?: boolean
+}) {
   const { t, lang } = useI18n()
   const [draft, setDraft] = useState<Date | undefined>(() => parseYMD(value))
   const today = parseYMD(todayISO())
   function choose(date: Date | undefined) {
+    if (!date && required) return
     setDraft(date)
     onChange(date ? toYMD(date) : '')
     onClose()
@@ -255,10 +268,12 @@ function SingleCalendar({ value, onChange, onClose }: { value: string; onChange:
         <Button type="button" variant="ghost" size="sm" disabled={!today} onClick={() => today && choose(today)}>
           {t('picker.today')}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => choose(undefined)}>
-          <X aria-hidden="true" />
-          {t('picker.clear')}
-        </Button>
+        {!required && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => choose(undefined)}>
+            <X aria-hidden="true" />
+            {t('picker.clear')}
+          </Button>
+        )}
       </div>
     </div>
   )
