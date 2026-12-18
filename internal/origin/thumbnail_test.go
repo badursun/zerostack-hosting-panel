@@ -69,6 +69,17 @@ func TestThumbnail(t *testing.T) {
 	if csp := f.do("GET", host, base+"/").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
 		t.Errorf("frame-ancestors without panel: %s", csp)
 	}
+	// Asked for a generation this process has not read yet: the browser tries again.
+	if rec := f.do("GET", host, base+"/?g=999"); rec.Code != 503 || rec.Header().Get("Refresh") != "1" {
+		t.Errorf("newer generation: %d %v", rec.Code, rec.Header())
+	}
+	if rec := f.do("GET", host, base+"/?g=1"); rec.Code != 200 {
+		t.Errorf("known generation: %d", rec.Code)
+	}
+	soon := preview.ThumbPath + preview.Sign(key, "s_notyetread", time.Now().Add(time.Hour)) + "/"
+	if rec := f.do("GET", host, soon+"?g=1"); rec.Code != 503 || rec.Header().Get("Refresh") != "1" {
+		t.Errorf("new site: %d", rec.Code)
+	}
 	// Only the preview host serves thumbnails.
 	if rec := f.do("GET", testsite.OffHost, base+"/"); rec.Code != 503 {
 		t.Errorf("public domain: %d", rec.Code)

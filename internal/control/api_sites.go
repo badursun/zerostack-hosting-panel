@@ -53,9 +53,9 @@ func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 	case errors.As(err, &pe):
 		status := http.StatusUnprocessableEntity
 		switch {
-		case pe.Code == "site.not_found" || pe.Code == "files.not_found" || pe.Code == "release.not_found":
+		case pe.Code == "site.not_found" || pe.Code == "files.not_found" || pe.Code == "release.not_found" || pe.Code == "backup.not_found":
 			status = http.StatusNotFound
-		case pe.Code == "files.conflict" || pe.Code == "files.exists" || pe.Code == "domain.taken" || pe.Code == "site.conflict":
+		case pe.Code == "files.conflict" || pe.Code == "files.exists" || pe.Code == "domain.taken" || pe.Code == "site.conflict" || pe.Code == "backup.busy":
 			status = http.StatusConflict
 		}
 		writeError(w, status, pe.Code, pe.Params)
@@ -534,7 +534,7 @@ func (s *Server) previewLink(w http.ResponseWriter, r *http.Request) {
 	exp := time.Now().Add(preview.TTL)
 	link := s.cfg.PreviewURL + preview.OpenPath + preview.Sign(key, site.ID, exp)
 	if r.Method == http.MethodGet { // the panel's own picture of the site, not worth an audit entry
-		link = s.cfg.PreviewURL + preview.ThumbPath + preview.Sign(key, site.ID, exp) + "/"
+		link = s.cfg.PreviewURL + preview.ThumbPath + preview.Sign(key, site.ID, exp) + "/?g=" + strconv.FormatInt(site.Generation, 10)
 	} else {
 		s.audited(r, "site.preview", site.ID, nil, nil)
 	}

@@ -26,6 +26,15 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, snap *s
 	token, _, _ := strings.Cut(rest, "/")
 	id, _, valid := preview.Verify(snap.previewKey, token, time.Now())
 	s := snap.siteByID[id]
+	// The panel asks right after publishing, before this process has read the new manifest:
+	// try again in a moment instead of showing "not found" or the previous version.
+	if want, err := strconv.ParseInt(r.URL.Query().Get("g"), 10, 64); valid && err == nil && (s == nil || s.gen < want) {
+		w.Header().Set("Refresh", "1")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	if !valid || s == nil || s.index == nil {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return

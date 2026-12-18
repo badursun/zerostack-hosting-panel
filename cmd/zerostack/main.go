@@ -32,9 +32,6 @@ Usage:
 Configuration is read from ZEROSTACK_* environment variables and an optional env file.
 `
 
-// exitNotImplemented is returned by subcommands that later phases implement.
-const exitNotImplemented = 2
-
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -56,8 +53,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "admin":
 		return admin(rest, os.Stdin, stdout, stderr)
 	case "restore":
-		fmt.Fprintf(stderr, "zerostack %s: not implemented in this build\n", cmd)
-		return exitNotImplemented
+		return restore(rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zerostack: unknown command %q\n\n%s", cmd, usage)
 		return 2

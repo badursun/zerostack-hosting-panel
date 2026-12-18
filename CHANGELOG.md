@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Daily backups to private S3-compatible storage: three restore points, only changed sites are
+  uploaded, the control database is encrypted. Restore sites from the panel API (also deleted
+  ones) or a whole installation with `zerostack restore --snapshot latest`.
 - Domains and SSL in one sheet: change the main domain (the old one can keep forwarding), add
   subdomains or other domains, DNS records to create, certificate expiry and issuer, check now,
   and request a certificate again when it is stuck (rate limited).
@@ -19,6 +22,7 @@ All notable changes to this project are documented here. The format follows
   iOS), contained overscroll and a smaller toast stack; file upload is reachable from the
   keyboard; settings sections are borderless with a divided side menu and a two-column
   heading/content layout on wide screens.
+- Editor toolbar on touch screens: Undo and Find buttons, since hardware shortcuts are absent.
 - Themes with miniature previews (replacing the accent colour); settings have their own side
   menu; line wrapping in the code editor, on by default.
 - Site content from a URL (new site or replace): https only, private and loopback addresses
