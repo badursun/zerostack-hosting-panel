@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -194,22 +195,47 @@ func (s *Server) sendTestMail(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) mailLog(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	invalid := func(field string) {
+		writeError(w, http.StatusUnprocessableEntity, "mail.invalid_filter", map[string]any{"field": field})
+	}
+	cursor := q.Get("cursor")
+	if cursor == "" {
+		cursor = q.Get("before")
+	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	filter := mail.LogFilter{
-		Before: before, Limit: limit, SiteID: q.Get("site"),
-		Outcome: q.Get("outcome"), Provider: q.Get("provider"),
+		Limit: limit, SiteID: q.Get("site"),
+		Outcome: q.Get("outcome"), Provider: q.Get("provider"), Query: strings.TrimSpace(q.Get("q")),
+	}
+	var err error
+	if cursor != "" {
+		if filter.Before, err = strconv.ParseInt(cursor, 10, 64); err != nil || filter.Before < 0 {
+			invalid("cursor")
+			return
+		}
+	}
+	if filter.FromMs, err = parseAuditTime(q.Get("from"), s.cfg.Location, false); err != nil {
+		invalid("from")
+		return
+	}
+	if filter.ToMs, err = parseAuditTime(q.Get("to"), s.cfg.Location, true); err != nil {
+		invalid("to")
+		return
+	}
+	if len(filter.Query) > 200 {
+		invalid("q")
+		return
 	}
 	switch filter.Outcome {
-	case "", string(mail.Accepted), string(mail.Rejected), string(mail.Transient), string(mail.Unknown):
+	case "", string(mail.Accepted), string(mail.Rejected), string(mail.Transient), string(mail.Unknown), mail.OutcomeSending:
 	default:
-		writeError(w, http.StatusUnprocessableEntity, "mail.invalid_filter", map[string]any{"field": "outcome"})
+		invalid("outcome")
 		return
 	}
 	switch filter.Provider {
 	case "", mail.ProviderSMTP, mail.ProviderResend:
 	default:
-		writeError(w, http.StatusUnprocessableEntity, "mail.invalid_filter", map[string]any{"field": "provider"})
+		invalid("provider")
 		return
 	}
 	page, err := s.mailer.Log(r.Context(), filter)

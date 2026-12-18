@@ -10,20 +10,28 @@ import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { useI18n } from '@/i18n/provider'
 import { AuditPage } from '@/pages/AuditPage'
+import { MailLogPage } from '@/pages/MailLogPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SitesPage } from '@/pages/SitesPage'
 import { SiteSheets } from '@/sheets/SiteSheets'
 import { AppSidebar } from './AppSidebar'
 
+/** The usual margins; pages with their own side menu set theirs themselves. */
+function Page({ children }: { children: React.ReactNode }) {
+  return <div className="p-4 sm:p-6">{children}</div>
+}
+
 export function AppShell() {
   const { t } = useI18n()
   const { pathname } = useLocation()
-  const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/settings') ? t('nav.settings') : t('nav.sites')
+  const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/mail-log') ? t('nav.mailLog') : pathname.startsWith('/settings') ? t('nav.settings') : t('nav.sites')
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset>
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+      {/* On wide screens the frame is as high as the window and only its content scrolls; on
+          phones the page scrolls (so the browser's bar can hide) below a sticky header. */}
+      <SidebarInset className="min-w-0 md:h-[calc(100svh-1rem)] md:overflow-hidden">
+        <header className="bg-background sticky top-0 z-20 flex min-h-14 shrink-0 items-center gap-2 border-b px-4 pt-[env(safe-area-inset-top)]">
           <SidebarTrigger className="-ms-1" aria-label={t('nav.toggle')} />
           <Separator orientation="vertical" className="me-2 data-[orientation=vertical]:h-4" />
           <Breadcrumb>
@@ -36,12 +44,13 @@ export function AppShell() {
             </BreadcrumbList>
           </Breadcrumb>
         </header>
-        <div className="flex-1 p-4 sm:p-6">
+        <div key={pathname.split('/')[1]} data-page-scroll="" className="flex-1 overscroll-contain md:min-h-0 md:overflow-y-auto">
           <Routes>
-            <Route path="/" element={<SitesPage />} />
-            <Route path="/audit" element={<AuditPage />} />
+            <Route path="/" element={<Page><SitesPage /></Page>} />
+            <Route path="/audit" element={<Page><AuditPage /></Page>} />
+            <Route path="/mail-log" element={<Page><MailLogPage /></Page>} />
             <Route path="/settings/:section?" element={<SettingsPage />} />
-            <Route path="*" element={<SitesPage />} />
+            <Route path="*" element={<Page><SitesPage /></Page>} />
           </Routes>
         </div>
       </SidebarInset>

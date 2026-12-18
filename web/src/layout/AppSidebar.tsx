@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Globe, Languages, LogOut, Monitor, Moon, Palette, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
+import { ChevronsUpDown, Globe, Languages, LogOut, Mails, Monitor, Moon, Palette, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -45,6 +45,7 @@ export function AppSidebar() {
   const nav = [
     { to: '/', label: t('nav.sites'), icon: Globe, badge: sites.data?.length },
     { to: '/audit', label: t('nav.audit'), icon: ScrollText },
+    { to: '/mail-log', label: t('nav.mailLog'), icon: Mails },
   ]
   const item = (to: string, label: string, Icon: typeof Globe, badge?: number) => (
     <SidebarMenuItem key={to}>

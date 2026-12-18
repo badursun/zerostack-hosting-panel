@@ -433,3 +433,37 @@ func TestFingerprintIgnoresMetadata(t *testing.T) {
 		t.Fatal("fingerprint")
 	}
 }
+
+func TestPruneHistoryKeepsWhatARollbackNeeds(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	// The busy site failed for a long time; its last good releases are old but still needed.
+	add := func(site string, gen int, state string) {
+		if _, err := f.d.W.Exec(`INSERT INTO publications (site_id, generation, reason, state, created_at) VALUES (?, ?, 'x', ?, 1)`, site, gen, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for g := 1; g <= 150; g++ {
+		add("s_ok", g, "committed")
+		if g <= 30 {
+			add("s_bad", g, "committed")
+		} else {
+			add("s_bad", g, "failed")
+		}
+	}
+	if err := f.p.PruneHistory(ctx); err != nil {
+		t.Fatal(err)
+	}
+	count := func(site, state string) (n int) {
+		if err := f.d.R.QueryRow(`SELECT count(*) FROM publications WHERE site_id = ? AND state = ?`, site, state).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count("s_ok", "committed"); n != keepHistory {
+		t.Errorf("s_ok keeps %d", n)
+	}
+	if n := count("s_bad", "committed"); n != RetainReleases {
+		t.Errorf("s_bad keeps %d releases", n)
+	}
+}
