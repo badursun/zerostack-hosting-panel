@@ -40,7 +40,7 @@ export function AppShell() {
           <Routes>
             <Route path="/" element={<SitesPage />} />
             <Route path="/audit" element={<AuditPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/:section?" element={<SettingsPage />} />
             <Route path="*" element={<SitesPage />} />
           </Routes>
         </div>

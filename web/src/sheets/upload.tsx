@@ -107,9 +107,9 @@ export function ReportView({ report }: { report: Report }) {
   )
 }
 
-export type SourceKind = 'zip' | 'url'
+export type SourceKind = 'zip' | 'url' | 'git'
 
-/** ZIP upload or download from a URL (ADR-0011). */
+/** ZIP upload, download from a URL or, where `git` is given, a repository (ADR-0011). */
 export function SourcePicker({
   kind,
   onKind,
@@ -119,6 +119,7 @@ export function SourcePicker({
   onUrl,
   id,
   disabled,
+  git,
 }: {
   kind: SourceKind
   onKind: (k: SourceKind) => void
@@ -128,12 +129,14 @@ export function SourcePicker({
   onUrl: (u: string) => void
   id: string
   disabled?: boolean
+  git?: React.ReactNode
 }) {
   const { t } = useI18n()
+  const kinds: SourceKind[] = git ? ['zip', 'git', 'url'] : ['zip', 'url']
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3">
       <div role="radiogroup" aria-label={t('source.kind')} className="bg-muted inline-flex w-fit rounded-lg p-1">
-        {(['zip', 'url'] as const).map((k) => (
+        {kinds.map((k) => (
           <button
             key={k}
             type="button"
@@ -146,12 +149,14 @@ export function SourcePicker({
               kind === k ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {k === 'zip' ? t('source.zip') : t('source.url')}
+            {t(`source.${k}`)}
           </button>
         ))}
       </div>
       {kind === 'zip' ? (
         <ZipPicker id={id} file={file} onFile={onFile} />
+      ) : kind === 'git' ? (
+        git
       ) : (
         <div className="grid gap-1.5">
           <label htmlFor={`${id}-url`} className="sr-only">

@@ -86,10 +86,11 @@ func sameHostOnly(req *http.Request, via []*http.Request) error {
 }
 
 func newHTTPClient(tlsConf *tls.Config, timeout time.Duration) *http.Client {
+	allow := Allow // fixed per client
 	return &http.Client{Timeout: timeout, CheckRedirect: sameHostOnly, Transport: &http.Transport{
 		// Public addresses only, checked at connect time; no environment proxy.
 		DialContext: func(ctx context.Context, n, a string) (net.Conn, error) {
-			return fetch.Dialer(Allow).DialContext(ctx, n, a)
+			return fetch.Dialer(allow).DialContext(ctx, n, a)
 		},
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,

@@ -7,14 +7,11 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 )
 
 func codeOf(err error) string {
@@ -134,8 +131,7 @@ func TestCloneOverHTTPS(t *testing.T) {
 		t.Fatalf("loopback clone allowed: %v", err)
 	}
 
-	Allow = func(netip.Addr) bool { return true }
-	defer func() { Allow = fetch.Public }()
+	defer UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
 	res, err := Clone(ctx, src, filepath.Join(root, "c1"), nil, "", nil)
 	if err != nil || len(res.Commit) != 40 {
 		t.Fatalf("clone: %+v %v", res, err)

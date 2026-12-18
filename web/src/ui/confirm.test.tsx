@@ -26,10 +26,10 @@ it('a destructive action needs the exact text before it can run', async () => {
 })
 
 it('applies mode, accent, contrast and status palette to <html>', () => {
-  applyTheme({ mode: 'dark', accent: 'rose', contrast: 'high', status: 'cvd' })
+  applyTheme({ mode: 'dark', color: 'ocean', contrast: 'high', status: 'cvd' })
   const html = document.documentElement
   expect(html.classList.contains('dark')).toBe(true)
-  expect([html.dataset.accent, html.dataset.contrast, html.dataset.status]).toEqual(['rose', 'high', 'cvd'])
-  applyTheme({ mode: 'light', accent: 'blue', contrast: 'normal', status: 'standard' })
+  expect([html.dataset.theme, html.dataset.contrast, html.dataset.status]).toEqual(['ocean', 'high', 'cvd'])
+  applyTheme({ mode: 'light', color: 'default', contrast: 'normal', status: 'standard' })
   expect(html.classList.contains('dark')).toBe(false)
 })

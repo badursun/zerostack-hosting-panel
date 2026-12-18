@@ -34,12 +34,12 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, snap *s
 	sub := new(http.Request)
 	*sub = *r
 	sub.URL = &url.URL{Path: strings.TrimPrefix(r.URL.Path, prefix), RawPath: strings.TrimPrefix(r.URL.RawPath, prefix)}
-	p, canonical, ok := cleanPath(sub)
+	_, canonical, ok := cleanPath(sub)
 	if !ok {
 		h.pages.write(w, r, pageBadRequest, snap.publicLang)
 		return
 	}
-	p = canonical
+	p := canonical
 	if strings.HasSuffix(p, "/") {
 		p += "index.html"
 	}

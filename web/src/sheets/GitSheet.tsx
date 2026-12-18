@@ -1,43 +1,23 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, GitBranch, KeyRound, Rocket, Trash2, Webhook } from 'lucide-react'
+import { GitBranch, KeyRound, Rocket, Trash2, Webhook } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
-import { keys } from '@/api/hooks'
+import { keys, useGitAccounts } from '@/api/hooks'
 import type { GitSource, Report, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import type { MessageKey } from '@/i18n/i18n'
 import { formatDateTime } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Field, Section } from '@/ui/form'
+import { Copyable } from '@/ui/copyable'
+import { ErrorAlert, Section } from '@/ui/form'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
+import { RepoPicker, type RepoChoice } from './RepoPicker'
 import { ReportView } from './upload'
-
-function Copyable({ label, value }: { label: string; value: string }) {
-  const { t } = useI18n()
-  const toast = useToast()
-  return (
-    <div className="grid gap-1">
-      <span className="text-muted-foreground text-xs">{label}</span>
-      <div className="flex items-start gap-2">
-        <code className="bg-muted min-w-0 flex-1 rounded-md px-2 py-1.5 font-mono text-xs break-all">{value}</code>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label={t('common.copy')}
-          onClick={() => void navigator.clipboard?.writeText(value).then(() => toast(t('common.copied')))}
-        >
-          <Copy aria-hidden="true" />
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 /** Deploy from Git (ADR-0011): repository, branch, folder, deploy key, push webhook. */
 export function GitSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
@@ -60,9 +40,15 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
   const toast = useToast()
   const qc = useQueryClient()
   const refresh = useRefreshSite(site.id)
-  const [repo, setRepo] = useState(source.repo)
-  const [branch, setBranch] = useState(source.branch || 'main')
-  const [subdir, setSubdir] = useState(source.subdir)
+  const accounts = useGitAccounts()
+  const [edited, setEdited] = useState<RepoChoice | null>(null)
+  // A new connection starts with the first connected account.
+  const choice: RepoChoice = edited ?? {
+    account_id: source.account_id ?? (source.configured ? '' : (accounts.data?.[0]?.id ?? '')),
+    repo: source.repo,
+    branch: source.branch || 'main',
+    subdir: source.subdir,
+  }
   const [auto, setAuto] = useState(source.auto_deploy)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -72,7 +58,7 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [report, setReport] = useState<Report | null>(null)
   const domain = site.domains.find((d) => d.primary)?.display ?? site.name
-  const ssh = /^(ssh:\/\/|[\w.-]+@[\w.-]+:)/.test(repo.trim())
+  const ssh = /^(ssh:\/\/|[\w.-]+@[\w.-]+:)/.test(choice.repo.trim())
   const reload = () => qc.invalidateQueries({ queryKey: [...keys.site(site.id), 'source'] })
 
   async function save(e: React.FormEvent) {
@@ -80,7 +66,7 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
     setSaving(true)
     setError('')
     try {
-      await api('PUT', `/api/sites/${site.id}/source`, { repo, branch, subdir, auto_deploy: auto })
+      await api('PUT', `/api/sites/${site.id}/source`, { ...choice, auto_deploy: auto })
       toast(t('common.saved'))
       await reload()
     } catch (err) {
@@ -126,14 +112,10 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
 
   const lastErrorKey = source.last_error ? (`errors.${source.last_error}` as MessageKey) : null
   return (
-    <div className="grid gap-7">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-7">
       <ErrorAlert message={error} />
       <form className="grid gap-4" onSubmit={(e) => void save(e)}>
-        <Field id="git-repo" label={t('git.repo')} hint={t('git.repoHint')} required value={repo} onChange={(e) => setRepo(e.target.value)} autoCapitalize="none" spellCheck={false} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field id="git-branch" label={t('git.branch')} required value={branch} onChange={(e) => setBranch(e.target.value)} autoCapitalize="none" spellCheck={false} />
-          <Field id="git-subdir" label={t('git.subdir')} hint={t('git.subdirHint')} value={subdir} onChange={(e) => setSubdir(e.target.value)} autoCapitalize="none" spellCheck={false} />
-        </div>
+        <RepoPicker value={choice} onChange={setEdited} />
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
           <span>
@@ -142,7 +124,7 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
           </span>
         </label>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving || !choice.repo.trim()}>
             <GitBranch aria-hidden="true" />
             {t('common.save')}
           </Button>
@@ -171,7 +153,7 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
         </Section>
       )}
 
-      {(ssh || source.public_key) && (
+      {!choice.account_id && (ssh || source.public_key) && (
         <Section title={t('git.deployKey')}>
           <p className="text-muted-foreground text-sm">{t('git.deployKeyHint')}</p>
           {source.public_key ? (

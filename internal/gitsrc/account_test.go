@@ -14,7 +14,7 @@ func TestNormalizeHost(t *testing.T) {
 		{"github", "", "github.com", ""},
 		{"gitlab", "https://Git.Example.com/", "git.example.com", ""},
 		{"gitlab", "git.example.com/path", "", "git.host_invalid"},
-		{"gitlab", "user@git.example.com", "", "git.host_invalid"},
+		{"gitlab", "user@example.com", "", "git.host_invalid"},
 		{"bitbucket", "", "", "git.provider_invalid"},
 	} {
 		got, err := NormalizeHost(c.provider, c.host)

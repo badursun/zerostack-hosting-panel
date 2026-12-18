@@ -27,7 +27,7 @@ export async function expectOrigin(host: string, path: string, check: (r: Awaite
 export function siteZip(title: string): Buffer {
   return Buffer.from(
     zipSync({
-      'site/index.html': strToU8(`<!doctype html><html><head><title>${title}</title><link rel="stylesheet" href="/css/site.css"></head><body><h1>${title}</h1><script>window.pwned = 1</script></body></html>`),
+      'site/index.html': strToU8(`<!doctype html><html><head><title>${title}</title><link rel="stylesheet" href="/css/site.css"></head><body><h1>${title}</h1><p>${'A long line of text. '.repeat(40)}</p><script>window.pwned = 1</script></body></html>`),
       'site/css/site.css': strToU8('body { margin: 0; font-family: sans-serif; }\n'.repeat(60)),
       'site/img/logo.svg': strToU8('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" fill="teal"/></svg>'),
       'site/hakkimizda.asp': strToU8('<% response.write "legacy" %>'),

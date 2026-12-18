@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Save, X } from 'lucide-react'
+import { Download, Save, WrapText, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { ApiError } from '@/api/client'
@@ -14,6 +14,8 @@ import { ErrorAlert } from '@/ui/form'
 import { useToast } from '@/ui/toast'
 
 const MonacoEditor = lazy(() => import('./MonacoEditor'))
+
+const WRAP_KEY = 'zerostack.editor.wrap'
 
 export function EditorSheet({ site, path, onClose }: { site: Site; path: string | null; onClose: () => void }) {
   const files = useFiles(path ? site.id : null)
@@ -65,6 +67,12 @@ function EditorBody({
   const [confirmClose, setConfirmClose] = useState(false)
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
   const [error, setError] = useState('')
+  // Long lines wrap unless switched off; remembered in this browser.
+  const [wrap, setWrap] = useState(() => localStorage.getItem(WRAP_KEY) !== 'off')
+  function toggleWrap() {
+    localStorage.setItem(WRAP_KEY, wrap ? 'off' : 'on')
+    setWrap(!wrap)
+  }
 
   // The newest text, updated synchronously on every keystroke: a save pressed right after
   // typing must not send a state value React has not rendered yet.
@@ -139,6 +147,19 @@ function EditorBody({
         {dirty && <span className="bg-primary size-2 shrink-0 rounded-full" aria-label={t('editor.unsaved')} title={t('editor.unsaved')} />}
       </div>
       {file.editable && (
+        <Button
+          size="sm"
+          variant={wrap ? 'secondary' : 'ghost'}
+          aria-pressed={wrap}
+          aria-label={t('editor.wrap')}
+          title={t('editor.wrap')}
+          onClick={toggleWrap}
+        >
+          <WrapText aria-hidden="true" />
+          <span className="hidden sm:inline">{t('editor.wrap')}</span>
+        </Button>
+      )}
+      {file.editable && (
         <Button size="sm" disabled={!dirty || saving} onClick={() => void save()}>
           <Save aria-hidden="true" />
           {t('common.save')}
@@ -193,7 +214,7 @@ function EditorBody({
         {file.editable ? (
           value !== null ? (
             <Suspense fallback={<p className="text-muted-foreground p-4 text-sm">{t('editor.loading')}</p>}>
-              <MonacoEditor initial={value} revision={revision} path={file.path} onChange={edit} onSave={() => void save()} label={t('editor.label', { path: file.path })} />
+              <MonacoEditor initial={value} revision={revision} path={file.path} onChange={edit} onSave={() => void save()} label={t('editor.label', { path: file.path })} wrap={wrap} />
             </Suspense>
           ) : text.isError ? (
             <div className="p-4">
