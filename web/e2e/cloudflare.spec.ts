@@ -1,0 +1,150 @@
+import { expect, test } from '@playwright/test'
+import { signIn, siteZip, watchConsole } from './helpers'
+
+test('cloudflare accounts and domain status', async ({ page }, info) => {
+  test.skip(!['desktop', 'phone-360', 'webkit'].includes(info.project.name), 'three browsers are enough')
+  test.setTimeout(90_000)
+  const problems = watchConsole(page)
+  let accounts = [
+    { id: 'cf_1', label: 'Production', token_hint: '••••1234', token_expires_on: 1_900_000_000_000, created_at: 1_766_000_000_000 },
+    { id: 'cf_2', label: 'Staging', token_hint: '••••9876', created_at: 1_766_000_000_000 },
+  ]
+  let posts = 0
+  let savedAutoPurge: boolean | null = null
+  let domain = ''
+  const siteStatus = () => ({
+    configured: true,
+    auto_purge: savedAutoPurge ?? false,
+    domains: [
+      {
+        domain,
+        zone_found: true,
+        zone_id: 'z1',
+        zone_name: 'example.com',
+        account_label: 'Production',
+        proxied: true,
+        ssl_mode: 'flexible',
+        warnings: ['ssl_flexible', 'missing_permission:dns_read'],
+      },
+    ],
+    missing_permissions: ['ssl_read'],
+  })
+  await page.route('**/api/cloudflare/accounts', async (route) => {
+    const method = route.request().method()
+    if (method === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ accounts }) })
+      return
+    }
+    if (method === 'POST') {
+      posts += 1
+      const body = route.request().postDataJSON() as { token: string; label?: string }
+      const account = { id: 'cf_new', label: body.label ?? '', token_hint: '••••9999', created_at: 1_766_000_000_000 }
+      accounts = [...accounts, account]
+      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(account) })
+      return
+    }
+    await route.continue()
+  })
+  await page.route('**/api/cloudflare/accounts/*', async (route) => {
+    if (route.request().method() === 'DELETE') {
+      accounts = accounts.filter((a) => a.id !== route.request().url().split('/').pop())
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ removed: true }) })
+      return
+    }
+    await route.continue()
+  })
+  await page.route('**/api/sites/*/cloudflare', async (route) => {
+    const method = route.request().method()
+    if (method === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(siteStatus()) })
+      return
+    }
+    if (method === 'PUT') {
+      const body = route.request().postDataJSON() as { auto_purge: boolean }
+      savedAutoPurge = body.auto_purge
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ auto_purge: savedAutoPurge }) })
+      return
+    }
+    await route.continue()
+  })
+  await page.route('**/api/sites/*/cloudflare/purge', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        zones: [{ zone_id: 'z1', zone_name: 'example.com', hosts: [domain], accepted: true }],
+        unmatched: ['other.example'],
+      }),
+    })
+  })
+
+  await signIn(page)
+  await page.goto('/settings/cloudflare')
+  await expect(page.getByText('Production')).toBeVisible()
+  await expect(page.getByText('••••1234')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('01-cloudflare-settings.png'), fullPage: true })
+
+  // Filtering and client-side validation before any request is sent.
+  await page.getByLabel('Filter accounts').fill('stag')
+  await expect(page.getByText('Production')).toBeHidden()
+  await expect(page.getByText('Staging')).toBeVisible()
+  await page.getByLabel('Filter accounts').fill('')
+
+  await page.getByRole('button', { name: 'Add account' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Add Cloudflare account' })
+  await sheet.getByRole('button', { name: 'Verify and connect' }).click()
+  await expect(sheet.getByText('Enter an API token.')).toBeVisible()
+  await sheet.getByLabel('API token').fill('bad token')
+  await expect(sheet.getByText('The token must not contain spaces or line breaks.')).toBeVisible()
+  expect(posts).toBe(0)
+  await sheet.getByLabel('API token').fill('cf-valid-token')
+  await sheet.getByLabel('Label (optional)').fill('Demo')
+  await sheet.getByRole('button', { name: 'Verify and connect' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(page.getByText('Demo')).toBeVisible()
+  expect(posts).toBe(1)
+
+  await page.getByRole('button', { name: 'Remove Demo' }).click()
+  const confirm = page.getByRole('alertdialog')
+  await confirm.getByLabel('Type Demo to confirm').fill('Demo')
+  await confirm.getByRole('button', { name: 'Remove account' }).click()
+  await expect(confirm).toBeHidden()
+  await expect(page.getByText('Demo')).toBeHidden()
+
+  // A site's Domains sheet shows the matched zone, warnings, auto purge and purge result.
+  domain = `cf-${info.project.name}-${Date.now()}.example.com`
+  const name = `Cloudflare ${info.project.name}`
+  await page.goto('/sites')
+  await page.getByRole('button', { name: 'New site' }).first().click()
+  const newSite = page.getByRole('dialog', { name: 'New site' })
+  await newSite.getByLabel('Site name').fill(name)
+  await newSite.getByLabel('Domain').fill(domain)
+  await newSite.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
+  await newSite.getByRole('button', { name: 'Create site' }).click()
+  await expect(newSite.getByText('is published.')).toBeVisible()
+  await newSite.getByRole('button', { name: 'Open site' }).click()
+  const site = page.getByRole('dialog', { name })
+  await site.getByRole('button', { name: /^Domains and SSL/ }).click()
+  const domains = page.getByRole('dialog', { name: 'Domains and SSL' })
+  await expect(domains.getByText('Zone: example.com · Production')).toBeVisible()
+  await expect(domains.getByText('Proxied through Cloudflare')).toBeVisible()
+  await expect(domains.getByText('SSL: Flexible')).toBeVisible()
+  await expect(domains.getByText(/Cloudflare does not verify HTTPS/)).toBeVisible()
+  await expect(domains.getByText('The token is missing permissions: Zone Settings: Read.')).toBeVisible()
+
+  const auto = domains.getByRole('checkbox', { name: /Purge cache after each publication/ })
+  await auto.scrollIntoViewIfNeeded()
+  await auto.click()
+  await expect.poll(() => savedAutoPurge).toBe(true)
+  await expect(auto).toBeChecked()
+  await domains.getByRole('button', { name: 'Purge cache now' }).click()
+  await expect(domains.getByText(`example.com: purged ${domain}`)).toBeVisible()
+  await expect(domains.getByText('No Cloudflare zone matched: other.example')).toBeVisible()
+  await domains.getByText(`example.com: purged ${domain}`).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('02-cloudflare-domains.png') })
+
+  // WebKit still reports a few runtime <style> elements without the nonce (known issue, see
+  // the P5 notes); every other browser must be free of CSP violations.
+  if (info.project.name !== 'webkit') expect(problems).toEqual([])
+  else expect(problems.filter((p) => !p.startsWith('Refused to apply a stylesheet'))).toEqual([])
+})

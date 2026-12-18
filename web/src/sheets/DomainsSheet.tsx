@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
-import { keys, siteApi, useSystem } from '@/api/hooks'
+import { keys, siteApi, useCloudflareSite, useSystem } from '@/api/hooks'
 import type { Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -23,6 +23,7 @@ import { ErrorAlert, Field, Section, Select } from '@/ui/form'
 import { DomainBadge, domainDetail } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
+import { CloudflareSitePanel } from './CloudflarePanel'
 
 type Row = { name: string; primary: boolean; redirect: boolean }
 const rowsOf = (site: Site): Row[] => site.domains.map((d) => ({ name: d.name, primary: d.primary, redirect: d.redirect }))
@@ -46,6 +47,7 @@ function Domains({ site }: { site: Site }) {
   const qc = useQueryClient()
   const refresh = useRefreshSite(site.id)
   const system = useSystem()
+  const cloudflare = useCloudflareSite(site.id)
   const [changing, setChanging] = useState(false)
   const [removing, setRemoving] = useState<Domain | null>(null)
   const [promoting, setPromoting] = useState<Domain | null>(null)
@@ -53,6 +55,7 @@ function Domains({ site }: { site: Site }) {
   const apply = async (domains: Row[]) => {
     await siteApi.update(site.id, { domains })
     await refresh()
+    void qc.invalidateQueries({ queryKey: keys.cloudflareSite(site.id) })
     toast(t('common.saved'))
   }
   const show = (r: { site: Site }) => {
@@ -191,6 +194,15 @@ function Domains({ site }: { site: Site }) {
         description={<p>{t('domains.removeExplain', { domain: removing?.display ?? '' })}</p>}
         onConfirm={() => apply(rowsOf(site).filter((r) => r.name !== removing?.name))}
       />
+      {cloudflare.isError && (
+        <Section title={t('settings.nav.cloudflare')}>
+          <ErrorAlert message={errorMessage(t, cloudflare.error)} />
+          <Button variant="outline" size="sm" className="w-fit" onClick={() => void cloudflare.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </Section>
+      )}
+      {cloudflare.data?.configured && <CloudflareSitePanel siteId={site.id} status={cloudflare.data} />}
     </div>
   )
 }

@@ -231,3 +231,44 @@ export type SiteNotifications = {
     messages: { id: number; recipient: string; state: 'queued' | 'sending' | 'sent' | 'failed' | 'uncertain' }[]
   }[]
 }
+
+export type CloudflareAccount = {
+  id: string
+  label: string
+  token_hint: string
+  token_expires_on?: number
+  created_at: number
+}
+
+export type CloudflareDomainStatus = {
+  domain: string
+  zone_found: boolean
+  zone_id?: string
+  zone_name?: string
+  account_id?: string
+  account_label?: string
+  proxied: boolean | null
+  ssl_mode: 'flexible' | 'full' | 'strict' | 'off' | 'unknown' | string
+  warnings: string[]
+}
+
+export type CloudflareLastPurge = { at: number; status: 'accepted' | 'failed' | string; error?: string }
+
+export type CloudflareSiteStatus = {
+  configured: boolean
+  auto_purge: boolean
+  domains: CloudflareDomainStatus[]
+  missing_permissions: string[]
+  last_purge?: CloudflareLastPurge
+}
+
+export type CloudflarePurgeZone = {
+  zone_id: string
+  zone_name: string
+  account_id?: string
+  hosts: string[]
+  accepted: boolean
+  error?: string
+}
+
+export type CloudflarePurgeResult = { zones: CloudflarePurgeZone[]; unmatched: string[] }
