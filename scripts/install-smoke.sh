@@ -549,10 +549,10 @@ run_existing_installer() { # extra flags...; uses CUR_PROJECT/CUR_DIR/HTTP_PORT/
 
 run_installer_at_terminal() { # run_installer_at_terminal <yes or no> [flags...]; as with curl | bash, every question answered by hand
   python3 - "$ROOT/deploy/install.sh" "$@" -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 <<PYTHON
-import os, pty, sys
+import os, pty, re, sys
 at = sys.argv.index("--")
 script, answer, extra, args = sys.argv[1], sys.argv[2], sys.argv[3:at], sys.argv[at + 1:]
-env = dict(os.environ, COMPOSE_PROJECT_NAME="$CUR_PROJECT", ZEROSTACK_IMAGE="$IMAGE",
+env = dict(os.environ, TERM="xterm-256color", COMPOSE_PROJECT_NAME="$CUR_PROJECT", ZEROSTACK_IMAGE="$IMAGE",
            ZEROSTACK_HTTP_PORT="$HTTP_PORT", ZEROSTACK_HTTPS_PORT="$HTTPS_PORT")
 pid, fd = pty.fork()
 if pid == 0:
@@ -573,7 +573,12 @@ while True:
     if questions and questions[0][0] in seen[at:]:
         at = len(seen)
         os.write(fd, questions.pop(0)[1].encode() + b"\\n")
-sys.stdout.write(seen.decode(errors="replace").replace("\\r", ""))
+text = seen.decode(errors="replace")
+if os.environ.get("SMOKE_SCREEN"):  # the screen with its colours, to look at
+    open(os.environ["SMOKE_SCREEN"] + "." + answer, "w").write(text)
+# What stays to be read: without colours, and of a line that was written over only the end.
+text = re.sub(r"\\x1b\\[[0-9;?]*[A-Za-z]", "", text.replace("\\r\\n", "\\n"))
+sys.stdout.write("\\n".join(line.rsplit("\\r", 1)[-1] for line in text.split("\\n")))
 if questions:
     sys.exit(f"the installer did not ask: {questions[0][0].decode()}")
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
@@ -601,6 +606,7 @@ PYTHON
 exercise_existing_install() { # exercise_existing_install <name> <installer output file>
   local name=$1 out=$2 code
   SETUP_CODE=$(sed -n 's/.*one-time code: \([A-Za-z0-9_-]*\)$/\1/p' "$out" | tail -n 1)
+  [ -n "$SETUP_CODE" ] || SETUP_CODE=$(sed -nE 's/.*One-time code +([A-Za-z0-9_-]+) .*/\1/p' "$out" | tail -n 1)
   [ -n "$SETUP_CODE" ] || { cat "$out" >&2; die "[$name] no one-time code in installer output"; }
   wait_until "[$name] panel HTTPS /api/health" 90 panel_healthy
   code=$(panel -c "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H 'Content-Type: application/json' \
