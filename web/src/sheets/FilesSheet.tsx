@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Download, File as FileIcon, FilePlus, Folder, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -51,6 +51,7 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
   const [deleting, setDeleting] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
+  const uploadInput = useRef<HTMLInputElement>(null)
 
   const entries = useMemo(() => (listing.data ? children(listing.data.files, listing.data.dirs, dir) : []), [listing.data, dir])
   const crumbs = dir === '/' ? [] : dir.slice(1).split('/')
@@ -143,14 +144,24 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
               <FolderPlus aria-hidden="true" />
               <span className="max-sm:sr-only">{t('files.newFolder')}</span>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <label>
-                <Upload aria-hidden="true" />
-                <span className="max-sm:sr-only">{t('files.upload')}</span>
-                <input type="file" multiple className="sr-only" onChange={(e) => void upload(e.target.files)} />
-              </label>
+            <Button type="button" variant="outline" size="sm" onClick={() => uploadInput.current?.click()}>
+              <Upload aria-hidden="true" />
+              <span className="max-sm:sr-only">{t('files.upload')}</span>
             </Button>
           </div>
+          <input
+            ref={uploadInput}
+            type="file"
+            multiple
+            className="hidden"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e) => {
+              const list = e.target.files
+              void upload(list)
+              e.target.value = ''
+            }}
+          />
         </div>
         <ErrorAlert message={error} />
         {creating && (
