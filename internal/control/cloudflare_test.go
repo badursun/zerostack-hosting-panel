@@ -1309,28 +1309,7 @@ func TestCloudflareAnswersHaveNoMissingLists(t *testing.T) {
 	paths := []string{"/api/cloudflare/accounts", "/api/cloudflare/zones", "/api/sites/" + site + "/cloudflare"}
 	look := func(when string, rec *httptest.ResponseRecorder, what string) {
 		t.Helper()
-		var v any
-		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || rec.Code >= 400 {
-			t.Fatalf("%s %s: %d %s", when, what, rec.Code, rec.Body.String())
-		}
-		var walk func(path string, v any)
-		walk = func(path string, v any) {
-			switch v := v.(type) {
-			case nil:
-				if !strings.HasSuffix(path, ".proxied") { // unknown is an answer there
-					t.Errorf("%s %s: %s is null", when, what, path)
-				}
-			case map[string]any:
-				for k, x := range v {
-					walk(path+"."+k, x)
-				}
-			case []any:
-				for _, x := range v {
-					walk(path+"[]", x)
-				}
-			}
-		}
-		walk("", v)
+		assertNoUnexpectedNulls(t, when, what, rec)
 	}
 	get := func(when string) {
 		for _, p := range paths {

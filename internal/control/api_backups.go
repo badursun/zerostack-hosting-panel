@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
+	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
@@ -221,6 +222,13 @@ func (s *Server) getBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	list := []siteInBackup{}
 	for _, sb := range snap.Sites {
+		// Older manifests stored no lists for a site without redirects; the panel reads them as arrays.
+		if sb.Domains == nil {
+			sb.Domains = []publish.DomainInput{}
+		}
+		if sb.Redirects == nil {
+			sb.Redirects = []content.Redirect{}
+		}
 		v := siteInBackup{SiteBackup: sb, Conflicts: []string{}}
 		if i := slices.IndexFunc(current, func(c publish.Site) bool { return c.ID == sb.ID }); i >= 0 {
 			v.Exists, v.Current = true, &current[i]
