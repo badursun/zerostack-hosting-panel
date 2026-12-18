@@ -22,7 +22,10 @@ const (
 )
 
 // Skips of this package, beside those of imageconv.
-const skipInPinned = "pinned" // only named in files that must not change
+const (
+	skipInPinned = "pinned" // only named in files that must not change
+	skipChosen   = "chosen" // the person wants to keep it
+)
 
 // ImageStep is one line of the progress of a conversion.
 type ImageStep struct {
@@ -66,29 +69,60 @@ type ImagesResult struct {
 	Pages      []ImagePage       `json:"pages"` // the heaviest first
 }
 
-// ConvertImages makes a WebP copy of every JPEG and PNG the site's files name, writes the new names
-// into pages, styles and scripts, and publishes that as one release. The originals stay: whatever
-// names them from elsewhere goes on working, and the release before can be brought back.
-//
-// Copies wait in tempDir until then. The site is only locked for publishing. When it changed meanwhile, nothing is published.
-func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, step func(ImageStep)) (ImagesResult, error) {
-	res := ImagesResult{Skipped: map[string]int{}, Images: []ImageConversion{}, Pages: []ImagePage{}}
+// ImagesChoice is what the person decided after seeing the plan.
+type ImagesChoice struct {
+	Generation int64    `json:"generation"`  // of the plan; 0 takes the current one
+	KeepImages []string `json:"keep_images"` // not converted
+	KeepFiles  []string `json:"keep_files"`  // not rewritten
+}
+
+// PlannedImage is an image that would get a WebP copy.
+type PlannedImage struct {
+	Path   string   `json:"path"`
+	Size   int64    `json:"size"`
+	Files  []string `json:"files"`            // the files that name it
+	Reason string   `json:"reason,omitempty"` // why it cannot be converted
+}
+
+// PlannedFile is a page, style or script that would get new names.
+type PlannedFile struct {
+	Path   string   `json:"path"`
+	Images []string `json:"images"`           // the images it names
+	Reason string   `json:"reason,omitempty"` // why it cannot be changed
+}
+
+// ImagesPlan is what a conversion would touch. Making it changes nothing.
+type ImagesPlan struct {
+	Generation int64          `json:"generation"`
+	Images     []PlannedImage `json:"images"`
+	Files      []PlannedFile  `json:"files"`
+}
+
+type imageText struct {
+	path string
+	refs []imageRef
+}
+
+// imageScan is which files of a generation name which images.
+type imageScan struct {
+	index  *content.Index
+	gen    int64
+	texts  []imageText
+	pinned map[string]bool
+	usedIn map[string][]string // image → files
+}
+
+func (s *imageScan) exists(p string) bool { return s.index.Files[p] != nil }
+
+func (p *Publisher) scanImages(ctx context.Context, site string, reader *content.Reader) (*imageScan, error) {
 	ix, gen, err := p.CurrentIndex(ctx, site)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	if ix == nil {
-		return res, ErrNotFound
+		return nil, ErrNotFound
 	}
-	res.Generation = gen
-	reader, err := content.OpenReader(p.contentDir)
-	if err != nil {
-		return res, err
-	}
-	defer reader.Close()
-	exists := func(target string) bool { return ix.Files[target] != nil }
-
-	// Which images are named, and where.
+	s := &imageScan{index: ix, gen: gen, pinned: map[string]bool{}, usedIn: map[string][]string{}}
 	var pageDirs []string
 	for pth := range ix.Files {
 		if dir := path.Dir(pth); textKindOf(pth) == kindHTML && !slices.Contains(pageDirs, dir) {
@@ -96,49 +130,113 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, ste
 		}
 	}
 	slices.Sort(pageDirs)
-	type textFile struct {
-		path string
-		refs []imageRef
-	}
-	var texts []textFile
-	pinned := map[string]bool{}
 	for _, pth := range sortedPaths(ix.Files) {
 		kind := textKindOf(pth)
 		if kind == kindNone || ix.Files[pth].Size > maxRewriteText {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return res, err
+			return nil, err
 		}
 		text, err := p.readTextObject(reader, site, ix.Files[pth], maxRewriteText)
 		if err != nil {
-			return res, err
+			return nil, err
 		}
 		if kind == kindHTML {
 			for _, target := range pinnedFiles(pth, text) {
-				pinned[target] = true
+				s.pinned[target] = true
 			}
 		}
-		if refs := findImageRefs(pth, text, pageDirs); len(refs) > 0 {
-			texts = append(texts, textFile{pth, refs})
-		}
-	}
-	used, reachable := map[string]bool{}, map[string]bool{}
-	for _, f := range texts {
-		for _, ref := range f.refs {
+		refs := findImageRefs(pth, text, pageDirs)
+		for _, ref := range refs {
 			for _, target := range ref.targets {
-				if exists(target) {
-					used[target] = true
-					reachable[target] = reachable[target] || !pinned[f.path]
+				if s.exists(target) && !slices.Contains(s.usedIn[target], pth) {
+					s.usedIn[target] = append(s.usedIn[target], pth)
 				}
 			}
 		}
+		if len(refs) > 0 {
+			s.texts = append(s.texts, imageText{pth, refs})
+		}
 	}
-	images := make([]string, 0, len(used))
-	for pth := range used {
-		images = append(images, pth)
+	return s, nil
+}
+
+// PlanImages tells what ConvertImages would touch.
+func (p *Publisher) PlanImages(ctx context.Context, site string) (ImagesPlan, error) {
+	plan := ImagesPlan{Images: []PlannedImage{}, Files: []PlannedFile{}}
+	reader, err := content.OpenReader(p.contentDir)
+	if err != nil {
+		return plan, err
 	}
-	slices.Sort(images)
+	defer reader.Close()
+	s, err := p.scanImages(ctx, site, reader)
+	if err != nil {
+		return plan, err
+	}
+	plan.Generation = s.gen
+	for _, pth := range slices.Sorted(maps.Keys(s.usedIn)) {
+		img := PlannedImage{Path: pth, Size: s.index.Files[pth].Size, Files: s.usedIn[pth]}
+		switch {
+		case !slices.ContainsFunc(img.Files, func(f string) bool { return !s.pinned[f] }):
+			img.Reason = skipInPinned
+		case img.Size > imageconv.MaxBytes:
+			img.Reason = imageconv.SkipTooLarge
+		}
+		plan.Images = append(plan.Images, img)
+	}
+	for _, f := range s.texts {
+		file := PlannedFile{Path: f.path, Images: []string{}}
+		for _, ref := range f.refs {
+			for _, target := range ref.targets {
+				if s.exists(target) && !slices.Contains(file.Images, target) {
+					file.Images = append(file.Images, target)
+				}
+			}
+		}
+		if len(file.Images) == 0 {
+			continue
+		}
+		if s.pinned[f.path] {
+			file.Reason = skipInPinned
+		}
+		plan.Files = append(plan.Files, file)
+	}
+	return plan, nil
+}
+
+// ConvertImages makes a WebP copy of the JPEG and PNG the site's files name, writes the new names
+// into pages, styles and scripts, and publishes that as one release. What choice keeps is left as it
+// is. The originals stay: whatever names them from elsewhere goes on working, and the release before
+// can be brought back.
+//
+// Copies wait in tempDir until then. The site is only locked for publishing. When it changed since
+// the plan or meanwhile, nothing is published.
+func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, choice ImagesChoice, step func(ImageStep)) (ImagesResult, error) {
+	res := ImagesResult{Skipped: map[string]int{}, Images: []ImageConversion{}, Pages: []ImagePage{}}
+	reader, err := content.OpenReader(p.contentDir)
+	if err != nil {
+		return res, err
+	}
+	defer reader.Close()
+	scan, err := p.scanImages(ctx, site, reader)
+	if err != nil {
+		return res, err
+	}
+	ix, gen, exists, texts := scan.index, scan.gen, scan.exists, scan.texts
+	if choice.Generation != 0 && choice.Generation != gen {
+		return res, refuse("site.conflict", nil)
+	}
+	res.Generation = gen
+	// Why a file keeps its names.
+	kept := map[string]string{}
+	for pth := range scan.pinned {
+		kept[pth] = skipInPinned
+	}
+	for _, pth := range choice.KeepFiles {
+		kept[pth] = skipChosen
+	}
+	images := slices.Sorted(maps.Keys(scan.usedIn))
 	res.Used = len(images)
 	step(ImageStep{Kind: "scan", Count: len(texts), Total: len(images)})
 
@@ -158,8 +256,13 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, ste
 		s := ImageStep{Kind: "skip", Path: pth, Before: e.Size, Done: i + 1, Total: len(images)}
 		var out []byte
 		switch {
-		case !reachable[pth]:
+		case slices.Contains(choice.KeepImages, pth):
+			s.Reason = skipChosen
+		case !slices.ContainsFunc(scan.usedIn[pth], func(f string) bool { return kept[f] == "" }):
 			s.Reason = skipInPinned
+			if slices.ContainsFunc(scan.usedIn[pth], func(f string) bool { return kept[f] == skipChosen }) {
+				s.Reason = skipChosen
+			}
 		case e.Size > imageconv.MaxBytes:
 			s.Reason = imageconv.SkipTooLarge
 		default:
@@ -201,8 +304,8 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, ste
 
 	changed := map[string]string{} // path → temporary file
 	for i, f := range texts {
-		if pinned[f.path] {
-			step(ImageStep{Kind: "keep", Path: f.path, Reason: skipInPinned, Done: len(images), Total: len(images)})
+		if kept[f.path] != "" {
+			step(ImageStep{Kind: "keep", Path: f.path, Reason: kept[f.path], Done: len(images), Total: len(images)})
 			continue
 		}
 		old, err := p.readTextObject(reader, site, ix.Files[f.path], maxRewriteText)

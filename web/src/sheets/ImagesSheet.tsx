@@ -1,19 +1,21 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FileCode2, FileCheck2, History, Images } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FileCode2, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
-import { keys, performanceApi } from '@/api/hooks'
-import type { ImageStep, ImagesResult, Site, SitePerformance } from '@/api/types'
+import { keys, performanceApi, siteApi } from '@/api/hooks'
+import type { ImagesPlan, ImageStep, ImagesResult, Site, SitePerformance } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { Language, MessageKey, Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { formatPercent } from '@/lib/performance'
+import { ChoiceList } from '@/ui/choice-list'
 import { Console, type ConsoleLine } from '@/ui/console'
+import { ErrorAlert } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
-import { AmountBars, ToolIntro } from '@/ui/tool'
+import { AmountBars, ToolRunning } from '@/ui/tool'
 import { useImageProgress } from './useImageProgress'
 
 /** The newest lines are enough on the screen; the result has the numbers of all. */
@@ -58,15 +60,29 @@ function lineOf(t: Translate, lang: Language, step: ImageStep, key: string): Con
   }
 }
 
-/** Images to WebP: what will happen → it happens, line by line → what it brought. */
+type Paths = ReadonlySet<string>
+const none: Paths = new Set()
+
+/** The images that get a copy: those not left out that at least one file to be rewritten names. */
+function converted(plan: ImagesPlan, keepImages: Paths, keepFiles: Paths) {
+  const rewritten = new Set(plan.files.filter((f) => !f.reason && !keepFiles.has(f.path)).map((f) => f.path))
+  const images = plan.images.filter((i) => !i.reason && !keepImages.has(i.path) && i.files.some((f) => rewritten.has(f)))
+  const paths = new Set(images.map((i) => i.path))
+  return { images, files: plan.files.filter((f) => rewritten.has(f.path) && f.images.some((i) => paths.has(i))) }
+}
+
+/** Images to WebP: what would change, to choose from → it happens, line by line → what it brought.
+ * Nothing starts before the plan was shown. */
 export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: SitePerformance; open: boolean; onClose: () => void }) {
   const { t, lang } = useI18n()
   const qc = useQueryClient()
   const [again, setAgain] = useState(false)
+  const [keepImages, setKeepImages] = useState<Paths>(none)
+  const [keepFiles, setKeepFiles] = useState<Paths>(none)
   const refresh = () => qc.refetchQueries({ queryKey: keys.performance(site.id) })
   const start = useMutation({
-    mutationFn: async () => {
-      await performanceApi.images(site.id)
+    mutationFn: async (plan: ImagesPlan) => {
+      await performanceApi.images(site.id, { generation: plan.generation, keep_images: [...keepImages], keep_files: [...keepFiles] })
       await refresh()
     },
     onSuccess: () => setAgain(false),
@@ -83,6 +99,9 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
   const stopped = !running && last?.kind === 'stopped'
   const done = data.images
   const step = running ? 2 : done && !again && !broken && !stopped ? 3 : 1
+  const query = useQuery({ queryKey: ['images-plan', site.id], queryFn: () => performanceApi.imagesPlan(site.id), enabled: open && step === 1, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false })
+  const plan = step === 1 && !query.isFetching ? query.data : undefined
+  const will = plan && converted(plan, keepImages, keepFiles)
 
   return (
     <StackableSheet
@@ -97,8 +116,8 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
       busy={running}
       footer={
         step === 1 ? (
-          <Button type="button" onClick={() => start.mutate()}>
-            {t('images.start')}
+          <Button type="button" disabled={!plan || !will || will.images.length === 0} onClick={() => plan && start.mutate(plan)}>
+            {will && will.images.length > 0 ? t('images.start', { count: will.images.length }) : t('images.startNone')}
           </Button>
         ) : step === 2 ? (
           <Button type="button" variant="outline" disabled={stop.isPending || last?.kind === 'publish'} onClick={() => stop.mutate()}>
@@ -117,25 +136,59 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
       }
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
-        <Steps step={step} labels={[t('performance.step.what'), t('images.step.run'), t('performance.step.result')]} />
+        <Steps step={step} labels={[t('images.step.choose'), t('images.step.run'), t('performance.step.result')]} />
         {broken && (
           <Notice kind="bad">
             <p role="alert">{start.isError ? errorMessage(t, start.error) : t(last?.reason === 'site.conflict' ? 'images.line.conflict' : 'images.line.error')}</p>
           </Notice>
         )}
         {stopped && <Notice kind="warn">{t('images.line.stopped')}</Notice>}
-        {step === 1 && (
-          <ToolIntro
-            icon={Images}
-            tint="amber"
-            title={t('images.intro')}
-            facts={[
-              { icon: FileCode2, text: t('images.fact.names') },
-              { icon: FileCheck2, text: t('images.fact.originals') },
-              { icon: History, text: t('images.fact.release') },
-            ]}
-          />
+        {step === 1 && query.isFetching && <ToolRunning title={t('images.planning')} hint={t('images.planningHint')} />}
+        {step === 1 && query.isError && !query.isFetching && (
+          <div className="grid gap-3">
+            <ErrorAlert message={errorMessage(t, query.error)} />
+            <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => void query.refetch()}>
+              {t('common.retry')}
+            </Button>
+          </div>
         )}
+        {plan && will && (plan.images.length === 0 ? <Notice>{t('images.noneLeft')}</Notice> : (
+          <>
+            <div role="status" className="flex items-start gap-3 border p-4">
+              <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
+              <div className="grid gap-1">
+                <p className="text-sm font-medium">{`${t('images.willImages', { count: will.images.length })} · ${t('images.willFiles', { count: will.files.length })}`}</p>
+                <p className="text-muted-foreground text-xs">{t('images.willHint')}</p>
+              </div>
+            </div>
+            <ChoiceList
+              title={t('images.planImages')}
+              left={keepImages}
+              onChange={setKeepImages}
+              items={plan.images.map((i) => ({
+                id: i.path,
+                title: i.path,
+                picture: siteApi.rawURL(site.id, i.path),
+                aside: `${formatBytes(lang, i.size)} · ${t('images.usedIn', { count: i.files.length })}`,
+                blocked: i.reason && reasonText(t, i.reason),
+                details: i.files,
+              }))}
+            />
+            <ChoiceList
+              title={t('images.planFiles')}
+              left={keepFiles}
+              onChange={setKeepFiles}
+              items={plan.files.map((f) => ({
+                id: f.path,
+                title: f.path,
+                icon: <FileCode2 aria-hidden="true" className="text-muted-foreground size-5 shrink-0" />,
+                aside: t('images.names', { count: f.images.filter((i) => will.images.some((w) => w.path === i)).length }),
+                blocked: f.reason && reasonText(t, f.reason),
+                details: f.images,
+              }))}
+            />
+          </>
+        ))}
         {step === 2 && (
           <div className="grid gap-3">
             <div className="grid gap-2">

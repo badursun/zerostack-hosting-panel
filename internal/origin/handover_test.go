@@ -1,6 +1,7 @@
 package origin
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"net"
@@ -121,5 +122,69 @@ func TestSelfTest(t *testing.T) {
 	}
 	if err := f.newServer().SelfTest(); err != nil {
 		t.Fatalf("nothing published: %v", err)
+	}
+}
+
+// http.Server.Shutdown drops a connection that was accepted but whose request comes only then. Its
+// visitor would get no answer at all.
+func TestAnswersAFreshConnectionBeforeTheTakeover(t *testing.T) {
+	f := newFixture(t, testsite.Options{})
+	s := f.newServer()
+	s.cfg.OriginAddr, s.cfg.OriginAdminAddr, s.cfg.ShutdownIn = freePort(t), freePort(t), 5*time.Second
+	takeovers := make(chan Takeover)
+	s.Takeovers = takeovers
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- s.Run(ctx) }()
+	var early, late net.Conn
+	for range 100 {
+		var err error
+		if early, err = net.Dial("tcp", s.cfg.OriginAddr); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if early == nil {
+		t.Fatal("not listening")
+	}
+	defer early.Close()
+	time.Sleep(100 * time.Millisecond) // it is accepted now, and says nothing yet
+	takenOver := make(chan struct{})
+	takeovers <- func([]string) error {
+		close(takenOver)
+		return errors.New("stays")
+	}
+	time.Sleep(300 * time.Millisecond) // the handover waits for it
+	select {
+	case <-takenOver:
+		t.Fatal("handed over with a connection open")
+	default:
+	}
+	var err error
+	if late, err = net.Dial("tcp", s.cfg.OriginAddr); err != nil { // waits in the queue
+		t.Fatal(err)
+	}
+	defer late.Close()
+	for name, c := range map[string]net.Conn{"early": early, "late": late} {
+		if _, err := c.Write([]byte("GET / HTTP/1.1\r\nHost: " + testsite.AlphaHost + "\r\n\r\n")); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	for name, c := range map[string]net.Conn{"early": early, "late": late} {
+		c.SetReadDeadline(time.Now().Add(10 * time.Second))
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("%s: %d", name, res.StatusCode)
+		}
+	}
+	<-takenOver
+	cancel()
+	if err := <-ended; err != nil {
+		t.Fatalf("end: %v", err)
 	}
 }

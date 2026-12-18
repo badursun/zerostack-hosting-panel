@@ -44,6 +44,7 @@ func (s *Server) perfRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/analyze", true, s.analyzeSite},
 		{http.MethodPost, "/api/sites/{id}/optimize", true, s.optimizeSite},
 		{http.MethodPost, "/api/sites/{id}/loadtest", true, s.loadtestSite},
+		{http.MethodGet, "/api/sites/{id}/images/plan", true, s.planSiteImages},
 		{http.MethodPost, "/api/sites/{id}/images", true, s.convertSiteImages},
 		{http.MethodPost, "/api/sites/{id}/images/stop", true, s.stopSiteImages},
 		{http.MethodGet, "/api/sites/{id}/images/progress", true, s.siteImagesProgress},

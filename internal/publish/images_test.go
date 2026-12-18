@@ -62,7 +62,7 @@ func TestConvertImages(t *testing.T) {
 		return rec.Body.String()
 	}
 	var steps []ImageStep
-	res, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), func(s ImageStep) { steps = append(steps, s) })
+	res, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), ImagesChoice{}, func(s ImageStep) { steps = append(steps, s) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestConvertImages(t *testing.T) {
 	}
 
 	// Nothing is left to do, so nothing is published.
-	again, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), func(ImageStep) {})
+	again, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), ImagesChoice{}, func(ImageStep) {})
 	if err != nil || again.Converted != 0 || again.Generation != 2 {
 		t.Fatalf("again: %+v %v", again, err)
 	}
@@ -138,7 +138,7 @@ func TestConvertImagesGivesWayToAPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.p.ConvertImages(ctx, s.ID, t.TempDir(), func(st ImageStep) {
+	_, err = f.p.ConvertImages(ctx, s.ID, t.TempDir(), ImagesChoice{}, func(st ImageStep) {
 		if st.Kind == "convert" { // the site is not locked meanwhile
 			_, fi, _ := f.p.ReadText(ctx, s.ID, "/index.html")
 			if _, err := f.p.WriteFile(ctx, s.ID, "/index.html", fi.ETag, []byte("new")); err != nil {
@@ -151,7 +151,7 @@ func TestConvertImagesGivesWayToAPublication(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), func(ImageStep) {}); err == nil {
+	if _, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), ImagesChoice{}, func(ImageStep) {}); err == nil {
 		t.Fatal("not stopped")
 	}
 }
@@ -170,5 +170,40 @@ func TestScriptNamesThatMayMeanSeveralFiles(t *testing.T) {
 	}
 	if got, _ := replaceImageRefs([]byte(`x("a.jpg")`), refs, map[string]string{"/a.jpg": "/a.webp", "/shop/a.jpg": "/shop/a.jpg.webp"}, exists); !strings.Contains(string(got), `"a.jpg"`) {
 		t.Errorf("two endings: %s", got)
+	}
+}
+
+func TestPlanThenConvertOnlyWhatWasChosen(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	s, _, err := f.p.Create(ctx, CreateInput{Name: "Chosen", Domain: "chosen.example.com", ExpiresOn: "2027-12-17", ZipPath: f.zip(map[string]string{
+		"index.html": `<img src="a.jpg"><img src="b.jpg"><img src="c.jpg"><img src="gone.jpg">`,
+		"app.js":     `x("/a.jpg"); x("/d.jpg")`, "text.html": "no pictures",
+		"a.jpg": testJPEG(t, 1), "b.jpg": testJPEG(t, 2), "c.jpg": testJPEG(t, 3), "d.jpg": testJPEG(t, 4),
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := f.p.PlanImages(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Generation != 1 || len(plan.Images) != 4 || !slices.Equal(plan.Images[0].Files, []string{"/app.js", "/index.html"}) ||
+		len(plan.Files) != 2 || !slices.Equal(plan.Files[1].Images, []string{"/a.jpg", "/b.jpg", "/c.jpg"}) {
+		t.Fatalf("%+v", plan)
+	}
+	res, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), ImagesChoice{Generation: 1, KeepImages: []string{"/b.jpg"}, KeepFiles: []string{"/app.js"}}, func(ImageStep) {})
+	if err != nil || res.Converted != 2 || res.Skipped["chosen"] != 2 || res.Files != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := f.get("chosen.example.com", "/").Body.String(); got != `<img src="a.webp"><img src="b.jpg"><img src="c.webp"><img src="gone.jpg">` {
+		t.Fatal(got)
+	}
+	if got := f.get("chosen.example.com", "/app.js").Body.String(); got != `x("/a.jpg"); x("/d.jpg")` {
+		t.Fatal(got)
+	}
+	// The plan was for what is no longer there.
+	if _, err := f.p.ConvertImages(ctx, s.ID, t.TempDir(), ImagesChoice{Generation: 1}, func(ImageStep) {}); code(err) != "site.conflict" {
+		t.Fatalf("old plan: %v", err)
 	}
 }
