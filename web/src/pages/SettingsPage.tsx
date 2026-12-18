@@ -16,7 +16,6 @@ import { GitAccounts } from './GitAccounts'
 import { Mail as MailSection } from './Mail'
 import { SettingsCard } from './SettingsCard'
 import { ErrorAlert, Field, Row, Select } from '@/ui/form'
-import { PageHeader } from '@/ui/page'
 import { ConfirmDialog } from '@/ui/confirm'
 import { AppearanceCard } from '@/theme/AppearanceCard'
 import { useToast } from '@/ui/toast'
@@ -38,10 +37,14 @@ export function SettingsPage() {
   const { section } = useParams()
   const current: SectionName = section && section in sections ? (section as SectionName) : 'appearance'
   return (
-    <>
-      <PageHeader title={t('settings.title')} description={t('settings.subtitle')} />
-      <div className="grid items-start md:grid-cols-[13rem_minmax(0,1fr)]">
-        <nav aria-label={t('settings.title')} className="flex flex-wrap gap-1 pb-3 md:sticky md:top-6 md:flex-col md:pb-0 md:pe-4">
+    <div className="md:grid md:h-full md:grid-cols-[15rem_minmax(0,1fr)]">
+      {/* The side menu fills the height and stays; only the section beside it scrolls. */}
+      <div className="border-b p-4 sm:px-6 md:overflow-y-auto md:overscroll-contain md:border-e md:border-b-0 md:p-4">
+        <div className="mb-3 grid gap-1 md:px-3 md:pt-1">
+          <h1 className="text-lg font-semibold tracking-tight">{t('settings.title')}</h1>
+          <p className="text-muted-foreground text-xs">{t('settings.subtitle')}</p>
+        </div>
+        <nav aria-label={t('settings.title')} className="flex flex-wrap gap-1 md:flex-col">
           {(Object.keys(sections) as SectionName[]).map((name) => {
             const { label, icon: Icon } = sections[name]
             return (
@@ -60,9 +63,11 @@ export function SettingsPage() {
             )
           })}
         </nav>
-        <div className="grid max-w-4xl min-w-0 gap-6 border-t pt-5 md:border-s md:border-t-0 md:ps-8 md:pt-0">{sections[current].body()}</div>
       </div>
-    </>
+      <div key={current} data-settings-scroll="" className="min-w-0 p-4 sm:p-6 md:overflow-y-auto md:overscroll-contain md:p-8">
+        <div className="grid max-w-4xl min-w-0 gap-6">{sections[current].body()}</div>
+      </div>
+    </div>
   )
 }
 
