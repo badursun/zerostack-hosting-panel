@@ -1,0 +1,214 @@
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Download } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { auditApi, useAuditArchives, useAuditSettings } from '@/api/hooks'
+import type { AuditSettings as AuditSettingsData } from '@/api/types'
+import { errorMessage } from '@/i18n/errors'
+import { useI18n } from '@/i18n/provider'
+import { formatBytes, formatDateTime } from '@/lib/format'
+import { ConfirmDialog } from '@/ui/confirm'
+import { ErrorAlert, Select } from '@/ui/form'
+import { useToast } from '@/ui/toast'
+import { SettingsCard } from './SettingsCard'
+
+type PendingShorten = { days: number; without_storage: AuditSettingsData['without_storage']; affected: number }
+
+function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [days, setDays] = useState<number | null>(null)
+  const [withoutStorage, setWithoutStorage] = useState<AuditSettingsData['without_storage'] | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState<PendingShorten | null>(null)
+  const selectedDays = days ?? settings.retention_days
+  const selectedStorage = withoutStorage ?? settings.without_storage
+  const changed = selectedDays !== settings.retention_days || selectedStorage !== settings.without_storage
+  const env = settings.source === 'env'
+  const save = useMutation({
+    mutationFn: auditApi.saveSettings,
+    onSuccess: (data) => {
+      qc.setQueryData(['audit', 'settings'], data)
+      setDays(null)
+      setWithoutStorage(null)
+      setError('')
+      toast(t('audit.retention.saved'))
+      void qc.invalidateQueries({ queryKey: ['audit'], predicate: (q) => q.queryKey[1] !== 'settings' })
+    },
+  })
+
+  async function requestSave() {
+    if (!changed || save.isPending || checking) return
+    setError('')
+    if (selectedDays < settings.retention_days) {
+      setChecking(true)
+      try {
+        const { affected } = await auditApi.impact(selectedDays)
+        setPending({ days: selectedDays, without_storage: selectedStorage, affected })
+      } catch (e) {
+        setError(errorMessage(t, e))
+      } finally {
+        setChecking(false)
+      }
+      return
+    }
+    try {
+      await save.mutateAsync({ retention_days: selectedDays, without_storage: selectedStorage })
+    } catch (e) {
+      setError(errorMessage(t, e))
+    }
+  }
+
+  return (
+    <SettingsCard title={t('audit.retention.title')} description={t('audit.retention.hint')}>
+      <div className="grid max-w-xl gap-4">
+        <ErrorAlert message={error} />
+        <div className="grid gap-1.5">
+          <Label htmlFor="audit-retention-days">{t('audit.retention.days')}</Label>
+          <Select
+            id="audit-retention-days"
+            className="w-full sm:w-fit"
+            disabled={env || save.isPending || checking}
+            value={selectedDays}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
+            {settings.allowed_days.map((d) => (
+              <option key={d} value={d}>
+                {t('audit.retention.daysOption', { count: d })}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="audit-without-storage">{t('audit.retention.withoutStorage')}</Label>
+          <Select
+            id="audit-without-storage"
+            className="w-full sm:w-fit"
+            disabled={env || save.isPending || checking}
+            value={selectedStorage}
+            onChange={(e) => setWithoutStorage(e.target.value as AuditSettingsData['without_storage'])}
+          >
+            <option value="keep">{t('audit.withoutStorage.keep')}</option>
+            <option value="delete">{t('audit.withoutStorage.delete')}</option>
+          </Select>
+          <p className="text-muted-foreground text-xs">{t('audit.retention.withoutStorageHint')}</p>
+        </div>
+        <p className="text-muted-foreground text-xs">
+          {settings.archive.configured ? t('audit.retention.archiveOn') : t('audit.retention.archiveOff')}
+        </p>
+        {env ? (
+          <p className="text-muted-foreground text-xs">{t('audit.retention.env')}</p>
+        ) : (
+          <Button
+            type="button"
+            className="w-fit max-sm:w-full"
+            disabled={!changed || save.isPending || checking}
+            onClick={() => void requestSave()}
+          >
+            {checking ? t('audit.retention.checking') : save.isPending ? t('audit.retention.saving') : t('common.save')}
+          </Button>
+        )}
+      </div>
+      {pending && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setPending(null)}
+          title={t('audit.retention.confirmTitle')}
+          confirmLabel={t('audit.retention.confirm')}
+          destructive
+          requireText={String(pending.days)}
+          description={
+            <div className="grid gap-2">
+              <p>{t('audit.retention.willDelete', { count: pending.affected, days: pending.days })}</p>
+              <p>{t('audit.retention.archiveNote')}</p>
+            </div>
+          }
+          onConfirm={() => save.mutateAsync({ retention_days: pending.days, without_storage: pending.without_storage })}
+        />
+      )}
+    </SettingsCard>
+  )
+}
+
+function AuditArchivesSection({ configured }: { configured: boolean }) {
+  const { t, lang } = useI18n()
+  const archives = useAuditArchives(configured)
+  return (
+    <SettingsCard title={t('audit.archive.title')} description={t('audit.archive.hint')}>
+      {!configured ? (
+        <p className="text-muted-foreground text-sm">{t('audit.archive.unconfigured')}</p>
+      ) : archives.isPending ? (
+        <div className="grid gap-3">
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+        </div>
+      ) : archives.isError ? (
+        <div className="grid gap-3">
+          <ErrorAlert message={errorMessage(t, archives.error)} />
+          <Button variant="outline" size="sm" className="w-fit" onClick={() => void archives.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      ) : archives.data.length === 0 ? (
+        <p className="text-muted-foreground text-sm">{t('audit.archive.none')}</p>
+      ) : (
+        <ul className="divide-y border-y">
+          {archives.data.map((a) => (
+            <li key={a.name} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="font-mono text-xs break-all">{a.name}</span>
+                <span className="text-muted-foreground text-xs">
+                  {formatDateTime(lang, a.created_at)} · {formatBytes(lang, a.size)}
+                </span>
+              </span>
+              <Button asChild variant="outline" size="sm" className="max-sm:w-full">
+                <a href={auditApi.archiveURL(a.name)} download={a.name}>
+                  <Download aria-hidden="true" />
+                  {t('audit.archive.download')}
+                </a>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingsCard>
+  )
+}
+
+/** Audit log retention and archive list, shown under Settings → Security. */
+export function AuditSettingsSection() {
+  const { t } = useI18n()
+  const settings = useAuditSettings()
+  if (settings.isPending) {
+    return (
+      <SettingsCard title={t('audit.retention.title')}>
+        <div className="grid gap-3">
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+        </div>
+      </SettingsCard>
+    )
+  }
+  if (settings.isError) {
+    return (
+      <SettingsCard title={t('audit.retention.title')}>
+        <div className="grid gap-3">
+          <ErrorAlert message={errorMessage(t, settings.error)} />
+          <Button variant="outline" size="sm" className="w-fit" onClick={() => void settings.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      </SettingsCard>
+    )
+  }
+  return (
+    <>
+      <AuditRetentionSection settings={settings.data} />
+      <AuditArchivesSection configured={settings.data.archive.configured} />
+    </>
+  )
+}

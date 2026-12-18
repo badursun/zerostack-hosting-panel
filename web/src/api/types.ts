@@ -154,3 +154,26 @@ export type BackupSite = {
 export type BackupSnapshot = { id: string; created_at: string; sites: BackupSite[] }
 
 export type RestoreResult = { site: string; name: string; ok: boolean; error?: string }
+
+export type AuditQuery = {
+  cursor?: string
+  limit?: number
+  from?: string
+  to?: string
+  action?: string
+  result?: string
+  site?: string
+  q?: string
+}
+
+export type AuditPage = { entries: AuditEntry[]; next_cursor: string | null }
+
+export type AuditSettings = {
+  retention_days: number
+  allowed_days: number[]
+  source: 'env' | 'panel'
+  without_storage: 'keep' | 'delete'
+  archive: { configured: boolean }
+}
+
+export type AuditArchive = { name: string; created_at: string | number; size: number }

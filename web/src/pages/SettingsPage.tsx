@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { isLanguage, LANGUAGES, type MessageKey } from '@/i18n/i18n'
 import { Backups } from './Backups'
 import { GitAccounts } from './GitAccounts'
+import { AuditSettingsSection } from './AuditSettings'
 import { SettingsCard } from './SettingsCard'
 import { ErrorAlert, Field, Row, Select } from '@/ui/form'
 import { PageHeader } from '@/ui/page'
@@ -78,6 +79,7 @@ function Security() {
     <>
       <PasswordForm />
       <Sessions />
+      <AuditSettingsSection />
     </>
   )
 }
