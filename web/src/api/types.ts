@@ -290,3 +290,40 @@ export type CloudflarePurgeResult = {
   account_problems: CloudflareAccountProblem[]
   error?: string
 }
+
+export type CloudflareDnsRecord = {
+  id?: string
+  type: string
+  name: string
+  content: string
+  ttl: number
+  proxied: boolean
+}
+
+export type CloudflareDnsZone = { id: string; name: string; account_id: string; account_label: string }
+
+export type CloudflareDnsChange = {
+  op: 'create' | 'update' | 'delete' | string
+  record_id?: string
+  type: string
+  name: string
+  old?: CloudflareDnsRecord
+  new?: CloudflareDnsRecord
+}
+
+export type CloudflareDnsPreview = {
+  domain: string
+  zone: CloudflareDnsZone
+  current: CloudflareDnsRecord[]
+  desired: CloudflareDnsRecord[]
+  changes: CloudflareDnsChange[]
+  has_changes: boolean
+  confirm: string
+}
+
+export type CloudflareDnsApplyResult = {
+  domain: string
+  zone: CloudflareDnsZone
+  changed: boolean
+  applied: CloudflareDnsChange[]
+}
