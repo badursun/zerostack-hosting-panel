@@ -27,6 +27,7 @@ Usage:
   zerostack origin  [--config FILE] [--print-config]   run the static origin
   zerostack admin   create|reset-password|gen-key|key-id administrative commands
   zerostack restore ...                                disaster recovery from a backup
+  zerostack healthcheck control|origin                 container health probe
   zerostack version                                    print version information
 
 Configuration is read from ZEROSTACK_* environment variables and an optional env file.
@@ -54,6 +55,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return admin(rest, os.Stdin, stdout, stderr)
 	case "restore":
 		return restore(rest, stdout, stderr)
+	case "healthcheck":
+		return healthcheck(rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zerostack: unknown command %q\n\n%s", cmd, usage)
 		return 2
