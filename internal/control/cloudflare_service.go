@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -38,6 +39,9 @@ type cfSiteStatus struct {
 	MissingPermissions []string           `json:"missing_permissions"`
 	AccountProblems    []cfAccountProblem `json:"account_problems"`
 	LastPurge          *cfLastPurge       `json:"last_purge,omitempty"`
+	// CertificateAvailable: the proxy integration can serve an origin certificate.
+	CertificateAvailable bool            `json:"certificate_available"`
+	Certificate          *originCertView `json:"certificate,omitempty"`
 }
 
 type cfPurgeZoneResult struct {
@@ -100,6 +104,14 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 		return view, err
 	}
 	view.AutoPurge = row.AutoPurge
+	cert, err := s.originCertOf(ctx, site.ID)
+	if err != nil {
+		return view, err
+	}
+	view.CertificateAvailable = s.provider.Name() != "none"
+	if cert != nil {
+		view.Certificate = cert.view(site)
+	}
 	if row.LastPurgeAt != nil {
 		view.LastPurge = &cfLastPurge{At: *row.LastPurgeAt, Status: row.LastPurgeStatus, Error: row.LastPurgeError}
 	}
@@ -189,6 +201,10 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 				f := false
 				ds.Proxied = &f
 				ds.Warnings = addWarn(ds.Warnings, "dns_record_missing")
+			}
+			if !proxied && cert != nil && slices.Contains(cert.Hosts, ds.Domain) {
+				// Visitors now reach this server directly, where only Cloudflare trusts the certificate.
+				ds.Warnings = addWarn(ds.Warnings, "origin_cert_unproxied")
 			}
 		case cloudflare.CodeOf(derr) == cloudflare.CodeMissingPermission:
 			view.MissingPermissions = addMissing(view.MissingPermissions, "dns_read")

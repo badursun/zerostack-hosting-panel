@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Cloudflare origin certificates (API): made for the site's proxied domains, served by Caddy or
+  Traefik, renewed 60 days before they expire. The private key never leaves the server. When the
+  proxy does not serve a new certificate, the one before stays in use.
 - The ZeroStack icon in the panel, on the sign-in page and in the browser tab.
 - Performance & optimization backend (P8): per-site measured analysis (transfer size with
   brotli/gzip, compressible files without derivatives, cache classes, unfingerprinted
