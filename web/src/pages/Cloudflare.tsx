@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Plus, Trash2 } from 'lucide-react'
+import { Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,7 +10,7 @@ import { cloudflareApi, useCloudflareAccounts } from '@/api/hooks'
 import type { CloudflareAccount } from '@/api/types'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
-import { cloudflareErrorText, permissionLabel } from '@/lib/cloudflare'
+import { cloudflareErrorText } from '@/lib/cloudflare'
 import { formatDateTime } from '@/lib/format'
 import { StackableSheet } from '@/components/sheets'
 import { BrandIcon } from '@/ui/brand-icon'
@@ -18,32 +18,9 @@ import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert, Field } from '@/ui/form'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
+import { Steps } from '@/ui/steps'
+import { TokenCheck, TokenGuide } from './CloudflareToken'
 import { SettingsCard } from './SettingsCard'
-
-type Extras = { dns: boolean; certificate: boolean }
-
-/** What the token may do: the keys and types Cloudflare's token links understand, and the names
- * its form shows. */
-function tokenPermissions({ dns, certificate }: Extras) {
-  return [
-    { key: 'zone', type: 'read', name: 'zone_read' },
-    { key: 'zone_settings', type: 'read', name: 'ssl_read' },
-    dns ? { key: 'dns', type: 'edit', name: 'dns_write' } : { key: 'dns', type: 'read', name: 'dns_read' },
-    { key: 'cache', type: 'purge', name: 'cache_purge' },
-    ...(certificate ? [{ key: 'ssl_and_certificates', type: 'edit', name: 'ssl_edit' }] : []),
-  ]
-}
-
-/** Opens Cloudflare's form for a new token with the permissions chosen already
- * (developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template). */
-export function tokenLink(extras: Extras): string {
-  const keys = tokenPermissions(extras).map(({ key, type }) => ({ key, type }))
-  const query = { permissionGroupKeys: JSON.stringify(keys), accountId: '*', zoneId: 'all', name: 'ZeroStack' }
-  // Spaces and the like must be %20, not "+".
-  return `https://dash.cloudflare.com/profile/api-tokens?${Object.entries(query)
-    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
-    .join('&')}`
-}
 
 const DAY_MS = 86_400_000
 const EXPIRY_WARNING_MS = 14 * DAY_MS
@@ -66,6 +43,8 @@ export function Cloudflare() {
   const qc = useQueryClient()
   const accounts = useCloudflareAccounts()
   const [adding, setAdding] = useState(false)
+  const [connected, setConnected] = useState<string | null>(null) // just added, its check is next
+  const [checking, setChecking] = useState<CloudflareAccount | null>(null)
   const [filter, setFilter] = useState('')
   const [removing, setRemoving] = useState<CloudflareAccount | null>(null)
   const [now] = useState(() => Date.now())
@@ -81,7 +60,10 @@ export function Cloudflare() {
       title={t('settings.nav.cloudflare')}
       description={t('cloudflare.accountsHint')}
       action={
-        <Button type="button" className="w-fit max-sm:w-full" onClick={() => setAdding(true)}>
+        <Button type="button" className="w-fit max-sm:w-full" onClick={() => {
+            setConnected(null)
+            setAdding(true)
+          }}>
           <Plus aria-hidden="true" />
           {t('cloudflare.addAccount')}
         </Button>
@@ -143,6 +125,10 @@ export function Cloudflare() {
                           ` · ${t('cloudflare.expires', { date: formatDateTime(lang, a.token_expires_on) })}`}
                       </span>
                     </span>
+                    <Button variant="outline" size="sm" aria-label={t('cloudflare.check.label', { label: labelOf(a) })} onClick={() => setChecking(a)}>
+                      <ShieldCheck aria-hidden="true" />
+                      {t('cloudflare.check.run')}
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -159,7 +145,15 @@ export function Cloudflare() {
         </div>
       )}
       <StackableSheet open={adding} onOpenChange={setAdding} title={t('cloudflare.addTitle')} size="md">
-        {adding && <AddAccountForm onClose={() => setAdding(false)} />}
+        {adding && (
+          <div className="grid gap-5">
+            <Steps step={connected ? 2 : 1} labels={[t('cloudflare.token'), t('cloudflare.check.title')]} />
+            {connected ? <TokenCheck accountId={connected} onClose={() => setAdding(false)} /> : <AddAccountForm onClose={() => setAdding(false)} onConnected={setConnected} />}
+          </div>
+        )}
+      </StackableSheet>
+      <StackableSheet open={!!checking} onOpenChange={(o) => !o && setChecking(null)} title={t('cloudflare.check.title')} subtitle={checking ? labelOf(checking) : undefined} size="md">
+        {checking && <TokenCheck accountId={checking.id} onClose={() => setChecking(null)} />}
       </StackableSheet>
       <ConfirmDialog
         open={!!removing}
@@ -194,7 +188,7 @@ function labelProblem(value: string): MessageKey | '' {
   return ''
 }
 
-function AddAccountForm({ onClose }: { onClose: () => void }) {
+function AddAccountForm({ onClose, onConnected }: { onClose: () => void; onConnected: (id: string) => void }) {
   const { t } = useI18n()
   const toast = useToast()
   const qc = useQueryClient()
@@ -202,15 +196,14 @@ function AddAccountForm({ onClose }: { onClose: () => void }) {
   const [label, setLabel] = useState('')
   const [touched, setTouched] = useState({ token: false, label: false })
   const [tried, setTried] = useState(false)
-  const [extras, setExtras] = useState<Extras>({ dns: true, certificate: true })
   const tokenKey = tokenProblem(token)
   const labelKey = labelProblem(label)
   const add = useMutation({
     mutationFn: (value: string) => cloudflareApi.add({ token: value.trim(), label: label.trim() }),
-    onSuccess: () => {
+    onSuccess: (account) => {
       toast(t('cloudflare.connected'))
       void qc.invalidateQueries({ queryKey: ['cloudflare'] })
-      onClose()
+      onConnected(account.id)
     },
   })
   const serverToken = add.isError && add.error instanceof ApiError && add.error.code.startsWith('cloudflare.token_') ? cloudflareErrorText(t, add.error) : ''
@@ -229,31 +222,8 @@ function AddAccountForm({ onClose }: { onClose: () => void }) {
       }}
     >
       <ErrorAlert message={generalError} />
-      <section className="grid gap-3 border p-3 text-sm">
-        <h3 className="font-medium">{t('cloudflare.step.create')}</h3>
-        {(['dns', 'certificate'] as const).map((name) => (
-          <label key={name} className="pointer-coarse:min-h-11 flex cursor-pointer items-start gap-3">
-            <input type="checkbox" className="accent-primary size-5 shrink-0" checked={extras[name]} onChange={(e) => setExtras({ ...extras, [name]: e.target.checked })} />
-            {t(name === 'dns' ? 'cloudflare.allow.dns' : 'cloudflare.allow.certificate')}
-          </label>
-        ))}
-        <Button asChild className="w-fit max-sm:w-full">
-          <a href={tokenLink(extras)} target="_blank" rel="noopener noreferrer">
-            {t('cloudflare.tokenLink')}
-            <ExternalLink aria-hidden="true" />
-          </a>
-        </Button>
-        <p className="text-muted-foreground text-xs">{t('cloudflare.createHow')}</p>
-        <details className="text-xs">
-          <summary className="text-muted-foreground pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">{t('cloudflare.permissions')}</summary>
-          <ul className="mt-2 grid list-disc gap-1 ps-5">
-            {tokenPermissions(extras).map((p) => (
-              <li key={p.name}>{permissionLabel(t, p.name)}</li>
-            ))}
-          </ul>
-        </details>
-      </section>
-      <h3 className="text-sm font-medium">{t('cloudflare.step.paste')}</h3>
+      <TokenGuide />
+      <h3 className="border-t pt-4 text-sm font-medium">{t('cloudflare.step.paste')}</h3>
       <Field
         id="cloudflare-token"
         type="password"

@@ -21,7 +21,9 @@ All notable changes to this project are documented here. The format follows
   needs (or its correction at Cloudflare) and its certificate.
 - A domain can be chosen from the connected Cloudflare accounts, from those no site uses yet. Wrong
   spelling and a domain another site has are shown before anything is sent.
-- Connecting Cloudflare opens its token form with the permissions filled in; pasting the token connects.
+- Connecting Cloudflare has a guide to the token, line by line as in Cloudflare's form. Once pasted, its
+  permissions are tried without changing anything, and what is missing is shown with what it is for.
+  A connected account can be checked again at any time.
 - Performance & optimization screen: a quiet row in the site sheet opens its own sheet with
   a one-sentence measured download outcome, one row per finding kind (what, how many files,
   what to do) whose files open first 50 at a time, and an Optimize action in three steps

@@ -172,6 +172,10 @@ func (f *fakeCloudflare) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Hosts []string `json:"hosts"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if len(body.Hosts) == 0 {
+			writeCFJSON(w, 400, false, []map[string]any{{"code": 1012, "message": "nothing to purge"}}, nil)
+			return
+		}
 		f.mu.Lock()
 		f.purges = append(f.purges, fakeCFPurge{token: token, zone: zid, hosts: body.Hosts})
 		fail := acct.purgeFail[zid]
@@ -1345,4 +1349,53 @@ func TestCloudflareAnswersHaveNoMissingLists(t *testing.T) {
 	look("", e.do(req{method: "GET", path: "/api/sites/" + site + "/cloudflare/dns/preview?domain=lists.example.com", cookie: cookie}), "dns preview")
 	look("", cfPost(e, cookie, csrf, "/api/sites/"+site+"/cloudflare/purge", "{}"), "purge")
 	get("after a purge")
+}
+
+func TestCloudflareTokenCheck(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	zones := []cloudflare.Zone{{ID: "z0", Name: "waiting.example", Status: "pending"}, {ID: "z1", Name: "example.com", Status: "active"}}
+	acct := &fakeCFAccount{zones: zones, sslModes: map[string]string{"z1": "full"}, missing: map[string]bool{"dns_write": true}}
+	fake.add("tok-valid", acct)
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	var account struct{ ID string }
+	if err := json.Unmarshal(cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-valid"}`).Body.Bytes(), &account); err != nil {
+		t.Fatal(err)
+	}
+	check := func() (cfTokenCheck, map[string]string) {
+		t.Helper()
+		rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts/"+account.ID+"/check", "{}")
+		var got cfTokenCheck
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 || strings.Contains(rec.Body.String(), "tok-valid") {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		by := map[string]string{}
+		for _, p := range got.Permissions {
+			by[p.Name] = p.Status
+		}
+		return got, by
+	}
+	got, by := check()
+	if got.Zone != "example.com" || got.Zones != 2 || by["zone_read"] != "ok" || by["ssl_read"] != "ok" || by["dns_write"] != "missing" || by["cache_purge"] != "ok" {
+		t.Fatalf("%+v", got)
+	}
+	// The permission was added at Cloudflare; the token is the same.
+	acct.missing = map[string]bool{}
+	if _, by = check(); by["dns_write"] != "ok" {
+		t.Fatalf("after the correction: %v", by)
+	}
+	if len(acct.records["z1"]) != 0 || len(fake.purgeCalls()) != 0 {
+		t.Fatal("the check changed something")
+	}
+	acct.zones = nil
+	if got, by = check(); got.Zone != "" || by["zone_read"] != "ok" || by["cache_purge"] != "unknown" {
+		t.Fatalf("no zones: %+v", got)
+	}
+	acct.missing = map[string]bool{"zone_read": true}
+	if _, by = check(); by["zone_read"] != "missing" || by["cache_purge"] != "unknown" {
+		t.Fatalf("no zone read: %v", by)
+	}
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts/cf_none/check", "{}"); rec.Code != 404 {
+		t.Fatalf("unknown account: %d", rec.Code)
+	}
 }

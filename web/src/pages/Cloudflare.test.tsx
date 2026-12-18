@@ -5,7 +5,8 @@ import { SheetStackProvider } from '@/components/sheets'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
 import { I18nProvider } from '@/i18n/provider'
 import { ToastProvider } from '@/ui/toast'
-import { Cloudflare, tokenLink } from './Cloudflare'
+import { tokenLink } from '@/lib/cloudflare-token'
+import { Cloudflare } from './Cloudflare'
 
 let accounts: {
   id: string
@@ -15,13 +16,21 @@ let accounts: {
   token_expires_on?: number
 }[]
 let calls: { key: string; body?: string }[]
+let check: { zone: string; zones: number; permissions: { name: string; status: string }[] }
 let postError: { status: number; code: string; params?: Record<string, string | number> } | null = null
+
+const checkOf = (changed: Record<string, string>) => ({
+  zone: 'example.com',
+  zones: 1,
+  permissions: ['zone_read', 'ssl_read', 'dns_write', 'cache_purge', 'ssl_edit', 'config_edit', 'bot_edit'].map((name) => ({ name, status: changed[name] ?? (name === 'bot_edit' ? 'readable' : 'ok') })),
+})
 
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
   resetLayerStack()
   calls = []
   postError = null
+  check = checkOf({})
   accounts = [
     { id: 'cf_1', label: 'Production', token_hint: '••••1234', token_expires_on: 1_900_000_000_000, created_at: 1_766_000_000_000 },
     { id: 'cf_2', label: 'Staging', token_hint: '••••9876', created_at: 1_766_000_000_000 },
@@ -35,7 +44,10 @@ beforeEach(() => {
       calls.push({ key: `${method} ${url.pathname}`, body })
       let response: unknown = { error: { code: 'request.not_found' } }
       let status = 404
-      if (method === 'GET' && url.pathname === '/api/cloudflare/accounts') {
+      if (method === 'POST' && url.pathname.endsWith('/check')) {
+        response = check
+        status = 200
+      } else if (method === 'GET' && url.pathname === '/api/cloudflare/accounts') {
         response = { accounts }
         status = 200
       } else if (method === 'POST' && url.pathname === '/api/cloudflare/accounts') {
@@ -180,23 +192,45 @@ it('shows parameterised Cloudflare errors with their values', async () => {
   expect(await s.findByText('The Cloudflare token is missing a permission: Cache Purge: Purge.')).toBeInTheDocument()
 })
 
-it('fills in the permissions at Cloudflare and connects when the token is pasted', async () => {
-  const keysOf = (link: string) => JSON.parse(new URL(link).searchParams.get('permissionGroupKeys') ?? '') as { key: string; type: string }[]
-  expect(keysOf(tokenLink({ dns: false, certificate: false })).map((k) => `${k.key}:${k.type}`)).toEqual(['zone:read', 'zone_settings:read', 'dns:read', 'cache:purge'])
+it('guides to the token, connects when it is pasted and then checks its permissions', async () => {
+  const keys = JSON.parse(new URL(tokenLink()).searchParams.get('permissionGroupKeys') ?? '') as { key: string; type: string }[]
+  expect(keys.map((k) => `${k.key}:${k.type}`)).toEqual(['zone:read', 'zone_settings:read', 'dns:edit', 'cache:purge', 'ssl_and_certificates:edit'])
 
+  check = checkOf({ dns_write: 'missing', config_edit: 'missing' })
   renderCloudflare()
   fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const s = within(await screen.findByRole('dialog', { name: 'Add Cloudflare account' }))
-  const link = () => s.getByRole('link', { name: 'Create the token' }).getAttribute('href') ?? ''
-  expect(link()).toMatch(/^https:\/\/dash\.cloudflare\.com\/profile\/api-tokens\?/)
-  expect(keysOf(link())).toContainEqual({ key: 'dns', type: 'edit' })
-  expect(keysOf(link())).toContainEqual({ key: 'ssl_and_certificates', type: 'edit' })
-  fireEvent.click(s.getByLabelText('May create the server certificate'))
-  expect(keysOf(link()).some((k) => k.key === 'ssl_and_certificates')).toBe(false)
+  expect(s.getByRole('link', { name: 'Open the token form' })).toHaveAttribute('href', tokenLink())
+  const guide = s.getByRole('list', { name: 'How to create the token' })
+  expect(guide).toHaveTextContent('Config Rules → Edit')
+  expect(guide).toHaveTextContent('Bot Management → Edit')
 
   fireEvent.paste(s.getByLabelText('API token'), { clipboardData: { getData: () => ' tok-pasted\n' } })
-  await waitFor(() => {
-    const post = calls.find((c) => c.key === 'POST /api/cloudflare/accounts')
-    expect(JSON.parse(post?.body ?? '{}')).toEqual({ token: 'tok-pasted', label: '' })
-  })
+  expect(await s.findByText('2 permissions are missing')).toBeInTheDocument()
+  expect(JSON.parse(calls.find((c) => c.key === 'POST /api/cloudflare/accounts')?.body ?? '{}')).toEqual({ token: 'tok-pasted', label: '' })
+  expect(calls.some((c) => c.key === 'POST /api/cloudflare/accounts/cf_3/check')).toBe(true)
+  const lines = within(s.getByRole('list', { name: 'Permission check' })).getAllByRole('listitem')
+  expect(lines.filter((l) => l.textContent?.includes('Missing')).map((l) => l.textContent)).toEqual([
+    expect.stringContaining('DNS → Edit'),
+    expect.stringContaining('Config Rules → Edit'),
+  ])
+
+  check = checkOf({})
+  fireEvent.click(s.getByRole('button', { name: 'Check again' }))
+  expect(await s.findByText('The token has what it needs.')).toBeInTheDocument()
+  expect(s.getByText('Reading works, editing untested')).toBeInTheDocument()
+})
+
+it('checks a connected account: optional, unclear and without domains', async () => {
+  check = checkOf({ config_edit: 'missing' })
+  renderCloudflare()
+  fireEvent.click(await screen.findByRole('button', { name: 'Check Production' }))
+  const s = within(await screen.findByRole('dialog', { name: 'Permission check' }))
+  expect(await s.findByText('Connected. 1 optional permission is missing')).toBeInTheDocument()
+  check = checkOf({ cache_purge: 'unknown' })
+  fireEvent.click(s.getByRole('button', { name: 'Check again' }))
+  expect(await s.findByText('Connected, but not every permission could be checked')).toBeInTheDocument()
+  check = { ...checkOf({ ssl_read: 'unknown' }), zone: '', zones: 0 }
+  fireEvent.click(s.getByRole('button', { name: 'Check again' }))
+  expect(await s.findByText('The token sees no domain')).toBeInTheDocument()
 })
