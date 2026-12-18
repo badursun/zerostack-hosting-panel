@@ -139,6 +139,9 @@ func (p *Publisher) gcSiteLocked(ctx context.Context, id string, current int64, 
 		}
 		for _, f := range ix.Files {
 			referenced[f.SHA256] = true
+			if f.Serve != nil {
+				referenced[f.Serve.SHA256] = true
+			}
 		}
 	}
 	for _, e := range idxEntries {

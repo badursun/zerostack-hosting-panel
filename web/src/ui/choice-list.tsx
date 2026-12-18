@@ -93,19 +93,21 @@ export function ChoiceList({ title, items, left, onChange }: { title: string; it
                       <span className={cn('text-xs', item.blocked ? 'text-[var(--status-warn-fg)]' : 'text-muted-foreground')}>{item.blocked ?? item.aside}</span>
                     </span>
                   </label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="pointer-fine:size-8 shrink-0"
-                    aria-label={t('choice.details', { name: item.title })}
-                    aria-expanded={opened === item.id}
-                    onClick={() => setOpened(opened === item.id ? null : item.id)}
-                  >
-                    <ChevronDown aria-hidden="true" className={cn('transition-transform', opened === item.id && 'rotate-180')} />
-                  </Button>
+                  {item.details.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="pointer-fine:size-8 shrink-0"
+                      aria-label={t('choice.details', { name: item.title })}
+                      aria-expanded={opened === item.id}
+                      onClick={() => setOpened(opened === item.id ? null : item.id)}
+                    >
+                      <ChevronDown aria-hidden="true" className={cn('transition-transform', opened === item.id && 'rotate-180')} />
+                    </Button>
+                  )}
                 </div>
-                {opened === item.id && (
+                {opened === item.id && item.details.length > 0 && (
                   <ul className="bg-muted/40 max-h-40 overflow-y-auto overscroll-contain border-t px-3 py-2 font-mono text-xs leading-5">
                     {item.details.map((line) => (
                       <li key={line} className="break-all">

@@ -198,6 +198,9 @@ func (p *Publisher) DeployContent(ctx context.Context, id, zipPath, reason, sour
 	if err != nil {
 		return rep, err
 	}
+	if err := p.applyMinifyIfEnabled(ctx, id, files, allChanged(files)); err != nil {
+		return rep, err
+	}
 	_, err = p.commit(ctx, id, gen, change{files: files, reason: reason, source: source})
 	return rep, err
 }

@@ -66,12 +66,12 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, snap *s
 	hdr.Set("Access-Control-Allow-Origin", "*")
 	hdr.Set("Referrer-Policy", "no-referrer") // the address contains the token
 	html := strings.HasPrefix(e.Type, "text/html")
-	if html && e.Size > maxThumbText {
+	if html && e.ServedSize() > maxThumbText {
 		// Never hand out a page without the sandbox below.
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return
 	}
-	if !html && (!strings.HasPrefix(e.Type, "text/css") || e.Size > maxThumbText) {
+	if !html && (!strings.HasPrefix(e.Type, "text/css") || e.ServedSize() > maxThumbText) {
 		h.serveEntry(w, r, s, e, http.StatusOK, snap.publicLang, true)
 		return
 	}
@@ -108,7 +108,7 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, snap *s
 }
 
 func (h *Handler) readThumbText(s *site, e *content.Entry) ([]byte, error) {
-	f, err := h.files.OpenObject(s.id, e)
+	f, err := h.files.OpenServed(s.id, e)
 	if err != nil {
 		return nil, err
 	}

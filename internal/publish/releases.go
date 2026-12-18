@@ -109,8 +109,14 @@ func (p *Publisher) Rollback(ctx context.Context, id string, generation int64) (
 		return 0, err
 	}
 	// Every object of the release must still exist (GC keeps them; check before publishing).
+	exists := func(hash string) bool {
+		_, err := os.Stat(p.store.ObjectFile(id, hash))
+		return err == nil
+	}
+	minified := false // the setting goes back with the release, or the panel would show the wrong one
 	for _, e := range old.Files {
-		if _, err := os.Stat(p.store.ObjectFile(id, e.SHA256)); err != nil {
+		minified = minified || e.Serve != nil
+		if !exists(e.SHA256) || (e.Serve != nil && !exists(e.Serve.SHA256)) {
 			return 0, refuse("release.incomplete", nil)
 		}
 	}
@@ -121,6 +127,9 @@ func (p *Publisher) Rollback(ctx context.Context, id string, generation int64) (
 	}
 	return p.commit(ctx, id, cur, change{files: files, dirs: old.Dirs, redirects: &redirects, reason: "rollback",
 		source: "#" + strconv.FormatInt(generation, 10), tx: func(t *sql.Tx) error {
+			if _, err := t.ExecContext(ctx, `UPDATE sites SET minify_enabled = ? WHERE id = ?`, minified, id); err != nil {
+				return err
+			}
 			if _, err := t.ExecContext(ctx, `DELETE FROM site_redirects WHERE site_id = ?`, id); err != nil {
 				return err
 			}

@@ -134,6 +134,15 @@ func (p *Publisher) edit(ctx context.Context, id, reason, source string, fn func
 	if err := p.derive(ctx, id, files); err != nil {
 		return err
 	}
+	changed := map[string]bool{}
+	for path := range files {
+		if ix.Files[path] == nil || ix.Files[path] != files[path] {
+			changed[path] = true
+		}
+	}
+	if err := p.applyMinifyIfEnabled(ctx, id, files, changed); err != nil {
+		return err
+	}
 	_, err = p.commit(ctx, id, gen, change{files: files, dirs: dirs, reason: reason, source: source})
 	return err
 }
@@ -255,8 +264,10 @@ func (p *Publisher) Rename(ctx context.Context, id, from, to string) error {
 				return refuse("files.exists", nil)
 			}
 			delete(files, from)
-			files[dst] = &content.Entry{SHA256: e.SHA256, Size: e.Size, MTime: e.MTime, Type: policy.MIMEType(dst),
-				Cache: policy.CacheClass(dst), Enc: e.Enc}
+			ne := cloneEntry(e)
+			ne.Type = policy.MIMEType(dst)
+			ne.Cache = policy.CacheClass(dst)
+			files[dst] = ne
 			return nil
 		}
 		src, err := cleanDirPath(from)
