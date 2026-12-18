@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FileCode2,
   FolderOpen,
+  GitBranch,
   Eye,
   Globe,
   History,
@@ -164,6 +165,7 @@ export function SiteOverview({ site }: { site: Site }) {
         />
         <Tile icon={Upload} color="violet" title={t('site.replace')} description={t('site.replace.desc')} onClick={() => go('replace')} />
         <Tile icon={Repeat2} color="violet" title={t('site.redirects')} description={t('site.redirects.desc')} onClick={() => go('redirects')} />
+        <Tile icon={GitBranch} color="violet" title={t('git.title')} description={t('git.tileDesc')} onClick={() => go('git')} />
         <Tile icon={History} color="blue" title={t('site.releases')} description={t('site.releases.desc')} onClick={() => go('releases')} />
       </Group>
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
-import { ApiError } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { keys, type CreateResult } from '@/api/hooks'
 import { uploadForm } from '@/api/upload'
 import { domainSuggestion, errorMessage } from '@/i18n/errors'
@@ -10,7 +10,7 @@ import { useI18n } from '@/i18n/provider'
 import { addYearISO, todayISO } from '@/lib/format'
 import { ErrorAlert, Field } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
-import { Progress, ReportView, ZipPicker } from './upload'
+import { Progress, ReportView, SourcePicker, type SourceKind } from './upload'
 
 // Name → Domain → Expiry → ZIP → Create. The opening date is today unless changed.
 export function NewSiteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -32,6 +32,8 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   const [opens, setOpens] = useState(todayISO())
   const [changeOpens, setChangeOpens] = useState(false)
   const [file, setFile] = useState<File | null>(null)
+  const [kind, setKind] = useState<SourceKind>('zip')
+  const [url, setUrl] = useState('')
   const [progress, setProgress] = useState<number | null | undefined>(undefined)
   const [error, setError] = useState<unknown>(null)
   const [result, setResult] = useState<CreateResult | null>(null)
@@ -41,6 +43,23 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (kind === 'url') {
+      if (!url.trim()) return
+      setError(null)
+      setProgress(null)
+      try {
+        const r = await api<CreateResult>('POST', '/api/sites/from-url', {
+          name, domain, expires_on: expires, opens_on: changeOpens ? opens : '', url: url.trim(),
+        })
+        setResult(r)
+        await qc.invalidateQueries({ queryKey: keys.sites })
+      } catch (err) {
+        setError(err)
+      } finally {
+        setProgress(undefined)
+      }
+      return
+    }
     if (!file) return
     setError(null)
     setProgress(0)
@@ -115,15 +134,15 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
       )}
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">{t('new.zip')}</span>
-        <ZipPicker id="site-zip" file={file} onFile={setFile} />
+        <SourcePicker id="site-zip" kind={kind} onKind={setKind} file={file} onFile={setFile} url={url} onUrl={setUrl} disabled={busy} />
         <p className="text-muted-foreground text-xs">{t('new.zipHint')}</p>
       </div>
-      {busy && <Progress value={progress ?? null} label={progress === null ? t('upload.publishing') : t('upload.uploading')} />}
+      {busy && <Progress value={progress ?? null} label={kind === 'url' ? t('upload.downloading') : progress === null ? t('upload.publishing') : t('upload.uploading')} />}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" disabled={busy || !file}>
+        <Button type="submit" disabled={busy || (kind === 'zip' ? !file : !url.trim())}>
           {t('new.create')}
         </Button>
       </div>

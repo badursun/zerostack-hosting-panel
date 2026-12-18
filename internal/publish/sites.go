@@ -161,6 +161,12 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 
 // ReplaceContent replaces every file of a site with the archive's content.
 func (p *Publisher) ReplaceContent(ctx context.Context, id, zipPath, source string) (Report, error) {
+	return p.DeployContent(ctx, id, zipPath, "replace", source)
+}
+
+// DeployContent replaces every file of a site with an archive's content, recording why
+// (replace, url, git) and from where in the release catalog.
+func (p *Publisher) DeployContent(ctx context.Context, id, zipPath, reason, source string) (Report, error) {
 	unlock := p.lock(id)
 	defer unlock()
 	_, gen, err := p.CurrentIndex(ctx, id)
@@ -171,7 +177,7 @@ func (p *Publisher) ReplaceContent(ctx context.Context, id, zipPath, source stri
 	if err != nil {
 		return rep, err
 	}
-	_, err = p.commit(ctx, id, gen, change{files: files, reason: "replace", source: source})
+	_, err = p.commit(ctx, id, gen, change{files: files, reason: reason, source: source})
 	return rep, err
 }
 
