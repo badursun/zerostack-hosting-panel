@@ -4,13 +4,17 @@ import (
 	"archive/zip"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -145,5 +149,77 @@ func TestCloneOverHTTPS(t *testing.T) {
 	}
 	if _, err := Clone(ctx, Source{Repo: srv.URL + "/missing.git", Branch: "main"}, filepath.Join(root, "c3"), nil, "", nil); err == nil {
 		t.Fatal("missing repository cloned")
+	}
+}
+
+func TestPinSSHURL(t *testing.T) {
+	ip4 := netip.MustParseAddr("192.0.2.10")
+	ip6 := netip.MustParseAddr("2001:db8::10")
+	cases := []struct {
+		in, want string
+		ip       netip.Addr
+	}{
+		{"git@github.com:acme/site.git", "git@192.0.2.10:acme/site.git", ip4},
+		{"ssh://git@gitlab.example.com/acme/site", "ssh://git@192.0.2.10:22/acme/site", ip4},
+		{"ssh://git@gitlab.example.com:2222/acme/site", "ssh://git@192.0.2.10:2222/acme/site", ip4},
+		{"ssh://git@gitlab.example.com/acme/site", "ssh://git@[2001:db8::10]:22/acme/site", ip6},
+	}
+	for _, tc := range cases {
+		got, err := pinSSHURL(tc.in, tc.ip)
+		if err != nil || got != tc.want {
+			t.Errorf("pinSSHURL(%q, %s) = %q, %v; want %q", tc.in, tc.ip, got, err, tc.want)
+		}
+	}
+}
+
+// TestSSHCloneDialsCheckedIP simulates DNS rebinding: the first (checked) lookup returns
+// the local listener, a second lookup would return a different address. Clone must dial
+// the checked IP without resolving again.
+func TestSSHCloneDialsCheckedIP(t *testing.T) {
+	prevAllow, prevLookup := Allow, lookupIP
+	defer func() { Allow, lookupIP = prevAllow, prevLookup }()
+	allowed := netip.MustParseAddr("127.0.0.1")
+	Allow = func(a netip.Addr) bool { return a.Unmap() == allowed }
+	var lookups atomic.Int32
+	lookupIP = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host != "rebind.invalid" {
+			t.Fatalf("unexpected lookup for %q", host)
+		}
+		if lookups.Add(1) == 1 {
+			return []netip.Addr{allowed}, nil
+		}
+		return []netip.Addr{netip.MustParseAddr("192.168.1.50")}, nil
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var accepted atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			c.Close()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+	priv, _, err := GenerateKey("zerostack test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := Source{Repo: "ssh://git@rebind.invalid:" + strconv.Itoa(port) + "/acme/site.git", Branch: "main"}
+	if _, err := Clone(context.Background(), src, filepath.Join(t.TempDir(), "repo"), priv, "", nil); err == nil {
+		t.Fatal("clone against a closed listener succeeded")
+	}
+	if accepted.Load() < 1 {
+		t.Fatal("clone did not connect to the checked IP")
+	}
+	if lookups.Load() != 1 {
+		t.Fatalf("host resolved %d times, want exactly 1", lookups.Load())
 	}
 }

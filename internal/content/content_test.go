@@ -2,6 +2,9 @@ package content
 
 import (
 	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -110,5 +113,72 @@ func TestIndexValidateRejects(t *testing.T) {
 		if ix.Validate("s_t", 1) == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestOpenRefusesPlantedSymlink(t *testing.T) {
+	st := Store{Root: t.TempDir()}
+	ix := &Index{Version: IndexVersion, Site: "s_t", Generation: 1}
+	if err := st.AddFile(ix, "/a.txt", []byte("aaaa"), time.Unix(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddFile(ix, "/b.txt", []byte("bbbb"), time.Unix(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.WriteIndex(ix); err != nil {
+		t.Fatal(err)
+	}
+	e := ix.Files["/a.txt"]
+	r, err := OpenReader(st.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	objects := filepath.Join(st.Root, filepath.FromSlash(SiteDir("s_t")+"/objects"))
+	obj := filepath.Join(objects, e.SHA256)
+	if err := os.Remove(obj); err != nil {
+		t.Fatal(err)
+	}
+	// A symlink to another regular file inside objects/ with the same size must not be
+	// followed (the old os.Root.Open would have served the target bytes).
+	decoy := filepath.Join(objects, "decoy")
+	if err := os.WriteFile(decoy, []byte("evil"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("decoy", obj); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := r.OpenObject("s_t", e); err == nil || !errors.Is(err, ErrMismatch) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatalf("planted symlink opened: %v", err)
+	}
+
+	// A hard link is the same file under a second name, as snapshot tools make: still served.
+	b := ix.Files["/b.txt"]
+	if err := os.Link(filepath.Join(objects, b.SHA256), filepath.Join(t.TempDir(), "snapshot")); err != nil {
+		t.Logf("hard links not supported here: %v", err)
+	}
+	if f, err := r.OpenObject("s_t", b); err != nil {
+		t.Fatalf("object with a second hard link refused: %v", err)
+	} else {
+		f.Close()
+	}
+
+	// The index generation itself is also opened without following a final symlink.
+	idx := filepath.Join(st.Root, filepath.FromSlash(IndexPath("s_t", 1)))
+	target := filepath.Join(st.Root, "elsewhere.json")
+	if err := os.WriteFile(target, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(idx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../elsewhere.json", idx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.LoadIndex("s_t", 1); err == nil {
+		t.Fatal("symlinked index opened")
 	}
 }
