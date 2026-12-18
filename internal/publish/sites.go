@@ -411,9 +411,8 @@ func (p *Publisher) SetState(ctx context.Context, id, state string) error {
 	return p.WriteManifest(ctx, id)
 }
 
-// SetRedirects replaces a site's redirect rules and publishes them atomically with the
-// current files. Loops and chains through other rules are refused.
-func (p *Publisher) SetRedirects(ctx context.Context, id string, rules []content.Redirect, allowExternal bool) error {
+// checkRedirects validates a whole set of rules and fills in default codes.
+func checkRedirects(rules []content.Redirect, allowExternal bool) error {
 	if len(rules) > 1000 {
 		return refuse("redirect.too_many", map[string]any{"max": 1000})
 	}
@@ -438,6 +437,15 @@ func (p *Publisher) SetRedirects(ctx context.Context, id string, rules []content
 		if target == r.From || from[target] {
 			return refuse("redirect.loop", map[string]any{"index": i})
 		}
+	}
+	return nil
+}
+
+// SetRedirects replaces a site's redirect rules and publishes them atomically with the
+// current files. Loops and chains through other rules are refused.
+func (p *Publisher) SetRedirects(ctx context.Context, id string, rules []content.Redirect, allowExternal bool) error {
+	if err := checkRedirects(rules, allowExternal); err != nil {
+		return err
 	}
 	unlock := p.lock(id)
 	defer unlock()

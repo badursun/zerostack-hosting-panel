@@ -344,10 +344,10 @@ func TestDisasterRecovery(t *testing.T) {
 		return d2, err
 	}
 	wrong := New(f.m.Store, "zs", nil, nil, filepath.Join(dir, "tmp2"), bytes.Repeat([]byte{2}, 32), quiet)
-	if _, err := wrong.Recover(ctx, "latest", dbPath, quiet, newPub); code(err) != "backup.wrong_key" {
+	if _, err := wrong.Recover(ctx, "latest", dbPath, false, quiet, newPub); code(err) != "backup.wrong_key" {
 		t.Fatalf("wrong key: %v", err)
 	}
-	rec, err := m.Recover(ctx, "latest", dbPath, quiet, newPub)
+	rec, err := m.Recover(ctx, "latest", dbPath, false, quiet, newPub)
 	if err != nil || len(rec.Sites) != 2 || len(rec.Dropped) != 0 {
 		t.Fatalf("recover: %+v %v", rec, err)
 	}
@@ -374,8 +374,126 @@ func TestDisasterRecovery(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dir, "content", "manifest.json")); err != nil || !strings.Contains(string(b), "b.example.com") {
 		t.Fatalf("manifest: %v", err)
 	}
-	if _, err := m.Recover(ctx, "latest", dbPath, quiet, newPub); err == nil {
+	if _, err := m.Recover(ctx, "latest", dbPath, false, quiet, newPub); err == nil {
 		t.Fatal("recovery overwrote an existing installation")
+	}
+}
+
+// Two backups in one second, and one after the clock was set back, are the newest restore
+// points and overwrite nothing.
+func TestSnapshotOrderSurvivesTheClock(t *testing.T) {
+	f := newFx(t)
+	a := f.site("a.example.com", "A1")
+	run := func(html string) string {
+		t.Helper()
+		f.p.DeployContent(ctx, a, f.zip(html), "replace", "")
+		if err := f.m.Run(ctx, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		ids, _ := f.m.SnapshotIDs(ctx)
+		return ids[0]
+	}
+	first, second := run("A2"), run("A3") // the test clock stands still
+	f.now = f.now.Add(-48 * time.Hour)
+	third := run("A4")
+	if ids, _ := f.m.SnapshotIDs(ctx); !slices.Equal(ids, []string{third, second, first}) {
+		t.Fatalf("order: %v, want %s %s %s", ids, third, second, first)
+	}
+	run("A5")
+	ids, _ := f.m.SnapshotIDs(ctx)
+	f.p.DeployContent(ctx, a, f.zip("live"), "replace", "")
+	if res, err := f.m.Restore(ctx, ids[0], []string{a}, false); err != nil || res[0].Err != nil || f.html(f.p, a) != "A5" {
+		t.Fatalf("newest restore point: %+v %v", res, err)
+	}
+}
+
+// A site created while the others are archived is in the restore point too.
+func TestSiteCreatedDuringBackup(t *testing.T) {
+	f := newFx(t)
+	f.site("a.example.com", "A1")
+	created := false
+	f.s3.Fail = func(method, key string) int {
+		if method == http.MethodPut && strings.HasPrefix(key, "zs/sites/") && !created {
+			created = true
+			f.site("late.example.com", "L1")
+		}
+		return 0
+	}
+	f.backup()
+	ids, _ := f.m.SnapshotIDs(ctx)
+	if s, err := f.m.Snapshot(ctx, ids[0]); err != nil || len(s.Sites) != 2 {
+		t.Fatalf("sites: %+v %v", s, err)
+	}
+}
+
+func TestChangedStorageGetsEverything(t *testing.T) {
+	f := newFx(t)
+	f.site("a.example.com", "A1")
+	f.backup()
+	f.m.Prefix = "other"
+	f.now = f.now.Add(time.Hour)
+	// Same key and size in the new place, but not our archive.
+	old := f.s3.Keys("zs/sites/")[0]
+	planted := strings.Replace(old, "zs/", "other/", 1)
+	f.s3.Objects[planted] = bytes.Repeat([]byte{0}, len(f.s3.Objects[old]))
+	if err := f.m.Run(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(f.s3.Objects[planted], f.s3.Objects[old]) {
+		t.Fatal("an unknown object was taken for the archive")
+	}
+}
+
+func TestRecoveryCanBeRepeated(t *testing.T) {
+	f := newFx(t)
+	a := f.site("a.example.com", "A1")
+	f.site("b.example.com", "B1")
+	f.backup()
+	key := f.s3.Keys("zs/sites/" + a + "/")[0]
+	good := bytes.Clone(f.s3.Objects[key])
+	f.s3.Objects[key][20] ^= 1
+
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "control", "zerostack.db")
+	m := New(f.m.Store, "zs", nil, nil, filepath.Join(dir, "control", "tmp"), master, quiet)
+	newPub := func(d *db.DB) (*publish.Publisher, error) {
+		return publish.New(d, dir, "panel.example.org", time.UTC, quiet)
+	}
+	rec, err := m.Recover(ctx, "latest", dbPath, false, quiet, newPub)
+	if !errors.Is(err, ErrIncomplete) || len(rec.Sites) != 2 {
+		t.Fatalf("damaged archive: %+v %v", rec, err)
+	}
+	if _, err := os.Stat(dbPath); err == nil {
+		t.Fatal("an incomplete recovery looks finished")
+	}
+	f.s3.Objects[key] = good
+	if _, err := m.Recover(ctx, "latest", dbPath, false, quiet, newPub); err != nil {
+		t.Fatalf("second attempt: %v", err)
+	}
+	d, err := db.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	p, _ := newPub(d)
+	if f.html(p, a) != "A1" {
+		t.Fatal("content after the second attempt")
+	}
+}
+
+func TestRestoreKeepsRedirectPolicy(t *testing.T) {
+	f := newFx(t)
+	a := f.site("a.example.com", "A1")
+	f.p.SetRedirects(ctx, a, []content.Redirect{{From: "/x", To: "https://elsewhere.example/", Code: 301}}, true)
+	f.backup()
+	ids, _ := f.m.SnapshotIDs(ctx)
+	res, _ := f.m.Restore(ctx, ids[0], []string{a}, true)
+	if code(res[0].Err) != "redirect.external_disabled" {
+		t.Fatalf("external redirect restored against the policy: %v", res[0].Err)
+	}
+	f.m.AllowExternal = true
+	if res, _ = f.m.Restore(ctx, ids[0], []string{a}, true); res[0].Err != nil {
+		t.Fatal(res[0].Err)
 	}
 }
 

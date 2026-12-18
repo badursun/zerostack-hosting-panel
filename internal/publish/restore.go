@@ -63,6 +63,8 @@ type RestoreInput struct {
 	// that was deleted.
 	Meta   *SiteMeta
 	Source string
+	// AllowExternal is the installation's policy for redirects to other hosts.
+	AllowExternal bool
 }
 
 // Restore publishes the files of a backup as a new release. The live site is untouched until
@@ -84,7 +86,10 @@ func (p *Publisher) Restore(ctx context.Context, in RestoreInput) (Report, error
 		return Report{}, refuse("restore.metadata_required", nil)
 	}
 	if in.Meta != nil {
-		if err := p.checkMeta(ctx, in.ID, in.Meta); err != nil {
+		meta := *in.Meta // checked and normalized without touching the caller's copy
+		meta.Domains, meta.Redirects = slices.Clone(meta.Domains), slices.Clone(meta.Redirects)
+		in.Meta = &meta
+		if err := p.checkMeta(ctx, in.ID, in.Meta, in.AllowExternal); err != nil {
 			return Report{}, err
 		}
 	}
@@ -105,7 +110,7 @@ func (p *Publisher) Restore(ctx context.Context, in RestoreInput) (Report, error
 	return rep, err
 }
 
-func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta) error {
+func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta, allowExternal bool) error {
 	if _, err := validName(m.Name); err != nil {
 		return err
 	}
@@ -116,7 +121,7 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta) error
 		return err
 	}
 	primaries := 0
-	for _, d := range m.Domains {
+	for i, d := range m.Domains {
 		n, err := p.normalizeDomain(d.Name)
 		if err != nil {
 			return err
@@ -126,6 +131,7 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta) error
 		} else if taken {
 			return refuse("domain.taken", map[string]any{"domain": n})
 		}
+		m.Domains[i].Name = n
 		if d.Primary {
 			primaries++
 		}
@@ -133,12 +139,7 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta) error
 	if primaries != 1 {
 		return refuse("domain.primary_required", nil)
 	}
-	for i, r := range m.Redirects {
-		if err := r.Validate(); err != nil {
-			return refuse("redirect.invalid", map[string]any{"index": i})
-		}
-	}
-	return nil
+	return checkRedirects(m.Redirects, allowExternal)
 }
 
 func (p *Publisher) restoreMeta(ctx context.Context, t *sql.Tx, id string, m *SiteMeta, redirects []content.Redirect) error {

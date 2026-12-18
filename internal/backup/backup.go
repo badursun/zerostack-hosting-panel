@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -47,8 +48,10 @@ type Manager struct {
 	Pub    *publish.Publisher
 	Dir    string // temporary files
 	Log    *slog.Logger
-	key    []byte
-	now    func() time.Time
+	// AllowExternal permits restoring redirects to other hosts (the installation's policy).
+	AllowExternal bool
+	key           []byte
+	now           func() time.Time
 
 	busy sync.Mutex // one backup or restore at a time
 	pins sync.Map   // site id → generation being archived
@@ -234,36 +237,63 @@ func (m *Manager) run(ctx context.Context) (Result, error) {
 		return res, err
 	}
 	defer reader.Close()
-	list, err := m.Pub.List(ctx)
+	if err := m.forgetOtherStorage(ctx); err != nil {
+		return res, err
+	}
+	id, err := m.nextID(ctx)
 	if err != nil {
 		return res, err
 	}
-	now := m.now().UTC()
-	snap := Snapshot{Format: 1, ID: now.Format(snapshotLayout), CreatedAt: now.Truncate(time.Second), Version: buildinfo.Version, Sites: []SiteBackup{}}
-	for _, s := range list {
-		if err := ctx.Err(); err != nil {
+	snap := Snapshot{Format: 1, ID: id, CreatedAt: m.now().UTC().Truncate(time.Second), Version: buildinfo.Version, Sites: []SiteBackup{}}
+	dbCopy := filepath.Join(work, "control.sqlite")
+	// Sites can be created while others are archived. Copy the database only when every site
+	// in it has an archive, so that a recovery finds both.
+	seen := map[string]bool{}
+	for round := 0; ; round++ {
+		list, err := m.Pub.List(ctx)
+		if err != nil {
 			return res, err
 		}
-		sb, sent, err := m.backupSite(ctx, reader, work, s.ID)
-		if errors.Is(err, publish.ErrNotFound) {
-			continue // deleted meanwhile
+		fresh := 0
+		for _, s := range list {
+			if seen[s.ID] {
+				continue
+			}
+			seen[s.ID] = true
+			fresh++
+			if err := ctx.Err(); err != nil {
+				return res, err
+			}
+			sb, sent, err := m.backupSite(ctx, reader, work, s.ID)
+			if errors.Is(err, publish.ErrNotFound) {
+				continue // deleted meanwhile
+			}
+			res.Sites++
+			if err != nil {
+				m.Log.Error("site backup failed", "site", s.ID, "error", err)
+				res.Errors = append(res.Errors, SiteError{Site: s.ID, Name: s.Name, Code: ErrorCode(err), Detail: err.Error()})
+				continue
+			}
+			if sent > 0 {
+				res.Uploaded++
+				res.UploadedBytes += sent
+			}
+			snap.Sites = append(snap.Sites, sb)
 		}
-		res.Sites++
-		if err != nil {
-			m.Log.Error("site backup failed", "site", s.ID, "error", err)
-			res.Errors = append(res.Errors, SiteError{Site: s.ID, Name: s.Name, Code: ErrorCode(err), Detail: err.Error()})
-			continue
+		if round > 0 && fresh == 0 {
+			break // the copy made in the last round contains no other site
 		}
-		if sent > 0 {
-			res.Uploaded++
-			res.UploadedBytes += sent
+		if err := os.Remove(dbCopy); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return res, err
 		}
-		snap.Sites = append(snap.Sites, sb)
+		if err := m.DB.Snapshot(ctx, dbCopy); err != nil {
+			return res, fmt.Errorf("control database: %w", err)
+		}
 	}
 	if len(res.Errors) > 0 {
 		return res, fmt.Errorf("%d of %d sites could not be backed up", len(res.Errors), res.Sites)
 	}
-	if snap.Control, err = m.backupControl(ctx, work, snap.ID); err != nil {
+	if snap.Control, err = m.backupControl(ctx, dbCopy, snap.ID); err != nil {
 		return res, fmt.Errorf("control database: %w", err)
 	}
 	if err := m.commit(ctx, work, snap); err != nil {
@@ -271,6 +301,49 @@ func (m *Manager) run(ctx context.Context) (Result, error) {
 	}
 	res.Snapshot = snap.ID
 	return res, nil
+}
+
+// nextID names a restore point after the current time, but always after the newest one in
+// storage: two runs in one second or a clock that was set back must neither overwrite a
+// restore point nor make the new one look like the oldest.
+func (m *Manager) nextID(ctx context.Context) (string, error) {
+	at := m.now().UTC()
+	ids, err := m.SnapshotIDs(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) > 0 {
+		newest, err := time.Parse(snapshotLayout, ids[0])
+		if err != nil {
+			return "", err
+		}
+		if next := newest.Add(time.Second); at.Before(next) {
+			at = next
+		}
+	}
+	return at.Format(snapshotLayout), nil
+}
+
+// forgetOtherStorage drops what is known about uploaded archives when the storage changed:
+// they were uploaded to the previous one.
+func (m *Manager) forgetOtherStorage(ctx context.Context) error {
+	const key = "backup_archives_in"
+	where := m.Store.Endpoint + "/" + m.Store.Bucket + "/" + m.Prefix
+	return m.DB.Tx(ctx, func(t *sql.Tx) error {
+		var known string
+		if err := t.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&known); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if known == where {
+			return nil
+		}
+		if _, err := t.ExecContext(ctx, `DELETE FROM backup_archives`); err != nil {
+			return err
+		}
+		_, err := t.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, where, m.now().UnixMilli())
+		return err
+	})
 }
 
 // commit writes the manifest, which is what makes a restore point exist.
@@ -288,7 +361,8 @@ func (m *Manager) commit(ctx context.Context, work string, snap Snapshot) error 
 		return err
 	}
 	sum := sha256.Sum256(b)
-	return m.Store.PutFile(ctx, m.snapshotKey(snap.ID), path, hex.EncodeToString(sum[:]))
+	_, err = m.put(ctx, m.snapshotKey(snap.ID), path, hex.EncodeToString(sum[:]))
+	return err
 }
 
 // put uploads a file and confirms that it is there with the right size.
@@ -398,12 +472,8 @@ func writeArchive(ctx context.Context, reader *content.Reader, ix *content.Index
 	return hex.EncodeToString(whole.Sum(nil)), out.Close()
 }
 
-// backupControl stores an encrypted snapshot of the control database.
-func (m *Manager) backupControl(ctx context.Context, work, id string) (Archive, error) {
-	plain := filepath.Join(work, "control.sqlite")
-	if err := m.DB.Snapshot(ctx, plain); err != nil {
-		return Archive{}, err
-	}
+// backupControl stores a copy of the control database, encrypted.
+func (m *Manager) backupControl(ctx context.Context, plain, id string) (Archive, error) {
 	in, err := os.Open(plain)
 	if err != nil {
 		return Archive{}, err

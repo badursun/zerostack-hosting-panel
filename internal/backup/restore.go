@@ -74,24 +74,32 @@ func (m *Manager) restoreSite(ctx context.Context, pub *publish.Publisher, snaps
 	if err := m.download(ctx, sb.Archive, path); err != nil {
 		return publish.Report{}, err
 	}
-	in := publish.RestoreInput{ID: sb.ID, ZipPath: path, Fingerprint: sb.Fingerprint, Bytes: sb.Bytes, Dirs: sb.Dirs, Source: snapshot}
+	in := publish.RestoreInput{ID: sb.ID, ZipPath: path, Fingerprint: sb.Fingerprint, Bytes: sb.Bytes, Dirs: sb.Dirs, Source: snapshot, AllowExternal: m.AllowExternal}
 	if metadata {
 		in.Meta = &sb.SiteMeta
 	}
 	return pub.Restore(ctx, in)
 }
 
+// ErrIncomplete means a recovery did not restore every site and was not finished.
+var ErrIncomplete = errors.New("not every site could be restored")
+
 // Recovery is the outcome of a disaster recovery.
 type Recovery struct {
 	Snapshot string
 	Sites    []SiteResult
 	Dropped  []string // in the database, but not in the restore point
+	Deleted  []string // in the restore point, but deleted when its database was copied
 }
 
 // Recover rebuilds an empty data directory from a restore point ("latest" or an ID): the
 // control database, then every site. newPublisher is called with the restored database.
 // The manager needs no database or publisher of its own.
-func (m *Manager) Recover(ctx context.Context, id, dbPath string, log *slog.Logger, newPublisher func(*db.DB) (*publish.Publisher, error)) (*Recovery, error) {
+//
+// The database gets its real name only at the end, so a recovery that was interrupted or could
+// not restore every site can simply be run again. partial accepts failed sites; they can be
+// restored from the panel later.
+func (m *Manager) Recover(ctx context.Context, id, dbPath string, partial bool, log *slog.Logger, newPublisher func(*db.DB) (*publish.Publisher, error)) (*Recovery, error) {
 	if _, err := os.Stat(dbPath); err == nil {
 		return nil, fmt.Errorf("%s already exists; restore needs an empty data directory", dbPath)
 	}
@@ -110,14 +118,25 @@ func (m *Manager) Recover(ctx context.Context, id, dbPath string, log *slog.Logg
 		return nil, err
 	}
 	log.Info("restoring control database", "snapshot", id, "created_at", snap.CreatedAt.Format(time.RFC3339))
-	if err := m.recoverDB(ctx, snap.Control, dbPath); err != nil {
+	staged := dbPath + ".restoring"
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(staged + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	if err := m.recoverDB(ctx, snap.Control, staged); err != nil {
 		return nil, fmt.Errorf("control database: %w", err)
 	}
-	d, err := db.Open(ctx, dbPath)
+	d, err := db.Open(ctx, staged)
 	if err != nil {
 		return nil, err
 	}
-	defer d.Close()
+	closed := false
+	defer func() {
+		if !closed {
+			d.Close()
+		}
+	}()
 	// Nobody is signed in on the new machine, and nothing that was running still is.
 	for _, q := range []string{`DELETE FROM sessions`, `DELETE FROM jobs WHERE state IN ('queued', 'running')`} {
 		if _, err := d.W.ExecContext(ctx, q); err != nil {
@@ -134,21 +153,33 @@ func (m *Manager) Recover(ctx context.Context, id, dbPath string, log *slog.Logg
 		return nil, err
 	}
 	keep := map[string]bool{}
+	failed := 0
 	for _, sb := range snap.Sites {
 		if !slices.ContainsFunc(existing, func(s publish.Site) bool { return s.ID == sb.ID }) {
-			continue // deleted while the backup was running
+			rec.Deleted = append(rec.Deleted, sb.Name)
+			continue
 		}
 		keep[sb.ID] = true
 		rep, err := m.restoreSite(ctx, pub, id, sb, false)
 		if err != nil {
+			failed++
 			log.Error("site not restored", "site", sb.ID, "name", sb.Name, "error", err)
 		} else {
 			log.Info("site restored", "site", sb.ID, "name", sb.Name, "files", rep.Files)
 		}
 		rec.Sites = append(rec.Sites, SiteResult{Site: sb.ID, Name: sb.Name, Report: rep, Err: err})
 	}
-	rec.Dropped, err = pub.DropMissing(ctx, keep)
-	return rec, err
+	if failed > 0 && !partial {
+		return rec, ErrIncomplete
+	}
+	if rec.Dropped, err = pub.DropMissing(ctx, keep); err != nil {
+		return rec, err
+	}
+	closed = true
+	if err := d.Close(); err != nil { // also folds the write-ahead log into the file
+		return rec, err
+	}
+	return rec, os.Rename(staged, dbPath)
 }
 
 func (m *Manager) recoverDB(ctx context.Context, a Archive, dbPath string) error {

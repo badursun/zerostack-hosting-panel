@@ -14,6 +14,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"reflect"
@@ -292,9 +293,21 @@ var (
 	prefixName = regexp.MustCompile(`^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
 )
 
+// localHost reports whether a host is this machine, a private address or a name without a dot
+// (a container on the same network). Only there may backups travel without TLS.
+func localHost(host string) bool {
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.IsLoopback() || a.IsPrivate()
+	}
+	return !strings.Contains(host, ".")
+}
+
 func validEndpoint(endpoint string) bool {
 	u, err := url.Parse(endpoint)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" && localHost(u.Hostname())
 }
 
 // ValidStorage checks a storage address the way the ZEROSTACK_S3_* variables are checked.
@@ -317,7 +330,7 @@ func (c *Config) validateBackup() []error {
 		return errs
 	}
 	if !validEndpoint(c.S3Endpoint) {
-		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_ENDPOINT must be a URL such as https://s3.example.com"))
+		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_ENDPOINT must be a URL such as https://s3.example.com (http:// only on a private network)"))
 	}
 	if !bucketName.MatchString(c.S3Bucket) {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_BUCKET is missing or not a bucket name"))

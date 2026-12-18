@@ -117,6 +117,7 @@ func TestConnectStorageInPanel(t *testing.T) {
 	s3.Fail = nil
 	for body, code := range map[string]string{
 		strings.Replace(good, s3.URL+"/"+s3fake.Bucket, "ftp://x", 1):     "backup.storage_invalid",
+		strings.Replace(good, s3.URL, "http://s3.example.com", 1):         "backup.storage_invalid", // never without TLS over the internet
 		strings.Replace(good, `"prefix":""`, `"prefix":"../x"`, 1):        "backup.storage_invalid",
 		strings.Replace(good, `"access_key":"key"`, `"access_key":""`, 1): "backup.storage_invalid",
 	} {

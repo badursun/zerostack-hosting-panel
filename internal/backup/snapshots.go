@@ -114,9 +114,9 @@ func (m *Manager) Plan(ctx context.Context) (PrunePlan, error) {
 	}
 	// Only keys this package writes; anything else below the prefix is left alone.
 	q := regexp.QuoteMeta(m.Prefix)
-	ours := regexp.MustCompile(`^` + q + `/(sites/s_[0-9A-Za-z]{1,64}/[0-9a-f]{64}\.zip|control/\d{8}T\d{6}Z\.sqlite\.gz\.enc)$`)
+	ours := regexp.MustCompile(`^` + q + `/(test-[0-9a-f]{16}|sites/s_[0-9A-Za-z]{1,64}/[0-9a-f]{64}\.zip|control/\d{8}T\d{6}Z\.sqlite\.gz\.enc)$`)
 	cutoff := m.now().Add(-safetyAge)
-	for _, dir := range []string{"/sites/", "/control/"} {
+	for _, dir := range []string{"/sites/", "/control/", "/test-"} {
 		objs, err := m.Store.List(ctx, m.Prefix+dir)
 		if err != nil {
 			return PrunePlan{}, err

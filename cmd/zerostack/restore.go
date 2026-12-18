@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,7 +21,7 @@ import (
 )
 
 const restoreUsage = `Usage:
-  zerostack restore --snapshot latest|ID [--config FILE]
+  zerostack restore --snapshot latest|ID [--partial] [--config FILE]
 
 Rebuilds an empty data directory from a backup: administrator, settings and every site. It needs
 the same ZEROSTACK_SECRET_KEY and ZEROSTACK_S3_* values as the lost installation. Run it before
@@ -34,6 +35,7 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, restoreUsage) }
 	snapshot := fs.String("snapshot", "", "restore point ID, or latest")
+	partial := fs.Bool("partial", false, "finish even if some sites cannot be restored")
 	list := fs.Bool("list", false, "list the restore points")
 	configFile := fs.String("config", "", "env file with ZEROSTACK_* settings")
 	if err := fs.Parse(args); err != nil {
@@ -72,10 +74,11 @@ func restore(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	rec, err := m.Recover(ctx, *snapshot, control.DBPath(cfg.DataDir), log, func(d *db.DB) (*publish.Publisher, error) {
+	rec, err := m.Recover(ctx, *snapshot, control.DBPath(cfg.DataDir), *partial, log, func(d *db.DB) (*publish.Publisher, error) {
 		return publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log)
 	})
-	if err != nil {
+	incomplete := errors.Is(err, backup.ErrIncomplete)
+	if err != nil && !incomplete {
 		return fail(err)
 	}
 	failed := 0
@@ -90,9 +93,14 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	for _, name := range rec.Dropped {
 		fmt.Fprintf(stdout, "skipped   %s: created after its files could be backed up\n", name)
 	}
-	fmt.Fprintf(stdout, "Restore point %s: %d of %d sites restored. Start control and origin now.\n", rec.Snapshot, len(rec.Sites)-failed, len(rec.Sites))
-	if failed > 0 {
+	for _, name := range rec.Deleted {
+		fmt.Fprintf(stdout, "skipped   %s: it was deleted while the backup was made\n", name)
+	}
+	if incomplete {
+		fmt.Fprintf(stdout, "Restore point %s: %d of %d sites restored. Nothing was finished: run the same command again, choose another\n"+
+			"restore point (--list), or add --partial to start without the failed sites and restore them in the panel later.\n", rec.Snapshot, len(rec.Sites)-failed, len(rec.Sites))
 		return 1
 	}
+	fmt.Fprintf(stdout, "Restore point %s: %d of %d sites restored. Start control and origin now.\n", rec.Snapshot, len(rec.Sites)-failed, len(rec.Sites))
 	return 0
 }

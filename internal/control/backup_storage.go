@@ -77,7 +77,9 @@ func (s *Server) loadBackupStorage(ctx context.Context) error {
 }
 
 func (s *Server) useStorage(st storageSettings) {
-	s.backups.Store(backup.New(st.client(), st.Prefix, s.db, s.pub, filepath.Join(s.cfg.DataDir, "control", "tmp"), s.key, s.log))
+	m := backup.New(st.client(), st.Prefix, s.db, s.pub, filepath.Join(s.cfg.DataDir, "control", "tmp"), s.key, s.log)
+	m.AllowExternal = s.cfg.AllowExternalRedirects
+	s.backups.Store(m)
 }
 
 // storageCode is the code of a storage failure; provider texts stay in the log.
