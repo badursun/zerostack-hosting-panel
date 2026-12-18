@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<body style="margin:0;padding:24px;background:#f6f6f6;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b;">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:8px;padding:24px;">
+    <p style="margin:0 0 16px;">Hello,</p>
+    <p style="margin:0 0 16px;">The website <strong>Example Site</strong> (example.com) expires on <strong>1 January 2027</strong>. There are 30 days left.</p>
+    <p style="margin:0 0 16px;">You can extend it by one year from the panel:</p>
+    <p style="margin:0 0 16px;"><a href="https://panel.example.com/" style="color:#18181b;">https://panel.example.com/</a></p>
+    <p style="margin:0;color:#71717a;">— ZeroStack</p>
+  </div>
+</body>
+</html>

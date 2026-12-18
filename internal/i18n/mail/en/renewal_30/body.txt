@@ -1,0 +1,8 @@
+Hello,
+
+The website {{.Site}} ({{.Domain}}) expires on {{.Expires}}. There are {{.DaysLeft}} days left.
+
+You can extend it by one year from the panel:
+{{.PanelURL}}
+
+— ZeroStack
