@@ -97,7 +97,8 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
   const last = steps.at(-1)
   const broken = !running && (start.isError || !!data.failed?.images)
   const stopped = !running && last?.kind === 'stopped'
-  const done = data.images
+  // A result from before the site changed says nothing about the site as it is now.
+  const done = data.images && data.images.result.generation >= site.generation ? data.images : null
   const step = running ? 2 : done && !again && !broken && !stopped ? 3 : 1
   const query = useQuery({ queryKey: ['images-plan', site.id], queryFn: () => performanceApi.imagesPlan(site.id), enabled: open && step === 1, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false })
   const plan = step === 1 && !query.isFetching ? query.data : undefined
@@ -189,6 +190,7 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
             />
           </>
         ))}
+        {plan && plan.unused_total > 0 && <Unused site={site} plan={plan} />}
         {step === 2 && (
           <div className="grid gap-3">
             <div className="grid gap-2">
@@ -204,6 +206,30 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
         {step === 3 && done && <Result result={done.result} finishedAt={done.finished_at} />}
       </div>
     </StackableSheet>
+  )
+}
+
+/** Pictures that are there but not converted, and why: otherwise a fresh upload seems overlooked. */
+function Unused({ site, plan }: { site: Site; plan: ImagesPlan }) {
+  const { t, lang } = useI18n()
+  const more = plan.unused_total - plan.unused.length
+  return (
+    <section aria-label={t('images.unused')} className="grid gap-2">
+      <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{`${t('images.unused')} · ${plan.unused_total}`}</h3>
+      <p className="text-muted-foreground text-xs">{t('images.unusedHint')}</p>
+      <ul className="max-h-72 divide-y overflow-y-auto overscroll-contain border text-sm">
+        {plan.unused.map((image) => (
+          <li key={image.path} className="flex items-center gap-3 px-3 py-2">
+            <img src={siteApi.rawURL(site.id, image.path)} alt="" loading="lazy" decoding="async" className="bg-muted size-10 shrink-0 object-cover" />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="font-medium break-all">{image.path}</span>
+              <span className="text-muted-foreground text-xs">{`${formatBytes(lang, image.size)} · ${t(`images.unused.${image.reason}`)}`}</span>
+            </span>
+          </li>
+        ))}
+        {more > 0 && <li className="text-muted-foreground px-3 py-2 text-xs tabular-nums">{`+${more}`}</li>}
+      </ul>
+    </section>
   )
 }
 
