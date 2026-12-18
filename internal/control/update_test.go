@@ -717,8 +717,14 @@ func TestHealthGateMarksHealthy(t *testing.T) {
 	e.s.updateVersion = "v0.2.0"
 	e.s.healthGateTimeout = time.Second
 	e.s.healthGateEvery = 10 * time.Millisecond
+	if v, err := e.s.updateView(context.Background()); err != nil || !v.Trial {
+		t.Fatalf("view on trial: %+v %v", v, err)
+	}
 	if err := e.s.healthGate(context.Background()); err != nil {
 		t.Fatalf("health gate: %v", err)
+	}
+	if v, err := e.s.updateView(context.Background()); err != nil || v.Trial {
+		t.Fatalf("view once healthy: %+v %v", v, err)
 	}
 	st, err := launcher.Load(e.s.cfg.DataDir)
 	if err != nil {

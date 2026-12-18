@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- A first start with Docker Compose could fail with "file exists", because both containers filled the same new
+  volumes. Existing installations are not affected.
 - Images to WebP opened with the result of an earlier run after the site had changed. It now shows the plan for
   the site as it is, and lists the JPEG and PNG files that no page uses with the reason they are left out.
 - Domains and SSL was a blank page when the Cloudflare token lacked no permission. A part of the panel
@@ -22,6 +24,13 @@ All notable changes to this project are documented here. The format follows
 - The sign-in and the first setup page have a picture beside the form, on a phone above it.
 - Installation with one command on a server whose ports 80 and 443 are free: `deploy/install.sh` brings ZeroStack
   with its own Caddy, shows what it will do and asks first, and ends with the one-time code for the first sign-in.
+- Update screen in Settings: current version, last check, check now and pre-release setting, the new signed
+  version with its notes rendered from a safe Markdown subset (raw HTML stays text), image mode with only the
+  pull command, and the reason when updates are off or unsupported. Installing opens its own sheet: first
+  what will happen (database backup, the panel closes briefly, sites stay online, rollback on failure), then
+  the password, then progress with a live log and the restart, reconnecting by itself to the result or
+  rollback. A changed release shows the new version for confirmation again, and a quiet new-version sign
+  sits in the header.
 - In-app updates (P9 backend): daily and on-demand check of a signed `release.json` (plain GET, no
   identifiers; `ZEROSTACK_UPDATE_MODE=in-app|image|off`, `ZEROSTACK_UPDATE_URL`, pre-release
   setting), cached result in the database, exclusive update job with password re-entry, disk

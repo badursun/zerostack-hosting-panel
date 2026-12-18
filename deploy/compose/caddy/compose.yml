@@ -40,8 +40,9 @@ services:
     <<: *zerostack
     command: ["origin"]
     volumes:
-      - content:/var/lib/zerostack/content:ro
-      - releases:/var/lib/zerostack/releases:ro
+      # nocopy: only control fills the new volumes, or both at once get in each other's way.
+      - content:/var/lib/zerostack/content:ro,nocopy
+      - releases:/var/lib/zerostack/releases:ro,nocopy
     # No hard CPU cap on origin by default; the memory limit protects the host.
     deploy:
       resources:
