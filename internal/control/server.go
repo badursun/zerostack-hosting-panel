@@ -57,13 +57,14 @@ type Server struct {
 	proxyMu  sync.Mutex                     // serializes proxy changes
 	retries  retryGate
 	// proxySettle is how long Traefik needs to notice a removed route file.
-	proxySettle time.Duration
-	checker     *proxy.Checker
-	mailer      *mail.Service
-	mailTest    windowLimiter
-	cf          *cloudflare.Client
-	cfPurgeMu   sync.Mutex // serializes cloudflare purge job scheduling
-	routes      []route
+	proxySettle  time.Duration
+	checker      *proxy.Checker
+	mailer       *mail.Service
+	mailTest     windowLimiter
+	cf           *cloudflare.Client
+	cfPurgeMu    sync.Mutex // serializes cloudflare purge job scheduling
+	originCertMu sync.Mutex // one origin certificate change at a time
+	routes       []route
 }
 
 type route struct {
@@ -189,6 +190,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: mail.JobReminders, Handler: s.mailer.RunReminders})
 	s.jobs.Register(jobs.Kind{Name: mail.JobDeliver, MaxAttempts: 5, Lease: 5 * time.Minute, Handler: s.mailer.RunDeliver})
 	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.mailer.RunRetention})
+	s.jobs.Register(jobs.Kind{Name: JobOriginCerts, Lease: 30 * time.Minute, Handler: s.originCertsJob})
 	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfPurgeJob})
 	s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Lease: 2 * time.Minute, Handler: s.analyzeJob})
 	s.jobs.Register(jobs.Kind{Name: JobOptimize, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.optimizeJob})
@@ -259,6 +261,7 @@ func (s *Server) Run(ctx context.Context) error {
 		{Kind: "content.gc", Every: time.Hour},
 		{Kind: "proxy.reconcile", Every: 10 * time.Minute},
 		{Kind: JobAuditRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
+		{Kind: JobOriginCerts, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 15}, Location: s.cfg.Location},
 		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 		{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
 		{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},

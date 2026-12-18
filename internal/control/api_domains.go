@@ -101,12 +101,13 @@ func (s *Server) restartCertificate(ctx context.Context, id, domain string) erro
 	if err != nil {
 		return err
 	}
-	if i, err := routeOf(routes, id); err != nil {
+	at, err := routeOf(routes, id)
+	if err != nil {
 		return err
-	} else if !slices.Contains(routes[i].Domains, domain) {
+	} else if !slices.Contains(routes[at].Domains, domain) {
 		return publish.ErrNotFound
 	}
-	switch st := s.checker.Check(ctx, domain, id); {
+	switch st := s.checker.CheckCert(ctx, domain, id, ownCert(routes[at])); {
 	case st.DNS == proxy.DNSMissing || st.DNS == proxy.DNSMismatch || st.DNS == proxy.DNSError:
 		return &publish.Error{Code: "domain.dns_first"}
 	case st.TLS == proxy.TLSReady:

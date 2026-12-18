@@ -58,6 +58,10 @@ func newChecker(cfg *config.Config, token string) (*proxy.Checker, error) {
 
 // desiredRoutes reads the routes every published site should have.
 func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
+	certs, err := s.proxyCerts(ctx) // before the next query: there is one write connection
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.W.QueryContext(ctx, `SELECT d.site_id, d.domain FROM site_domains d JOIN sites s ON s.id = d.site_id
 		WHERE s.deleted_at IS NULL AND s.current_generation > 0 ORDER BY d.site_id, d.is_primary DESC, d.domain`)
 	if err != nil {
@@ -71,7 +75,7 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].Site != site {
-			out = append(out, proxy.Route{Site: site})
+			out = append(out, proxy.Route{Site: site, Cert: certs[site]})
 		}
 		out[len(out)-1].Domains = append(out[len(out)-1].Domains, domain)
 	}
@@ -118,6 +122,15 @@ func (s *Server) applyRoutes(ctx context.Context) (routes []proxy.Route, applyEr
 	return routes, applyErr, nil
 }
 
+// ownCert is the certificate ZeroStack installed for a route, or nil.
+func ownCert(r proxy.Route) *x509.Certificate {
+	if r.Cert == nil {
+		return nil
+	}
+	leaf, _ := r.Cert.Leaf()
+	return leaf
+}
+
 // observe records the real proxy, DNS and TLS state of a route's domains.
 func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, applyErr error) error {
 	proxyState, proxyErr := "applied", ""
@@ -132,8 +145,9 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 	if s.provider.Name() == "none" {
 		proxyState = "manual"
 	}
+	own := ownCert(r)
 	for _, d := range domains {
-		st := s.checker.Check(ctx, d, r.Site)
+		st := s.checker.CheckCert(ctx, d, r.Site, own)
 		lastErr := proxyErr
 		if !st.Routed && st.TLS != proxy.TLSNotChecked && proxyState != "error" {
 			// TLS answered but origin did not identify this site behind the proxy.

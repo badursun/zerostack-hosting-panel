@@ -106,6 +106,12 @@ func isCloudflare(a netip.Addr) bool {
 
 // Check observes one domain of a site.
 func (c *Checker) Check(ctx context.Context, domain, site string) DomainState {
+	return c.CheckCert(ctx, domain, site, nil)
+}
+
+// CheckCert is Check for a site whose certificate ZeroStack installed itself: own is right for the
+// domain although its issuer is not in the public root stores (Cloudflare trusts it).
+func (c *Checker) CheckCert(ctx context.Context, domain, site string, own *x509.Certificate) DomainState {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 	st := DomainState{}
@@ -149,6 +155,14 @@ func (c *Checker) Check(ctx context.Context, domain, site string) DomainState {
 		return st
 	}
 	st.TLS, st.TLSDetail = c.checkTLS(ctx, domain, &st)
+	if own != nil && st.TLS == TLSPending && own.VerifyHostname(domain) == nil && time.Now().Before(own.NotAfter) {
+		if leaf, err := c.Served(ctx, domain); err == nil && leaf.Equal(own) {
+			st.TLS, st.TLSDetail = TLSReady, "valid until "+own.NotAfter.UTC().Format(time.DateOnly)
+			st.Expires, st.Issuer = own.NotAfter, issuerName(own)
+			st.Routed = c.probe(ctx, domain, site, false)
+			return st
+		}
+	}
 	st.Routed = c.probe(ctx, domain, site, st.TLS == TLSReady)
 	return st
 }

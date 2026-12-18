@@ -141,13 +141,100 @@ func (p *Provider) matches(have route, want route) bool {
 	return strings.Contains(string(raw), `"`+p.Upstream+`"`)
 }
 
-// Apply creates, updates and removes ZeroStack's routes only.
+const (
+	tlsPath   = "/config/apps/tls"
+	certsPath = tlsPath + "/certificates"
+	pemPath   = certsPath + "/load_pem"
+)
+
+type loadedCert struct {
+	ID          string   `json:"@id,omitempty"`
+	Certificate string   `json:"certificate"`
+	Key         string   `json:"key"`
+	Tags        []string `json:"tags,omitempty"`
+}
+
+// ourCerts lists the certificates ZeroStack loaded (site → certificate).
+func (p *Provider) ourCerts(ctx context.Context) (map[string]loadedCert, error) {
+	code, body, err := p.do(ctx, http.MethodGet, pemPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]loadedCert{}
+	// Caddy answers 400 ("invalid traversal path") while the tls app has no certificates.
+	if code != http.StatusOK || strings.TrimSpace(string(body)) == "null" {
+		if code == http.StatusOK || code == http.StatusNotFound || code == http.StatusBadRequest {
+			return out, nil
+		}
+		return nil, fmt.Errorf("caddy: reading certificates: HTTP %d", code)
+	}
+	var all []loadedCert
+	if err := json.Unmarshal(body, &all); err != nil {
+		return nil, errors.New("caddy: unexpected certificates JSON") // the body holds keys
+	}
+	for _, c := range all {
+		if site := proxy.SiteOfCert(c.ID); site != "" {
+			out[site] = c
+		}
+	}
+	return out, nil
+}
+
+// setCert loads or replaces a site's certificate. Errors never quote Caddy's answer or the
+// request, because both can contain the private key.
+func (p *Provider) setCert(ctx context.Context, site string, c proxy.Certificate, exists bool) error {
+	want := loadedCert{ID: proxy.CertID(site), Certificate: c.Chain, Key: c.Key}
+	type step struct {
+		method, path string
+		body         any
+	}
+	// PUT inserts into an array and creates a missing key, but never replaces an existing one:
+	// if a parent is missing, the next step creates it without touching other settings.
+	steps := []step{
+		{http.MethodPut, pemPath + "/0", want},
+		{http.MethodPut, pemPath, []loadedCert{want}},
+		{http.MethodPut, certsPath, map[string]any{"load_pem": []loadedCert{want}}},
+		{http.MethodPut, tlsPath, map[string]any{"certificates": map[string]any{"load_pem": []loadedCert{want}}}},
+	}
+	if exists {
+		steps = []step{{http.MethodPatch, "/id/" + want.ID, want}}
+	}
+	code := 0
+	for _, st := range steps {
+		var err error
+		if code, _, err = p.do(ctx, st.method, st.path, st.body); err != nil {
+			return err
+		}
+		if code == http.StatusOK {
+			return nil
+		}
+	}
+	return fmt.Errorf("caddy: loading the certificate of %s: HTTP %d", site, code)
+}
+
+// Apply creates, updates and removes ZeroStack's routes and certificates only.
 func (p *Provider) Apply(ctx context.Context, desired []proxy.Route) error {
 	current, err := p.ourRoutes(ctx)
 	if err != nil {
 		return err
 	}
+	certs, err := p.ourCerts(ctx)
+	if err != nil {
+		return err
+	}
 	var errs []error
+	// Certificates come first: for a name it already has one for, Caddy does not ask a CA.
+	withCert := map[string]bool{}
+	for _, r := range desired {
+		if r.Cert == nil || r.Validate() != nil {
+			continue
+		}
+		withCert[r.Site] = true
+		have, exists := certs[r.Site]
+		if !exists || have.Certificate != r.Cert.Chain || have.Key != r.Cert.Key {
+			errs = append(errs, p.setCert(ctx, r.Site, *r.Cert, exists))
+		}
+	}
 	wanted := map[string]bool{}
 	for _, r := range desired {
 		if err := r.Validate(); err != nil {
@@ -180,6 +267,16 @@ func (p *Provider) Apply(ctx context.Context, desired []proxy.Route) error {
 			}
 			errs = append(errs, err)
 		}
+	}
+	for site := range certs {
+		if withCert[site] {
+			continue
+		}
+		code, _, err := p.do(ctx, http.MethodDelete, "/id/"+proxy.CertID(site), nil)
+		if err == nil && code != http.StatusOK && code != http.StatusNotFound {
+			err = fmt.Errorf("caddy: removing the certificate of %s: HTTP %d", site, code)
+		}
+		errs = append(errs, err)
 	}
 	for site := range current {
 		if wanted[site] {

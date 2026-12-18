@@ -24,6 +24,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy/caddy"
+	"github.com/badursun/zerostack-hosting-panel/internal/proxy/proxytest"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy/traefik"
 )
 
@@ -208,6 +209,12 @@ func TestCaddy(t *testing.T) {
 		t.Fatalf("untrusted CA must report pending, not ready: %+v", st)
 	}
 
+	testOwnCertificate(t, p, httpsAddr, route, func() {
+		if after := thirdParty(); after != before {
+			t.Fatalf("third-party route changed by a certificate:\nbefore %s\nafter  %s", before, after)
+		}
+	})
+
 	// Change domains, then remove a site: only ZeroStack's routes change.
 	route.Domains = []string{"alpha.example.net"}
 	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
@@ -293,6 +300,12 @@ func TestTraefik(t *testing.T) {
 		t.Fatalf("state: %+v", st)
 	}
 
+	testOwnCertificate(t, p, httpsAddr, route, func() {
+		if code, body := through(httpsAddr, "app.example.org"); code != 200 || body != "origin:app.example.org" {
+			t.Fatalf("third-party router broken by a certificate: %d %q", code, body)
+		}
+	})
+
 	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
 		t.Fatal(err)
 	}
@@ -328,4 +341,51 @@ func TestTraefik(t *testing.T) {
 		t.Fatalf("partial file observed: %q", b)
 	default:
 	}
+}
+
+// testOwnCertificate installs, replaces and removes a certificate of ZeroStack's own for the first
+// domain of route. The others keep what the proxy has for them.
+func testOwnCertificate(t *testing.T, p proxy.Provider, addr string, route proxy.Route, thirdPartyOK func()) {
+	t.Helper()
+	ctx := context.Background()
+	c := checker(addr, nil)
+	covered, other := route.Domains[0], route.Domains[1]
+	before, err := c.Served(ctx, covered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last *x509.Certificate
+	for range 2 { // install, then replace
+		cert := proxytest.Certificate(t, covered)
+		last, _ = cert.Leaf()
+		route.Cert = &cert
+		for range 2 { // idempotent
+			if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		eventually(t, "own certificate served", 30*time.Second, func() bool {
+			leaf, err := c.Served(ctx, covered)
+			return err == nil && leaf.Equal(last)
+		})
+		if st := c.CheckCert(ctx, covered, route.Site, last); st.TLS != proxy.TLSReady || !st.Routed {
+			t.Fatalf("own certificate: %+v", st)
+		}
+		if st := c.Check(ctx, covered, route.Site); st.TLS != proxy.TLSPending {
+			t.Fatalf("an unknown issuer must stay pending: %+v", st)
+		}
+		if leaf, err := c.Served(ctx, other); err != nil || leaf.Equal(last) {
+			t.Fatalf("certificate used for a name it does not cover: %v", err)
+		}
+		thirdPartyOK()
+	}
+	route.Cert = nil
+	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "own certificate gone", 30*time.Second, func() bool {
+		leaf, err := c.Served(ctx, covered)
+		return err == nil && !leaf.Equal(last) && leaf.Issuer.String() == before.Issuer.String()
+	})
+	thirdPartyOK()
 }

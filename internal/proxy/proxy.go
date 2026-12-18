@@ -23,6 +23,9 @@ const RoutePrefix = "zerostack-site-"
 type Route struct {
 	Site    string
 	Domains []string // validated, normalized ASCII host names
+	// Cert, when set, is served for the domains it covers. The proxy keeps obtaining its own
+	// certificates for the others.
+	Cert *Certificate
 }
 
 // ID is the stable identifier of the route in the proxy.
@@ -40,6 +43,11 @@ func (r Route) Validate() error {
 	for _, d := range r.Domains {
 		if !manifest.ValidHost(d) {
 			return fmt.Errorf("invalid domain %q", d)
+		}
+	}
+	if r.Cert != nil {
+		if _, err := r.Cert.Leaf(); err != nil {
+			return fmt.Errorf("site %s: %w", r.Site, err)
 		}
 	}
 	return nil

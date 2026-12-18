@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
+	"github.com/badursun/zerostack-hosting-panel/internal/proxy/proxytest"
 )
 
 func TestApplyOwnsOnlyItsFiles(t *testing.T) {
@@ -83,5 +84,40 @@ func TestInjectionRefused(t *testing.T) {
 	}
 	if _, err := New(t.TempDir(), []string{"websecure"}, "le\"x", "http://o:1", ""); err == nil {
 		t.Error("bad resolver accepted")
+	}
+}
+
+func TestCertificateFile(t *testing.T) {
+	dir := t.TempDir()
+	p, err := New(dir, []string{"websecure"}, "le", "http://zerostack-origin:8081", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	cert := proxytest.Certificate(t, "a.example.com")
+	route := proxy.Route{Site: "s_a", Domains: []string{"a.example.com"}, Cert: &cert}
+	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "zerostack-cert-s_a.yml")
+	st, err := os.Stat(file)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("certificate file: %v %v", st, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "zerostack-s_a.yml")); strings.Contains(string(b), "PRIVATE KEY") {
+		t.Fatal("key in the world-readable router file")
+	}
+	// A broken pair is refused before anything is written, without quoting the key.
+	bad := route
+	bad.Cert = &proxy.Certificate{Chain: cert.Chain, Key: "-----BEGIN PRIVATE KEY-----\ncanary\n-----END PRIVATE KEY-----"}
+	if err := p.Apply(ctx, []proxy.Route{bad}); err == nil || strings.Contains(err.Error(), "canary") {
+		t.Fatalf("broken pair: %v", err)
+	}
+	route.Cert = nil
+	if err := p.Apply(ctx, []proxy.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("certificate file kept")
 	}
 }

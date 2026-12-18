@@ -37,6 +37,7 @@ const serviceName = "zerostack-origin"
 var (
 	nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 	fileRe = regexp.MustCompile(`^zerostack-(s_[0-9A-Za-z]{1,64})\.yml$`)
+	certRe = regexp.MustCompile(`^(zerostack-cert-s_[0-9A-Za-z]{1,64})\.yml$`)
 )
 
 // New validates the settings.
@@ -104,11 +105,24 @@ func (p *Provider) serviceConfig() ([]byte, error) {
 func (p *Provider) path(site string) string { return filepath.Join(p.Dir, "zerostack-"+site+".yml") }
 
 // writeIfChanged writes atomically, skipping identical content so Traefik does not reload.
-func writeIfChanged(path string, data []byte) error {
+func writeIfChanged(path string, data []byte) error { return writeMode(path, data, 0o644) }
+
+func writeMode(path string, data []byte, mode os.FileMode) error {
 	if cur, err := os.ReadFile(path); err == nil && string(cur) == string(data) {
 		return nil
 	}
-	return fsutil.WriteFileAtomic(path, data, 0o644)
+	return fsutil.WriteFileAtomic(path, data, mode)
+}
+
+// certConfig puts the PEM texts in the file itself; Traefik accepts them in place of paths.
+func certConfig(c proxy.Certificate) ([]byte, error) {
+	return json.MarshalIndent(map[string]any{"tls": map[string]any{"certificates": []map[string]string{
+		{"certFile": c.Chain, "keyFile": c.Key},
+	}}}, "", "  ")
+}
+
+func (p *Provider) certPath(site string) string {
+	return filepath.Join(p.Dir, proxy.CertID(site)+".yml")
 }
 
 // Apply writes the service file, one file per desired site, and removes stale site files.
@@ -121,13 +135,22 @@ func (p *Provider) Apply(_ context.Context, desired []proxy.Route) error {
 		return fmt.Errorf("traefik: writing service file: %w", err)
 	}
 	var errs []error
-	wanted := map[string]bool{}
+	wanted, withCert := map[string]bool{}, map[string]bool{}
 	for _, r := range desired {
 		if err := r.Validate(); err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		wanted[r.Site] = true
+		if r.Cert != nil {
+			withCert[r.Site] = true
+			// Holds a private key: readable by the owner, and by a Traefik that runs as root.
+			b, err := certConfig(*r.Cert)
+			if err == nil {
+				err = writeMode(p.certPath(r.Site), b, 0o600)
+			}
+			errs = append(errs, err)
+		}
 		b, err := p.routerConfig(r)
 		if err == nil {
 			err = writeIfChanged(p.path(r.Site), b)
@@ -139,8 +162,11 @@ func (p *Provider) Apply(_ context.Context, desired []proxy.Route) error {
 		return errors.Join(append(errs, err)...)
 	}
 	for _, e := range entries {
-		m := fileRe.FindStringSubmatch(e.Name())
-		if m == nil || wanted[m[1]] {
+		if m := certRe.FindStringSubmatch(e.Name()); m != nil {
+			if withCert[proxy.SiteOfCert(m[1])] {
+				continue
+			}
+		} else if m := fileRe.FindStringSubmatch(e.Name()); m == nil || wanted[m[1]] {
 			continue
 		}
 		if err := os.Remove(filepath.Join(p.Dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
