@@ -70,12 +70,17 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
   await page.getByLabel('Action').selectOption('site.redirects')
   await expect(page.getByLabel('Site')).toContainText(name)
   await page.getByLabel('Site').selectOption(id)
-  const loadMore = page.getByRole('button', { name: 'Load older entries' })
-  await expect(loadMore).toBeVisible()
+  const older = page.getByRole('button', { name: 'Older' })
+  await expect(older).toBeEnabled()
   await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(50)
-  await loadMore.click()
-  await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(52, { timeout: 10_000 })
-  await expect(loadMore).toHaveCount(0)
+  // One page at a time: the list never grows.
+  await older.click()
+  await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(2)
+  await expect(page.getByText('Page 2')).toBeVisible()
+  await expect(older).toBeDisabled()
+  await page.getByRole('button', { name: 'Newer' }).click()
+  await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(50)
+  await expect(page.getByRole('button', { name: 'Newer' })).toBeDisabled()
   await page.screenshot({ path: info.outputPath('01-audit-log.png'), fullPage: true })
 
   // Retention controls and the archive section live under Settings -> Security.
@@ -127,6 +132,7 @@ test('audit archives section reads the backup storage state', async ({ page }, i
   try {
     await signIn(page)
     await page.goto('/settings/backups')
+    await page.getByRole('button', { name: 'Connect storage' }).click()
     await page.getByLabel('Address (S3 API)').fill(`${s3.url}/bkt`)
     await page.getByLabel('Access Key ID').fill('key')
     await page.getByLabel('Secret Access Key').fill('e2e-storage-secret')

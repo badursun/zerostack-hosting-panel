@@ -1,27 +1,29 @@
 import { useState } from 'react'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Pencil, Plus, Send } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { ArrowDown, ArrowUp, Pencil, Plus, ScrollText, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
-import type { MailLogEntry, MailProvider, MailSettings, MailTestResult } from '@/api/types'
+import type { MailLogPage, MailProvider, MailSettings, MailTestResult } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { isEmail, isSender } from '@/lib/email'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/ui/confirm'
+import { EmailTags } from '@/ui/email-tags'
 import { ErrorAlert, Field, Select } from '@/ui/form'
+import { brand, MailOutcomeStatus } from '@/ui/mail'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
 
 const key = ['mail', 'settings'] as const
 const other = (p: MailProvider): MailProvider => (p === 'smtp' ? 'resend' : 'smtp')
-const brand = { smtp: 'SMTP', resend: 'Resend' } as const
 
 /** The body the API expects, from the stored settings with some of them changed. */
 function payload(saved: MailSettings, change: Partial<MailSettings>, secret: { password?: string; api_key?: string } = {}) {
@@ -82,7 +84,7 @@ export function Mail() {
     <>
       <Services saved={settings.data} />
       <Reminders saved={settings.data} />
-      <MailLog />
+      <LogSettings saved={settings.data} />
     </>
   )
 }
@@ -212,6 +214,21 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
   const [smtp, setSmtp] = useState(saved.smtp)
   const [resend, setResend] = useState(saved.resend)
   const [secret, setSecret] = useState('')
+  const [checked, setChecked] = useState(false)
+  const [left, setLeft] = useState(false)
+  // What the server would refuse is shown at its field, once the form was tried or the field left.
+  const from = service === 'smtp' ? smtp.from : resend.from
+  const wrong = {
+    from: isSender(from) ? '' : t('errors.mail.from_invalid'),
+    host:
+      service !== 'smtp'
+        ? ''
+        : !/^[\p{L}\p{N}.:-]+$/u.test(smtp.host)
+          ? t('errors.mail.smtp_host_invalid')
+          : smtp.tls === 'none' && !/^(localhost|127\.|\[?::1|.*\.localhost$)/.test(smtp.host)
+            ? t('errors.mail.smtp_none_not_localhost')
+            : '',
+  }
   const save = useMutation({
     mutationFn: () =>
       store(
@@ -232,13 +249,14 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
       className="grid gap-5"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate()
+        setChecked(true)
+        if (!wrong.from && !wrong.host) save.mutate()
       }}
     >
       <p className="text-muted-foreground text-sm">{t(`mail.${service}.hint`)}</p>
       <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
       {service === 'smtp' ? (
-        <SmtpFields smtp={smtp} change={(patch) => setSmtp({ ...smtp, ...patch })} password={secret} setPassword={setSecret} />
+        <SmtpFields smtp={smtp} change={(patch) => setSmtp({ ...smtp, ...patch })} password={secret} setPassword={setSecret} wrong={wrong} checked={checked} />
       ) : (
         <div className="grid gap-4">
           <Field
@@ -258,6 +276,8 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
             placeholder={'ZeroStack <noreply@example.com>'}
             required
             value={resend.from}
+            error={(checked || left) && resend.from ? wrong.from : ''}
+            onBlur={() => setLeft(true)}
             onChange={(e) => setResend({ ...resend, from: e.target.value })}
             autoCapitalize="none"
             spellCheck={false}
@@ -281,19 +301,24 @@ function SmtpFields({
   change,
   password,
   setPassword,
+  wrong,
+  checked,
 }: {
   smtp: MailSettings['smtp']
   change: (patch: Partial<MailSettings['smtp']>) => void
   password: string
   setPassword: (v: string) => void
+  wrong: { from: string; host: string }
+  checked: boolean
 }) {
   const { t } = useI18n()
+  const [left, setLeft] = useState({ from: false, host: false })
   // The usual port follows the kind of encryption until another one is entered.
   const usual = { starttls: 587, tls: 465, none: 25 } as const
   return (
     <div className="grid gap-4">
       <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-        <Field id="smtp-host" label={t('mail.smtp.host')} placeholder={'smtp.example.com'} required value={smtp.host} onChange={(e) => change({ host: e.target.value })} autoCapitalize="none" spellCheck={false} />
+        <Field id="smtp-host" label={t('mail.smtp.host')} placeholder={'smtp.example.com'} required value={smtp.host} error={(checked || left.host) && smtp.host ? wrong.host : ''} onBlur={() => setLeft({ ...left, host: true })} onChange={(e) => change({ host: e.target.value.trim().replace(/^[a-z]+:\/\//i, '') })} autoCapitalize="none" spellCheck={false} />
         <Field id="smtp-port" type="number" inputMode="numeric" min={1} max={65535} label={t('mail.smtp.port')} required value={smtp.port || ''} onChange={(e) => change({ port: Number(e.target.value) })} />
       </div>
       <div className="grid gap-1.5">
@@ -320,12 +345,13 @@ function SmtpFields({
             autoComplete="off"
             label={t('mail.smtp.password')}
             hint={smtp.password_set ? t('mail.secretKeep', { hint: smtp.password_hint }) : t('mail.secretHint')}
+            required={smtp.username !== '' && !smtp.password_set}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
         </>
       )}
-      <Field id="smtp-from" label={t('mail.from')} placeholder={'ZeroStack <noreply@example.com>'} required value={smtp.from} onChange={(e) => change({ from: e.target.value })} autoCapitalize="none" spellCheck={false} />
+      <Field id="smtp-from" label={t('mail.from')} placeholder={'ZeroStack <noreply@example.com>'} required value={smtp.from} error={(checked || left.from) && smtp.from ? wrong.from : ''} onBlur={() => setLeft({ ...left, from: true })} onChange={(e) => change({ from: e.target.value })} autoCapitalize="none" spellCheck={false} />
     </div>
   )
 }
@@ -333,18 +359,21 @@ function SmtpFields({
 function TestMail({ service, saved }: { service: MailProvider; saved: MailSettings }) {
   const { t } = useI18n()
   const [to, setTo] = useState(saved.recipients[0] ?? '')
-  const test = useMutation({ mutationFn: () => api<MailTestResult>('POST', '/api/mail/test', { service, recipient: to }) })
+  const [checked, setChecked] = useState(false)
+  const test = useMutation({ mutationFn: () => api<MailTestResult>('POST', '/api/mail/test', { service, recipient: to.trim() }) })
   const r = test.data
   return (
     <form
       className="grid gap-4"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        test.mutate()
+        setChecked(true)
+        if (isEmail(to.trim())) test.mutate()
       }}
     >
       <p className="text-muted-foreground text-sm">{t('mail.test.hint', { provider: brand[service] })}</p>
-      <Field id="mail-test-to" type="email" label={t('mail.test.to')} required value={to} onChange={(e) => setTo(e.target.value)} />
+      <Field id="mail-test-to" type="email" label={t('mail.test.to')} required value={to} error={checked && !isEmail(to.trim()) ? (to.trim() ? t('errors.mail.invalid_recipient', { recipient: to.trim() }) : t('errors.mail.no_recipients')) : ''} onChange={(e) => setTo(e.target.value)} />
       <Button type="submit" className="w-fit" disabled={test.isPending}>
         <Send aria-hidden="true" />
         {test.isPending ? t('mail.test.sending') : t('mail.test.go')}
@@ -363,117 +392,105 @@ function TestMail({ service, saved }: { service: MailProvider; saved: MailSettin
   )
 }
 
-/** Who gets the reminders. */
+/** Who gets the reminders. Every change is stored at once, so nothing is lost by leaving. */
 function Reminders({ saved }: { saved: MailSettings }) {
   const { t } = useI18n()
-  const toast = useToast()
   const store = useSaveMail()
-  const [recipients, setRecipients] = useState(saved.recipients.join('\n'))
-  const [language, setLanguage] = useState(saved.language)
-  const [digest, setDigest] = useState(saved.digest_enabled)
-  const save = useMutation({
-    mutationFn: () =>
-      store(
-        payload(saved, {
-          recipients: recipients
-            .split(/[\n,;]/)
-            .map((r) => r.trim())
-            .filter(Boolean),
-          language,
-          digest_enabled: digest,
-        }),
-      ),
-    onSuccess: () => toast(t('common.saved')),
-  })
+  const save = useMutation({ mutationFn: (change: Partial<MailSettings>) => store(payload(saved, change)) })
   return (
     <SettingsCard title={t('mail.reminders')} description={t('mail.reminders.hint')}>
-      <form
-        className="grid max-w-md gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save.mutate()
-        }}
-      >
+      <div className="grid max-w-xl gap-5">
         {saved.primary !== '' && saved.recipients.length === 0 && <p className="text-sm font-medium text-[var(--status-warn-fg)]">{t('mail.recipients.missing')}</p>}
-        <div className="grid gap-1.5">
-          <Label htmlFor="mail-recipients">{t('mail.recipients')}</Label>
-          <Textarea
-            id="mail-recipients"
-            rows={3}
-            placeholder={'admin@example.com'}
-            aria-describedby="mail-recipients-hint"
-            value={recipients}
-            onChange={(e) => setRecipients(e.target.value)}
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-          <p id="mail-recipients-hint" className="text-muted-foreground text-xs">
-            {t('mail.recipients.hint')}
-          </p>
-        </div>
+        <EmailTags
+          id="mail-recipients"
+          label={t('mail.recipients')}
+          hint={t('mail.recipients.hint')}
+          max={20}
+          value={saved.recipients}
+          busy={save.isPending}
+          onChange={(recipients) => save.mutateAsync({ recipients })}
+        />
         <div className="grid gap-1.5">
           <Label htmlFor="mail-language">{t('mail.language')}</Label>
-          <Select id="mail-language" className="w-fit" value={language} onChange={(e) => setLanguage(e.target.value)}>
+          <Select id="mail-language" className="w-fit" disabled={save.isPending} value={saved.language} onChange={(e) => save.mutate({ language: e.target.value })}>
             <option value="auto">{t('mail.language.auto')}</option>
             <option value="en">{t('language.en')}</option>
             <option value="tr">{t('language.tr')}</option>
           </Select>
         </div>
         <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
-          <input type="checkbox" className="accent-primary size-5 shrink-0" checked={digest} onChange={(e) => setDigest(e.target.checked)} />
+          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={save.isPending} checked={saved.digest_enabled} onChange={(e) => save.mutate({ digest_enabled: e.target.checked })} />
           <span>
             {t('mail.digest')}
             <span className="text-muted-foreground block text-xs">{t('mail.digest.hint')}</span>
           </span>
         </label>
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
-        <Button type="submit" className="w-fit" disabled={save.isPending}>
-          {t('common.save')}
-        </Button>
-      </form>
+      </div>
     </SettingsCard>
   )
 }
 
-const PAGE = 20
+const keepDays = [30, 90, 180, 365]
 
-function MailLog() {
+/** The log has its own page; here are only the last attempt and how long the log is kept. */
+function LogSettings({ saved }: { saved: MailSettings }) {
   const { t, lang } = useI18n()
-  const log = useInfiniteQuery({
-    queryKey: ['mail', 'log'],
-    initialPageParam: 0,
-    queryFn: ({ pageParam }) => api<{ entries: MailLogEntry[] }>('GET', `/api/mail/log?limit=${PAGE}${pageParam ? `&before=${pageParam}` : ''}`).then((r) => r.entries),
-    getNextPageParam: (last) => (last.length === PAGE ? last[last.length - 1]?.id : undefined),
-  })
-  const entries = log.data?.pages.flat() ?? []
+  const store = useSaveMail()
+  const [shorter, setShorter] = useState<number | null>(null)
+  const last = useQuery({ queryKey: ['mail', 'log', 'last'], queryFn: () => api<MailLogPage>('GET', '/api/mail/log?limit=1').then((r) => r.entries[0] ?? null) })
+  const save = useMutation({ mutationFn: (retention_days: number) => store(payload(saved, { retention_days })) })
+  const options = [...new Set([...keepDays, saved.retention_days])].toSorted((a, b) => a - b)
   return (
-    <SettingsCard title={t('mail.log')} description={t('mail.log.hint')}>
-      <ErrorAlert message={log.isError ? errorMessage(t, log.error) : ''} />
-      {log.isSuccess && entries.length === 0 && <p className="text-muted-foreground text-sm">{t('mail.log.empty')}</p>}
-      {entries.length > 0 && (
-        <ul className="divide-y border-y">
-          {entries.map((e) => (
-            <li key={e.id} className="grid min-w-0 gap-1 py-2.5 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="min-w-0 font-medium break-words">{e.subject}</span>
-                <Status kind={e.outcome === 'accepted' ? 'ok' : e.outcome === 'rejected' ? 'bad' : e.outcome ? 'warn' : 'info'}>
-                  {e.outcome ? t(`mail.outcome.${e.outcome}`) : t('mail.outcome.sending')}
-                </Status>
-              </div>
-              <span className="text-muted-foreground text-xs break-all">
-                {formatDateTime(lang, e.started_at)} · {e.recipient} · {brand[e.provider]}
-                {e.attempt_no > 1 && ` · ${t('mail.log.attempt', { count: e.attempt_no })}`}
-              </span>
-              {e.error && <span className="text-muted-foreground text-xs break-words">{e.error}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {log.hasNextPage && (
-        <Button variant="outline" size="sm" className="mt-3" disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
-          {t('common.more')}
+    <SettingsCard title={t('mail.log')} description={t('mail.log.settingsHint')}>
+      <div className="grid max-w-xl gap-5">
+        {last.data && (
+          <div className="grid gap-1 border p-3 text-sm">
+            <span className="text-muted-foreground text-xs">{t('mail.log.last', { time: formatDateTime(lang, last.data.started_at) })}</span>
+            <span className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 font-medium break-words">{last.data.subject}</span>
+              <MailOutcomeStatus outcome={last.data.outcome} />
+            </span>
+          </div>
+        )}
+        {last.data === null && <p className="text-muted-foreground text-sm">{t('mail.log.empty')}</p>}
+        <Button asChild variant="outline" className="w-fit">
+          <Link to="/mail-log">
+            <ScrollText aria-hidden="true" />
+            {t('mail.log.open')}
+          </Link>
         </Button>
-      )}
+        <div className="grid gap-1.5">
+          <Label htmlFor="mail-retention">{t('audit.retention.days')}</Label>
+          <Select
+            id="mail-retention"
+            className="w-fit"
+            disabled={save.isPending}
+            value={saved.retention_days}
+            onChange={(e) => {
+              const days = Number(e.target.value)
+              if (days < saved.retention_days) setShorter(days)
+              else save.mutate(days)
+            }}
+          >
+            {options.map((d) => (
+              <option key={d} value={d}>
+                {t('audit.retention.daysOption', { count: d })}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+      </div>
+      <ConfirmDialog
+        open={shorter !== null}
+        onOpenChange={(o) => !o && setShorter(null)}
+        title={t('mail.log.shortenTitle')}
+        confirmLabel={t('mail.log.shorten')}
+        destructive
+        description={<p>{t('mail.log.shortenExplain', { count: shorter ?? 0 })}</p>}
+        onConfirm={() => save.mutateAsync(shorter ?? saved.retention_days)}
+      />
     </SettingsCard>
   )
 }

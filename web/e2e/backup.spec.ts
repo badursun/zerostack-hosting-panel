@@ -20,6 +20,7 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
 
     // The address may end with the bucket, as R2 shows it.
     await page.goto('/settings/backups')
+    await page.getByRole('button', { name: 'Connect storage' }).click()
     await page.getByLabel('Address (S3 API)').fill(`${s3.url}/bkt`)
     await page.getByLabel('Access Key ID').fill('key')
     await page.getByLabel('Secret Access Key').fill('e2e-storage-secret')
@@ -55,7 +56,16 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     expect(added).toBe(true)
 
     await page.goto('/settings/backups')
+    await expect(page.getByText('Last backup')).toBeVisible()
     await page.screenshot({ path: info.outputPath('02-backups.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Backup history' }).click()
+    const history = page.getByRole('dialog', { name: 'Backup history' })
+    await expect(history.getByRole('list', { name: 'Backup history' }).getByRole('listitem').first()).toBeVisible()
+    await history.getByLabel('Result').selectOption('interrupted')
+    await expect(history.getByText('No entries match these filters.')).toBeVisible()
+    await page.screenshot({ path: info.outputPath('02b-history.png') })
+    await page.keyboard.press('Escape')
+    await expect(history).toBeHidden()
     await page.getByRole('button', { name: /Open$/ }).first().click()
     const restore = page.getByRole('dialog', { name: 'Restore from backup' })
     const row = restore.getByRole('listitem').filter({ hasText: name })
@@ -82,7 +92,7 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     const remove = page.getByRole('alertdialog')
     await remove.getByLabel(/^Type .* to confirm/).fill('bkt')
     await remove.getByRole('button', { name: 'Disconnect storage' }).click()
-    await expect(page.getByRole('button', { name: 'Test and connect' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Connect storage' })).toBeVisible()
   } finally {
     s3.stop()
   }

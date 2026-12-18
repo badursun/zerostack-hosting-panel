@@ -136,6 +136,8 @@ export type BackupOverview = {
   snapshots: string[]
 }
 
+export type BackupRunsPage = { runs: BackupRun[]; next_cursor: string }
+
 export type BackupSite = {
   id: string
   name: string
@@ -205,6 +207,8 @@ export type MailSettings = {
 
 export type MailTestResult = { outcome: MailOutcome; provider: MailProvider; error?: string }
 
+export type MailLogPage = { entries: MailLogEntry[]; next_cursor: string }
+
 export type MailLogEntry = {
   id: number
   started_at: number
@@ -214,6 +218,7 @@ export type MailLogEntry = {
   error?: string
   recipient: string
   subject: string
+  site_name?: string
 }
 
 export type SiteNotifications = {
