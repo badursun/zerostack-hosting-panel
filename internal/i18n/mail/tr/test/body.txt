@@ -1,0 +1,8 @@
+Merhaba,
+
+Bu, ZeroStack tarafından {{.Date}} tarihinde saat {{.Time}} itibarıyla gönderilen bir test e-postasıdır.
+
+Panel:
+{{.PanelURL}}
+
+— ZeroStack

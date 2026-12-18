@@ -1,0 +1,5 @@
+{{define "tone"}}#dc2626{{end}}
+{{define "title"}}Expired {{if eq .DaysAgo 1}}yesterday{{else}}{{.DaysAgo}} days ago{{end}}{{end}}
+{{define "message"}}Hosting for <strong>{{.Site}}</strong> has ended. The site stays online until you suspend it. You can extend it by one year in the panel.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

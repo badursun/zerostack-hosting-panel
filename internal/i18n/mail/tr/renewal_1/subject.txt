@@ -1,0 +1,1 @@
+{{.Site}} adlı sitenin süresi {{if eq .DaysLeft 0}}bugün{{else}}yarın{{end}} doluyor

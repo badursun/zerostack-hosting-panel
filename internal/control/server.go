@@ -23,7 +23,9 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
+	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
+	"github.com/badursun/zerostack-hosting-panel/internal/mail"
 	"github.com/badursun/zerostack-hosting-panel/internal/netx"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
@@ -56,6 +58,8 @@ type Server struct {
 	// proxySettle is how long Traefik needs to notice a removed route file.
 	proxySettle time.Duration
 	checker     *proxy.Checker
+	mailer      *mail.Service
+	mailTest    windowLimiter
 	routes      []route
 }
 
@@ -89,6 +93,13 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 
 		proxySettle: 4 * time.Second,
 	}
+	cats, err := i18n.Load()
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	s.mailer = mail.NewService(d, s.secrets, s.jobs, cats, cfg.PanelHost, s.panelBase(), cfg.Location, log)
+	s.mailTest = windowLimiter{limit: 5, window: time.Minute, now: time.Now}
 	if s.pub, err = publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log); err != nil {
 		d.Close()
 		return nil, err
@@ -133,6 +144,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
 	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
+	s.routes = append(s.routes, s.mailRoutes()...)
 	s.routes = append(s.routes, s.backupRoutes()...)
 	return s, nil
 }
@@ -163,6 +175,9 @@ func (s *Server) registerJobs() {
 		_, err := s.jobs.Prune(ctx, 30*24*time.Hour)
 		return err
 	}})
+	s.jobs.Register(jobs.Kind{Name: mail.JobReminders, Handler: s.mailer.RunReminders})
+	s.jobs.Register(jobs.Kind{Name: mail.JobDeliver, MaxAttempts: 5, Lease: 5 * time.Minute, Handler: s.mailer.RunDeliver})
+	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.mailer.RunRetention})
 }
 
 func (s *Server) apiRoutes() []route {
@@ -219,12 +234,19 @@ func (s *Server) Run(ctx context.Context) error {
 		s.jobs.Run(jobCtx)
 		close(jobsDone)
 	}()
+	// Reminders run once at startup and then daily at the configured business time.
+	if _, err := s.jobs.Enqueue(jobCtx, mail.JobReminders, "", struct{}{}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+		s.log.Error("cannot queue startup reminders", "error", err)
+	}
+	mailHour, mailMinute := s.cfg.MailTimeOfDay()
 	schedules := []jobs.Schedule{
 		{Kind: "maintenance.sessions", Every: time.Hour},
 		{Kind: "content.gc", Every: time.Hour},
 		{Kind: "proxy.reconcile", Every: 10 * time.Minute},
 		{Kind: "maintenance.audit", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
 		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
+		{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
+		{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
 	}
 	at, err := time.Parse("15:04", s.cfg.BackupTime)
 	if err != nil {

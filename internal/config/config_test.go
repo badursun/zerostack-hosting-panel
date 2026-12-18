@@ -107,3 +107,31 @@ func TestFieldsDescribeEveryVariable(t *testing.T) {
 		}
 	}
 }
+
+func TestMailTimeValidationAndDefault(t *testing.T) {
+	base := map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=",
+	}
+	cfg, err := Load(ModeControl, env(base), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, m := cfg.MailTimeOfDay(); h != 9 || m != 0 {
+		t.Fatalf("default mail time %02d:%02d", h, m)
+	}
+	bad := map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=", "ZEROSTACK_MAIL_TIME": "25:00"}
+	if _, err := Load(ModeControl, env(bad), ""); err == nil || !strings.Contains(err.Error(), "ZEROSTACK_MAIL_TIME") {
+		t.Fatalf("invalid mail time accepted: %v", err)
+	}
+	good := map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=", "ZEROSTACK_MAIL_TIME": "07:45"}
+	cfg, err = Load(ModeControl, env(good), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, m := cfg.MailTimeOfDay(); h != 7 || m != 45 {
+		t.Fatalf("mail time %02d:%02d", h, m)
+	}
+}

@@ -1,0 +1,8 @@
+Hello,
+
+The website {{.Site}} ({{.Domain}}) expired on {{.Expires}} ({{if eq .DaysAgo 1}}1 day ago{{else}}{{.DaysAgo}} days ago{{end}}).
+
+The site stays online until you suspend it. You can extend it by one year from the panel:
+{{.PanelURL}}
+
+— ZeroStack

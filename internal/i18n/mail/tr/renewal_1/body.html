@@ -1,0 +1,5 @@
+{{define "tone"}}#dc2626{{end}}
+{{define "title"}}Süre {{if eq .DaysLeft 0}}bugün{{else}}yarın{{end}} doluyor{{end}}
+{{define "message"}}<strong>{{.Site}}</strong> sitesinin barındırma süresi {{if eq .DaysLeft 0}}bugün{{else}}yarın{{end}} doluyor. Panelden bir yıl uzatabilirsiniz.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

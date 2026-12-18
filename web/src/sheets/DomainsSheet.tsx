@@ -30,9 +30,12 @@ const rowsOf = (site: Site): Row[] => site.domains.map((d) => ({ name: d.name, p
 /** Everything about a site's addresses: which names it answers to, DNS and SSL. */
 export function DomainsSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
   const { t } = useI18n()
+  // What the installation can do decides which lines appear: know it first, so that nothing
+  // moves under the pointer afterwards.
+  const system = useSystem()
   return (
-    <StackableSheet open={open} onOpenChange={(o) => !o && onClose()} title={t('domains.title')} size="lg">
-      {open && <Domains site={site} />}
+    <StackableSheet open={open} onOpenChange={(o) => !o && onClose()} title={t('domains.title')} size="lg" loading={open && system.isPending}>
+      {open && !system.isPending && <Domains site={site} />}
     </StackableSheet>
   )
 }

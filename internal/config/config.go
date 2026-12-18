@@ -83,6 +83,7 @@ type Config struct {
 	ProbeAddr              string        `env:"ZEROSTACK_PROBE_ADDR" help:"host:port of the proxy's HTTPS listener as reachable from control, used to check TLS and routing (e.g. caddy:443)."`
 	ProbeCAFile            string        `env:"ZEROSTACK_PROBE_CA_FILE" help:"Extra PEM root certificates trusted when checking TLS (for internal CAs)."`
 	BusinessTZ             string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
+	MailTime               string        `env:"ZEROSTACK_MAIL_TIME" default:"09:00" help:"Local time (business time zone) of the daily renewal reminder run, HH:MM."`
 	S3Endpoint             string        `env:"ZEROSTACK_S3_ENDPOINT" help:"S3-compatible storage for backups, e.g. https://<account>.r2.cloudflarestorage.com. Empty: backups are off."`
 	S3Region               string        `env:"ZEROSTACK_S3_REGION" default:"auto" help:"Storage region (\"auto\" for Cloudflare R2)."`
 	S3Bucket               string        `env:"ZEROSTACK_S3_BUCKET" help:"Private bucket for backups."`
@@ -282,6 +283,11 @@ func (c *Config) validate() []error {
 	if c.OriginReload < 100*time.Millisecond {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_ORIGIN_RELOAD must be at least 100ms"))
 	}
+	if c.MailTime != "" {
+		if _, _, ok := parseClock(c.MailTime); !ok {
+			errs = append(errs, fmt.Errorf("ZEROSTACK_MAIL_TIME must be HH:MM (24-hour), got %q", c.MailTime))
+		}
+	}
 	if c.PanelHost != "" && strings.ContainsAny(c.PanelHost, ":/ ") {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_PANEL_HOST must be a bare host name such as panel.example.com"))
 	}
@@ -381,4 +387,34 @@ func (c *Config) Print(w interface{ Write([]byte) (int, error) }) {
 		}
 		fmt.Fprintf(w, "%s=%v\n", env, v.Field(i).Interface())
 	}
+}
+
+// parseClock parses a strict HH:MM 24-hour time.
+func parseClock(s string) (hour, minute int, ok bool) {
+	if len(s) != 5 || s[2] != ':' {
+		return 0, 0, false
+	}
+	for _, i := range []int{0, 1, 3, 4} {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, 0, false
+		}
+	}
+	hour = int(s[0]-'0')*10 + int(s[1]-'0')
+	minute = int(s[3]-'0')*10 + int(s[4]-'0')
+	if hour > 23 || minute > 59 {
+		return 0, 0, false
+	}
+	return hour, minute, true
+}
+
+// MailTimeOfDay returns the configured reminder time of day, defaulting to 09:00.
+func (c *Config) MailTimeOfDay() (hour, minute int) {
+	t := c.MailTime
+	if t == "" {
+		t = "09:00"
+	}
+	if h, m, ok := parseClock(t); ok {
+		return h, m
+	}
+	return 9, 0
 }
