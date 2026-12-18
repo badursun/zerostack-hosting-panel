@@ -73,6 +73,7 @@ test('full site workflow', async ({ page }, info) => {
   await rollback.getByLabel(/^Type .* to confirm/).fill(domain)
   await rollback.getByRole('button', { name: 'Roll back' }).click()
   await expect(page.getByText('Release #1 is live again.')).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0) // closing animation finished
   await expectOrigin(domain, '/', (r) => r.body.includes(`<h1>${name}</h1>`) && !r.body.includes('Edited in the browser'))
   await page.keyboard.press('Escape')
   await expect(releases).toBeHidden()

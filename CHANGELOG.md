@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Release catalog: every publication (ZIP, edit, upload, rename, delete, redirects,
+  rollback) is a release with time, reason, source, file count and size; the newest 10 per
+  site are kept and can be made live again in one click (typed confirmation). A rollback is
+  itself a release and restores files, folders and redirects.
 - Confirmation dialogs for every destructive or disruptive action, with the domain or file
   name typed to confirm (suspend, delete, replace content, delete file, overwrite in editor).
 - Appearance settings: system/light/dark, six accent colours, high contrast and colour-blind
