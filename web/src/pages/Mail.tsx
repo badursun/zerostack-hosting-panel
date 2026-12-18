@@ -62,6 +62,7 @@ function MailForm({ saved }: { saved: MailSettings }) {
   const set = (patch: Partial<MailSettings>) => setForm({ ...form, ...patch })
   const first = form.primary
   const second = first && form.fallback_enabled ? other(first) : ''
+  const plain = form.smtp.tls === 'none' // no sign-in without encryption
   const save = useMutation({
     mutationFn: () =>
       api<MailSettings>('PUT', '/api/mail/settings', {
@@ -71,13 +72,18 @@ function MailForm({ saved }: { saved: MailSettings }) {
         recipients: recipients.split(/[\n,;]/).map((r) => r.trim()).filter(Boolean),
         retention_days: form.retention_days,
         language: form.language,
-        smtp: { host: form.smtp.host, port: form.smtp.port, username: form.smtp.username, tls: form.smtp.tls, from: form.smtp.from, password },
+        smtp: { host: form.smtp.host, port: form.smtp.port, username: plain ? '' : form.smtp.username, tls: form.smtp.tls, from: form.smtp.from, password: plain ? '' : password },
         resend: { from: form.resend.from, api_key: apiKey },
       }),
     onSuccess: (data) => {
       qc.setQueryData(key, data)
-      setForm(data)
-      setRecipients(data.recipients.join('\n'))
+      // Keep what is in the form (something may have been changed meanwhile); only the state
+      // of the stored secrets is new.
+      setForm((f) => ({
+        ...f,
+        smtp: { ...f.smtp, password_set: data.smtp.password_set, password_hint: data.smtp.password_hint },
+        resend: { ...f.resend, api_key_set: data.resend.api_key_set, api_key_hint: data.resend.api_key_hint },
+      }))
       setPassword('')
       setApiKey('')
       toast(t('common.saved'))

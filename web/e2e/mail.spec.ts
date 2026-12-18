@@ -10,10 +10,18 @@ test('e-mail: one or two services in either order, test message', async ({ page 
     await page.goto('/settings/mail')
     const first = page.getByLabel('First service', { exact: true })
     const second = page.getByLabel('Second service (optional)')
+    const save = async () => {
+      const stored = page.waitForResponse((r) => r.url().endsWith('/api/mail/settings') && r.request().method() === 'PUT')
+      await page.getByRole('button', { name: 'Save' }).click()
+      expect((await stored).status()).toBe(200)
+      await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
+    }
 
     // SMTP alone, on this machine without encryption; the port follows the encryption.
     await first.selectOption('smtp')
-    await expect(second).toHaveValue('')
+    await second.selectOption('') // browsers share one server
+    await page.getByLabel('Encryption').selectOption('starttls')
+    await page.getByLabel('Port').fill('587')
     await page.getByLabel('Encryption').selectOption('tls')
     await expect(page.getByLabel('Port')).toHaveValue('465')
     await page.getByLabel('Encryption').selectOption('none')
@@ -21,7 +29,7 @@ test('e-mail: one or two services in either order, test message', async ({ page 
     await page.getByLabel('Port').fill(String(smtp.port))
     await page.getByLabel('Sender').fill('ZeroStack <noreply@example.com>')
     await page.getByLabel('Recipients').fill('admin@example.com\nsecond@example.com')
-    await page.getByRole('button', { name: 'Save' }).click()
+    await save()
     await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Send test' }).click()
     await expect(page.getByText('Accepted by the service')).toBeVisible()
@@ -33,11 +41,12 @@ test('e-mail: one or two services in either order, test message', async ({ page 
     await second.selectOption('resend')
     await page.getByLabel('API key').fill('re_e2e_secret_key')
     await page.getByLabel('Sender').nth(1).fill('noreply@example.com')
-    await page.getByRole('button', { name: 'Save' }).click()
+    await save()
     await expect(page.getByText(/^Saved \(/)).toBeVisible()
+    await expect(page.getByLabel('API key')).toHaveValue('')
     expect(await page.content()).not.toContain('re_e2e_secret_key')
     await page.getByRole('button', { name: 'Swap the order' }).click()
-    await page.getByRole('button', { name: 'Save' }).click()
+    await save()
     await expect(page.getByText('Sent through Resend')).toBeVisible()
     await page.reload()
     await expect(first).toHaveValue('resend')
@@ -46,10 +55,10 @@ test('e-mail: one or two services in either order, test message', async ({ page 
 
     // Back to one service, then off.
     await second.selectOption('')
-    await page.getByRole('button', { name: 'Save' }).click()
+    await save()
     await expect(page.getByLabel('Encryption')).toBeHidden()
     await first.selectOption('')
-    await page.getByRole('button', { name: 'Save' }).click()
+    await save()
     await expect(page.getByRole('button', { name: 'Send test' })).toBeHidden()
   } finally {
     smtp.stop()
