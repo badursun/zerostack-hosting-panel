@@ -63,6 +63,10 @@ notices-check: ## Fail if THIRD_PARTY_NOTICES is out of date
 systemd-check: ## Verify the systemd units with systemd-analyze (Linux)
 	scripts/systemd-check.sh
 
+.PHONY: systemd-rehearsal
+systemd-rehearsal: ## Real systemd update rehearsal in a Linux container named zs-systemd (needs Docker)
+	scripts/systemd-rehearsal.sh
+
 .PHONY: bench
 bench: ## Origin micro-benchmarks + local load/soak benchmark report (docs/benchmarks.md)
 	scripts/bench.sh
