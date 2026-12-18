@@ -6,8 +6,9 @@ obtains and renews the certificates. If a web server runs there already, use
 
 ## Install
 
-You need a Linux server (amd64 or arm64) with [Docker](https://docs.docker.com/engine/install/) and
-Compose, and a domain for the panel whose DNS points to the server.
+You need a Linux server (amd64 or arm64) with [Docker](https://docs.docker.com/engine/install/),
+Compose and `python3` (used by the installer), and a domain for the panel whose DNS points to the
+server.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
@@ -15,8 +16,11 @@ curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/ma
 ```
 
 The script shows what it will do and asks before it does anything. It creates `/opt/zerostack` and the
-containers, and ends with the address of the panel and a one-time code for the first sign-in. To read it
-first, download it, look, and run it:
+containers, and ends with the address of the panel and a one-time code for the first sign-in. If ports
+80/443 are already held by a Docker-based Traefik or Caddy, the same command detects it and offers to
+set ZeroStack up beside it without touching or restarting that proxy; other web servers (nginx, Apache,
+host Caddy/Traefik) are recognised and reported with a clear message. To read it first, download it,
+look, and run it:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh
@@ -24,7 +28,16 @@ less install.sh
 sudo bash install.sh --domain panel.example.com
 ```
 
-`--version 0.1.0` installs a certain version, `--dir` another folder, `--yes` does not ask.
+`--version 0.1.0` installs a certain version, `--dir` another folder, `--yes` does not ask, and
+`--check` only prints the findings and plan without changing anything. For an existing Docker proxy
+use `--proxy traefik|caddy`, `--network NAME`, `--dynamic-dir PATH`, `--entrypoint NAME`,
+`--cert-resolver NAME` and `--preview-host NAME` (or `off`) to supply values yourself. With `--yes` the
+installer never asks and stops with the missing flag instead.
+
+The preview host defaults to `p.<panel address>`. If the panel address is third-level (for example
+`panel.example.com`), `p.panel.example.com` is below `*.example.com` and not covered by Cloudflare's
+free universal certificate; the installer warns and suggests a name beside the panel such as
+`panel-preview.example.com` (`--preview-host panel-preview.example.com`).
 
 **Keep a copy of `/opt/zerostack/.env` in a safe place.** Without the secret key in it, backups and
 stored passwords cannot be read.

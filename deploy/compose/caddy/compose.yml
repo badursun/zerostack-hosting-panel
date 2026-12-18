@@ -3,7 +3,7 @@
 name: zerostack
 
 x-zerostack: &zerostack
-  image: ghcr.io/badursun/zerostack:edge
+  image: ${ZEROSTACK_IMAGE:-ghcr.io/badursun/zerostack:latest}
   env_file: .env
   user: "65532:65532"
   read_only: true
@@ -16,12 +16,15 @@ services:
   control:
     <<: *zerostack
     command: ["control"]
+    networks:
+      proxy:
+        aliases: [zerostack-control]
     environment:
       ZEROSTACK_PROXY: caddy
-      ZEROSTACK_CADDY_ADMIN: http://caddy:2019
-      ZEROSTACK_CADDY_SERVER: srv0
-      ZEROSTACK_ORIGIN_UPSTREAM: http://origin:8081
-      ZEROSTACK_PROBE_ADDR: caddy:443
+      ZEROSTACK_CADDY_ADMIN: ${ZEROSTACK_CADDY_ADMIN:-http://caddy:2019}
+      ZEROSTACK_CADDY_SERVER: ${ZEROSTACK_CADDY_SERVER:-srv0}
+      ZEROSTACK_ORIGIN_UPSTREAM: http://zerostack-origin:8081
+      ZEROSTACK_PROBE_ADDR: ${ZEROSTACK_PROBE_ADDR:-caddy:443}
     volumes:
       - control:/var/lib/zerostack/control
       - content:/var/lib/zerostack/content
@@ -39,6 +42,9 @@ services:
   origin:
     <<: *zerostack
     command: ["origin"]
+    networks:
+      proxy:
+        aliases: [zerostack-origin]
     volumes:
       # nocopy: only control fills the new volumes, or both at once get in each other's way.
       - content:/var/lib/zerostack/content:ro,nocopy
@@ -61,4 +67,5 @@ volumes:
 
 networks:
   proxy:
+    name: ${ZEROSTACK_PROXY_NETWORK:-proxy}
     external: true

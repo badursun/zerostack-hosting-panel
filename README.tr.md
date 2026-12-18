@@ -123,14 +123,14 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 
 > İlk sürüm `v0.1.0` ile kullanılabilir olacak. Henüz indirilecek bir şey yok.
 
-Docker kurulu, 80 ve 443 portları boş bir Linux sunucusunda:
+Docker kurulu bir Linux sunucusunda:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
   | sudo bash -s -- --domain panel.example.com
 ```
 
-Önce ne yapacağını gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [kendi sunucusunda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
+Sunucuda Docker içinde Traefik veya Caddy çalışıyorsa kurulum betiği onu tanır, ayarını değiştirmeden ve yeniden başlatmadan ZeroStack'i yanına kurar; diğer web sunucularını yalnızca bildirir. `--check` ne bulduğunu ve ne yapacağını gösterir, hiçbir şeyi değiştirmez. Onsuz da önce bunu gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [kendi sunucusunda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
 
 Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletmek](deploy/OPERATIONS.md). Bütün ayarlar: [CONFIGURATION.md](deploy/CONFIGURATION.md).
 
