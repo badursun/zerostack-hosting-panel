@@ -13,6 +13,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/archive"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
+	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
@@ -82,11 +83,14 @@ func (s *Server) audited(r *http.Request, action, site string, err error, detail
 		}
 		var pe *publish.Error
 		var ae *archive.Error
+		var cfe *cloudflare.Error
 		switch {
 		case errors.As(err, &pe):
 			details["error"] = pe.Code
 		case errors.As(err, &ae):
 			details["error"] = ae.Code
+		case errors.As(err, &cfe):
+			details["error"] = cfe.Code
 		default:
 			details["error"] = "internal"
 		}
