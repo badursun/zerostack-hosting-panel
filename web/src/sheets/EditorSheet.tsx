@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Save, WrapText, X } from 'lucide-react'
+import { Download, Save, Search, Undo2, WrapText, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { ApiError } from '@/api/client'
@@ -12,6 +12,7 @@ import { formatBytes } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
 import { useToast } from '@/ui/toast'
+import type { EditorHandle } from './MonacoEditor'
 
 const MonacoEditor = lazy(() => import('./MonacoEditor'))
 
@@ -67,6 +68,7 @@ function EditorBody({
   const [confirmClose, setConfirmClose] = useState(false)
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
   const [error, setError] = useState('')
+  const [actions, setActions] = useState<EditorHandle | null>(null)
   // Long lines wrap unless switched off; remembered in this browser.
   const [wrap, setWrap] = useState(() => localStorage.getItem(WRAP_KEY) !== 'off')
   function toggleWrap() {
@@ -210,11 +212,32 @@ function EditorBody({
           <ErrorAlert message={error} />
         </div>
       )}
+      {file.editable && (
+        <div className="hidden items-center gap-2 border-b px-3 py-2 sm:px-4 pointer-coarse:flex">
+          <Button type="button" variant="outline" size="sm" disabled={!actions} onClick={() => actions?.undo()}>
+            <Undo2 aria-hidden="true" />
+            {t('editor.undo')}
+          </Button>
+          <Button type="button" variant="outline" size="sm" disabled={!actions} onClick={() => actions?.find()}>
+            <Search aria-hidden="true" />
+            {t('editor.find')}
+          </Button>
+        </div>
+      )}
       <div className="min-h-0 flex-1">
         {file.editable ? (
           value !== null ? (
             <Suspense fallback={<p className="text-muted-foreground p-4 text-sm">{t('editor.loading')}</p>}>
-              <MonacoEditor initial={value} revision={revision} path={file.path} onChange={edit} onSave={() => void save()} label={t('editor.label', { path: file.path })} wrap={wrap} />
+              <MonacoEditor
+                initial={value}
+                revision={revision}
+                path={file.path}
+                onChange={edit}
+                onSave={() => void save()}
+                onReady={setActions}
+                label={t('editor.label', { path: file.path })}
+                wrap={wrap}
+              />
             </Suspense>
           ) : text.isError ? (
             <div className="p-4">

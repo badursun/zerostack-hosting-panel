@@ -524,6 +524,8 @@
   "repo.public": "Public",
   "source.git": "Git'ten",
   "editor.wrap": "Satırları kaydır",
+  "editor.undo": "Geri al",
+  "editor.find": "Ara",
   "errors.domain.no_proxy": "Bu kuruluma bir web sunucusu bağlı olmadığı için buradan sertifika istenemez.",
   "errors.domain.dns_first": "DNS henüz bu sunucuyu göstermiyor. Önce DNS'i düzeltin, sonra sertifika isteyin.",
   "errors.domain.certificate_valid": "Sertifika geçerli; otomatik yenilenir.",
