@@ -1115,7 +1115,7 @@
   "performance.summary.analyzed": "Analiz: {date}",
   "performance.summary.saved": "İyileştirme {bytes} kazandırdı",
   "performance.summary.noSavings": "İyileştirme ek kazanç bulamadı",
-  "performance.analysis.title": "Analiz",
+  "performance.analysis.title": "Analiz ve öneriler",
   "performance.analysis.run": "Analiz et",
   "performance.analysis.again": "Tekrar analiz et",
   "performance.analysis.progress": "Sitenin dosyaları ölçülüyor…",
@@ -1381,5 +1381,16 @@
   "change.now.before": "Önce",
   "release.reason.optimize": "İyileştirildi",
   "release.reason.images": "Görseller WebP yapıldı",
-  "audit.action.site.images": "Görselleri dönüştür"
+  "audit.action.site.images": "Görselleri dönüştür",
+  "performance.map": "Dosya haritası",
+  "performance.heaviest": "En ağır sayfalar",
+  "performance.kind.pages": "Sayfalar",
+  "performance.kind.styles": "Stiller",
+  "performance.kind.scripts": "Betikler",
+  "performance.kind.images": "Görseller",
+  "performance.kind.fonts": "Yazı tipleri",
+  "performance.kind.media": "Video ve ses",
+  "performance.kind.other": "Diğer",
+  "performance.finding.unnamed": "Hiçbir yerde adı geçmeyen dosyalar",
+  "performance.fix.unnamed": "Kalıntı olabilirler, örneğin WebP’ye dönüştürmeden kalan görseller. Silmeden önce bakın: başka yerlerdeki bağlantılar ya da bir betik hâlâ kullanıyor olabilir."
 }

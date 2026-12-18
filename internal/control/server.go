@@ -198,6 +198,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfPurgeJob})
 	s.jobs.Register(jobs.Kind{Name: CFJobAttackSync, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfAttackSyncJob})
 	s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Lease: 2 * time.Minute, Handler: s.analyzeJob})
+	s.jobs.Register(jobs.Kind{Name: JobAnalyzeDue, MaxAttempts: 1, Handler: s.analyzeDueJob})
 	s.jobs.Register(jobs.Kind{Name: JobOptimize, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.optimizeJob})
 	s.jobs.Register(jobs.Kind{Name: JobImages, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.imagesJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
@@ -267,6 +268,7 @@ func (s *Server) Run(ctx context.Context) error {
 		{Kind: "content.gc", Every: time.Hour},
 		{Kind: "proxy.reconcile", Every: 10 * time.Minute},
 		{Kind: JobAuditRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
+		{Kind: JobAnalyzeDue, Every: 10 * time.Minute},
 		{Kind: JobOriginCerts, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 15}, Location: s.cfg.Location},
 		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 		{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},

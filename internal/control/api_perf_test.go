@@ -158,6 +158,39 @@ func TestPerfAnalyzeFixture(t *testing.T) {
 	if a.Files != len(files) {
 		t.Fatalf("files: got %d want %d", a.Files, len(files))
 	}
+	kinds := map[string]int{}
+	for _, k := range a.Kinds {
+		kinds[k.Kind] = k.Files
+	}
+	if kinds["pages"] != 2 || kinds["styles"] != 1 || kinds["scripts"] != 1 || kinds["images"] != 3 || kinds["other"] != 3 {
+		t.Fatalf("kinds: %+v", a.Kinds)
+	}
+	if p := a.HeaviestPages; len(p) != 2 || p[0].Path != "/index.html" || p[0].Files != 3 || p[1].Files != 1 {
+		t.Fatalf("pages: %+v", p)
+	}
+	if len(a.Unnamed) != 6 || a.Unnamed[0].Path != "/big.txt" {
+		t.Fatalf("unnamed: %+v", a.Unnamed)
+	}
+	// Nothing was published since, so nothing is due; after a publication it is.
+	count := func() (n int) {
+		t.Helper()
+		if err := e.s.analyzeDueJob(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = 'analyze' AND state = 'queued'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("due without a change: %d", n)
+	}
+	if err := e.s.pub.SetRedirects(ctx, siteID, []content.Redirect{{From: "/moved.asp", To: "/about.html", Code: 301}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 1 || count() != 1 {
+		t.Fatalf("due after a change: %d", n)
+	}
 	if a.SourceBytes <= 0 || a.TransferBytes >= a.SourceBytes || a.SavingsBytes != a.SourceBytes-a.TransferBytes {
 		t.Fatalf("size stats: %+v", a)
 	}

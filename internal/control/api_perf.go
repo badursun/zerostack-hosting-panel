@@ -29,9 +29,11 @@ func (s *Server) recoverInterruptedLoadtests(ctx context.Context) error {
 
 // P8 performance endpoints and jobs.
 const (
-	JobAnalyze  = "analyze"
-	JobOptimize = "optimize"
-	JobLoadtest = "loadtest"
+	JobAnalyze = "analyze"
+	// JobAnalyzeDue queues JobAnalyze for sites published since their last one.
+	JobAnalyzeDue = "analyze_due"
+	JobOptimize   = "optimize"
+	JobLoadtest   = "loadtest"
 
 	loadtestMinInterval = 60 * time.Second
 )
@@ -111,6 +113,36 @@ func (s *Server) analyzeJob(ctx context.Context, raw json.RawMessage) error {
 		ON CONFLICT(site_id) DO UPDATE SET analyzed_at = excluded.analyzed_at, result = excluded.result`,
 		p.SiteID, time.Now().UnixMilli(), string(b))
 	return err
+}
+
+// analyzeDueJob analyzes sites that were published since their last analysis, so that the file map and
+// the advice are there without asking. A few at a time: it reads every image.
+func (s *Server) analyzeDueJob(ctx context.Context, _ json.RawMessage) error {
+	rows, err := s.db.R.QueryContext(ctx, `SELECT s.id FROM sites s LEFT JOIN site_analysis a ON a.site_id = s.id
+		WHERE s.deleted_at IS NULL AND s.current_generation > 0
+		  AND (a.result IS NULL OR coalesce(json_extract(a.result, '$.generation'), 0) <> s.current_generation)
+		ORDER BY s.updated_at DESC LIMIT 20`)
+	if err != nil {
+		return err
+	}
+	var due []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		due = append(due, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, id := range due {
+		if _, err := s.jobs.Enqueue(ctx, JobAnalyze, "analyze:"+id, perfPayload{SiteID: id}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) optimizeSite(w http.ResponseWriter, r *http.Request) {
@@ -466,6 +498,10 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		if uerr := json.Unmarshal([]byte(raw), &a); uerr != nil {
 			s.writeDomainError(w, r, uerr)
 			return
+		}
+		// Results of older versions have no file map.
+		if a.Kinds == nil {
+			a.Kinds, a.HeaviestPages, a.Unnamed = []publish.FileKind{}, []publish.PageWeight{}, []publish.AssetRef{}
 		}
 		view.Analysis = &analysisView{AnalyzedAt: at, Result: a}
 	} else if !errors.Is(err, sql.ErrNoRows) {

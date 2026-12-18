@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
 ### Added
+- The analysis has a map of the site's files: what it is made of, its heaviest pages and files no page names. It
+  is made anew by itself after a publication.
 - Images to WebP: smaller copies of the JPEG and PNG pictures a site uses, with the new names written into its
   HTML, CSS and JavaScript, as a new release. The progress runs line by line, and the result shows before and
   after, per page too. The originals stay.

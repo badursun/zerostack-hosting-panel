@@ -42,6 +42,12 @@ const analysis: PerformanceAnalysis = {
   mixed_content: [{ from: '/index.html', url: 'http://old.example.net/x.js' }],
   absolute_links: [{ from: '/index.html', url: 'https://old.example.net/self', host: 'old.example.net', self: false }],
   asp_links: [{ from: '/index.html', target: 'old.asp', path: '/old.asp' }],
+  kinds: [
+    { kind: 'images', files: 9, bytes: 4096, transfer: 4096 },
+    { kind: 'pages', files: 2, bytes: 2048, transfer: 1024 },
+  ],
+  heaviest_pages: [{ path: '/index.html', files: 8, transfer: 4096 }],
+  unnamed_files: [{ path: '/old.psd', size: 10 }],
 }
 
 const optimization: PerformanceOptimization = {
@@ -178,7 +184,9 @@ it('sorts the findings by how much they matter and opens one with its advice and
   const names = (region: string) => within(s.getByRole('region', { name: region })).getAllByRole('button').map((b) => b.textContent)
   expect(names('Broken')).toHaveLength(3)
   expect(names('Could be better')).toHaveLength(3)
-  expect(names('Good to know')).toHaveLength(3)
+  expect(names('Good to know')).toHaveLength(4)
+  expect(s.getByRole('region', { name: 'File map' })).toHaveTextContent('Pictures 9')
+  expect(s.getByRole('region', { name: 'Heaviest pages' })).toHaveTextContent('/index.html8 files')
   expect(screen.queryByText(/derivative|fingerprint/i)).toBeNull()
 
   const large = await tool(/^Large files \(over 1 MB\)55 files/, 'Large files (over 1 MB)')

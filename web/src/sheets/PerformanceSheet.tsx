@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Activity, ChevronRight, CircleAlert, FileArchive, FileCheck2, History, Images, Info, OctagonAlert, ScanSearch, ShieldCheck, Timer, Zap } from 'lucide-react'
+import { Activity, Braces, ChevronRight, CircleAlert, File, FileArchive, FileCheck2, FileText, Film, History, Images, Info, OctagonAlert, Palette, ScanSearch, ShieldCheck, Timer, Type, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { keys, performanceApi, usePerformance } from '@/api/hooks'
-import type { Site, SitePerformance } from '@/api/types'
+import type { PerformanceAnalysis, Site, SitePerformance } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
@@ -207,6 +207,7 @@ function AnalysisSheet({ site, data, open, onClose, next, onNext }: { site: Site
               />
               <p className="text-muted-foreground text-xs">{t('performance.download.files', { count: result.files, date: formatDateTime(lang, data.analysis?.analyzed_at ?? 0) })}</p>
             </section>
+            <FileMap result={result} />
             {problemCount(findings) === 0 && <Notice kind="ok">{t('performance.findings.none')}</Notice>}
             {(['bad', 'warn', 'info'] as const).map((level) => {
               const list = findings.filter((f) => f.level === level)
@@ -245,6 +246,58 @@ function AnalysisSheet({ site, data, open, onClose, next, onNext }: { site: Site
         {shown && <FindingView key={shown.id} finding={shown} />}
       </StackableSheet>
     </StackableSheet>
+  )
+}
+
+const kindIcons = { pages: FileText, styles: Palette, scripts: Braces, images: Images, fonts: Type, media: Film, other: File } as const
+
+/** What the site is made of, and its heaviest pages. */
+function FileMap({ result }: { result: PerformanceAnalysis }) {
+  const { t, lang } = useI18n()
+  const kinds = result.kinds ?? []
+  const pages = result.heaviest_pages ?? []
+  const most = Math.max(1, ...kinds.map((k) => k.transfer))
+  const heading = 'text-muted-foreground text-xs font-medium tracking-wide uppercase'
+  if (kinds.length === 0) return null
+  return (
+    <>
+      <section aria-label={t('performance.map')} className="grid gap-2">
+        <h3 className={heading}>{t('performance.map')}</h3>
+        <ul className="divide-y border text-sm">
+          {kinds.map((k) => {
+            const kind = k.kind in kindIcons ? (k.kind as keyof typeof kindIcons) : 'other'
+            const Icon = kindIcons[kind]
+            return (
+              <li key={k.kind} className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5">
+                <Icon aria-hidden="true" className="text-muted-foreground size-5" />
+                <span className="font-medium">
+                  {t(`performance.kind.${kind}`)} <span className="text-muted-foreground text-xs font-normal tabular-nums">{k.files}</span>
+                </span>
+                <span className="text-xs font-medium tabular-nums">{formatBytes(lang, k.transfer)}</span>
+                <svg aria-hidden="true" viewBox="0 0 100 2" preserveAspectRatio="none" className="text-primary col-start-2 col-end-4 h-1 w-full">
+                  <rect width="100" height="2" className="text-muted fill-current" />
+                  <rect width={Math.max(1, (k.transfer / most) * 100)} height="2" fill="currentColor" />
+                </svg>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+      {pages.length > 0 && (
+        <section aria-label={t('performance.heaviest')} className="grid gap-2">
+          <h3 className={heading}>{t('performance.heaviest')}</h3>
+          <ul className="divide-y border text-sm">
+            {pages.slice(0, 5).map((page) => (
+              <li key={page.path} className="flex items-center gap-3 px-3 py-2">
+                <span className="min-w-0 flex-1 font-medium break-all">{page.path}</span>
+                <span className="text-muted-foreground text-xs tabular-nums">{t('performance.finding.count', { count: page.files })}</span>
+                <span className="text-xs font-medium tabular-nums">{formatBytes(lang, page.transfer)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   )
 }
 

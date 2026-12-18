@@ -24,7 +24,7 @@ test('images of a site become WebP', async ({ page }, info) => {
   const name = `Pictures ${info.project.name}`
   const domain = `pictures-${info.project.name}-${Date.now()}.example.com`
   const files: Record<string, Uint8Array> = {
-    'index.html': strToU8(`<h1>${name}</h1>${pictures.map((_, i) => `<img src="img/p${i}.jpg" alt="">`).join('')}`),
+    'index.html': strToU8(`<link rel="stylesheet" href="css/site.css"><h1>${name}</h1>${pictures.map((_, i) => `<img src="img/p${i}.jpg" alt="">`).join('')}`),
     'css/site.css': strToU8('h1 { background: url("../img/p0.jpg") }'),
   }
   pictures.forEach((data, i) => (files[`img/p${i}.jpg`] = new Uint8Array(Buffer.from(data, 'base64'))))
@@ -39,7 +39,8 @@ test('images of a site become WebP', async ({ page }, info) => {
   await expectOrigin(domain, '/', (r) => r.status === 200)
 
   await page.getByRole('dialog', { name }).getByRole('button', { name: /^Performance & optimization/ }).click()
-  await page.getByRole('dialog', { name: 'Performance & optimization' }).getByRole('button', { name: /^Images to WebP/ }).click()
+  const tools = page.getByRole('dialog', { name: 'Performance & optimization' })
+  await tools.getByRole('button', { name: /^Images to WebP/ }).click()
   const images = page.getByRole('dialog', { name: 'Images to WebP' })
   await page.screenshot({ path: info.outputPath('01-intro.png') })
   await images.getByRole('button', { name: 'Start converting' }).click()
@@ -55,6 +56,14 @@ test('images of a site become WebP', async ({ page }, info) => {
   expect((await originGet(domain, '/css/site.css')).body).toContain('../img/p0.webp')
   expect((await originGet(domain, '/img/p0.webp')).headers['content-type']).toBe('image/webp')
   expect((await originGet(domain, '/img/p0.jpg')).status).toBe(200)
+  // The map of the site names the pictures that are left over now.
+  await images.getByRole('button', { name: 'Done' }).click()
+  await tools.getByRole('button', { name: /^Analyze/ }).click()
+  const analyze = page.getByRole('dialog', { name: 'Analyze' })
+  await analyze.getByRole('button', { name: /^Analyze/ }).click()
+  await expect(analyze.getByRole('region', { name: 'File map' })).toContainText('Pictures 24', { timeout: 20_000 })
+  await expect(analyze.getByRole('button', { name: /^Files no page names\s*12 files/ })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('04-map.png') })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   if (info.project.name !== 'webkit') expect(problems).toEqual([])
 })

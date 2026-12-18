@@ -349,6 +349,10 @@ export type PerformanceAnalysis = {
   savings_bytes: number
   immutable_files: number
   revalidate_files: number
+  /** Missing in answers of older versions. */
+  kinds?: { kind: string; files: number; bytes: number; transfer: number }[]
+  heaviest_pages?: { path: string; files: number; transfer: number }[]
+  unnamed_files?: { path: string; size: number; type?: string }[]
   compressible_without_derivatives: { path: string; size: number; type: string; reason: 'too_small' | 'too_large' | 'not_smaller' | string }[]
   unfingerprinted_assets: { path: string; size: number; type?: string }[]
   large_files: { path: string; size: number; type?: string }[]
