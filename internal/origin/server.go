@@ -88,6 +88,7 @@ type Server struct {
 	lastStat   os.FileInfo
 	badSerial  string
 	active     *inflight
+	open       openConns
 
 	// Takeovers announces a newer release that takes the place of this process. May be nil.
 	Takeovers <-chan Takeover
@@ -206,6 +207,7 @@ func (s *Server) Run(ctx context.Context) error {
 			MaxHeaderBytes: 16 << 10,
 			ErrorLog:       slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
 			BaseContext:    func(net.Listener) context.Context { return ctx },
+			ConnState:      s.open.hook,
 		}
 		admin = &http.Server{
 			Addr:              s.cfg.OriginAdminAddr,

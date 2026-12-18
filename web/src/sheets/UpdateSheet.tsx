@@ -199,7 +199,7 @@ export function UpdateSheet({
     }
   }, [run, pollMs, timeoutMs, t, toast, qc])
 
-  async function changedRelease() {
+  async function changedRelease(nextVersion: string) {
     setPassword('')
     try {
       const fresh = await updateApi.get()
@@ -212,14 +212,23 @@ export function UpdateSheet({
           toast(t('update.toast.releaseChanged', { version: fresh.release.version }), 'error')
         } else {
           setChangedNotice(t('update.notice.releaseChangedGeneric'))
-          toast(t('errors.update.release_changed'), 'error')
+          toast(t('errors.update.release_changed', { version: fresh.release.version || nextVersion || version }), 'error')
         }
         setPhase('plan')
         return
       }
-      toast(t('errors.update.release_changed'), 'error')
+      toast(t('errors.update.release_changed', { version: nextVersion || version }), 'error')
       onClose()
     } catch (err) {
+      if (nextVersion && nextVersion !== version) {
+        // The server named the version that replaced the one shown; keep the flow usable.
+        setVersion(nextVersion)
+        setChangedNotice(t('update.notice.releaseChanged', { version: nextVersion }))
+        toast(t('update.toast.releaseChanged', { version: nextVersion }), 'error')
+        setPhase('plan')
+        void qc.invalidateQueries({ queryKey: keys.update })
+        return
+      }
       toast(updateErrorText(t, err), 'error')
     }
   }
@@ -238,7 +247,7 @@ export function UpdateSheet({
       setRun({ jobId: res.job_id, target: version, from: fromVersion })
     } catch (err) {
       if (err instanceof ApiError && err.code === 'update.release_changed') {
-        await changedRelease()
+        await changedRelease(typeof err.params.version === 'string' ? err.params.version : '')
         return
       }
       if (err instanceof ApiError && err.code === 'update.invalid_password') {

@@ -58,8 +58,9 @@ function useSaveMail() {
   }
 }
 
-/** Renewal reminders by e-mail: the services in their order, who gets them, and what happened. */
-export function Mail() {
+/** Renewal reminders by e-mail: the services in their order, who gets them, and, once there can be
+ * something to see, what happened. */
+export function Mail({ firstSteps = false }: { firstSteps?: boolean }) {
   const { t } = useI18n()
   const settings = useQuery({ queryKey: key, queryFn: () => api<MailSettings>('GET', '/api/mail/settings') })
   if (settings.isPending) {
@@ -85,7 +86,7 @@ export function Mail() {
     <>
       <Services saved={settings.data} />
       <Reminders saved={settings.data} />
-      <LogSettings saved={settings.data} />
+      {!firstSteps && <LogSettings saved={settings.data} />}
     </>
   )
 }

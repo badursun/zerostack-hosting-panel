@@ -269,6 +269,23 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, errNoBackups)
 		return
 	}
+	// An update job must not run while a restore writes the database and content.
+	s.updateMu.Lock()
+	kinds, kindsErr := s.activeJobKinds(r.Context())
+	if kindsErr != nil {
+		s.updateMu.Unlock()
+		s.writeDomainError(w, r, kindsErr)
+		return
+	}
+	if kinds["update"] {
+		s.updateMu.Unlock()
+		writeError(w, http.StatusConflict, "backup.update_running", nil)
+		return
+	}
+	s.restoreActive.Store(true)
+	s.updateMu.Unlock()
+	defer s.restoreActive.Store(false)
+
 	id := r.PathValue("snapshot")
 	results, err := m.Restore(r.Context(), id, in.Sites, in.Metadata)
 	if err != nil {

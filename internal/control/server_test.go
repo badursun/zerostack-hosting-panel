@@ -182,7 +182,20 @@ func TestSetupFlow(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("setup: %d %s", rec.Code, rec.Body.String())
 	}
-	sessionCookieOf(t, rec)
+	cookie := sessionCookieOf(t, rec)
+	// The first steps are open until the person ends them, and can be opened again.
+	if m := decodeBody(t, rec); m["onboarding"] != true {
+		t.Fatalf("first steps after the setup: %v", m)
+	}
+	csrf, _ := decodeBody(t, rec)["csrf_token"].(string)
+	for _, open := range []string{"false", "true"} {
+		if rec := e.do(req{method: "PUT", path: "/api/onboarding", cookie: cookie, csrf: csrf, origin: origin, body: `{"open":` + open + `}`}); rec.Code != 200 {
+			t.Fatalf("onboarding %s: %d %s", open, rec.Code, rec.Body.String())
+		}
+		if m := decodeBody(t, e.do(req{method: "GET", path: "/api/session", cookie: cookie})); (m["onboarding"] == true) != (open == "true") {
+			t.Fatalf("onboarding %s: %v", open, m)
+		}
+	}
 	if rec := e.do(req{method: "POST", path: "/api/setup", origin: origin, body: body(token, password)}); rec.Code != 409 {
 		t.Fatalf("second setup: %d", rec.Code)
 	}

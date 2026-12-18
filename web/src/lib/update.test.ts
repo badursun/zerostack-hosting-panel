@@ -19,8 +19,8 @@ it('translates update codes and API errors, including conflicts', () => {
     'A deployment is running. Wait for it to finish, then try again.',
   )
   expect(updateErrorText(t, new ApiError(422, 'update.invalid_password'))).toBe('The password is wrong.')
-  expect(updateErrorText(t, new ApiError(409, 'update.release_changed'))).toBe(
-    'The available update changed while the panel was open. Check it again and confirm.',
+  expect(updateErrorText(t, new ApiError(409, 'update.release_changed', { version: 'v0.3.0' }))).toBe(
+    'Another version (v0.3.0) is offered by now. Look at it and confirm again.',
   )
 })
 

@@ -129,7 +129,7 @@ it('asks again with the new version when the release changed', async () => {
   handler = (method, path, body) => {
     if (method === 'POST' && path === '/api/update/apply') {
       applyCalls.push(body)
-      return json({ error: { code: 'update.release_changed' } }, 409)
+      return json({ error: { code: 'update.release_changed', params: { version: 'v0.3.0' } } }, 409)
     }
     if (method === 'GET' && path === '/api/update') return json(fresh)
     return new Response('{}', { status: 404 })

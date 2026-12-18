@@ -92,6 +92,8 @@ type Config struct {
 	S3AccessKey            string        `env:"ZEROSTACK_S3_ACCESS_KEY" help:"Access key ID, limited to this bucket."`
 	S3SecretKey            Secret        `env:"ZEROSTACK_S3_SECRET_KEY" secret:"true" help:"Secret access key."`
 	BackupTime             string        `env:"ZEROSTACK_BACKUP_TIME" default:"03:00" help:"Time of the daily backup (HH:MM, business time zone)."`
+	UpdateMode             string        `env:"ZEROSTACK_UPDATE_MODE" default:"in-app" help:"How updates are applied: in-app (default), image (notify only) or off (no update requests)."`
+	UpdateURL              string        `env:"ZEROSTACK_UPDATE_URL" help:"Base URL serving release.json and release.json.sig (HTTPS; plain GET, no identifiers). Empty: the project's GitHub latest-release download URL."`
 	LogFormat              string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
 	LogLevel               string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
 	ShutdownIn             time.Duration `env:"ZEROSTACK_SHUTDOWN_TIMEOUT" default:"20s" help:"Graceful shutdown timeout."`
@@ -273,6 +275,19 @@ func (c *Config) validate() []error {
 		c.PreviewURL = strings.TrimSuffix(c.PreviewURL, "/")
 	}
 	errs = append(errs, c.validateBackup()...)
+	switch c.UpdateMode {
+	case "", "in-app", "image", "off":
+	default:
+		errs = append(errs, fmt.Errorf("ZEROSTACK_UPDATE_MODE must be in-app, image or off, got %q", c.UpdateMode))
+	}
+	if c.UpdateURL != "" {
+		u, err := url.Parse(c.UpdateURL)
+		local := err == nil && u.Host != "" && localHost(u.Hostname())
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			u.Scheme != "https" && !(u.Scheme == "http" && local) {
+			errs = append(errs, fmt.Errorf("ZEROSTACK_UPDATE_URL must be an https URL without credentials or query (http:// only on a private network)"))
+		}
+	}
 	switch c.Proxy {
 	case "none", "caddy", "traefik":
 	default:
@@ -327,6 +342,10 @@ func ValidStorage(endpoint, bucket, prefix string) bool {
 
 // Backups reports whether backup storage is configured in the environment.
 func (c *Config) Backups() bool { return c.S3Endpoint != "" }
+
+// DefaultUpdateURL is where release.json and release.json.sig are read from when
+// ZEROSTACK_UPDATE_URL is empty.
+const DefaultUpdateURL = "https://github.com/badursun/zerostack-hosting-panel/releases/latest/download"
 
 func (c *Config) validateBackup() []error {
 	var errs []error

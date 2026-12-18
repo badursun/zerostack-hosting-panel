@@ -14,6 +14,26 @@ All notable changes to this project are documented here. The format follows
   walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
 ### Added
+- First steps after an installation: the one-time code and a password, whether the server has what it needs, then
+  e-mail, Cloudflare and backups, each of which can wait. They can be opened again from the settings.
+- The ZeroStack logo in the panel, on the sign-in page and in the README.
+- Installation with one command on a server whose ports 80 and 443 are free: `deploy/install.sh` brings ZeroStack
+  with its own Caddy, shows what it will do and asks first, and ends with the one-time code for the first sign-in.
+- Update screen in Settings: current version, last check, check now and pre-release setting, the new signed
+  version with its notes rendered from a safe Markdown subset (raw HTML stays text), image mode with only the
+  pull command, and the reason when updates are off or unsupported. Installing opens its own sheet: first
+  what will happen (database backup, the panel closes briefly, sites stay online, rollback on failure), then
+  the password, then progress with a live log and the restart, reconnecting by itself to the result or
+  rollback. A changed release shows the new version for confirmation again, and a quiet new-version sign
+  sits in the header.
+- In-app updates (P9 backend): daily and on-demand check of a signed `release.json` (plain GET, no
+  identifiers; `ZEROSTACK_UPDATE_MODE=in-app|image|off`, `ZEROSTACK_UPDATE_URL`, pre-release
+  setting), cached result in the database, exclusive update job with password re-entry, disk
+  check, download into `releases/` with host allow-list on every redirect and SHA-256 check,
+  pre-flight `zerostack selfcheck` on a database copy plus `origin --selftest`, pre-update
+  snapshot, trial state in `releases/state.json`, graceful restart with exit code 75, a 120 s
+  health gate that marks a trial release healthy and delays write jobs until then, and
+  `zerostack admin rollback [--restore-database]` for a manual rollback without the panel.
 - The analysis has a map of the site's files: what it is made of, its heaviest pages and files no page names. It
   is made anew by itself after a publication.
 - Images to WebP: smaller copies of the JPEG and PNG pictures a site uses, with the new names written into its

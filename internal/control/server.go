@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,6 +32,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
+	"github.com/badursun/zerostack-hosting-panel/internal/update"
 	"github.com/badursun/zerostack-hosting-panel/internal/webui"
 )
 
@@ -68,6 +70,22 @@ type Server struct {
 	originCertMu sync.Mutex // one origin certificate change at a time
 	images       imageRuns
 	routes       []route
+
+	// In-app updates (P9). The fields are settable in tests.
+	updateMu          sync.Mutex // serializes checks and update applies
+	updateKeys        update.Keys
+	updateKeyErr      error
+	updateVersion     string
+	updatePlatform    string
+	updateNow         func() time.Time
+	updateHTTP        *http.Client
+	updateFreeDisk    func(dir string) (int64, error)
+	updatePreflight   func(ctx context.Context, bin, dataDir string) error
+	healthGateTimeout time.Duration
+	healthGateEvery   time.Duration
+	restart           chan struct{}
+	restartOnce       sync.Once
+	restoreActive     atomic.Bool // a backup restore is running; update waits/refuses
 }
 
 type route struct {
@@ -90,6 +108,14 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	// An update job belongs to the process and release that queued it: a restart cancels it
+	// (after an update the live row is already done; in a restored pre-update snapshot it is
+	// still running). It is never resumed automatically.
+	if _, err := d.W.ExecContext(ctx, `UPDATE jobs SET state = 'failed', last_error = 'update.interrupted', lease_until = NULL, finished_at = ?
+		WHERE kind = 'update' AND state IN ('queued', 'running')`, time.Now().UnixMilli()); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("reset update jobs: %w", err)
+	}
 	s := &Server{
 		cfg: cfg, log: log, db: d, proxies: proxies,
 		auth:    auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
@@ -99,6 +125,20 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		jobs:    jobs.NewRunner(d.W, d.R, log),
 
 		proxySettle: 4 * time.Second,
+
+		updateVersion:     buildinfo.Version,
+		updatePlatform:    runtime.GOOS + "/" + runtime.GOARCH,
+		updateNow:         time.Now,
+		updateFreeDisk:    defaultFreeDisk,
+		healthGateTimeout: 120 * time.Second,
+		healthGateEvery:   time.Second,
+		restart:           make(chan struct{}),
+	}
+	s.updatePreflight = s.runUpdatePreflight
+	if keys, err := update.EmbeddedKeys(); err != nil {
+		s.updateKeyErr = err
+	} else {
+		s.updateKeys = keys
 	}
 	cats, err := i18n.Load()
 	if err != nil {
@@ -165,6 +205,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.auditRoutes()...)
 	s.routes = append(s.routes, s.cloudflareRoutes()...)
 	s.routes = append(s.routes, s.perfRoutes()...)
+	s.routes = append(s.routes, s.updateRoutes()...)
+	s.routes = append(s.routes, s.onboardingRoutes()...)
 	return s, nil
 }
 
@@ -202,6 +244,8 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobOptimize, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.optimizeJob})
 	s.jobs.Register(jobs.Kind{Name: JobImages, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.imagesJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
+	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
+	s.jobs.Register(jobs.Kind{Name: updateCheckJobKind, MaxAttempts: 2, Lease: 5 * time.Minute, Handler: s.updateCheckJob})
 }
 
 func (s *Server) apiRoutes() []route {
@@ -251,36 +295,61 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 // Run serves until ctx is cancelled, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
-	s.requestReconcile() // repairs routes after a crash without waiting for the schedule
+	// A release on trial must pass its health gate before any write job (backup, schedule,
+	// mail) starts: if the trial is taken back the database returns to the snapshot, and mail
+	// or backup work done during the trial would happen twice.
+	onTrial := s.onTrial()
 	jobCtx, stopJobs := context.WithCancel(ctx)
 	jobsDone := make(chan struct{})
-	go func() {
-		s.jobs.Run(jobCtx)
-		close(jobsDone)
-	}()
-	// Reminders run once at startup and then daily at the configured business time.
-	if _, err := s.jobs.Enqueue(jobCtx, mail.JobReminders, "", struct{}{}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
-		s.log.Error("cannot queue startup reminders", "error", err)
+	jobsStarted := false
+	startJobs := func() {
+		if jobsStarted {
+			return
+		}
+		jobsStarted = true
+		go func() {
+			s.jobs.Run(jobCtx)
+			close(jobsDone)
+		}()
+		s.requestReconcile() // repairs routes after a crash without waiting for the schedule
+		// Reminders run once at startup and then daily at the configured business time.
+		if _, err := s.jobs.Enqueue(jobCtx, mail.JobReminders, "", struct{}{}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+			s.log.Error("cannot queue startup reminders", "error", err)
+		}
+		mailHour, mailMinute := s.cfg.MailTimeOfDay()
+		schedules := []jobs.Schedule{
+			{Kind: "maintenance.sessions", Every: time.Hour},
+			{Kind: "content.gc", Every: time.Hour},
+			{Kind: "proxy.reconcile", Every: 10 * time.Minute},
+			{Kind: JobAuditRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
+			{Kind: JobAnalyzeDue, Every: 10 * time.Minute},
+			{Kind: JobOriginCerts, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 15}, Location: s.cfg.Location},
+			{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
+			{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
+			{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
+		}
+		if s.updateMode() != "off" {
+			schedules = append(schedules, jobs.Schedule{Kind: updateCheckJobKind, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 35}, Location: s.cfg.Location})
+		}
+		at, err := time.Parse("15:04", s.cfg.BackupTime)
+		if err != nil {
+			at = time.Date(0, 1, 1, 3, 0, 0, 0, time.UTC)
+		}
+		// Does nothing while no storage is connected.
+		schedules = append(schedules, jobs.Schedule{Kind: "backup", Daily: &jobs.TimeOfDay{Hour: at.Hour(), Minute: at.Minute()}, Location: s.cfg.Location})
+		s.jobs.RunSchedules(jobCtx, schedules)
 	}
-	mailHour, mailMinute := s.cfg.MailTimeOfDay()
-	schedules := []jobs.Schedule{
-		{Kind: "maintenance.sessions", Every: time.Hour},
-		{Kind: "content.gc", Every: time.Hour},
-		{Kind: "proxy.reconcile", Every: 10 * time.Minute},
-		{Kind: JobAuditRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
-		{Kind: JobAnalyzeDue, Every: 10 * time.Minute},
-		{Kind: JobOriginCerts, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 15}, Location: s.cfg.Location},
-		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
-		{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
-		{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
+	if !onTrial {
+		startJobs()
 	}
-	at, err := time.Parse("15:04", s.cfg.BackupTime)
-	if err != nil {
-		at = time.Date(0, 1, 1, 3, 0, 0, 0, time.UTC)
+	gateCtx, stopGate := context.WithCancel(ctx)
+	defer stopGate()
+	var gate <-chan error
+	if onTrial {
+		done := make(chan error, 1)
+		gate = done
+		go func() { done <- s.healthGate(gateCtx) }()
 	}
-	// Does nothing while no storage is connected.
-	schedules = append(schedules, jobs.Schedule{Kind: "backup", Daily: &jobs.TimeOfDay{Hour: at.Hour(), Minute: at.Minute()}, Location: s.cfg.Location})
-	s.jobs.RunSchedules(jobCtx, schedules)
 
 	srv := &http.Server{
 		Addr:              s.cfg.ControlAddr,
@@ -298,19 +367,41 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Info("control listening", "addr", s.cfg.ControlAddr, "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
 		errc <- srv.ListenAndServe()
 	}()
+
 	var runErr error
-	select {
-	case runErr = <-errc:
-	case <-ctx.Done():
+loop:
+	for {
+		select {
+		case runErr = <-errc:
+			break loop
+		case <-ctx.Done():
+			break loop
+		case <-s.restart:
+			runErr = ErrRestartForUpdate
+			break loop
+		case err := <-gate:
+			gate = nil
+			if err != nil {
+				runErr = err
+				break loop
+			}
+			startJobs()
+		}
 	}
+	stopGate()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), s.cfg.ShutdownIn)
 	defer cancel()
 	s.log.Info("control shutting down")
-	if err := srv.Shutdown(shutdownCtx); err != nil && runErr == nil {
+	if err := srv.Shutdown(shutdownCtx); err != nil && runErr == nil && !errors.Is(runErr, ErrRestartForUpdate) {
 		runErr = err
 	}
 	stopJobs()
-	<-jobsDone
+	if jobsStarted {
+		<-jobsDone
+	}
+	if errors.Is(runErr, ErrRestartForUpdate) {
+		return runErr
+	}
 	if runErr != nil && !errors.Is(runErr, http.ErrServerClosed) {
 		return runErr
 	}

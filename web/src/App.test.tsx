@@ -110,14 +110,14 @@ describe('panel', () => {
     }
     renderApp()
     expect(await screen.findByRole('heading', { name: 'Create the administrator' })).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: 'x' } })
+    fireEvent.change(screen.getByLabelText('One-time code'), { target: { value: 'x' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long enough pw' } })
     fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: 'different pw!!' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create administrator' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The passwords do not match.')
     fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: 'long enough pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create administrator' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('setup token is wrong')
+    expect(await screen.findByRole('alert')).toHaveTextContent('one-time code is wrong')
   })
 
   it('an expired session returns to the sign-in screen', async () => {

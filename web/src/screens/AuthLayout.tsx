@@ -1,5 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Logo } from '@/layout/Logo'
+import { Logo, Wordmark } from '@/layout/Logo'
 import { LanguageSwitch } from '@/screens/LanguageSwitch'
 import { useI18n } from '@/i18n/provider'
 
@@ -12,9 +12,9 @@ export function AuthLayout({ title, description, children }: { title: string; de
       </header>
       <main className="flex flex-1 items-start justify-center px-4 pt-[8vh] pb-10">
         <div className="grid w-full max-w-sm gap-6">
-          <div className="flex items-center justify-center gap-2.5">
-            <Logo />
-            <span className="text-lg font-semibold">{t('app.name')}</span>
+          <div className="flex items-center justify-center gap-3">
+            <Logo className="size-10" />
+            <Wordmark name={t('app.name')} className="h-6" />
           </div>
           <Card>
             <CardHeader>
