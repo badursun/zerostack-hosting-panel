@@ -20,7 +20,7 @@ export function Steps({ step, labels }: { step: number; labels: readonly string[
             </span>
             {/* Three names do not fit on a phone: there only the current one is written out. */}
             <span className={cn('ms-2 min-w-0', !current && labels.length > 2 && 'max-sm:sr-only')}>{label}</span>
-            {!last && <span aria-hidden="true" className={cn('mx-3 h-0.5 min-w-4 flex-1', n < step ? 'bg-primary' : 'bg-border')} />}
+            {!last && <span aria-hidden="true" className={cn('mx-3 h-0.5 min-w-4 flex-1', labels.length > 3 && 'max-sm:mx-1.5 max-sm:min-w-2', n < step ? 'bg-primary' : 'bg-border')} />}
           </li>
         )
       })}

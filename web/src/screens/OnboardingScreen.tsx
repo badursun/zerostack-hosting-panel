@@ -67,7 +67,7 @@ export function OnboardingScreen() {
           )}
         </span>
       </header>
-      <main className="mx-auto grid w-full max-w-3xl flex-1 content-start gap-6 px-4 py-6 sm:py-10">
+      <main className="mx-auto grid w-full max-w-3xl flex-1 grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 py-6 sm:py-10">
         <Steps step={at + 1} labels={steps.map((s) => t(`onboarding.${s}`))} />
         <div className="flex items-start gap-4">
           <span className="bg-primary/10 text-primary flex size-12 shrink-0 items-center justify-center">
@@ -80,7 +80,7 @@ export function OnboardingScreen() {
         </div>
         <div key={step} className="grid grid-cols-[minmax(0,1fr)] gap-6">
           {step === 'server' && <ServerChecks />}
-          {step === 'mail' && <Mail />}
+          {step === 'mail' && <Mail firstSteps />}
           {step === 'cloudflare' && <Cloudflare />}
           {step === 'backup' && <Backups />}
           {step === 'ready' && <Summary done={done} onOpen={(s) => setAt(steps.indexOf(s))} />}
