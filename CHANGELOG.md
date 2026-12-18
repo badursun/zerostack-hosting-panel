@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- A first start with Docker Compose could fail with "file exists", because both containers filled the same new
+  volumes. Existing installations are not affected.
 - Images to WebP opened with the result of an earlier run after the site had changed. It now shows the plan for
   the site as it is, and lists the JPEG and PNG files that no page uses with the reason they are left out.
 - Domains and SSL was a blank page when the Cloudflare token lacked no permission. A part of the panel

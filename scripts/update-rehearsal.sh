@@ -368,8 +368,9 @@ services:
     <<: *zerostack
     command: ["origin"]
     volumes:
-      - content:/var/lib/zerostack/content:ro
-      - releases:/var/lib/zerostack/releases:ro
+      # nocopy: only control fills the new volumes, or both at once get in each other's way.
+      - content:/var/lib/zerostack/content:ro,nocopy
+      - releases:/var/lib/zerostack/releases:ro,nocopy
     ports:
       - "127.0.0.1:$ORIGIN_PORT:8081"
       - "127.0.0.1:$ORIGIN_ADMIN_PORT:8091"
