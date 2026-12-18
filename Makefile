@@ -59,6 +59,10 @@ notices: ## Regenerate THIRD_PARTY_NOTICES from the Go and web dependencies
 notices-check: ## Fail if THIRD_PARTY_NOTICES is out of date
 	@scripts/third-party-notices.py | diff -u THIRD_PARTY_NOTICES - || { echo "THIRD_PARTY_NOTICES is stale; run: make notices"; exit 1; }
 
+.PHONY: systemd-check
+systemd-check: ## Verify the systemd units with systemd-analyze (Linux)
+	scripts/systemd-check.sh
+
 .PHONY: bench
 bench: ## Origin micro-benchmarks + local load/soak benchmark report (docs/benchmarks.md)
 	scripts/bench.sh

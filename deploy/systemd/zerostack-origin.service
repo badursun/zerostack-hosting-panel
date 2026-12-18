@@ -1,0 +1,44 @@
+# ZeroStack static origin: serves the published sites and follows healthy releases.
+# See deploy/systemd/README.md for the one-time setup.
+[Unit]
+Description=ZeroStack static origin
+Documentation=https://github.com/badursun/zerostack-hosting-panel
+After=network.target
+# Not required: origin keeps serving the persisted manifest when control is down.
+
+[Service]
+Type=simple
+# Same fixed system user as control so published content and installed release binaries are
+# readable; origin only ever reads them (ReadOnlyPaths below).
+User=zerostack
+Group=zerostack
+EnvironmentFile=/etc/zerostack/zerostack.env
+ExecStart=/usr/local/bin/zerostack origin
+Restart=on-failure
+RestartForceExitStatus=75
+RestartSec=2s
+TimeoutStopSec=30s
+UMask=0077
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+# Content, the manifest and the installed releases are read-only for origin.
+ReadOnlyPaths=/var/lib/zerostack
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

@@ -351,6 +351,32 @@ func TestPlantedSymlinkInsideObjectsRefused(t *testing.T) {
 	})
 }
 
+// Hard links inside objects/ are allowed on purpose: backup tools make them and refusing
+// them would take every site offline. Only symbolic links are refused (see the test above).
+func TestHardlinkInsideObjectsIsServed(t *testing.T) {
+	f := newFixture(t, testsite.Options{})
+	ix, err := f.srv.h.files.LoadIndex(testsite.Alpha, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := ix.Files["/tiny.txt"]
+	obj := filepath.Join(f.store.Dir, filepath.FromSlash(content.ObjectPath(testsite.Alpha, e.SHA256)))
+	decoy := filepath.Join(filepath.Dir(obj), "decoy")
+	if err := os.WriteFile(decoy, []byte("EVIL\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(obj); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(decoy, obj); err != nil {
+		t.Skipf("hard links unsupported here: %v", err)
+	}
+	rec := f.do("GET", testsite.AlphaHost, "/tiny.txt")
+	if rec.Code != 200 || rec.Body.String() != "EVIL\n" {
+		t.Fatalf("hard link inside objects: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 // Panel paths requested from a site host are served by origin as ordinary site paths (404
 // when the site has no such file); they never reach the panel or its bundle/API. Every kind of
 // host is checked: active sites, a redirect alias, a suspended site, unknown hosts and the

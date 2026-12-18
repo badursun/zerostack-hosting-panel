@@ -1,0 +1,50 @@
+# ZeroStack control plane: panel UI, API, jobs and the in-app updater.
+# See deploy/systemd/README.md for the one-time setup (user, directories, environment file).
+[Unit]
+Description=ZeroStack control plane (panel and API)
+Documentation=https://github.com/badursun/zerostack-hosting-panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# A fixed system user: control and origin share /var/lib/zerostack, and the in-app updater
+# writes binaries, snapshots and release state that origin reads and executes. DynamicUser
+# would give each service a new UID on every start and break that shared ownership and the
+# admin rollback command run by the operator. See README.md.
+User=zerostack
+Group=zerostack
+EnvironmentFile=/etc/zerostack/zerostack.env
+ExecStart=/usr/local/bin/zerostack control
+Restart=on-failure
+RestartForceExitStatus=75
+RestartSec=2s
+TimeoutStopSec=30s
+StateDirectory=zerostack
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/zerostack
+UMask=0077
+
+# Hardening: the root filesystem is read-only; only the data directory is writable. If
+# ZEROSTACK_PROXY=traefik writes to a directory outside /var/lib/zerostack, add it with a
+# drop-in (systemctl edit zerostack-control.service) using ReadWritePaths=.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
