@@ -25,6 +25,7 @@ import { DomainBadge, domainDetail, Status } from '@/ui/status'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
+import { CloudflareDnsFix } from './CloudflareDnsFix'
 import { CloudflareSitePanel } from './CloudflarePanel'
 
 type Row = { name: string; primary: boolean; redirect: boolean }
@@ -173,7 +174,9 @@ function Domains({ site }: { site: Site }) {
               </div>
               {domainDetail(t, d) && <p className="text-muted-foreground text-xs break-words">{domainDetail(t, d)}</p>}
               <SslRow domain={d} managed={managed} busy={retry.isPending && retry.variables === d.name} onRetry={() => retry.mutate(d.name)} />
-              {(d.dns_state === 'nxdomain' || d.dns_state === 'mismatch') && <DnsRecords domain={d} ips={system.data?.public_ips ?? []} />}
+              {(d.dns_state === 'nxdomain' || d.dns_state === 'mismatch') && (
+                <DnsRecords siteId={site.id} domain={d} ips={system.data?.public_ips ?? []} cloudflare={cloudflare.data} />
+              )}
             </li>
           ))}
         </ul>
@@ -196,6 +199,7 @@ function Domains({ site }: { site: Site }) {
           <AddDomain
             site={site}
             ips={system.data?.public_ips ?? []}
+            cloudflare={cloudflare.data}
             checking={check.isPending}
             onCheck={() => check.mutate()}
             onAdd={(row) => apply([...rowsOf(site), row])}
@@ -269,15 +273,58 @@ function SslRow({ domain: d, managed, busy, onRetry }: { domain: Domain; managed
   )
 }
 
-function DnsRecords({ domain, ips }: { domain: Pick<Domain, 'name' | 'display'>; ips: string[] }) {
+function DnsRecords({
+  siteId,
+  domain,
+  ips,
+  cloudflare,
+}: {
+  siteId: string
+  domain: Pick<Domain, 'name' | 'display'>
+  ips: string[]
+  cloudflare?: CloudflareSiteStatus
+}) {
   const { t } = useI18n()
-  if (ips.length === 0) return <p className="text-muted-foreground text-xs">{t('domains.dnsNoIp')}</p>
+  const [fix, setFix] = useState({ open: false, session: 0 })
+  const linked =
+    !!cloudflare?.configured && cloudflare.domains.some((d) => d.zone_found && d.domain.toLowerCase() === domain.name.toLowerCase())
+  const fixControls = linked ? (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="w-fit max-sm:w-full"
+        onClick={() => setFix((current) => ({ open: true, session: current.session + 1 }))}
+      >
+        <Cloud aria-hidden="true" />
+        {t('cloudflare.dns.fix')}
+      </Button>
+      <CloudflareDnsFix
+        key={fix.session}
+        open={fix.open}
+        session={fix.session}
+        siteId={siteId}
+        domain={domain.name}
+        display={domain.display}
+        onClose={() => setFix((current) => ({ ...current, open: false }))}
+      />
+    </>
+  ) : null
+  if (ips.length === 0)
+    return (
+      <div className="grid gap-2">
+        <p className="text-muted-foreground text-xs">{t('domains.dnsNoIp')}</p>
+        {fixControls}
+      </div>
+    )
   return (
     <div className="grid gap-2">
       <p className="text-xs">{t('domains.dnsHow')}</p>
       {ips.map((ip) => (
         <Copyable key={ip} label={t('domains.dnsRecord', { type: ip.includes(':') ? 'AAAA' : 'A', name: domain.display })} value={ip} />
       ))}
+      {fixControls}
     </div>
   )
 }
@@ -320,6 +367,7 @@ const bareName = (text: string) =>
 function AddDomain({
   site,
   ips,
+  cloudflare,
   checking,
   onCheck,
   onAdd,
@@ -327,6 +375,7 @@ function AddDomain({
 }: {
   site: Site
   ips: string[]
+  cloudflare?: CloudflareSiteStatus
   checking: boolean
   onCheck: () => void
   onAdd: (row: Row) => Promise<void>
@@ -365,7 +414,7 @@ function AddDomain({
             {added.dns_state === 'ok' || added.dns_state === 'proxied' ? (
               <p className="text-muted-foreground text-sm">{t('domains.dnsDone')}</p>
             ) : (
-              <DnsRecords domain={added} ips={ips} />
+              <DnsRecords siteId={site.id} domain={added} ips={ips} cloudflare={cloudflare} />
             )}
           </>
         )}

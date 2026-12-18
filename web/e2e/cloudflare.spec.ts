@@ -19,6 +19,12 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   let domain = ''
   let certificate: { hosts: string[]; uncovered: string[]; expires_at: number; created_at: number } | undefined
   const certCalls: string[] = []
+  let extraDomain = ''
+  let dnsApplied = false
+  const dnsApplies: { domain: string; confirm: string }[] = []
+  const dnsZone = { id: 'z1', name: 'example.com', account_id: 'cf_1', account_label: 'Production' }
+  const oldRecord = (name: string) => ({ id: 'rec1', type: 'CNAME', name, content: 'old.example.net', ttl: 300, proxied: true })
+  const desiredRecord = (name: string) => ({ type: 'A', name, content: '192.0.2.10', ttl: 1, proxied: false })
   const siteStatus = () => ({
     configured: true,
     auto_purge: savedAutoPurge ?? false,
@@ -35,6 +41,20 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
         ssl_mode: 'flexible',
         warnings: ['ssl_flexible', 'missing_permission:dns_read', 'zone_error:cloudflare.api', 'dns_error:cloudflare.timeout'],
       },
+      ...(extraDomain
+        ? [
+            {
+              domain: extraDomain,
+              zone_found: true,
+              zone_id: 'z1',
+              zone_name: 'example.com',
+              account_label: 'Production',
+              proxied: true,
+              ssl_mode: 'flexible',
+              warnings: [],
+            },
+          ]
+        : []),
     ],
     missing_permissions: ['ssl_read'],
     account_problems: [{ account_id: 'cf_bad', account_label: 'Broken', error: 'cloudflare.token_invalid' }],
@@ -108,6 +128,47 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
     }
     await route.continue()
   })
+  await page.route('**/api/sites/*/cloudflare/dns/preview*', async (route) => {
+    const target = new URL(route.request().url()).searchParams.get('domain') ?? domain
+    const current = dnsApplied ? [desiredRecord(target)] : [oldRecord(target)]
+    const desired = [desiredRecord(target)]
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        domain: target,
+        zone: dnsZone,
+        current,
+        desired,
+        changes: dnsApplied
+          ? []
+          : [
+              { op: 'delete', record_id: 'rec1', type: 'CNAME', name: target, old: oldRecord(target) },
+              { op: 'create', type: 'A', name: target, new: desiredRecord(target) },
+            ],
+        has_changes: !dnsApplied,
+        confirm: dnsApplied ? 'token-2' : 'token-1',
+      }),
+    })
+  })
+  await page.route('**/api/sites/*/cloudflare/dns/apply', async (route) => {
+    const body = route.request().postDataJSON() as { domain: string; confirm: string }
+    dnsApplies.push(body)
+    dnsApplied = true
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        domain: body.domain,
+        zone: dnsZone,
+        changed: true,
+        applied: [
+          { op: 'delete', record_id: 'rec1', type: 'CNAME', name: body.domain, old: oldRecord(body.domain) },
+          { op: 'create', type: 'A', name: body.domain, new: desiredRecord(body.domain) },
+        ],
+      }),
+    })
+  })
 
   await signIn(page)
   await page.goto('/settings/cloudflare')
@@ -160,6 +221,24 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await site.getByRole('button', { name: /^Domains and SSL/ }).click()
   const domainsSheet = page.getByRole('dialog', { name: 'Domains and SSL' })
   await expect(domainsSheet.getByText('Needs attention')).toBeVisible()
+  // Check now: the address card offers the Cloudflare fix for a linked domain.
+  await domainsSheet.getByRole('button', { name: 'Check now' }).click()
+  await expect(page.getByText('Domains checked.')).toBeVisible({ timeout: 25_000 })
+  await domainsSheet.getByRole('button', { name: 'Fix in Cloudflare' }).click()
+  const dnsSheet = page.getByRole('dialog', { name: 'Fix DNS in Cloudflare' })
+  await expect(dnsSheet.getByText('In Cloudflare now')).toBeVisible()
+  await expect(dnsSheet.getByText('After the change')).toBeVisible()
+  await expect(dnsSheet.getByText('old.example.net', { exact: true })).toBeVisible()
+  await expect(dnsSheet.getByText('192.0.2.10', { exact: true })).toBeVisible()
+  await expect(dnsSheet.getByText('Delete CNAME ' + domain + ': old.example.net')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('02-cloudflare-dns.png') })
+  await dnsSheet.getByRole('button', { name: 'Apply changes' }).click()
+  await expect(dnsSheet.getByText('Cloudflare DNS records were updated.')).toBeVisible()
+  await expect.poll(() => dnsApplies.length).toBe(1)
+  expect(dnsApplies[0]).toEqual({ domain, confirm: 'token-1' })
+  await dnsSheet.getByRole('button', { name: 'Done' }).click()
+  await expect(dnsSheet).toBeHidden()
+
   await domainsSheet.getByRole('button', { name: /^Cloudflare/ }).click()
   const domains = page.getByRole('dialog', { name: 'Cloudflare', exact: true })
   await expect(domains.getByText('Zone: example.com · Production')).toBeVisible()
@@ -184,8 +263,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await expect(domains.getByText('Old: Cloudflare returned an error.')).toBeVisible()
   await expect(domains.getByText('Limited: Cloudflare asked to wait; try again shortly.')).toBeVisible()
   await domains.getByText(`example.com: purged ${domain}`).scrollIntoViewIfNeeded()
-  await page.screenshot({ path: info.outputPath('02-cloudflare-domains.png') })
-
+  await page.screenshot({ path: info.outputPath('03-cloudflare-domains.png') })
   // The server certificate is created and removed in its own stepped sheets.
   await expect(domains.getByText('Server certificate')).toBeVisible()
   await domains.getByRole('button', { name: 'Create', exact: true }).click()
@@ -213,6 +291,18 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await expect(removeCert).toBeHidden()
   await expect(domains.getByRole('button', { name: 'Create', exact: true })).toBeVisible()
   expect(certCalls).toEqual(['POST', 'DELETE'])
+
+  await page.keyboard.press('Escape')
+  await expect(domains).toBeHidden()
+
+  // The second DnsRecords place (step 2 of Add an address) also offers the fix for a linked domain.
+  extraDomain = `fix.${domain}`
+  await domainsSheet.getByRole('button', { name: 'Add an address' }).click()
+  const add = page.getByRole('dialog', { name: 'Add an address' })
+  await add.getByLabel('Subdomain').fill('fix')
+  await add.getByRole('button', { name: 'Add and continue' }).click()
+  await expect(add.getByText(`${extraDomain} was added.`)).toBeVisible()
+  await expect(add.getByRole('button', { name: 'Fix in Cloudflare' })).toBeVisible()
 
   // WebKit still reports a few runtime <style> elements without the nonce (known issue, see
   // the P5 notes); every other browser must be free of CSP violations.
