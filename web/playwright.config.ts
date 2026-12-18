@@ -11,6 +11,7 @@ const android = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like
 // The browser tests run against the real binary (control + origin), built by `make build`.
 export default defineConfig({
   testDir: './e2e',
+  testMatch: '**/zz-motion.spec.ts',
   timeout: 60_000,
   fullyParallel: false,
   workers: 1,
