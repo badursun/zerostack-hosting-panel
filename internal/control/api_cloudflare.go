@@ -30,6 +30,10 @@ func (s *Server) cloudflareRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/cloudflare/purge", true, s.purgeSiteCloudflare},
 		{http.MethodGet, "/api/sites/{id}/cloudflare/dns/preview", true, s.previewSiteCloudflareDNS},
 		{http.MethodPost, "/api/sites/{id}/cloudflare/dns/apply", true, s.applySiteCloudflareDNS},
+		{http.MethodGet, "/api/sites/{id}/cloudflare/protection", true, s.getSiteCloudflareProtection},
+		{http.MethodPut, "/api/sites/{id}/cloudflare/attack", true, s.putSiteCloudflareAttack},
+		{http.MethodPost, "/api/sites/{id}/cloudflare/bot/preview", true, s.previewSiteCloudflareBot},
+		{http.MethodPost, "/api/sites/{id}/cloudflare/bot/apply", true, s.applySiteCloudflareBot},
 		{http.MethodPost, "/api/sites/{id}/cloudflare/certificate", true, s.issueSiteCertificate},
 		{http.MethodDelete, "/api/sites/{id}/cloudflare/certificate", true, s.removeSiteCertificate},
 	}
@@ -59,7 +63,7 @@ func (s *Server) writeCloudflareError(w http.ResponseWriter, r *http.Request, er
 			status = http.StatusBadGateway
 		case codeCFAccountNotFound, cloudflare.CodeDomainNotFound, cloudflare.CodeCertNotFound:
 			status = http.StatusNotFound
-		case cloudflare.CodeDNSChanged, cloudflare.CodeDNSRecordMissing:
+		case cloudflare.CodeDNSChanged, cloudflare.CodeDNSRecordMissing, cloudflare.CodeProtectionChanged, cloudflare.CodeBotNotManaged:
 			status = http.StatusConflict
 		}
 		writeError(w, status, ce.Code, ce.Params)

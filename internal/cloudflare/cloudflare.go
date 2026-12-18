@@ -34,6 +34,9 @@ const (
 	CodeDNSRecordMissing  = "cloudflare.dns_record_missing"
 	CodeDNSRestoreFailed  = "cloudflare.dns_restore_failed"
 	CodeDNSInvalidProxied = "cloudflare.dns_invalid_proxied"
+	CodeProtectionChanged = "cloudflare.protection_changed"
+	CodeBotNotManaged     = "cloudflare.bot_not_managed"
+	CodeBotUnsupported    = "cloudflare.bot_unsupported"
 )
 
 // Error is a refusal with a stable code, optional parameters and a sanitized detail string
