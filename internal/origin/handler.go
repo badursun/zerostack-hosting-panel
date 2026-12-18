@@ -270,6 +270,10 @@ func etagMatches(header, etag string) bool {
 // state, never cached and never indexed. Without a valid cookie nothing is served.
 func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *snapshot) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if rest, ok := strings.CutPrefix(r.URL.Path, preview.ThumbPath); ok {
+		h.serveThumbnail(w, r, snap, rest)
+		return
+	}
 	now := time.Now()
 	if token, ok := strings.CutPrefix(r.URL.Path, preview.OpenPath); ok {
 		site, exp, valid := preview.Verify(snap.previewKey, token, now)

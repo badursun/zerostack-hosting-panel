@@ -63,24 +63,7 @@ func TestGitDeployAndWebhook(t *testing.T) {
 	cookie, csrf := e.login()
 	id := e.createSite(cookie, csrf, "G", "g.example.com")
 
-	// A bare repository served over HTTPS by git http-backend.
-	root := t.TempDir()
-	work := filepath.Join(root, "work")
-	run := func(dir string, args ...string) {
-		cmd := exec.Command(gitBin, args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-	os.MkdirAll(filepath.Join(work, "public"), 0o755)
-	os.WriteFile(filepath.Join(work, "public", "index.html"), []byte("<h1>from git</h1>"), 0o644)
-	os.WriteFile(filepath.Join(work, "deploy.sh"), []byte("rm -rf /"), 0o644)
-	run(work, "init", "-q", "-b", "main")
-	run(work, "add", ".")
-	run(work, "commit", "-q", "-m", "first")
-	run(root, "clone", "-q", "--bare", work, "repo.git")
+	root := bareRepo(t, gitBin)
 	srv := httptest.NewTLSServer(&cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
 	defer srv.Close()
 	defer gitsrc.UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
@@ -141,5 +124,109 @@ func TestGitDeployAndWebhook(t *testing.T) {
 	}
 	if rec := e.do(req{method: "POST", path: "/hooks/git/s_unknown", body: push, headers: map[string]string{"X-Hub-Signature-256": sign(push)}}); rec.Code != 404 {
 		t.Fatalf("unknown site: %d", rec.Code)
+	}
+}
+
+// bareRepo creates a directory with one bare repository, repo.git (public/index.html).
+func bareRepo(t *testing.T, gitBin string) string {
+	t.Helper()
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	run := func(dir string, args ...string) {
+		cmd := exec.Command(gitBin, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	os.MkdirAll(filepath.Join(work, "public"), 0o755)
+	os.WriteFile(filepath.Join(work, "public", "index.html"), []byte("<h1>from git</h1>"), 0o644)
+	os.WriteFile(filepath.Join(work, "deploy.sh"), []byte("rm -rf /"), 0o644)
+	run(work, "init", "-q", "-b", "main")
+	run(work, "add", ".")
+	run(work, "commit", "-q", "-m", "first")
+	run(root, "clone", "-q", "--bare", work, "repo.git")
+	return root
+}
+
+// A private repository: the server asks for the account's token for Git and the API alike.
+func TestGitAccountAndCreateFromPrivateRepo(t *testing.T) {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	backend := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + bareRepo(t, gitBin), "GIT_HTTP_EXPORT_ALL=1"}}
+	const token = "glpat-secret-token"
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v4/user" {
+			if r.Header.Get("PRIVATE-TOKEN") != token {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Write([]byte(`{"username":"acme"}`))
+			return
+		}
+		if _, pw, _ := r.BasicAuth(); pw != token {
+			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	defer gitsrc.UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
+	post := func(path, body string) *httptest.ResponseRecorder {
+		return e.do(req{method: "POST", path: path, cookie: cookie, csrf: csrf, origin: origin, body: body})
+	}
+
+	if rec := post("/api/git/accounts", `{"provider":"gitlab","host":"`+srv.URL+`","token":"wrong"}`); errCode(t, rec) != "git.token_refused" {
+		t.Fatalf("wrong token: %s", rec.Body.String())
+	}
+	var acct struct{ ID, Login string }
+	for range 2 { // connecting again keeps one account
+		rec := post("/api/git/accounts", `{"provider":"gitlab","host":"`+srv.URL+`","token":"`+token+`"}`)
+		if json.Unmarshal(rec.Body.Bytes(), &acct); rec.Code != 201 || acct.Login != "acme" {
+			t.Fatalf("connect: %s", rec.Body.String())
+		}
+	}
+	list := e.do(req{method: "GET", path: "/api/git/accounts", cookie: cookie}).Body.String()
+	if strings.Count(list, `"id"`) != 1 || strings.Contains(list, token) || strings.Contains(e.logs.String(), token) {
+		t.Fatalf("accounts: %s", list)
+	}
+
+	create := func(account, repo string) *httptest.ResponseRecorder {
+		return post("/api/sites/from-git", `{"name":"P","domain":"p.example.com","expires_on":"2030-01-01","source":{"repo":"`+repo+
+			`","branch":"main","subdir":"public","account_id":"`+account+`"}}`)
+	}
+	if rec := create("", srv.URL+"/repo.git"); errCode(t, rec) != "source.git_auth" {
+		t.Fatalf("private repository without account: %s", rec.Body.String())
+	}
+	if rec := create(acct.ID, "https://elsewhere.example/repo.git"); errCode(t, rec) != "source.repo_invalid" {
+		t.Fatalf("token offered to another host: %s", rec.Body.String())
+	}
+	rec := create(acct.ID, srv.URL+"/repo.git")
+	var out struct {
+		Site struct{ ID string }
+	}
+	json.Unmarshal(rec.Body.Bytes(), &out)
+	if rec.Code != 201 || out.Site.ID == "" {
+		t.Fatalf("create from git: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "GET", path: "/api/sites/" + out.Site.ID + "/source", cookie: cookie}); !strings.Contains(rec.Body.String(), acct.ID) {
+		t.Fatalf("source not connected: %s", rec.Body.String())
+	}
+	if rec := post("/api/sites/"+out.Site.ID+"/source/deploy", `{"confirm":"replace-all"}`); rec.Code != 200 {
+		t.Fatalf("redeploy: %s", rec.Body.String())
+	}
+	del := req{method: "DELETE", path: "/api/git/accounts/" + acct.ID, cookie: cookie, csrf: csrf, origin: origin}
+	if rec := e.do(del); errCode(t, rec) != "git.account_in_use" {
+		t.Fatalf("account in use removed: %s", rec.Body.String())
+	}
+	e.do(req{method: "DELETE", path: "/api/sites/" + out.Site.ID + "/source", cookie: cookie, csrf: csrf, origin: origin})
+	if rec := e.do(del); rec.Code != 200 {
+		t.Fatalf("remove account: %s", rec.Body.String())
 	}
 }

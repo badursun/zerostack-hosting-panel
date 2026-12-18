@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
@@ -46,8 +47,12 @@ type Server struct {
 	pub      *publish.Publisher
 	provider proxy.Provider
 	fetcher  *fetch.Fetcher
-	checker  *proxy.Checker
-	routes   []route
+	proxyMu  sync.Mutex // serializes proxy changes
+	retries  retryGate
+	// proxySettle is how long Traefik needs to notice a removed route file.
+	proxySettle time.Duration
+	checker     *proxy.Checker
+	routes      []route
 }
 
 type route struct {
@@ -77,6 +82,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		audit:   audit.New(d.W, d.R),
 		secrets: secrets.NewBox(key, d.W, d.R),
 		jobs:    jobs.NewRunner(d.W, d.R, log),
+
+		proxySettle: 4 * time.Second,
 	}
 	if s.pub, err = publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log); err != nil {
 		d.Close()
@@ -95,7 +102,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
-	s.pub.PreviewHost = cfg.PreviewHost
+	s.pub.PreviewHost, s.pub.PanelOrigin = cfg.PreviewHost, s.panelBase()
+	if cfg.DevMode {
+		s.pub.PanelOrigin += ":*"
+	}
 	s.fetcher = fetch.New(cfg.MaxUpload)
 	s.registerJobs()
 	s.pub.OnChange = func(string) { s.requestReconcile() }
@@ -113,6 +123,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
 	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
+	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
 	return s, nil
 }
 
@@ -168,7 +179,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 	})
-	ui := webui.Handler(pageCSP)
+	ui := webui.Handler(s.pageCSP)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")

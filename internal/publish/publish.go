@@ -60,6 +60,8 @@ type Publisher struct {
 	OnChange func(siteID string)
 	// PreviewHost enables previews on this host (ADR-0010); empty disables them.
 	PreviewHost string
+	// PanelOrigin is the panel's origin, allowed to frame site thumbnails.
+	PanelOrigin string
 
 	locks      sync.Map // site id → *sync.Mutex
 	manifestMu sync.Mutex
@@ -365,7 +367,7 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		if err != nil {
 			return err
 		}
-		m.PreviewHost, m.PreviewKey = p.PreviewHost, hex.EncodeToString(key)
+		m.PreviewHost, m.PreviewKey, m.PanelOrigin = p.PreviewHost, hex.EncodeToString(key), p.PanelOrigin
 	}
 	rows, err := p.db.W.QueryContext(ctx, `SELECT id, state, current_generation FROM sites WHERE deleted_at IS NULL AND current_generation > 0`)
 	if err != nil {

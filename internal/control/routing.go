@@ -93,44 +93,60 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	applyErr := s.provider.Apply(ctx, routes)
-	if applyErr != nil {
-		s.log.Error("proxy apply failed", "provider", s.provider.Name(), "error", applyErr)
-	}
-	now := time.Now().UnixMilli()
+	applyErr := s.applyRoutes(ctx, routes)
 	for _, r := range routes {
 		if r.Site == proxy.PreviewSite {
 			continue // no site_domains rows to update
 		}
-		proxyState, lastErr := "applied", ""
-		if ok, err := s.provider.Inspect(ctx, r); err != nil || !ok {
-			proxyState, lastErr = "error", "route missing in proxy"
-			if err != nil {
-				lastErr = sanitize(err.Error())
-			} else if applyErr != nil {
-				lastErr = sanitize(applyErr.Error())
-			}
-		}
-		if s.provider.Name() == "none" {
-			proxyState = "manual"
-		}
-		for _, d := range r.Domains {
-			st := s.checker.Check(ctx, d, r.Site)
-			tlsState := st.TLS
-			detail := st.TLSDetail
-			if !st.Routed && st.TLS != proxy.TLSNotChecked && proxyState != "error" {
-				// TLS answered but origin did not identify this site behind the proxy.
-				lastErr = "proxy does not forward this domain to origin yet"
-			}
-			if _, err := s.db.W.ExecContext(ctx, `UPDATE site_domains SET proxy_state = ?, tls_state = ?, dns_state = ?, dns_detail = ?,
-				last_error = ?, checked_at = ? WHERE domain = ?`,
-				proxyState, tlsState, st.DNS, st.DNSDetail, firstNonEmpty(lastErr, detailIfProblem(tlsState, detail)), now, d); err != nil {
-				return err
-			}
+		if err := s.observe(ctx, r, r.Domains, applyErr); err != nil {
+			return err
 		}
 	}
-	if applyErr != nil {
-		return applyErr // retried with backoff by the job runner
+	return applyErr // retried with backoff by the job runner
+}
+
+// applyRoutes is the only place that changes the proxy, one change at a time.
+func (s *Server) applyRoutes(ctx context.Context, routes []proxy.Route) error {
+	s.proxyMu.Lock()
+	defer s.proxyMu.Unlock()
+	err := s.provider.Apply(ctx, routes)
+	if err != nil {
+		s.log.Error("proxy apply failed", "provider", s.provider.Name(), "error", err)
+	}
+	return err
+}
+
+// observe records the real proxy, DNS and TLS state of a route's domains.
+func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, applyErr error) error {
+	proxyState, proxyErr := "applied", ""
+	if ok, err := s.provider.Inspect(ctx, r); err != nil || !ok {
+		proxyState, proxyErr = "error", "route missing in proxy"
+		if err != nil {
+			proxyErr = sanitize(err.Error())
+		} else if applyErr != nil {
+			proxyErr = sanitize(applyErr.Error())
+		}
+	}
+	if s.provider.Name() == "none" {
+		proxyState = "manual"
+	}
+	for _, d := range domains {
+		st := s.checker.Check(ctx, d, r.Site)
+		lastErr := proxyErr
+		if !st.Routed && st.TLS != proxy.TLSNotChecked && proxyState != "error" {
+			// TLS answered but origin did not identify this site behind the proxy.
+			lastErr = "proxy does not forward this domain to origin yet"
+		}
+		var expires any
+		if !st.Expires.IsZero() {
+			expires = st.Expires.UnixMilli()
+		}
+		if _, err := s.db.W.ExecContext(ctx, `UPDATE site_domains SET proxy_state = ?, tls_state = ?, dns_state = ?, dns_detail = ?,
+			tls_expires_at = ?, tls_issuer = ?, last_error = ?, checked_at = ? WHERE domain = ? AND site_id = ?`,
+			proxyState, st.TLS, st.DNS, st.DNSDetail, expires, st.Issuer, firstNonEmpty(lastErr, detailIfProblem(st.TLS, st.TLSDetail)),
+			time.Now().UnixMilli(), d, r.Site); err != nil {
+			return err
+		}
 	}
 	return nil
 }

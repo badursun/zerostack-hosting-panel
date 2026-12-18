@@ -40,7 +40,10 @@ type DomainState struct {
 	DNSDetail string
 	TLS       string
 	TLSDetail string
-	Routed    bool // the proxy forwards the domain to origin, which answered for this site
+	// Expires and Issuer describe the valid certificate the proxy presented.
+	Expires time.Time
+	Issuer  string
+	Routed  bool // the proxy forwards the domain to origin, which answered for this site
 }
 
 // Checker observes DNS, TLS and routing of domains from the control plane.
@@ -145,17 +148,19 @@ func (c *Checker) Check(ctx context.Context, domain, site string) DomainState {
 		}
 		return st
 	}
-	st.TLS, st.TLSDetail = c.checkTLS(ctx, domain)
+	st.TLS, st.TLSDetail = c.checkTLS(ctx, domain, &st)
 	st.Routed = c.probe(ctx, domain, site, st.TLS == TLSReady)
 	return st
 }
 
-func (c *Checker) checkTLS(ctx context.Context, domain string) (string, string) {
+// checkTLS returns the certificate state and records the certificate's facts in st.
+func (c *Checker) checkTLS(ctx context.Context, domain string, st *DomainState) (string, string) {
 	d := tls.Dialer{Config: &tls.Config{ServerName: domain, RootCAs: c.RootCAs, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", c.ProbeAddr)
 	if err == nil {
 		defer conn.Close()
 		cert := conn.(*tls.Conn).ConnectionState().PeerCertificates[0]
+		st.Expires, st.Issuer = cert.NotAfter, issuerName(cert)
 		// Renewal normally happens with a third of the lifetime left (90-day ACME certificates:
 		// 30 days). Less than a tenth left means renewal is failing.
 		if left, total := time.Until(cert.NotAfter), cert.NotAfter.Sub(cert.NotBefore); left < total/10 {
@@ -182,6 +187,13 @@ func (c *Checker) checkTLS(ctx context.Context, domain string) (string, string) 
 	default:
 		return TLSError, "TLS connection failed"
 	}
+}
+
+func issuerName(cert *x509.Certificate) string {
+	if len(cert.Issuer.Organization) > 0 {
+		return cert.Issuer.Organization[0]
+	}
+	return cert.Issuer.CommonName
 }
 
 // probe asks origin, through the proxy, which site answers for the domain.
