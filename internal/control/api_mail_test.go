@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -258,13 +259,18 @@ func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
 	}
 
 	for path, wantEntries := range map[string]int{
-		"/api/mail/log?outcome=accepted":   1,
-		"/api/mail/log?outcome=rejected":   0,
-		"/api/mail/log?provider=smtp":      1,
-		"/api/mail/log?provider=resend":    0,
-		"/api/mail/log?site=" + siteID:     1,
-		"/api/mail/log?site=s_other":       0,
-		"/api/mail/log?limit=1&before=999": 1,
+		"/api/mail/log?outcome=accepted":              1,
+		"/api/mail/log?outcome=rejected":              0,
+		"/api/mail/log?provider=smtp":                 1,
+		"/api/mail/log?provider=resend":               0,
+		"/api/mail/log?site=" + siteID:                1,
+		"/api/mail/log?site=s_other":                  0,
+		"/api/mail/log?limit=1&before=999":            1,
+		"/api/mail/log?outcome=sending":               0,
+		"/api/mail/log?q=ADMIN@":                      1,
+		"/api/mail/log?q=%25nobody":                   0,
+		"/api/mail/log?from=2000-01-01&to=2000-01-02": 0,
+		"/api/mail/log?from=2000-01-01":               1,
 	} {
 		rec := e.do(req{method: "GET", path: path, cookie: cookie})
 		if rec.Code != 200 {
@@ -278,11 +284,38 @@ func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
 			t.Errorf("%s: entries=%d want %d", path, len(p.Entries), wantEntries)
 		}
 	}
-	for _, path := range []string{"/api/mail/log?outcome=nope", "/api/mail/log?provider=nope"} {
+	for _, path := range []string{"/api/mail/log?outcome=nope", "/api/mail/log?provider=nope", "/api/mail/log?cursor=x", "/api/mail/log?from=x"} {
 		rec := e.do(req{method: "GET", path: path, cookie: cookie})
 		if rec.Code != 422 || errCode(t, rec) != "mail.invalid_filter" {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body.String())
 		}
+	}
+
+	// More attempts than a page: the cursor walks through all of them once.
+	for i := 2; i <= 5; i++ {
+		if _, err := e.s.db.W.Exec(`INSERT INTO mail_attempts (message_id, provider, attempt_no, started_at, outcome) VALUES (?, 'resend', ?, ?, 'accepted')`,
+			msgID, i, time.Now().UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sizes []int
+	for cursor := ""; ; {
+		rec := e.do(req{method: "GET", path: "/api/mail/log?limit=2&cursor=" + cursor, cookie: cookie})
+		var p struct {
+			Entries    []map[string]any `json:"entries"`
+			NextCursor string           `json:"next_cursor"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &p)
+		sizes = append(sizes, len(p.Entries))
+		if cursor = p.NextCursor; cursor == "" || len(sizes) > 5 {
+			break
+		}
+	}
+	if !slices.Equal(sizes, []int{2, 2, 1}) {
+		t.Fatalf("pages: %v", sizes)
+	}
+	if _, err := e.s.db.W.Exec(`DELETE FROM mail_attempts WHERE attempt_no > 1`); err != nil {
+		t.Fatal(err)
 	}
 
 	rec = e.do(req{method: "GET", path: "/api/sites/" + siteID + "/notifications", cookie: cookie})

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,10 +10,13 @@ import { errorMessage } from '@/i18n/errors'
 import type { MessageKey, Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
 import { auditActionLabel, readAuditFilters, writeAuditFilters, type AuditFiltersValue } from '@/lib/audit'
+import { useDebounced } from '@/lib/debounce'
 import { formatDateTime } from '@/lib/format'
+import { usePages } from '@/lib/pages'
 import { cn } from '@/lib/utils'
 import { ErrorAlert } from '@/ui/form'
 import { PageHeader } from '@/ui/page'
+import { Pager } from '@/ui/pager'
 import { AuditFilters } from './AuditFilters'
 
 const PAGE_SIZE = 50
@@ -99,16 +102,7 @@ function AuditDetails({ entry: e }: { entry: AuditEntry }) {
   )
 }
 
-function useDebounced(value: string, ms: number): string {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), ms)
-    return () => window.clearTimeout(timer)
-  }, [value, ms])
-  return debounced
-}
-
-/** The audit trail: filter by date, action, result or site, and load older entries by cursor. */
+/** The audit trail: filter by date, action, result or site, one page at a time. */
 export function AuditPage() {
   const { t, lang } = useI18n()
   const [params, setParams] = useSearchParams()
@@ -131,11 +125,8 @@ export function AuditPage() {
     [q, filters.action, filters.result, filters.site, filters.from, filters.to],
   )
   const audit = useAudit(query)
-  const entries = useMemo(() => {
-    const unique = new Map<number, AuditEntry>()
-    for (const page of audit.data?.pages ?? []) for (const entry of page.entries ?? []) unique.set(entry.id, entry)
-    return [...unique.values()]
-  }, [audit.data])
+  const pages = usePages(audit, JSON.stringify(query))
+  const entries = pages.page?.entries ?? []
   const active =
     filters.action !== '' ||
     filters.result !== '' ||
@@ -151,7 +142,7 @@ export function AuditPage() {
   return (
     <>
       <PageHeader title={t('audit.title')} description={t('audit.subtitle')} />
-      <Card className="gap-0 overflow-hidden py-0">
+      <Card data-paged="" className="scroll-mt-20 gap-0 overflow-hidden py-0">
         <AuditFilters value={filters} onChange={changeFilters} sites={siteList} />
         {audit.isError && entries.length === 0 && !audit.isFetchNextPageError && (
           <div className="grid gap-3 p-4">
@@ -195,26 +186,16 @@ export function AuditPage() {
                   })}
               {audit.isSuccess && !audit.isFetching && entries.length === 0 && (
                 <li className="text-muted-foreground p-6 text-center text-sm">
-                  {t(audit.hasNextPage ? 'audit.searchMore' : active ? 'audit.noMatches' : 'audit.empty')}
+                  {t(pages.hasOlder ? 'audit.searchMore' : active ? 'audit.noMatches' : 'audit.empty')}
                 </li>
               )}
             </ul>
-            {(audit.hasNextPage || (audit.isError && entries.length > 0)) && (
-              <div className="grid gap-2 border-t p-3">
-                {audit.isError && <ErrorAlert message={errorMessage(t, audit.error)} />}
-                {audit.hasNextPage && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full sm:w-auto sm:justify-self-center"
-                    disabled={audit.isFetchingNextPage || audit.isFetching || audit.isPlaceholderData}
-                    onClick={() => void audit.fetchNextPage()}
-                  >
-                    {audit.isFetchingNextPage ? t('audit.loadingMore') : t('audit.loadMore')}
-                  </Button>
-                )}
+            {audit.isFetchNextPageError && (
+              <div className="border-t p-3">
+                <ErrorAlert message={errorMessage(t, audit.error)} />
               </div>
             )}
+            <Pager pages={pages} />
           </>
         )}
       </Card>

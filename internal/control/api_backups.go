@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
@@ -16,6 +17,7 @@ import (
 func (s *Server) backupRoutes() []route {
 	return []route{
 		{http.MethodGet, "/api/backups", true, s.listBackups},
+		{http.MethodGet, "/api/backups/runs", true, s.listBackupRuns},
 		{http.MethodPut, "/api/backups/storage", true, s.putBackupStorage},
 		{http.MethodDelete, "/api/backups/storage", true, s.deleteBackupStorage},
 		{http.MethodPost, "/api/backups/run", true, s.runBackup},
@@ -69,7 +71,8 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	runs, err := s.backupRuns(r.Context())
+	// Only the last run: the history has its own pages.
+	runs, err := s.backupRuns(r.Context(), "", 0, 1)
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
@@ -91,9 +94,59 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) backupRuns(ctx context.Context) ([]backupRun, error) {
+const (
+	maxRunsPage = 100
+	// backupRunAge is how long the history of backup runs is kept.
+	backupRunAge = 365 * 24 * time.Hour
+)
+
+// listBackupRuns is the paged history of backup runs, newest first.
+func (s *Server) listBackupRuns(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var before int64
+	if c := q.Get("cursor"); c != "" {
+		var err error
+		if before, err = strconv.ParseInt(c, 10, 64); err != nil || before < 0 {
+			writeError(w, http.StatusUnprocessableEntity, "backup.invalid_filter", map[string]any{"field": "cursor"})
+			return
+		}
+	}
+	state := q.Get("state")
+	switch state {
+	case "", "running", "done", "failed", "interrupted":
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "backup.invalid_filter", map[string]any{"field": "state"})
+		return
+	}
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 {
+		limit = 20
+	}
+	limit = min(limit, maxRunsPage)
+	runs, err := s.backupRuns(r.Context(), state, before, limit+1)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	next := ""
+	if len(runs) > limit {
+		runs = runs[:limit]
+		next = strconv.FormatInt(runs[limit-1].ID, 10)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": runs, "next_cursor": next})
+}
+
+// pruneBackupRuns drops old history. The restore points do not depend on it.
+func (s *Server) pruneBackupRuns(ctx context.Context) error {
+	_, err := s.db.W.ExecContext(ctx, `DELETE FROM backup_runs WHERE state != 'running' AND started_at < ?`,
+		time.Now().Add(-backupRunAge).UnixMilli())
+	return err
+}
+
+// backupRuns returns runs older than the id before (0 = from the newest), newest first.
+func (s *Server) backupRuns(ctx context.Context, state string, before int64, limit int) ([]backupRun, error) {
 	rows, err := s.db.R.QueryContext(ctx, `SELECT id, trigger, state, started_at, finished_at, snapshot, sites, uploaded, uploaded_bytes, errors
-		FROM backup_runs ORDER BY id DESC LIMIT 20`)
+		FROM backup_runs WHERE (? = '' OR state = ?) AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`, state, state, before, before, limit)
 	if err != nil {
 		return nil, err
 	}

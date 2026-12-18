@@ -10,6 +10,7 @@ import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { useI18n } from '@/i18n/provider'
 import { AuditPage } from '@/pages/AuditPage'
+import { MailLogPage } from '@/pages/MailLogPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SitesPage } from '@/pages/SitesPage'
 import { SiteSheets } from '@/sheets/SiteSheets'
@@ -23,7 +24,7 @@ function Page({ children }: { children: React.ReactNode }) {
 export function AppShell() {
   const { t } = useI18n()
   const { pathname } = useLocation()
-  const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/settings') ? t('nav.settings') : t('nav.sites')
+  const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/mail-log') ? t('nav.mailLog') : pathname.startsWith('/settings') ? t('nav.settings') : t('nav.sites')
   return (
     <SidebarProvider>
       <AppSidebar />
@@ -47,6 +48,7 @@ export function AppShell() {
           <Routes>
             <Route path="/" element={<Page><SitesPage /></Page>} />
             <Route path="/audit" element={<Page><AuditPage /></Page>} />
+            <Route path="/mail-log" element={<Page><MailLogPage /></Page>} />
             <Route path="/settings/:section?" element={<SettingsPage />} />
             <Route path="*" element={<Page><SitesPage /></Page>} />
           </Routes>
