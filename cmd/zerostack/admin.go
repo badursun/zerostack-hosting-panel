@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/term"
@@ -17,7 +18,9 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/launcher"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
+	"github.com/badursun/zerostack-hosting-panel/internal/update"
 )
 
 const adminUsage = `Usage:
@@ -25,6 +28,7 @@ const adminUsage = `Usage:
   zerostack admin reset-password [--password-stdin]           set a new password, end all sessions
   zerostack admin gen-key                                      print a new ZEROSTACK_SECRET_KEY
   zerostack admin key-id                                       print the configured key's ID
+  zerostack admin rollback [--restore-database]                return to the release before the last update
 `
 
 func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
@@ -50,6 +54,8 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, secrets.KeyID(key))
 		return 0
+	case "rollback":
+		return adminRollback(rest, stdout, stderr)
 	case "create", "reset-password":
 	default:
 		fmt.Fprint(stderr, adminUsage)
@@ -128,4 +134,104 @@ func readPassword(stdin *os.File, stderr io.Writer, fromStdin bool) (string, err
 		return "", errors.New("passwords do not match")
 	}
 	return string(a), nil
+}
+
+// adminRollback undoes the last installed update without needing the panel: it blocks the
+// release that was installed, switches the healthy release back (or to the embedded binary
+// when the previous release was the image) and, when the new version advanced the database
+// schema (or explicitly asked for), restores the pre-update snapshot.
+func adminRollback(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("admin rollback", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configFile := fs.String("config", "", "env file with ZEROSTACK_* settings")
+	restoreDB := fs.Bool("restore-database", false, "restore the pre-update database snapshot (changes made since the update are lost)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	cfg, err := config.Load(config.ModeAdmin, os.LookupEnv, *configFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err)
+		return 1
+	}
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stderr, "zerostack admin rollback: "+format+"\n", a...)
+		return 1
+	}
+	st, err := launcher.Load(cfg.DataDir)
+	if err != nil {
+		return fail("%v", err)
+	}
+	rec, ok, err := launcher.LoadRollback(cfg.DataDir)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if st.Trial != nil {
+		return fail("release %s is still on trial; restart ZeroStack so the launcher can take it back", st.Trial.Version)
+	}
+	if st.Healthy == nil {
+		return fail("no installed release is healthy; the embedded binary is already running")
+	}
+	if !ok || rec.ToVersion != st.Healthy.Version {
+		return fail("no rollback record for installed release %s", st.Healthy.Version)
+	}
+	ctx := context.Background()
+	dbPath := filepath.Join(cfg.DataDir, "control", launcher.Database)
+	schema, schemaErr := db.SchemaVersionOf(ctx, dbPath)
+	needRestore := schemaErr != nil || schema > rec.FromSchemaVersion
+	if needRestore && !*restoreDB {
+		if schemaErr != nil {
+			return fail("cannot read the database schema (%v); pass --restore-database to restore snapshot %s", schemaErr, rec.Snapshot)
+		}
+		return fail("the database schema advanced from %d to %d; pass --restore-database to restore %s (changes made since the update are lost)",
+			rec.FromSchemaVersion, schema, rec.Snapshot)
+	}
+	doRestore := *restoreDB
+	if doRestore {
+		if rec.Snapshot == "" {
+			return fail("the rollback record has no database snapshot")
+		}
+		if err := launcher.RestoreDatabase(cfg.DataDir, rec.Snapshot); err != nil {
+			return fail("restore database: %v", err)
+		}
+	}
+	next := st
+	next.Trial = nil
+	if !containsString(next.Blocked, st.Healthy.Version) {
+		next.Blocked = append(next.Blocked, st.Healthy.Version)
+	}
+	next.Healthy = nil
+	if rec.FromInstalled != nil {
+		asset := update.Asset{SHA256: rec.FromInstalled.SHA256, Size: rec.FromInstalled.Size}
+		if err := update.Check(update.BinaryPath(launcher.Releases(cfg.DataDir), rec.FromInstalled.Version), asset); err == nil {
+			inst := *rec.FromInstalled
+			next.Healthy = &inst
+		}
+	}
+	if err := next.Save(cfg.DataDir); err != nil {
+		return fail("save release state: %v", err)
+	}
+	_ = os.Remove(launcher.RollbackPath(cfg.DataDir))
+	fmt.Fprintf(stdout, "rolled back from %s", st.Healthy.Version)
+	if next.Healthy != nil {
+		fmt.Fprintf(stdout, " to %s", next.Healthy.Version)
+	} else {
+		fmt.Fprintf(stdout, " to the embedded binary (previously %s)", rec.FromVersion)
+	}
+	fmt.Fprintln(stdout)
+	if doRestore {
+		fmt.Fprintf(stdout, "database restored from %s\n", rec.Snapshot)
+	} else {
+		fmt.Fprintln(stdout, "database kept (schema compatible)")
+	}
+	fmt.Fprintln(stdout, "restart control and origin to use it")
+	return 0
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
