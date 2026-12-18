@@ -37,8 +37,8 @@ export function ErrorAlert({ message }: { message: string }) {
 export function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <section className="grid gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-muted-foreground min-w-0 text-xs font-medium tracking-wide uppercase">{title}</h3>
         {action}
       </div>
       {children}
@@ -49,8 +49,8 @@ export function Section({ title, children, action }: { title: string; children: 
 export function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="text-end">{children}</span>
+      <span className="text-muted-foreground shrink-0">{label}</span>
+      <span className="min-w-0 text-end break-words">{children}</span>
     </div>
   )
 }
@@ -59,8 +59,9 @@ export function Row({ label, children }: { label: string; children: React.ReactN
 export function Select({ className, ...props }: React.ComponentProps<'select'>) {
   return (
     <select
+      data-slot="select"
       className={cn(
-        'border-input bg-background focus-visible:ring-ring/50 h-9 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-[3px]',
+        'border-input bg-background focus-visible:ring-ring/50 pointer-coarse:h-11 h-9 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-[3px]',
         className,
       )}
       {...props}

@@ -116,8 +116,8 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
       <ErrorAlert message={error} />
       <form className="grid gap-4" onSubmit={(e) => void save(e)}>
         <RepoPicker value={choice} onChange={setEdited} />
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+        <label className="flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
+          <input type="checkbox" className="accent-primary mt-0.5 size-5 shrink-0 pointer-coarse:mt-0" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
           <span>
             {t('git.auto')}
             <span className="text-muted-foreground block text-xs">{t('git.autoHint')}</span>

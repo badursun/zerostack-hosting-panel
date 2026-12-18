@@ -36,8 +36,8 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title={t('settings.title')} description={t('settings.subtitle')} />
-      <div className="grid items-start gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-        <nav aria-label={t('settings.title')} className="-mx-1 flex gap-1 overflow-x-auto p-1 md:sticky md:top-6 md:flex-col">
+      <div className="grid items-start md:grid-cols-[13rem_minmax(0,1fr)]">
+        <nav aria-label={t('settings.title')} className="flex flex-wrap gap-1 pb-3 md:sticky md:top-6 md:flex-col md:pb-0 md:pe-4">
           {(Object.keys(sections) as SectionName[]).map((name) => {
             const { label, icon: Icon } = sections[name]
             return (
@@ -46,7 +46,7 @@ export function SettingsPage() {
                 to={`/settings/${name}`}
                 aria-current={name === current ? 'page' : undefined}
                 className={cn(
-                  'focus-visible:ring-ring/50 flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm outline-none focus-visible:ring-[3px]',
+                  'focus-visible:ring-ring/50 pointer-coarse:min-h-11 flex shrink-0 items-center gap-2 px-3 py-2 text-sm outline-none focus-visible:ring-[3px]',
                   name === current ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                 )}
               >
@@ -56,7 +56,7 @@ export function SettingsPage() {
             )
           })}
         </nav>
-        <div className="grid max-w-3xl min-w-0 gap-4">{sections[current].body()}</div>
+        <div className="grid max-w-4xl min-w-0 gap-6 border-t pt-5 md:border-s md:border-t-0 md:ps-8 md:pt-0">{sections[current].body()}</div>
       </div>
     </>
   )

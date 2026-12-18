@@ -62,6 +62,7 @@ export default function MonacoEditor({
     const dark = html.classList.contains('dark')
     const high = html.dataset.contrast === 'high'
     const narrow = window.matchMedia?.('(max-width: 640px)').matches
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches
     const e = monaco.editor.create(host.current, {
       value: text.current,
       language: languageFor(path),
@@ -70,7 +71,7 @@ export default function MonacoEditor({
       minimap: { enabled: false },
       wordWrap: wrapping.current ? 'on' : 'off',
       wrappingIndent: 'same',
-      fontSize: narrow ? 15 : 13,
+      fontSize: coarse ? 16 : narrow ? 15 : 13,
       lineNumbers: 'on',
       scrollBeyondLastLine: false,
       tabSize: 2,

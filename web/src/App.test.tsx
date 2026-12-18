@@ -128,4 +128,23 @@ describe('panel', () => {
     renderApp()
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   })
+
+  it('file upload is a keyboard-focusable button that opens the file picker', async () => {
+    routes = {
+      'GET /api/session': () => ({ status: 200, body: { authenticated: true, username: 'admin', csrf_token: 't' } }),
+      'GET /api/sites': () => ({ status: 200, body: { sites: [site] } }),
+      'GET /api/sites/s_1': () => ({ status: 200, body: { site } }),
+      'GET /api/sites/s_1/files': () => ({ status: 200, body: { files: [], dirs: [] } }),
+    }
+    renderApp('/?site=s_1&panel=files')
+    const sheet = await screen.findByRole('dialog', { name: 'Files' })
+    const uploadButton = await within(sheet).findByRole('button', { name: 'Upload' })
+    expect(uploadButton.tagName).toBe('BUTTON')
+    uploadButton.focus()
+    expect(uploadButton).toHaveFocus()
+    const picker = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined)
+    fireEvent.click(uploadButton)
+    expect(picker).toHaveBeenCalledOnce()
+    picker.mockRestore()
+  })
 })

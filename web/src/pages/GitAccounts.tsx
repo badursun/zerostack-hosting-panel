@@ -77,14 +77,14 @@ export function GitAccounts() {
           </div>
           <div className="bg-muted/50 grid gap-2 rounded-lg border p-3 text-sm">
             <p>{provider === 'github' ? t('account.git.githubSteps') : t('account.git.gitlabSteps')}</p>
-            <a href={tokenPage[provider]} target="_blank" rel="noopener noreferrer" className="text-primary inline-flex w-fit items-center gap-1 font-medium hover:underline">
+            <a href={tokenPage[provider]} target="_blank" rel="noopener noreferrer" className="text-primary inline-flex w-fit items-center gap-1 font-medium hover:underline pointer-coarse:min-h-11">
               {t('account.git.createToken')}
               <ExternalLink aria-hidden="true" className="size-3.5" />
             </a>
           </div>
           <Field id="git-token" type="password" autoComplete="off" label={t('account.git.token')} hint={t('account.git.tokenHint')} required value={token} onChange={(e) => setToken(e.target.value)} />
           <details className="text-sm">
-            <summary className="text-muted-foreground">{t('account.git.selfHosted')}</summary>
+            <summary className="text-muted-foreground pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">{t('account.git.selfHosted')}</summary>
             <Field
               id="git-host"
               className="mt-3"
