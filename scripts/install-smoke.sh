@@ -547,18 +547,21 @@ run_existing_installer() { # extra flags...; uses CUR_PROJECT/CUR_DIR/HTTP_PORT/
     bash -s -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 --domain "$PANEL_HOST" "$@" <"$ROOT/deploy/install.sh"
 }
 
-run_installer_at_terminal() { # run_installer_at_terminal <answer> [flags...]; the script itself is standard input, as with curl | bash
-  python3 - "$ROOT/deploy/install.sh" "$@" -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 --domain "$PANEL_HOST" <<PYTHON
-import os, pty, sys
+run_installer_at_terminal() { # run_installer_at_terminal <yes or no> [flags...]; as with curl | bash, every question answered by hand
+  python3 - "$ROOT/deploy/install.sh" "$@" -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 <<PYTHON
+import os, pty, re, sys
 at = sys.argv.index("--")
 script, answer, extra, args = sys.argv[1], sys.argv[2], sys.argv[3:at], sys.argv[at + 1:]
-env = dict(os.environ, COMPOSE_PROJECT_NAME="$CUR_PROJECT", ZEROSTACK_IMAGE="$IMAGE",
+env = dict(os.environ, TERM="xterm-256color", COMPOSE_PROJECT_NAME="$CUR_PROJECT", ZEROSTACK_IMAGE="$IMAGE",
            ZEROSTACK_HTTP_PORT="$HTTP_PORT", ZEROSTACK_HTTPS_PORT="$HTTPS_PORT")
 pid, fd = pty.fork()
 if pid == 0:
     os.dup2(os.open(script, os.O_RDONLY), 0)
     os.execvpe("bash", ["bash", "-s", "--", *args, *extra], env)
-seen, answered = b"", False
+# A typing error first, then the address; the preview address beside the panel.
+questions = [(b"Address of the panel", "not a name"), (b"Address of the panel", "https://$PANEL_HOST/"),
+             (b"Choose [1-3]:", "1"), (b"[y/N]", answer)]
+seen, at = b"", 0
 while True:
     try:
         data = os.read(fd, 4096)
@@ -567,12 +570,17 @@ while True:
     if not data:
         break
     seen += data
-    if not answered and b"[y/N]" in seen:
-        answered = True
-        os.write(fd, answer.encode() + b"\\n")
-sys.stdout.write(seen.decode(errors="replace").replace("\\r", ""))
-if not answered:
-    sys.exit("the installer did not ask")
+    if questions and questions[0][0] in seen[at:]:
+        at = len(seen)
+        os.write(fd, questions.pop(0)[1].encode() + b"\\n")
+text = seen.decode(errors="replace")
+if os.environ.get("SMOKE_SCREEN"):  # the screen with its colours, to look at
+    open(os.environ["SMOKE_SCREEN"] + "." + answer, "w").write(text)
+# What stays to be read: without colours, and of a line that was written over only the end.
+text = re.sub(r"\\x1b\\[[0-9;?]*[A-Za-z]", "", text.replace("\\r\\n", "\\n"))
+sys.stdout.write("\\n".join(line.rsplit("\\r", 1)[-1] for line in text.split("\\n")))
+if questions:
+    sys.exit(f"the installer did not ask: {questions[0][0].decode()}")
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 PYTHON
 }
@@ -598,6 +606,7 @@ PYTHON
 exercise_existing_install() { # exercise_existing_install <name> <installer output file>
   local name=$1 out=$2 code
   SETUP_CODE=$(sed -n 's/.*one-time code: \([A-Za-z0-9_-]*\)$/\1/p' "$out" | tail -n 1)
+  [ -n "$SETUP_CODE" ] || SETUP_CODE=$(sed -nE 's/.*One-time code +([A-Za-z0-9_-]+) .*/\1/p' "$out" | tail -n 1)
   [ -n "$SETUP_CODE" ] || { cat "$out" >&2; die "[$name] no one-time code in installer output"; }
   wait_until "[$name] panel HTTPS /api/health" 90 panel_healthy
   code=$(panel -c "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H 'Content-Type: application/json' \
@@ -739,6 +748,7 @@ run_existing_traefik() {
 
   out="$TMP/existing-traefik-install.log"
   if ! run_installer_at_terminal y >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] installer failed"; fi
+  grep -qx "ZEROSTACK_PREVIEW_HOST=panel-preview.example.com" "$CUR_DIR/.env" || die "[existing-traefik] the chosen preview address was not stored"
   [ -f "$dyn/zero-panel.yml" ] || die "[existing-traefik] panel route file missing"
   case "$(basename "$dyn/zero-panel.yml")" in zerostack-*) die "[existing-traefik] panel route file uses the managed prefix" ;; esac
   grep -q "Host(\`$PANEL_HOST\`)" "$dyn/zero-panel.yml" || die "[existing-traefik] panel route lacks Host rule"

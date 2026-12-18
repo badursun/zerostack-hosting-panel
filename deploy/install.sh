@@ -4,12 +4,14 @@
 # recognised and reported, but not configured automatically in this release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-#     | sudo bash -s -- --domain panel.example.com
+#     | sudo bash
 #
-# It says what it will do and asks first (--yes skips the question). It needs Docker with
+# It asks for the address of the panel, looks at the machine, says what it will do and asks before
+# it does it (with --domain NAME --yes it asks nothing). It needs Docker with
 # Compose, never installs or changes anything else on the machine, and never touches a
 # running web server or an installation that exists.
 #
+# Options, after "bash -s --":
 #   --domain NAME         address of the panel; its DNS must point to this machine
 #   --dir PATH            where the configuration goes (default /opt/zerostack)
 #   --version X.Y.Z       version to install (default: the latest release)
@@ -30,6 +32,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 exec python3 - "$@" <<'ZEROSTACK_PY'
 import ipaddress
+import itertools
 import json
 import os
 import re
@@ -39,6 +42,8 @@ import socket
 import stat
 import subprocess
 import sys
+import textwrap
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -55,13 +60,123 @@ class Fail(Exception):
     pass
 
 
-def say(text=""):
-    print(text)
+# --- the screen: colours, a line along the steps and a moving sign at a terminal; plain text in a
+# file, a pipe or with NO_COLOR ---------------------------------------------------------------
+
+try:
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+except AttributeError:
+    pass
+PRETTY = (sys.stdout.isatty() and os.environ.get("TERM", "dumb") != "dumb" and "NO_COLOR" not in os.environ
+          and "utf" in (sys.stdout.encoding or "").lower())
+ORANGE, GREEN, YELLOW, RED, DIM, BOLD = "38;5;208", "32", "33", "31", "2", "1"
+rail = False  # the line at the left edge, from the first step on
+
+
+def paint(text, *codes):
+    return f"\033[{';'.join(codes)}m{text}\033[0m" if PRETTY and text else text
+
+
+def edge():
+    return paint("│", DIM) + " " if rail else " "
+
+
+def say(text="", sign=""):
+    if not PRETTY:
+        print(text)
+        return
+    indent = len(text) - len(text.lstrip())
+    body = text.strip()
+    style = []
+    if body.startswith("- "):
+        body, sign = body[2:], paint("•", ORANGE) + " "
+    elif body.startswith("Note:"):
+        style = [YELLOW]
+    elif body in ("Found:", "Will do:", "Will not touch:", "Needs a change first:"):
+        style = [BOLD]
+    width = max(40, shutil.get_terminal_size((90, 24)).columns - indent - 5)
+    lines = textwrap.wrap(body, width, break_long_words=False, break_on_hyphens=False) or [""]
+    for i, line in enumerate(lines):
+        mark = sign if i == 0 else "  " if sign else ""
+        print(f"{edge()} {' ' * indent}{mark}{paint(line, *style)}".rstrip())
+
+
+def done(text):
+    """A line for something that is finished or was found."""
+    print(f"{edge()} {paint('✓', GREEN)} {text}" if PRETTY else f"  {text}")
+
+
+def banner():
+    if not PRETTY:
+        return
+    print()
+    for mark, text in (("▗▄▄▄▄▄▖", ""), ("▝▀▀▗▟▛▘", paint("ZeroStack", BOLD) + " Hosting Panel"),
+                       ("▗▟▛▘▄▄▖", paint("Installation", DIM)), ("▝▀▀▀▀▀▘", "")):
+        print(f"  {paint(mark, ORANGE)}   {text}".rstrip())
+
+
+def step(number, title):
+    global rail
+    if not PRETTY:
+        print(f"\nStep {number} of 3 · {title}")
+        return
+    print(edge().rstrip() if rail else "")
+    rail = True
+    print(f"{paint('◆', ORANGE)}  {paint(title, BOLD)} {paint(f'{number}/3', DIM)}")
+
+
+class Working:
+    """Shows that something takes its time; a check mark when it went well."""
+
+    def __init__(self, text, after):
+        self.text, self.after = text, after
+        self.ended = threading.Event()
+
+    def turn(self):
+        for sign in itertools.cycle("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"):
+            sys.stdout.write(f"\r\033[K{edge()} {paint(sign, ORANGE)} {self.text}…")
+            sys.stdout.flush()
+            if self.ended.wait(0.1):
+                return
+
+    def __enter__(self):
+        if PRETTY:
+            sys.stdout.write("\033[?25l")
+            self.thread = threading.Thread(target=self.turn, daemon=True)
+            self.thread.start()
+        else:
+            print(f"  {self.text}…", flush=True)
+        return self
+
+    def __exit__(self, kind, *_):
+        if PRETTY:
+            self.ended.set()
+            self.thread.join()
+            result = f"{paint('✗', RED)} {self.text}" if kind else f"{paint('✓', GREEN)} {self.after}"
+            sys.stdout.write(f"\r\033[K{edge()} {result}\n\033[?25h")
+            sys.stdout.flush()
+
+
+def box(rows):
+    """What has to be seen at the end: (label, value) rows."""
+    if not PRETTY:
+        return
+    wide = max(len(label) for label, _ in rows)
+    inner = max(wide + 3 + len(value) for _, value in rows) + 2
+    print(paint("  ╭" + "─" * inner + "╮", ORANGE))
+    for label, value in rows:
+        gap = " " * (inner - wide - 4 - len(value))
+        print(paint("  │", ORANGE) + f" {paint(label.ljust(wide), DIM)}   {paint(value, BOLD)}{gap}" + paint("│", ORANGE))
+    print(paint("  ╰" + "─" * inner + "╯", ORANGE))
 
 
 def die(msg):
     sys.stdout.flush()
-    print("\nNot installed: " + msg, file=sys.stderr)
+    if PRETTY and sys.stderr.isatty():
+        print(f"\n{paint('✗', RED)}  {paint('Not installed:', BOLD)} {msg}", file=sys.stderr)
+    else:
+        print("\nNot installed: " + msg, file=sys.stderr)
     raise SystemExit(1)
 
 
@@ -70,7 +185,7 @@ def ask(prompt):
     sys.stdout.flush()
     try:
         with open("/dev/tty", "w") as out, open("/dev/tty") as answers:
-            out.write(prompt + " ")
+            out.write((f"{edge()} {paint('?', ORANGE)} {paint(prompt.strip(), BOLD)}" if PRETTY else prompt) + " ")
             out.flush()
             return answers.readline().strip()
     except OSError:
@@ -80,7 +195,7 @@ def ask(prompt):
 def ask_choice(question, choices):
     say(question)
     for i, c in enumerate(choices, 1):
-        say(f"  {i}) {c}")
+        print(f"{edge()}   {paint(str(i), ORANGE)}  {c}" if PRETTY else f"  {i}) {c}")
     while True:
         ans = ask("Choose [1-%d]:" % len(choices))
         if ans.isdigit() and 1 <= int(ans) <= len(choices):
@@ -193,14 +308,31 @@ def parse_args(argv):
     return o
 
 
+def clean_domain(text):
+    """The name in what was typed or pasted, also from an address such as https://panel.example.com/."""
+    name = re.sub(r"^https?://", "", text.strip().lower()).split("/", 1)[0].rstrip(".")
+    return name if DOMAIN_RE.match(name) else ""
+
+
+def ask_domain(question):
+    while True:
+        answer = ask(question)
+        if not answer:
+            die("no address was given")
+        if clean_domain(answer):
+            return clean_domain(answer)
+        say(f'  "{answer}" is not a domain name. Try again, or press Enter to stop.')
+
+
 def validate_domain(o):
-    if not o.domain:
-        if o.yes:
-            die("--domain NAME is required with --yes (for example --domain panel.example.com)")
-        o.domain = ask("Address of the panel (for example panel.example.com):")
-    o.domain = o.domain.lower().strip().rstrip(".")
-    if not DOMAIN_RE.match(o.domain):
-        die(f'"{o.domain}" is not a domain name')
+    if o.domain:
+        if not clean_domain(o.domain):
+            die(f'"{o.domain}" is not a domain name')
+        o.domain = clean_domain(o.domain)
+    elif o.yes:
+        die("--domain NAME is required with --yes (for example --domain panel.example.com)")
+    else:
+        o.domain = ask_domain("  Address of the panel, for example panel.example.com:")
     if o.preview_host is not None:
         p = o.preview_host.lower().strip().rstrip(".")
         if p != "off" and not DOMAIN_RE.match(p):
@@ -220,6 +352,12 @@ def registered_labels(labels):
     return 3 if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in REGISTRY_LABELS else 2
 
 
+def beside_panel(domain):
+    """A preview name on the level of the panel, or "" when that would be somebody else's domain."""
+    labels = domain.split(".")
+    return f"{labels[0]}-preview.{'.'.join(labels[1:])}" if len(labels) > registered_labels(labels) else ""
+
+
 def preview_settings(o):
     """Default p.<panel>. Certificates that cover one level (Cloudflare's free one) do not reach it
     when the panel is a subdomain itself; a name beside the panel then is the better choice."""
@@ -229,10 +367,9 @@ def preview_settings(o):
     labels = preview.split(".")
     if len(labels) <= registered_labels(labels) + 1:
         return preview, ""
-    panel = o.domain.split(".")
     hint = "--preview-host off"
-    if len(panel) > registered_labels(panel):
-        hint = f"--preview-host {panel[0]}-preview.{'.'.join(panel[1:])} (a DNS record beside the panel's) or " + hint
+    if beside_panel(o.domain):
+        hint = f"--preview-host {beside_panel(o.domain)} (a DNS record beside the panel's) or " + hint
     return preview, (f"if Cloudflare is in front, its free certificate does not cover the preview host {preview}: "
                      f"it reaches one level only. Use {hint}.")
 
@@ -1354,7 +1491,7 @@ def compose_up(dir_path):
 
 
 def install(o, d, preview):
-    say("Starting…")
+    say("")
     os.umask(0o077)
     dir_path = o.dir
     undo = []  # what brings back the state before, last thing first; empty once containers start
@@ -1372,13 +1509,15 @@ def install(o, d, preview):
         os.chmod(os.path.join(dir_path, "compose.yml"), 0o644)
 
         if not os.environ.get("ZEROSTACK_IMAGE"):
-            p = docker("pull", "-q", o.image)
-            if p.returncode != 0:
-                raise Fail(f"could not get {o.image}")
-        p = docker("run", "--rm", "--network", "none", o.image, "admin", "gen-key")
-        key = (p.stdout or "").strip()
-        if p.returncode != 0 or len(key) < 40:
-            raise Fail("could not create the secret key")
+            with Working("Getting the image", "Image is here"):
+                p = docker("pull", "-q", o.image)
+                if p.returncode != 0:
+                    raise Fail(f"could not get {o.image}")
+        with Working("Making the secret key", "Secret key made"):
+            p = docker("run", "--rm", "--network", "none", o.image, "admin", "gen-key")
+            key = (p.stdout or "").strip()
+            if p.returncode != 0 or len(key) < 40:
+                raise Fail("could not create the secret key")
 
         env_lines = [
             "# Keep an offline copy of this file: without the secret key, stored passwords and backups cannot be read.",
@@ -1428,9 +1567,14 @@ def install(o, d, preview):
             caddy_add_panel_route(d, o)
             undo.append(lambda: caddy_remove_panel_route(d))
 
+        if d["mode"] != "standalone":
+            done(f"Panel address added to {d['mode'].capitalize()}")
         undo.clear()
-        p = compose_up(dir_path)
-        if p.returncode != 0:
+        try:
+            with Working("Starting, this can take a minute or two", "Panel and site server started"):
+                if compose_up(dir_path).returncode != 0:
+                    raise Fail("not healthy")
+        except Fail:
             say("")
             say("The containers did not become healthy. Everything is left in place to look at:")
             say(f"  cd {dir_path} && docker compose logs")
@@ -1438,12 +1582,24 @@ def install(o, d, preview):
             raise SystemExit(1)
         code = setup_code_from_logs(dir_path)
         say("")
-        say("ZeroStack is running.")
+        global rail
+        if PRETTY:
+            rail = False
+            print(f"{paint('◆', GREEN)}  {paint('ZeroStack is running', BOLD)}\n")
+            box([("Panel", f"https://{o.domain}"), ("One-time code", code or "see the log of control"), ("Settings", f"{dir_path}/.env")])
+            say("")
+        else:
+            say("ZeroStack is running.")
         if d["mode"] in ("traefik", "caddy"):
-            say(f"  Existing {d['mode'].capitalize()} container \"{d['container_name']}\" was not restarted.")
+            say(f"  The existing {d['mode'].capitalize()} was not restarted.")
         say(f"  1. Point {o.domain} to {o.ip or 'this machine'} (DNS A record), if it does not yet.")
+        if preview != "off":
+            say(f"     The same for {preview}, the address for previews.")
         say(f"  2. Open https://{o.domain}")
-        say(f"  3. Create the administrator with this one-time code: {code or 'see: cd ' + dir_path + ' && docker compose logs control'}")
+        if PRETTY and code:
+            say("  3. Create the administrator with the one-time code above")
+        else:
+            say(f"  3. Create the administrator with this one-time code: {code or 'see: cd ' + dir_path + ' && docker compose logs control'}")
         if d["mode"] == "caddy":
             say("")
             say(f"Add this to your Caddyfile ({d['caddyfile']}), or the panel is gone when Caddy loads it again:")
@@ -1472,6 +1628,7 @@ def main():
     p = docker("info")
     if p.returncode != 0:
         die("Docker does not answer. Is it running, and may you use it (sudo)?")
+    banner()
     if not o.dir.startswith("/"):
         die("--dir must be an absolute path")
     if os.path.exists(o.dir):
@@ -1479,15 +1636,30 @@ def main():
     p = docker("volume", "inspect", f"{o.project}_control")
     if p.returncode == 0:
         die(f"the data of an earlier installation is still there (Docker volume {o.project}_control). It was not touched.")
+    step(1, "Addresses")
     validate_domain(o)
+    done(f"Panel: {o.domain}")
     if not o.ip:
         o.ip = public_ip()
     if o.ip and not re.match(r"^[0-9a-fA-F.:,]*$", o.ip):
         die(f'"{o.ip}" is not an address')
     preview, preview_note = preview_settings(o)
+    if preview_note and o.preview_host is None and not o.yes and not o.check:
+        beside = beside_panel(o.domain)
+        choices = ([beside] if beside else []) + [preview, "no previews"]
+        say("")
+        say("  Previews show a site before its domain points here, at an address with its own DNS record.")
+        say(f"  Behind Cloudflare its free certificate does not reach {preview}.")
+        say("")
+        chosen = choices[ask_choice("  Address for previews:", choices)]
+        o.preview_host = "off" if chosen == "no previews" else chosen
+        preview, preview_note = o.preview_host, ""
+        done(f"Previews: {preview}")
 
+    step(2, "This server")
     try:
-        d = detect_environment(o)
+        with Working("Looking, nothing is changed", "Looked, nothing was changed"):
+            d = detect_environment(o)
     except Fail as e:
         die(str(e))
 
@@ -1515,17 +1687,14 @@ def main():
         die(f"UID 65532 cannot write to {d['chown_dir']}; run `chown 65532:65532 {d['chown_dir']}` and start again "
             "(without --yes the installer asks and does it). Nothing was changed.")
 
-    for line in findings:
-        say(line)
-    say("")
+    for line in findings[1:] if PRETTY else findings:
+        say(line.strip() if PRETTY else line, paint("✓", GREEN) + " ")
+    step(3, "Plan")
     for line in plan:
         say(line)
     say("")
     for line in not_touch:
         say(line)
-    if d["mode"] != "standalone":
-        say("")
-        say("  Existing web server: not modified and not restarted.")
     if o.check:
         say("")
         say("Check only: nothing was changed.")
