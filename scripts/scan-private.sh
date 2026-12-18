@@ -30,8 +30,9 @@ hits=$(echo "$files" | xargs grep -HnIE '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' 2>/dev
   | awk -F: '{split($NF,o,"."); if (o[1]<=255&&o[2]<=255&&o[3]<=255&&o[4]<=255) print}' || true)
 [ -n "$hits" ] && report "public IPv4 addresses found" "$hits"
 
-# Private planning material must never be tracked.
-hits=$(echo "$files" | grep -E '^(\.project/|docs/|CLAUDE\.md$)' || true)
+# Private planning material must never be tracked. docs/configuration.md is the one
+# generated public reference allowed under docs/ (everything else there stays private).
+hits=$(echo "$files" | grep -E '^(\.project/|docs/|CLAUDE\.md$)' | grep -vE '^docs/configuration\.md$' || true)
 [ -n "$hits" ] && report "private files are tracked" "$hits"
 
 # Local-only extra patterns.

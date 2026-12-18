@@ -1,6 +1,8 @@
-# Private planning material (kept local, never published)
+# Private planning material (kept local, never published). The generated
+# configuration reference is the one public file under docs/ tracked in Git.
 .project/
-docs/
+docs/*
+!docs/configuration.md
 CLAUDE.md
 
 # OS / editor

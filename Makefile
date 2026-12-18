@@ -53,6 +53,10 @@ web-check: ## Web lint, i18n, typecheck, tests, build
 bench: ## Origin micro-benchmarks + local load/soak benchmark report (docs/benchmarks.md)
 	scripts/bench.sh
 
+.PHONY: docs
+docs: ## Regenerate docs/configuration.md and .env.example from config tags
+	go run ./tools/configdoc -out docs/configuration.md -env-out .env.example
+
 .PHONY: fuzz
 fuzz: ## Fuzz the origin path normalizer and the archive validator for 30s each
 	go test -run='^$$' -fuzz=FuzzCleanPath -fuzztime=30s ./internal/origin
