@@ -150,3 +150,30 @@ func (r *Reader) OpenDerived(site string, e *Entry, enc string) (*os.File, error
 	}
 	return r.openIn(SiteDir(site)+"/derived", e.SHA256+DerivedSuffix[enc], -1)
 }
+
+// OpenServed opens the bytes origin sends: the derived serve object when one is named, the
+// source object otherwise.
+func (r *Reader) OpenServed(site string, e *Entry) (*os.File, error) {
+	if e.Serve == nil {
+		return r.OpenObject(site, e)
+	}
+	if !ValidSiteID(site) || !ValidHash(e.Serve.SHA256) {
+		return nil, fs.ErrInvalid
+	}
+	return r.openIn(SiteDir(site)+"/objects", e.Serve.SHA256, e.Serve.Size)
+}
+
+// OpenServedDerived opens an encoded representation of the served object. The recorded size is
+// not enforced for the same reason as OpenDerived (Optimize may recompress a shared object).
+func (r *Reader) OpenServedDerived(site string, e *Entry, enc string) (*os.File, error) {
+	if e.Serve == nil {
+		return r.OpenDerived(site, e, enc)
+	}
+	if _, ok := e.Serve.Enc[enc]; !ok {
+		return nil, os.ErrNotExist
+	}
+	if !ValidSiteID(site) || !ValidHash(e.Serve.SHA256) {
+		return nil, fs.ErrInvalid
+	}
+	return r.openIn(SiteDir(site)+"/derived", e.Serve.SHA256+DerivedSuffix[enc], -1)
+}

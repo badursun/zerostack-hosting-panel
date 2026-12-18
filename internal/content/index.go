@@ -42,15 +42,57 @@ type Entry struct {
 	Type   string           `json:"type"`
 	Cache  string           `json:"cache"`
 	Enc    map[string]int64 `json:"enc,omitempty"` // encoding -> derivative size
+	// Serve optionally names the object origin sends instead of the source. The source stays
+	// the file for the editor, backups, downloads, Git and analysis (ADR-0020).
+	Serve *Serve `json:"serve,omitempty"`
 }
 
-// ETag is the strong validator of the identity representation.
+// Serve is the representation served for an entry when the site has a derived form (minified
+// code). Nil keeps serving the source.
+type Serve struct {
+	SHA256 string           `json:"sha256"`
+	Size   int64            `json:"size"`
+	Enc    map[string]int64 `json:"enc,omitempty"`
+}
+
+// ETag is the strong validator of the source identity representation.
 func (e *Entry) ETag() string { return `"` + e.SHA256[:32] + `"` }
 
-// EncodedETag is the strong validator of an encoded representation (RFC 9110 §8.8.3:
+// EncodedETag is the strong validator of an encoded source representation (RFC 9110 §8.8.3:
 // different representations need different strong validators).
 func (e *Entry) EncodedETag(enc string) string {
 	return `"` + e.SHA256[:32] + "-" + DerivedSuffix[enc][1:] + `"`
+}
+
+func (e *Entry) servedHash() string {
+	if e.Serve != nil {
+		return e.Serve.SHA256
+	}
+	return e.SHA256
+}
+
+// ServedSize is the size of the representation origin sends.
+func (e *Entry) ServedSize() int64 {
+	if e.Serve != nil {
+		return e.Serve.Size
+	}
+	return e.Size
+}
+
+// ServedEnc maps encodings to the sizes origin can send.
+func (e *Entry) ServedEnc() map[string]int64 {
+	if e.Serve != nil {
+		return e.Serve.Enc
+	}
+	return e.Enc
+}
+
+// ServedETag is the strong validator of the identity representation origin sends.
+func (e *Entry) ServedETag() string { return `"` + e.servedHash()[:32] + `"` }
+
+// ServedEncodedETag is the strong validator of an encoded representation origin sends.
+func (e *Entry) ServedEncodedETag(enc string) string {
+	return `"` + e.servedHash()[:32] + "-" + DerivedSuffix[enc][1:] + `"`
 }
 
 // Redirect is a site-level redirect rule.
@@ -130,6 +172,20 @@ func (ix *Index) Validate(site string, generation int64) error {
 			for enc, size := range e.Enc {
 				if _, ok := DerivedSuffix[enc]; !ok || size < 0 {
 					errs = append(errs, fmt.Errorf("%q: invalid encoding %q", p, enc))
+				}
+			}
+			if e.Serve != nil {
+				switch {
+				case !ValidHash(e.Serve.SHA256):
+					errs = append(errs, fmt.Errorf("%q: invalid serve sha256", p))
+				case e.Serve.Size < 0:
+					errs = append(errs, fmt.Errorf("%q: invalid serve size", p))
+				default:
+					for enc, size := range e.Serve.Enc {
+						if _, ok := DerivedSuffix[enc]; !ok || size < 0 {
+							errs = append(errs, fmt.Errorf("%q: invalid serve encoding %q", p, enc))
+						}
+					}
 				}
 			}
 		}

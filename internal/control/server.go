@@ -69,6 +69,7 @@ type Server struct {
 	cfProtectMu  sync.Mutex // serializes Cloudflare protection (attack/bot) changes
 	originCertMu sync.Mutex // one origin certificate change at a time
 	images       imageRuns
+	minify       minifyRuns
 	routes       []route
 
 	// In-app updates (P9). The fields are settable in tests.
@@ -243,6 +244,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobAnalyzeDue, MaxAttempts: 1, Handler: s.analyzeDueJob})
 	s.jobs.Register(jobs.Kind{Name: JobOptimize, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.optimizeJob})
 	s.jobs.Register(jobs.Kind{Name: JobImages, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.imagesJob})
+	s.jobs.Register(jobs.Kind{Name: JobMinify, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.minifyJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
 	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
 	s.jobs.Register(jobs.Kind{Name: updateCheckJobKind, MaxAttempts: 2, Lease: 5 * time.Minute, Handler: s.updateCheckJob})

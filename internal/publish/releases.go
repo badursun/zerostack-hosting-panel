@@ -109,8 +109,12 @@ func (p *Publisher) Rollback(ctx context.Context, id string, generation int64) (
 		return 0, err
 	}
 	// Every object of the release must still exist (GC keeps them; check before publishing).
+	exists := func(hash string) bool {
+		_, err := os.Stat(p.store.ObjectFile(id, hash))
+		return err == nil
+	}
 	for _, e := range old.Files {
-		if _, err := os.Stat(p.store.ObjectFile(id, e.SHA256)); err != nil {
+		if !exists(e.SHA256) || (e.Serve != nil && !exists(e.Serve.SHA256)) {
 			return 0, refuse("release.incomplete", nil)
 		}
 	}

@@ -21,6 +21,8 @@ import type {
   FileInfo,
   ImageProgress,
   ImagesPlan,
+  MinifyPlan,
+  MinifyProgress,
   SitePerformance,
   GitAccount,
   GitRepo,
@@ -260,6 +262,10 @@ export const performanceApi = {
   images: (siteId: string, choice: { generation: number; keep_images: string[]; keep_files: string[] }) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/images`, choice),
   imagesStop: (siteId: string) => api<{ stopped: boolean }>('POST', `/api/sites/${enc(siteId)}/images/stop`, {}),
   imagesProgress: (siteId: string, after: number) => api<ImageProgress>('GET', `/api/sites/${enc(siteId)}/images/progress?after=${after}`),
+  minifyPlan: (siteId: string) => api<MinifyPlan>('GET', `/api/sites/${enc(siteId)}/minify/plan`),
+  minify: (siteId: string, body: { generation: number; enabled: boolean; keep_files: string[] }) =>
+    api<{ status: string }>('PUT', `/api/sites/${enc(siteId)}/minify`, body),
+  minifyProgress: (siteId: string, after: number) => api<MinifyProgress>('GET', `/api/sites/${enc(siteId)}/minify/progress?after=${after}`),
 }
 
 export function usePerformance(siteId: string | null, enabled = true) {
@@ -270,7 +276,7 @@ export function usePerformance(siteId: string | null, enabled = true) {
     staleTime: 0,
     refetchInterval: (query) => {
       const pending = query.state.data?.pending
-      return pending && (pending.analyze || pending.optimize || pending.loadtest || pending.images) ? 1500 : false
+      return pending && (pending.analyze || pending.optimize || pending.loadtest || pending.images || pending.minify) ? 1500 : false
     },
   })
 }
