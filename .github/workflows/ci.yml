@@ -41,6 +41,8 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - name: make ci-check
         run: make ci-check
+      - name: systemd units
+        run: make systemd-check
 
   integration:
     name: integration

@@ -46,6 +46,8 @@ docker compose logs control | grep setup_code
 
 ## Later
 
+Updates, backups and recovery: [Running ZeroStack](../../OPERATIONS.md).
+
 - **Settings:** `.env`, then `docker compose up -d`. All of them: [CONFIGURATION.md](../../CONFIGURATION.md).
 - **Another panel address:** Caddy keeps its running configuration, so remove that once:
   `docker compose run --rm caddy rm -f /config/caddy/autosave.json && docker compose up -d --force-recreate`.

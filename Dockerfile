@@ -4,7 +4,7 @@
 FROM --platform=$BUILDPLATFORM node:24-alpine AS web
 WORKDIR /src/web
 RUN corepack enable
-COPY web/package.json web/pnpm-lock.yaml ./
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build
@@ -31,6 +31,7 @@ RUN mkdir -p /out/data/control /out/data/content/sites /out/data/releases
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/zerostack /usr/local/bin/zerostack
+COPY LICENSE THIRD_PARTY_NOTICES /licenses/
 COPY --from=build --chown=65532:65532 /out/data /var/lib/zerostack
 USER 65532:65532
 ENV ZEROSTACK_DATA_DIR=/var/lib/zerostack \

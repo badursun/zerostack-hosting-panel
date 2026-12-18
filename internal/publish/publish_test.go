@@ -467,3 +467,72 @@ func TestPruneHistoryKeepsWhatARollbackNeeds(t *testing.T) {
 		t.Errorf("s_bad keeps %d releases", n)
 	}
 }
+
+// Server-side and sensitive file names are never published, however they enter the site:
+// ZIP ingestion, upload, rename or a new file in the editor.
+func TestBlockedFileTypesNeverPublished(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	blocked := map[string]string{
+		"/x.asp":       "server_side",
+		"/x.php":       "server_side",
+		"/.env":        "sensitive",
+		"/.git/config": "sensitive",
+		"/.htaccess":   "sensitive",
+		"/web.config":  "sensitive",
+	}
+	zipFiles := map[string]string{"index.html": "<h1>blocked</h1>", "a.txt": "keep"}
+	for p := range blocked {
+		zipFiles[strings.TrimPrefix(p, "/")] = "SECRET"
+	}
+	site, _, err := f.p.Create(ctx, CreateInput{Name: "Blocked", Domain: "blocked.example.com", ExpiresOn: "2030-01-01", ZipPath: f.zip(zipFiles)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.orig.Reload(true)
+	for p := range blocked {
+		// ZIP: skipped on ingestion, never served.
+		if rec := f.get("blocked.example.com", p); rec.Code != 404 {
+			t.Errorf("zip %s served: %d", p, rec.Code)
+		}
+		// Editor create.
+		if _, err := f.p.WriteFile(ctx, site.ID, p, "", []byte("SECRET")); code(err) != "files.blocked_type" {
+			t.Errorf("write %s: %v", p, err)
+		}
+		// Rename an existing file onto the blocked name.
+		if err := f.p.Rename(ctx, site.ID, "/a.txt", p); code(err) != "files.blocked_type" {
+			t.Errorf("rename to %s: %v", p, err)
+		}
+	}
+	// Upload with a blocked base name (uploads cannot contain a slash).
+	for _, name := range []string{"x.asp", "x.php", ".env", ".htaccess", "web.config"} {
+		if _, err := f.p.UploadFiles(ctx, site.ID, "/", []Upload{{Name: name, R: strings.NewReader("SECRET")}}); code(err) != "files.blocked_type" {
+			t.Errorf("upload %s: %v", name, err)
+		}
+	}
+	// A blocked directory name is refused too.
+	for _, dir := range []string{"/.git", "/bin", "/App_Data"} {
+		if err := f.p.MakeDir(ctx, site.ID, dir); code(err) != "files.blocked_type" {
+			t.Errorf("mkdir %s: %v", dir, err)
+		}
+	}
+	// Nothing was published under a blocked name and the site still serves its index.
+	l, err := f.p.ListFiles(ctx, site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fi := range l.Files {
+		if _, bad := blocked[fi.Path]; bad {
+			t.Errorf("blocked file listed: %s", fi.Path)
+		}
+	}
+	f.orig.Reload(true)
+	for p := range blocked {
+		if rec := f.get("blocked.example.com", p); rec.Code != 404 || strings.Contains(rec.Body.String(), "SECRET") {
+			t.Errorf("%s became reachable: %d %q", p, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := f.get("blocked.example.com", "/a.txt"); rec.Code != 200 || rec.Body.String() != "keep" {
+		t.Fatalf("a.txt was changed by the refused renames: %d %q", rec.Code, rec.Body.String())
+	}
+}

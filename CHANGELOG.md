@@ -17,6 +17,10 @@ All notable changes to this project are documented here. The format follows
   redirects; the panel now receives empty arrays, and older snapshots are read the same way. A Go test
   walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
+### Security
+- The code editor uses DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q) instead of the older copy
+  inside Monaco. The build checks that, and `pnpm audit --prod` runs in CI.
+
 ### Added
 - First steps after an installation: the one-time code and a password, whether the server has what it needs, then
   e-mail, Cloudflare and backups, each of which can wait. They can be opened again from the settings.
