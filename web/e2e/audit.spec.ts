@@ -1,8 +1,14 @@
 import { expect, test } from '@playwright/test'
 import { signIn, siteZip } from './helpers'
+import { startS3 } from './s3'
 
-test('audit log: readable entries, filters, details and retention', async ({ page }, info) => {
+async function csrf(page: import('@playwright/test').Page): Promise<string> {
+  return page.evaluate(async () => ((await (await fetch('/api/session')).json()) as { csrf_token?: string }).csrf_token ?? '')
+}
+
+test('audit log: filters, cursor paging, details and retention', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360', 'webkit'].includes(info.project.name), 'three browsers are enough')
+  test.setTimeout(120_000)
   const phone = info.project.name === 'phone-360'
   await signIn(page)
   const domain = `audit-${info.project.name}-${Date.now()}.example.com`
@@ -15,6 +21,11 @@ test('audit log: readable entries, filters, details and retention', async ({ pag
   await sheet.getByRole('button', { name: 'Create site' }).click()
   await expect(sheet.getByText('is published.')).toBeVisible()
   await sheet.getByRole('button', { name: 'Done' }).click()
+  const id = await page.evaluate(async (siteName) => {
+    const data = (await (await fetch('/api/sites')).json()) as { sites: { id: string; name: string }[] }
+    return data.sites.find((s) => s.name === siteName)?.id ?? ''
+  }, name)
+  expect(id).not.toBe('')
 
   await page.goto('/audit')
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible()
@@ -39,15 +50,103 @@ test('audit log: readable entries, filters, details and retention', async ({ pag
   await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
   await page.getByLabel('Search').fill('admin')
   await expect(page.locator('li').filter({ hasText: 'Create site' }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+
+  // Enough redirect updates to need a second page (page size 50).
+  const token = await csrf(page)
+  await page.evaluate(
+    async ({ siteId, csrfToken }) => {
+      for (let i = 0; i < 52; i++) {
+        await fetch(`/api/sites/${siteId}/redirects`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+          credentials: 'same-origin',
+          body: JSON.stringify({ redirects: [] }),
+        })
+      }
+    },
+    { siteId: id, csrfToken: token },
+  )
+  await page.getByLabel('Action').selectOption('site.redirects')
+  await expect(page.getByLabel('Site')).toContainText(name)
+  await page.getByLabel('Site').selectOption(id)
+  const loadMore = page.getByRole('button', { name: 'Load older entries' })
+  await expect(loadMore).toBeVisible()
+  await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(50)
+  await loadMore.click()
+  await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(52, { timeout: 10_000 })
+  await expect(loadMore).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('01-audit-log.png'), fullPage: true })
 
   // Retention controls and the archive section live under Settings -> Security.
   await page.goto('/settings/security')
-  await expect(page.getByText('Audit log retention')).toBeVisible()
-  await page.getByLabel('Keep entries for').selectOption('30')
-  await page.getByRole('button', { name: 'Save' }).click()
+  const days = page.getByLabel('Keep entries for')
+  await expect(days).toBeVisible()
+  const save = page.getByRole('button', { name: 'Save' })
+  if ((await days.inputValue()) === '30') {
+    // Another browser project may have left the shortest period; extend first.
+    await days.selectOption('365')
+    const [extended] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/api/audit/settings') && r.request().method() === 'PUT'),
+      save.click(),
+    ])
+    expect(extended.ok()).toBe(true)
+    await expect(save).toBeDisabled()
+  }
+  await days.selectOption('30')
+  await save.click()
   const dialog = page.getByRole('alertdialog')
   await expect(dialog.getByText('Shorten audit log retention')).toBeVisible()
-  await dialog.getByRole('button', { name: /Shorten/ }).click()
-  await expect(page.getByText('Retention saved.')).toBeVisible()
+  await expect(dialog).toContainText(/entries older than 30 days/)
+  const confirm = dialog.getByRole('button', { name: /Shorten/ })
+  if (await confirm.isDisabled()) await dialog.getByLabel(/^Type .* to confirm/).fill('30')
+  const [shortened] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/api/audit/settings') && r.request().method() === 'PUT'),
+    confirm.click(),
+  ])
+  expect(shortened.ok()).toBe(true)
+  await expect(days).toHaveValue('30')
+  await expect(save).toBeDisabled()
+  // Put the server back on the longest period for the next project.
+  await days.selectOption('365')
+  await expect(save).toBeEnabled()
+  const [restored] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/api/audit/settings') && r.request().method() === 'PUT'),
+    save.click(),
+  ])
+  expect(restored.ok()).toBe(true)
+  await expect(days).toHaveValue('365')
+  await expect(save).toBeDisabled()
   await expect(page.getByText('Audit archives')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('02-audit-retention.png'), fullPage: true })
+})
+
+test('audit archives section reads the backup storage state', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one viewport is enough')
+  const s3 = await startS3()
+  try {
+    await signIn(page)
+    await page.goto('/settings/backups')
+    await page.getByLabel('Address (S3 API)').fill(`${s3.url}/bkt`)
+    await page.getByLabel('Access Key ID').fill('key')
+    await page.getByLabel('Secret Access Key').fill('e2e-storage-secret')
+    await page.getByRole('button', { name: 'Test and connect' }).click()
+    await expect(page.getByText('Storage connected.')).toBeVisible()
+    await page.goto('/settings/security')
+    await expect(page.getByText('Backup storage is connected; expired entries are archived before deletion.')).toBeVisible()
+    await expect(page.getByText('Audit archives')).toBeVisible()
+    await expect(page.getByText('No archives yet.')).toBeVisible()
+  } finally {
+    const token = await csrf(page).catch(() => '')
+    await page
+      .evaluate(async (csrfToken) => {
+        await fetch('/api/backups/storage', {
+          method: 'DELETE',
+          headers: { 'X-CSRF-Token': csrfToken },
+          credentials: 'same-origin',
+        })
+      }, token)
+      .catch(() => undefined)
+    s3.stop()
+  }
 })

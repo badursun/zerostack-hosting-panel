@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
   before any row is deleted (archives listed and downloadable, not part of the 3 restore
   points). Without storage the admin chooses keep (default) or delete; archive downloads are
   audited.
+- Audit log screen: URL-backed filter bar (date range, action or whole group, result, site,
+  user/IP search; folded under a Filters button on phones), cursor "Load older entries",
+  readable action names, expandable details with translated keys and errors; Settings → Security
+  holds retention controls (read-only when set by the environment), the shorten confirmation
+  showing the affected count and whether entries are archived/deleted or kept, and the archive
+  list with downloads.
 - E-mail and renewal reminders (P6 backend): SMTP (STARTTLS required/implicit/localhost relay)
   and Resend providers with primary/fallback, idempotent 30/7/1-day and expired notices
   (catch-up skips stale thresholds, optional daily digest), safe retry/fallback rules that

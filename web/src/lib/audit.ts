@@ -59,28 +59,29 @@ export function activeAuditFilterCount(value: AuditFiltersValue): number {
   return [value.q.trim(), value.action, value.result, value.site, value.from, value.to].filter(Boolean).length
 }
 
-const filterKeys = ['q', 'action', 'result', 'site', 'from', 'to'] as const
+// `site` is reserved for the site sheet in the address bar, so the site filter is `site_id`.
+const filterKeys = { q: 'q', action: 'action', result: 'result', site: 'site_id', from: 'from', to: 'to' } as const
 
 /** Reads the filter form from the address bar. */
 export function readAuditFilters(params: URLSearchParams): AuditFiltersValue {
   const result = params.get('result') ?? ''
   return {
-    q: params.get('q') ?? '',
-    action: params.get('action') ?? '',
+    q: params.get(filterKeys.q) ?? '',
+    action: params.get(filterKeys.action) ?? '',
     result: (auditResults as readonly string[]).includes(result) ? (result as AuditResultFilter) : '',
-    site: params.get('site') ?? '',
-    from: params.get('from') ?? '',
-    to: params.get('to') ?? '',
+    site: params.get(filterKeys.site) ?? '',
+    from: params.get(filterKeys.from) ?? '',
+    to: params.get(filterKeys.to) ?? '',
   }
 }
 
 /** Writes only the filters that are set, so the address bar stays short. */
 export function writeAuditFilters(params: URLSearchParams, value: AuditFiltersValue): URLSearchParams {
   const next = new URLSearchParams(params)
-  for (const key of filterKeys) {
-    const v = value[key].trim()
-    if (v) next.set(key, v)
-    else next.delete(key)
+  for (const [key, param] of Object.entries(filterKeys)) {
+    const v = value[key as keyof AuditFiltersValue].trim()
+    if (v) next.set(param, v)
+    else next.delete(param)
   }
   return next
 }

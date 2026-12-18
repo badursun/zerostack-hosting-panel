@@ -205,7 +205,7 @@ export function AuditPage() {
                     variant="outline"
                     size="sm"
                     className="w-full sm:w-auto sm:justify-self-center"
-                    disabled={audit.isFetchingNextPage}
+                    disabled={audit.isFetchingNextPage || audit.isFetching || audit.isPlaceholderData}
                     onClick={() => void audit.fetchNextPage()}
                   >
                     {audit.isFetchingNextPage ? t('audit.loadingMore') : t('audit.loadMore')}
