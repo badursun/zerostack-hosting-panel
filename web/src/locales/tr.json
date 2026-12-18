@@ -613,5 +613,7 @@
   "restore.confirm": "Geri yükle",
   "restore.word": "geri yükle",
   "restore.explain": "Mevcut dosyalar değiştirilir. Her sitenin şimdiki hali sürüm listesinde kalır; geri dönebilirsiniz.",
-  "restore.done": "Geri yüklendi."
+  "restore.done": "Geri yüklendi.",
+  "errors.backup.site_damaged": "Bu sitenin bir dosyası sunucuda eksik ya da bozuk. Siteyi yeniden yayınlayın.",
+  "errors.backup.disk_full": "Sunucuda yedek için boş disk alanı yok."
 }

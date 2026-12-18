@@ -80,14 +80,10 @@ func (s *Server) useStorage(st storageSettings) {
 	s.backups.Store(backup.New(st.client(), st.Prefix, s.db, s.pub, filepath.Join(s.cfg.DataDir, "control", "tmp"), s.key, s.log))
 }
 
-// storageCode turns a storage failure into a code; provider texts stay in the log.
+// storageCode is the code of a storage failure; provider texts stay in the log.
 func storageCode(err error) string {
-	denied, noBucket := backup.Refused(err)
-	switch {
-	case noBucket:
-		return "backup.bucket_missing"
-	case denied:
-		return "backup.storage_denied"
+	if code := backup.ErrorCode(err); code != "internal" {
+		return code
 	}
 	return "backup.storage"
 }

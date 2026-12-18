@@ -613,5 +613,7 @@
   "restore.confirm": "Restore",
   "restore.word": "restore",
   "restore.explain": "The current files are replaced. Each site's present version stays in its release list, so you can go back.",
-  "restore.done": "Restored."
+  "restore.done": "Restored.",
+  "errors.backup.site_damaged": "A file of this site is missing or damaged on the server. Publish the site again.",
+  "errors.backup.disk_full": "The server has no free disk space for the backup."
 }

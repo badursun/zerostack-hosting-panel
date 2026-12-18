@@ -48,11 +48,16 @@ func TestBackupAPI(t *testing.T) {
 		t.Fatal("storage secret leaked")
 	}
 	snap := "/api/backups/" + list.Snapshots[0]
-	if rec := do("GET", snap, ""); !strings.Contains(rec.Body.String(), `"same_content":true`) || !strings.Contains(rec.Body.String(), `"exists":true`) {
+	if rec := do("GET", snap, ""); !strings.Contains(rec.Body.String(), `"same_content":true`) || !strings.Contains(rec.Body.String(), `"exists":true`) || !strings.Contains(rec.Body.String(), `"redirects_differ":false`) {
 		t.Fatalf("snapshot: %s", rec.Body.String())
 	}
 	if rec := do("GET", "/api/backups/20200101T000000Z", ""); rec.Code != 404 {
 		t.Fatalf("unknown snapshot: %d", rec.Code)
+	}
+
+	do("PUT", "/api/sites/"+id+"/redirects", `{"redirects":[{"from":"/old","to":"/","code":301}]}`)
+	if rec := do("GET", snap, ""); !strings.Contains(rec.Body.String(), `"redirects_differ":true`) {
+		t.Fatalf("redirects: %s", rec.Body.String())
 	}
 
 	// Delete the site, take its domain with another one, and try to bring it back.

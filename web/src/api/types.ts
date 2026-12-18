@@ -122,7 +122,7 @@ export type BackupRun = {
   sites: number
   uploaded: number
   uploaded_bytes: number
-  errors: { site: string; name: string; error: string }[]
+  errors: { site: string; name: string; code: string; detail: string }[]
 }
 
 export type BackupOverview = {
@@ -146,6 +146,7 @@ export type BackupSite = {
   bytes: number
   exists: boolean
   same_content: boolean
+  redirects_differ: boolean
   current?: Site
   conflicts: string[]
 }

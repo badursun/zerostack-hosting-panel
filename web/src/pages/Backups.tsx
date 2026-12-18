@@ -83,7 +83,8 @@ function Runs({ backups: b }: { backups: BackupOverview }) {
               )}
               {r.errors.map((e) => (
                 <span key={e.site} className="text-muted-foreground text-xs break-words">
-                  {e.name ? `${e.name}: ${e.error}` : e.error}
+                  {e.name && `${e.name}: `}
+                  {t(`errors.${e.code}` as MessageKey)}
                 </span>
               ))}
             </li>

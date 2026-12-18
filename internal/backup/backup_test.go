@@ -204,7 +204,7 @@ func TestFailedRunCommitsNothing(t *testing.T) {
 	}
 	var state, errs string
 	f.d.R.QueryRow(`SELECT state, errors FROM backup_runs ORDER BY id DESC LIMIT 1`).Scan(&state, &errs)
-	if state != "failed" || !strings.Contains(errs, a) || strings.Contains(errs, b) {
+	if state != "failed" || !strings.Contains(errs, a) || !strings.Contains(errs, `"code":"backup.site_damaged"`) || strings.Contains(errs, b) {
 		t.Fatalf("run: %s %s", state, errs)
 	}
 	// Repaired: the next run reuses what was already uploaded.

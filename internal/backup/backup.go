@@ -12,14 +12,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
@@ -126,9 +129,38 @@ func (m *Manager) mac(b []byte) string {
 
 // SiteError is why one site could not be backed up or restored.
 type SiteError struct {
-	Site  string `json:"site"`
-	Name  string `json:"name"`
-	Error string `json:"error"`
+	Site string `json:"site"`
+	Name string `json:"name"`
+	// Code is what the panel translates; Detail is the technical text behind it.
+	Code   string `json:"code"`
+	Detail string `json:"detail"`
+}
+
+// ErrorCode turns a backup failure into a code the panel can translate.
+func ErrorCode(err error) string {
+	var pe *publish.Error
+	var status *statusErr
+	var netErr net.Error
+	switch {
+	case errors.As(err, &pe):
+		return pe.Code
+	case errors.Is(err, content.ErrMismatch), errors.Is(err, fs.ErrNotExist):
+		return "backup.site_damaged"
+	case errors.Is(err, syscall.ENOSPC):
+		return "backup.disk_full"
+	case errors.As(err, &status):
+		denied, noBucket := Refused(err)
+		if noBucket {
+			return "backup.bucket_missing"
+		}
+		if denied {
+			return "backup.storage_denied"
+		}
+		return "backup.storage"
+	case errors.As(err, &netErr), errors.Is(err, context.DeadlineExceeded), errors.Is(err, ErrNoObject):
+		return "backup.storage"
+	}
+	return "internal"
 }
 
 // Result summarizes a run.
@@ -164,7 +196,7 @@ func (m *Manager) Run(ctx context.Context, trigger string) error {
 	if err != nil {
 		state = "failed"
 		if len(res.Errors) == 0 {
-			res.Errors = []SiteError{{Error: err.Error()}}
+			res.Errors = []SiteError{{Code: ErrorCode(err), Detail: err.Error()}}
 		}
 	}
 	if res.Errors == nil {
@@ -219,7 +251,7 @@ func (m *Manager) run(ctx context.Context) (Result, error) {
 		res.Sites++
 		if err != nil {
 			m.Log.Error("site backup failed", "site", s.ID, "error", err)
-			res.Errors = append(res.Errors, SiteError{Site: s.ID, Name: s.Name, Error: err.Error()})
+			res.Errors = append(res.Errors, SiteError{Site: s.ID, Name: s.Name, Code: ErrorCode(err), Detail: err.Error()})
 			continue
 		}
 		if sent > 0 {

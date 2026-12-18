@@ -136,6 +136,8 @@ type siteInBackup struct {
 	backup.SiteBackup
 	Exists      bool `json:"exists"`
 	SameContent bool `json:"same_content"`
+	// RedirectsDiffer: the details include other redirect rules than today's.
+	RedirectsDiffer bool `json:"redirects_differ"`
 	// Current holds today's details of an existing site, to show what metadata would change.
 	Current *publish.Site `json:"current,omitempty"`
 	// Conflicts are domains another site uses now; the details cannot be restored then.
@@ -170,6 +172,12 @@ func (s *Server) getBackup(w http.ResponseWriter, r *http.Request) {
 		if i := slices.IndexFunc(current, func(c publish.Site) bool { return c.ID == sb.ID }); i >= 0 {
 			v.Exists, v.Current = true, &current[i]
 			v.SameContent = current[i].Fingerprint == sb.Fingerprint
+			rules, err := s.pub.Redirects(r.Context(), sb.ID)
+			if err != nil {
+				s.writeDomainError(w, r, err)
+				return
+			}
+			v.RedirectsDiffer = !slices.Equal(rules, sb.Redirects)
 		}
 		for _, d := range sb.Domains {
 			if owner, used := usedBy[d.Name]; used && owner != sb.ID {
