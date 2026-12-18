@@ -159,7 +159,6 @@
   "new.zipHint": "En üstte veya tek bir klasörde index.html bulunmalı.",
   "new.create": "Siteyi oluştur",
   "new.created": "{name} yayına alındı.",
-  "new.dnsHint": "Alan adının DNS kaydını bu sunucuya yönlendirin. DNS ve sertifika hazır olduğunda site sayfasında görünür.",
   "new.openSite": "Siteyi aç",
   "files.path": "Klasör",
   "files.newFile": "Yeni dosya",
@@ -573,7 +572,7 @@
   "domains.removeExplain": "Site artık {domain} adresinde açılmaz. Dosyalara dokunulmaz.",
   "domains.dnsHow": "Alan adını aldığınız yerin DNS ayarlarına şu kaydı ekleyip yeniden kontrol edin:",
   "domains.dnsRecord": "{name} için {type} kaydı",
-  "domains.dnsNoIp": "Alan adının DNS kaydını bu sunucunun IP adresine yönlendirip yeniden kontrol edin.",
+  "domains.dnsNoIp": "Bu sunucunun genel IP adresi tanımlı değil (ZEROSTACK_PUBLIC_IPS). Bu yüzden panel hangi DNS kaydının gerektiğini söyleyemiyor.",
   "domains.add": "Adres ekle",
   "domains.kind": "Tür",
   "domains.kind.sub": "Alt alan adı",
@@ -1102,5 +1101,9 @@
   },
   "zones.inUse": {
     "other": "{count} alan adı burada zaten kullanılıyor, listede gösterilmiyor."
-  }
+  },
+  "new.step.site": "Site",
+  "new.step.dns": "DNS ve SSL",
+  "new.dnsDone": "Alan adı zaten buraya yönleniyor.",
+  "new.later": "Şimdi bitirebilirsiniz: alan adı düzenli olarak denetlenir. Bunların hepsi sitenin “Alan adları ve SSL” bölümünde de var."
 }

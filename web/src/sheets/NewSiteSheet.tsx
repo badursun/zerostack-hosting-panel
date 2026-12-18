@@ -14,6 +14,8 @@ import { DatePicker } from '@/ui/date-picker'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
+import { Steps } from '@/ui/steps'
+import { DomainSetup } from './DomainSetup'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
 import { Progress, ReportView, SourcePicker, type SourceKind } from './upload'
 
@@ -98,10 +100,12 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
 
   if (result) {
     return (
-      <div className="grid gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+        <Steps step={2} labels={[t('new.step.site'), t('new.step.dns')]} />
         <p className="font-medium">{t('new.created', { name: result.site.name })}</p>
         <ReportView report={result.report} />
-        <p className="text-muted-foreground text-sm">{t('new.dnsHint')}</p>
+        <DomainSetup site={result.site} />
+        <p className="text-muted-foreground text-xs">{t('new.later')}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             {t('common.done')}
@@ -114,6 +118,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
 
   return (
     <form className="grid gap-5" onSubmit={(e) => void submit(e)}>
+      <Steps step={1} labels={[t('new.step.site'), t('new.step.dns')]} />
       <ErrorAlert message={error && !domainErr ? errorMessage(t, error) : ''} />
       <Field id="site-name" label={t('new.name')} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
       <div className="grid gap-1.5">

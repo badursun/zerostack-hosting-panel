@@ -231,6 +231,8 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await newSite.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
   await newSite.getByRole('button', { name: 'Create site' }).click()
   await expect(newSite.getByText('is published.')).toBeVisible()
+  // A domain in the account can be corrected right there.
+  await expect(newSite.getByRole('button', { name: 'Fix in Cloudflare' })).toBeVisible({ timeout: 25_000 })
   await newSite.getByRole('button', { name: 'Open site' }).click()
   const site = page.getByRole('dialog', { name })
   await site.getByRole('button', { name: /^Domains and SSL/ }).click()
