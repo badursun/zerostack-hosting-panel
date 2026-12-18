@@ -41,14 +41,19 @@ func NewClient(baseURL string, hc *http.Client) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: hc}
 }
 
+type apiPageInfo struct {
+	Page       int `json:"page"`
+	TotalPages int `json:"total_pages"`
+	Cursors    struct {
+		After string `json:"after"`
+	} `json:"cursors"`
+}
+
 type apiEnvelope struct {
 	Success    bool            `json:"success"`
 	Errors     []apiErrorItem  `json:"errors"`
 	Result     json.RawMessage `json:"result"`
-	ResultInfo *struct {
-		Page       int `json:"page"`
-		TotalPages int `json:"total_pages"`
-	} `json:"result_info"`
+	ResultInfo *apiPageInfo    `json:"result_info"`
 }
 
 type apiErrorItem struct {
@@ -105,10 +110,7 @@ func networkError(ctx context.Context, err error, token string) *Error {
 	return &Error{Code: CodeAPI, Detail: detail}
 }
 
-func (c *Client) do(ctx context.Context, method, path string, query url.Values, body any, token, permission string, out any) (*struct {
-	Page       int
-	TotalPages int
-}, error) {
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, body any, token, permission string, out any) (*apiPageInfo, error) {
 	u := c.baseURL + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
@@ -158,10 +160,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		}
 	}
 	if env.ResultInfo != nil {
-		return &struct {
-			Page       int
-			TotalPages int
-		}{Page: env.ResultInfo.Page, TotalPages: env.ResultInfo.TotalPages}, nil
+		return env.ResultInfo, nil
 	}
 	return nil, nil
 }

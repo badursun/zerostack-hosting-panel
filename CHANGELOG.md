@@ -57,6 +57,13 @@ All notable changes to this project are documented here. The format follows
   compares the current and desired A/AAAA/CNAME records, lists the changes, applies only the
   confirmed preview and shows the result; a changed preview (409) is refreshed with a notice,
   and a failed CNAME restore shows the old records to enter manually.
+- Cloudflare protection (P11 extension, ADR-0017): site-host-only Under Attack mode via
+  Configuration Rules (single-rule add/update/delete, ruleset creation when absent, sync on
+  domain/site changes, saved old security level and enabled time, manually deleted rule
+  reported off) and zone-wide bot protection (Bot Fight Mode on Free, Super Bot Fight Mode on
+  Pro/Business) with impact (zone sites, panel affected), fingerprint confirmation, snapshot
+  restore of only untouched fields, skipped-field reporting, optional `config_edit`/`bot_edit`
+  permissions kept out of required permissions, and audit old/new values.
 - Optional Cloudflare integration (P11.1-2 backend, ADR-0017): connect one or more scoped API
   tokens (stored encrypted, sent only to api.cloudflare.com with redirects refused), per-site
   status (longest-suffix zone match, proxied flag, SSL mode with a Flexible warning, missing
