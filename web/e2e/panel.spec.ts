@@ -336,6 +336,8 @@ test('settings: sections, themes and Git accounts', async ({ page }, info) => {
 
   // A token is never sent into a private network.
   await nav.getByRole('link', { name: 'Git accounts' }).click()
+  await expect(page.getByText('No account connected yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Connect an account' }).click()
   await page.getByLabel('Access token').fill('token')
   await page.getByText('Own GitHub Enterprise or GitLab server').click()
   await page.getByLabel('Server address').fill('127.0.0.1')

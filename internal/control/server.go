@@ -171,7 +171,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: "backup", MaxAttempts: 4, Lease: 10 * time.Minute, Handler: s.backupJob})
 	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: func(ctx context.Context, _ json.RawMessage) error {
 		_, err := s.jobs.Prune(ctx, 30*24*time.Hour)
-		return err
+		return errors.Join(err, s.pruneBackupRuns(ctx), s.pub.PruneHistory(ctx))
 	}})
 	s.jobs.Register(jobs.Kind{Name: mail.JobReminders, Handler: s.mailer.RunReminders})
 	s.jobs.Register(jobs.Kind{Name: mail.JobDeliver, MaxAttempts: 5, Lease: 5 * time.Minute, Handler: s.mailer.RunDeliver})

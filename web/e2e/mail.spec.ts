@@ -32,9 +32,31 @@ test('e-mail: one or two services in either order, test message', async ({ page 
     await expect(form).toBeHidden()
     await expect(row('SMTP').getByText('Tried first')).toBeVisible()
 
-    await page.getByLabel('Recipients').fill('admin@example.com\nsecond@example.com')
-    await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('No reminders are sent until you enter a recipient.')).toBeHidden()
+    // Recipients: checked before they join the list, stored at once.
+    const field = page.getByRole('textbox', { name: 'Recipients' })
+    const tags = page.getByRole('list', { name: 'Recipients' }).getByRole('listitem')
+    await field.fill('admin@example')
+    await field.press('Enter')
+    await expect(page.getByText('admin@example is not a valid address.')).toBeVisible()
+    await expect(tags).toHaveCount(0)
+    await field.fill('admin@example.com')
+    await field.press('Enter')
+    await expect(tags).toHaveCount(1)
+    await expect(field).toHaveValue('')
+    await field.fill('ADMIN@example.com')
+    await field.press('Enter')
+    await expect(page.getByText('is already in the list')).toBeVisible()
+    const third = (domain: string) => ['third', domain].join('@')
+    await field.fill(`second@example.com, ${third('gmial.com')}`)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(tags).toHaveCount(3)
+    await page.getByRole('button', { name: 'Correct it' }).click()
+    await expect(tags.filter({ hasText: third('gmail.com') })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('01b-recipients.png'), fullPage: true })
+    await page.getByRole('button', { name: `Remove ${third('gmail.com')}` }).click()
+    await expect(tags).toHaveCount(2)
+    await page.reload()
+    await expect(tags).toHaveText(['admin@example.com', 'second@example.com'])
 
     // Resend joins below it; its key is never shown again.
     await add('Resend')
@@ -82,6 +104,21 @@ test('e-mail: one or two services in either order, test message', async ({ page 
       if (name === 'Resend') await expect(row('SMTP').getByText('Tried first')).toBeVisible()
     }
     await expect(page.getByText('Add a service to send e-mail.')).toBeVisible()
+
+    // Leave the shared server as it was found.
+    for (const left of [1, 0]) {
+      await tags.first().getByRole('button').click()
+      await expect(tags).toHaveCount(left)
+    }
+
+    // The log has its own page with filters in the address bar.
+    await page.getByRole('link', { name: 'Open the log' }).click()
+    await expect(page.getByRole('heading', { name: 'E-mail log' })).toBeVisible()
+    if (info.project.name === 'phone-360') await page.getByRole('button', { name: /^Filters/ }).click()
+    await page.getByLabel('Result').selectOption('rejected')
+    await expect(page).toHaveURL(/outcome=rejected/)
+    await expect(page.getByText('No entries match these filters.')).toBeVisible()
+    await page.screenshot({ path: info.outputPath('03-log.png'), fullPage: true })
   } finally {
     smtp.stop()
   }

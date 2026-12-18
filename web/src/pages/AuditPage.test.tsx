@@ -88,7 +88,7 @@ it('shows readable actions, site names, details and loads older pages by cursor'
   expect(screen.getByText('Details')).toBeInTheDocument()
   expect(screen.getByText('File count')).toBeInTheDocument()
   expect(screen.getByText('From a URL')).toBeInTheDocument()
-  fireEvent.click(screen.getByText('Load older entries'))
+  fireEvent.click(screen.getByRole('button', { name: 'Older' }))
   expect(await screen.findByText('Sign in')).toBeInTheDocument()
   expect(screen.getByText('Too many sign-in attempts')).toBeInTheDocument()
   expect(calls.some((c) => c.includes('cursor=c1'))).toBe(true)
@@ -140,8 +140,8 @@ it('offers older entries when a search page is empty but a cursor remains', asyn
         : { entries: [], next_cursor: 'c2' },
   }
   renderPage('/audit?q=history')
-  expect(await screen.findByText('No matches in this part of the log. Load older entries to keep searching.')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Load older entries' }))
+  expect(await screen.findByText('No matches on this page. Older entries may have some.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Older' }))
   expect(await screen.findByText('Delete site')).toBeInTheDocument()
   expect(calls.some((c) => c.includes('cursor=c2'))).toBe(true)
 })
