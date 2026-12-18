@@ -1,0 +1,153 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { I18nProvider } from '@/i18n/provider'
+import { emptyAuditFilters, readAuditFilters, writeAuditFilters } from '@/lib/audit'
+import { AuditPage } from './AuditPage'
+
+type Handler = (url: URL) => unknown
+let routes: Record<string, Handler>
+let calls: string[]
+
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('zerostack.language', 'en')
+  calls = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = new URL(input, 'http://localhost')
+      const key = `${url.pathname}${url.search}`
+      calls.push(key)
+      const handler = Object.entries(routes).find(([pattern]) => {
+        if (pattern.endsWith('*')) return url.pathname.startsWith(pattern.slice(0, -1))
+        return pattern === key || pattern === url.pathname
+      })?.[1]
+      const body = handler ? handler(url) : { error: { code: 'request.not_found' } }
+      return new Response(JSON.stringify(body), {
+        status: handler ? 200 : 404,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }),
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+function renderPage(path = '/audit') {
+  render(
+    <I18nProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}>
+          <AuditPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </I18nProvider>,
+  )
+}
+
+it('shows readable actions, site names, details and loads older pages by cursor', async () => {
+  routes = {
+    '/api/sites': () => ({ sites: [{ id: 's_1', name: 'Alpha' }] }),
+    '/api/audit*': (url) =>
+      url.searchParams.get('cursor') === 'c1'
+        ? {
+            entries: [
+              {
+                id: 1,
+                at: '2026-12-18T09:00:00Z',
+                actor: 'admin',
+                ip: '10.0.0.2',
+                action: 'auth.login',
+                target: '',
+                result: 'denied',
+                details: { reason: 'rate_limited' },
+              },
+            ],
+            next_cursor: null,
+          }
+        : {
+            entries: [
+              {
+                id: 2,
+                at: '2026-12-18T10:00:00Z',
+                actor: 'admin',
+                ip: '10.0.0.1',
+                action: 'site.create',
+                target: 's_1',
+                result: 'ok',
+                details: { files: 3, source: 'url' },
+              },
+            ],
+            next_cursor: 'c1',
+          },
+  }
+  renderPage()
+  expect(await screen.findByText('Create site')).toBeInTheDocument()
+  expect((await screen.findAllByText('Alpha')).length).toBeGreaterThan(0)
+  expect(screen.getByText('Details')).toBeInTheDocument()
+  expect(screen.getByText('File count')).toBeInTheDocument()
+  expect(screen.getByText('From a URL')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Load older entries'))
+  expect(await screen.findByText('Sign in')).toBeInTheDocument()
+  expect(screen.getByText('Too many sign-in attempts')).toBeInTheDocument()
+  expect(calls.some((c) => c.includes('cursor=c1'))).toBe(true)
+})
+
+it('keeps filters in the address bar and queries the API with them', async () => {
+  routes = {
+    '/api/sites': () => ({ sites: [] }),
+    '/api/audit*': () => ({ entries: [], next_cursor: null }),
+  }
+  renderPage('/audit?result=failed&action=site.delete')
+  expect(await screen.findByText('No entries match these filters.')).toBeInTheDocument()
+  await waitFor(() => {
+    const url = calls.find((c) => c.startsWith('/api/audit?'))!
+    const query = new URL(url, 'http://localhost').searchParams
+    expect(query.get('action')).toBe('site.delete')
+    expect(query.get('result')).toBe('failed')
+    expect(query.get('limit')).toBe('50')
+  })
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'auth.login' } })
+  await waitFor(() => {
+    const last = calls.toReversed().find((c) => c.startsWith('/api/audit?'))!
+    const query = new URL(last, 'http://localhost').searchParams
+    expect(query.get('action')).toBe('auth.login')
+    expect(query.get('result')).toBe('failed')
+  })
+})
+
+it('offers older entries when a search page is empty but a cursor remains', async () => {
+  routes = {
+    '/api/sites': () => ({ sites: [] }),
+    '/api/audit*': (url) =>
+      url.searchParams.get('cursor') === 'c2'
+        ? {
+            entries: [
+              {
+                id: 1,
+                at: '2026-12-18T09:00:00Z',
+                actor: 'admin',
+                ip: '10.0.0.2',
+                action: 'site.delete',
+                target: '',
+                result: 'ok',
+                details: {},
+              },
+            ],
+            next_cursor: '',
+          }
+        : { entries: [], next_cursor: 'c2' },
+  }
+  renderPage('/audit?q=history')
+  expect(await screen.findByText('No matches in this part of the log. Load older entries to keep searching.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Load older entries' }))
+  expect(await screen.findByText('Delete site')).toBeInTheDocument()
+  expect(calls.some((c) => c.includes('cursor=c2'))).toBe(true)
+})
+
+it('keeps a space while a search is typed', () => {
+  const params = writeAuditFilters(new URLSearchParams(), { ...emptyAuditFilters, q: 'a ' })
+  expect(readAuditFilters(params).q).toBe('a ')
+  expect(writeAuditFilters(new URLSearchParams(), { ...emptyAuditFilters, q: '  ' }).has('q')).toBe(false)
+})

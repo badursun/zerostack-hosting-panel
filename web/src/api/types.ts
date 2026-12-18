@@ -155,6 +155,31 @@ export type BackupSnapshot = { id: string; created_at: string; sites: BackupSite
 
 export type RestoreResult = { site: string; name: string; ok: boolean; error?: string }
 
+export type AuditQuery = {
+  cursor?: string
+  limit?: number
+  from?: string
+  to?: string
+  action?: string
+  result?: string
+  site?: string
+  q?: string
+}
+
+export type AuditPage = { entries: AuditEntry[]; next_cursor?: string | null }
+
+export type AuditSettings = {
+  retention_days: number
+  allowed_days: number[]
+  source: 'env' | 'panel'
+  without_storage: 'keep' | 'delete'
+  archive: { configured: boolean }
+  env_retention_days?: number
+  waiting?: number
+}
+
+export type AuditArchive = { name: string; month: string; first_id: number; last_id: number; size: number; modified: string }
+
 export type MailProvider = 'smtp' | 'resend'
 export type MailOutcome = 'accepted' | 'rejected' | 'transient' | 'timeout'
 

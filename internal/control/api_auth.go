@@ -199,15 +199,3 @@ func (s *Server) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	s.record(r, "auth.sessions_revoked", "", audit.OK, map[string]any{"count": n})
 	writeJSON(w, http.StatusOK, map[string]any{"ended": n})
 }
-
-func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	entries, err := s.audit.List(r.Context(), before, limit, q.Get("action"))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
-}

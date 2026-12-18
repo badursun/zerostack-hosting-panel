@@ -47,3 +47,29 @@ func TestCryptRoundTripAndTampering(t *testing.T) {
 		}
 	}
 }
+
+func TestExportedStreamHelpersRoundTrip(t *testing.T) {
+	master := []byte("0123456789abcdef0123456789abcdef")
+	var enc bytes.Buffer
+	w, err := EncryptStream(&enc, master)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := []byte("audit line 1\naudit line 2\n")
+	if _, err := w.Write(plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := DecryptStream(&out, &enc, master); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out.Bytes(), plain) {
+		t.Fatalf("round trip: %q", out.Bytes())
+	}
+	if err := DecryptStream(&out, &enc, []byte("ffffffffffffffffffffffffffffffff")); err == nil {
+		t.Fatal("wrong key decrypted")
+	}
+}
