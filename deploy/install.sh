@@ -1,167 +1,1547 @@
 #!/usr/bin/env bash
-# Installs ZeroStack with a web server of its own on a machine whose ports 80 and 443 are free:
+# Installs ZeroStack with either a web server of its own (ports 80/443 free) or next to an
+# existing Docker-based Traefik or Caddy (ports 80/443 already in use). Other web servers are
+# recognised and reported, but not configured automatically in this release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
 #     | sudo bash -s -- --domain panel.example.com
 #
-# It says what it will do and asks first (--yes skips the question). It needs Docker with Compose, never
-# installs or changes anything else on the machine, and never touches an installation that exists.
+# It says what it will do and asks first (--yes skips the question). It needs Docker with
+# Compose, never installs or changes anything else on the machine, and never touches a
+# running web server or an installation that exists.
 #
-#   --domain NAME    address of the panel; its DNS must point to this machine
-#   --dir PATH       where the configuration goes (default /opt/zerostack)
-#   --version X.Y.Z  version to install (default: the latest release)
-#   --ip ADDRESS     public address of this machine (default: found out locally)
-#   --source PATH    take the files from a checkout instead of downloading them
-#   --yes            do not ask
+#   --domain NAME         address of the panel; its DNS must point to this machine
+#   --dir PATH            where the configuration goes (default /opt/zerostack)
+#   --version X.Y.Z       version to install (default: the latest release)
+#   --ip ADDRESS          public address of this machine (default: found out locally)
+#   --source PATH         take the files from a checkout instead of downloading them
+#   --yes                 do not ask
+#   --check               only inspect and print the findings and plan; change nothing
+#   --proxy MODE          traefik, caddy or standalone (when detection cannot decide)
+#   --network NAME        shared Docker network with an existing proxy
+#   --dynamic-dir PATH    host directory watched by Traefik's file provider
+#   --entrypoint NAME     Traefik entry point that listens on 443
+#   --cert-resolver NAME  Traefik certificate resolver (empty string: none)
+#   --preview-host NAME   preview host (default p.<panel host>; "off" disables previews)
 set -euo pipefail
-
-REPO=badursun/zerostack-hosting-panel
-IMAGE_NAME=ghcr.io/badursun/zerostack
-
-say() { printf '%s\n' "$*"; }
-die() {
-  printf '\nNot installed: %s\n' "$*" >&2
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Not installed: python3 is required by the installer." >&2
   exit 1
-}
+fi
+exec python3 - "$@" <<'ZEROSTACK_PY'
+import ipaddress
+import json
+import os
+import re
+import shlex
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import quote
 
-port_taken() { # port_taken <port>
-  if command -v ss >/dev/null 2>&1; then
-    [ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]
-  else
-    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
-  fi
-}
+REPO = "badursun/zerostack-hosting-panel"
+IMAGE_NAME = "ghcr.io/badursun/zerostack"
+DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+PANEL_ROUTE_ID = "zero-panel"
+PANEL_ROUTE_FILE = "zero-panel.yml"
 
-public_ip() { # the source address of the default route (nothing is sent), unless it is a private one
-  local ip
-  ip=$(ip -4 route get 203.0.113.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1 || true)
-  case "$ip" in
-    '' | 10.* | 192.168.* | 127.* | 169.254.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) ;;
-    *) printf '%s' "$ip" ;;
-  esac
-}
 
-ask() { # ask <question>; the script itself may be standard input
-  local answer=""
-  { exec 3<>/dev/tty; } 2>/dev/null || die "there is no terminal to ask on; pass --domain and --yes"
-  printf '%s ' "$1" >&3
-  read -r answer <&3 || true
-  exec 3>&-
-  printf '%s' "$answer"
-}
+class Fail(Exception):
+    pass
 
-main() {
-  local domain="" dir=/opt/zerostack version="" ip="" source="" yes="" image tag ref key code
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --domain | --dir | --version | --ip | --source)
-        [ $# -ge 2 ] || die "$1 needs a value"
-        case "$1" in
-          --domain) domain=$2 ;;
-          --dir) dir=$2 ;;
-          --version) version=${2#v} ;;
-          --ip) ip=$2 ;;
-          --source) source=$2 ;;
-        esac
-        shift 2
-        ;;
-      --yes) yes=1; shift ;;
-      *) die "unknown option $1" ;;
-    esac
-  done
 
-  command -v docker >/dev/null 2>&1 || die "Docker is missing. See https://docs.docker.com/engine/install/ and start again."
-  docker compose version >/dev/null 2>&1 || die "Docker Compose is missing. See https://docs.docker.com/compose/install/ and start again."
-  docker info >/dev/null 2>&1 || die "Docker does not answer. Is it running, and may you use it (sudo)?"
-  case "$dir" in /*) ;; *) die "--dir must be an absolute path" ;; esac
-  [ ! -e "$dir" ] || die "$dir exists already. Nothing was changed there."
-  local project=${COMPOSE_PROJECT_NAME:-zerostack}
-  if docker volume inspect "${project}_control" >/dev/null 2>&1; then
-    die "the data of an earlier installation is still there (Docker volume ${project}_control). It was not touched."
-  fi
-  local http=${ZEROSTACK_HTTP_PORT:-80} https=${ZEROSTACK_HTTPS_PORT:-443} port
-  for port in "$http" "$https"; do
-    if port_taken "$port"; then
-      die "port $port is in use, so another web server runs here. ZeroStack works behind Caddy and Traefik:
-https://github.com/$REPO/tree/main/deploy/compose"
-    fi
-  done
+def say(text=""):
+    print(text)
 
-  [ -n "$domain" ] || domain=$(ask "Address of the panel (for example panel.example.com):")
-  domain=$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')
-  [[ "$domain" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$ ]] || die "\"$domain\" is not a domain name"
-  [ -z "$version" ] || [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "\"$version\" is not a version"
-  [ -n "$ip" ] || ip=$(public_ip)
-  [[ "$ip" =~ ^[0-9a-fA-F.:,]*$ ]] || die "\"$ip\" is not an address"
 
-  tag=${version:-latest}
-  ref=main
-  [ -z "$version" ] || ref="v$version"
-  image=${ZEROSTACK_IMAGE:-$IMAGE_NAME:$tag}
+def die(msg):
+    sys.stdout.flush()
+    print("\nNot installed: " + msg, file=sys.stderr)
+    raise SystemExit(1)
 
-  say ""
-  say "ZeroStack will be installed like this:"
-  say "  Panel          https://$domain"
-  say "  Public address ${ip:-unknown (can be set later in $dir/.env)}"
-  say "  Configuration  $dir"
-  say "  Containers     $image (panel and sites), caddy:2.10 (web server, ports $http and $https)"
-  say "  Data           Docker volumes ${project}_*"
-  if command -v getent >/dev/null 2>&1 && ! getent ahosts "$domain" >/dev/null 2>&1; then
-    say ""
-    say "  Note: $domain has no DNS record yet. The panel opens once it points to this machine."
-  fi
-  say ""
-  if [ -z "$yes" ]; then
-    case "$(ask "Install? [y/N]")" in y | Y | yes | YES) ;; *) die "you did not confirm" ;; esac
-  fi
 
-  umask 077
-  mkdir -p "$dir"
-  trap 'rm -rf "$dir"' EXIT # only until the containers start; nothing else was made before
-  local file
-  for file in compose.yml Caddyfile; do
-    if [ -n "$source" ]; then
-      cp "$source/deploy/compose/standalone/$file" "$dir/$file"
-    else
-      curl -fsSL --proto '=https' "https://raw.githubusercontent.com/$REPO/$ref/deploy/compose/standalone/$file" -o "$dir/$file" ||
-        die "could not download $file ($ref)"
-    fi
-  done
-  chmod 644 "$dir/Caddyfile" # read by Caddy in its container
-  [ -n "${ZEROSTACK_IMAGE:-}" ] || docker pull -q "$image" >/dev/null || die "could not get $image"
-  key=$(docker run --rm --network none "$image" admin gen-key) || die "could not create the secret key"
-  [ "${#key}" -ge 40 ] || die "could not create the secret key"
-  cat >"$dir/.env" <<ENV
-# Keep an offline copy of this file: without the secret key, stored passwords and backups cannot be read.
-ZEROSTACK_SECRET_KEY=$key
-ZEROSTACK_PANEL_HOST=$domain
-# Public addresses of this machine, separated by commas; used to tell whether a site's DNS points here.
-ZEROSTACK_PUBLIC_IPS=$ip
-ZEROSTACK_IMAGE=$image
-ZEROSTACK_HTTP_PORT=$http
-ZEROSTACK_HTTPS_PORT=$https
-ZEROSTACK_CADDY_OPTION=${ZEROSTACK_CADDY_OPTION:-}
-# Every other setting: https://github.com/$REPO/blob/main/deploy/CONFIGURATION.md
-ENV
-  trap - EXIT
+def ask(prompt):
+    # Two streams: a terminal cannot be opened for reading and writing as one text file.
+    sys.stdout.flush()
+    try:
+        with open("/dev/tty", "w") as out, open("/dev/tty") as answers:
+            out.write(prompt + " ")
+            out.flush()
+            return answers.readline().strip()
+    except OSError:
+        die("there is no terminal to ask on; pass --domain and --yes")
 
-  say "Starting…"
-  if ! (cd "$dir" && docker compose up -d --wait --wait-timeout 180); then
-    say ""
-    say "The containers did not become healthy. See what they say with:"
-    say "  cd $dir && docker compose logs"
-    exit 1
-  fi
-  code=$(cd "$dir" && docker compose logs --no-log-prefix control 2>/dev/null | sed -n 's/.*"setup_code":"\([^"]*\)".*/\1/p' | tail -n 1)
 
-  say ""
-  say "ZeroStack is running."
-  say "  1. Point $domain to ${ip:-this machine} (DNS A record), if it does not yet."
-  say "  2. Open https://$domain"
-  say "  3. Create the administrator with this one-time code: ${code:-see: cd $dir && docker compose logs control}"
-  say ""
-  say "Keep a copy of $dir/.env in a safe place: backups cannot be read without its secret key."
-}
+def ask_choice(question, choices):
+    say(question)
+    for i, c in enumerate(choices, 1):
+        say(f"  {i}) {c}")
+    while True:
+        ans = ask("Choose [1-%d]:" % len(choices))
+        if ans.isdigit() and 1 <= int(ans) <= len(choices):
+            return int(ans) - 1
+        say("Enter a number between 1 and %d." % len(choices))
 
-# The whole file must have arrived before anything runs.
-main "$@"
+
+def run(cmd, env=None, input_text=None):
+    return subprocess.run(cmd, env=env, text=True, capture_output=True, input=input_text)
+
+
+def docker(*args, input_text=None, check=False):
+    p = run(["docker", *args], input_text=input_text)
+    if check and p.returncode != 0:
+        raise Fail((p.stderr or p.stdout or "docker command failed").strip())
+    return p
+
+
+def port_open(port):
+    try:
+        s = socket.create_connection(("127.0.0.1", int(port)), timeout=0.4)
+        s.close()
+        return True
+    except OSError:
+        return False
+
+
+class Options:
+    def __init__(self):
+        self.domain = ""
+        self.dir = "/opt/zerostack"
+        self.version = ""
+        self.ip = ""
+        self.source = ""
+        self.yes = False
+        self.check = False
+        self.proxy = None          # traefik, caddy, standalone or other explicit name
+        self.network = None
+        self.dynamic_dir = None
+        self.entrypoint = None
+        self.cert_resolver = None  # None = detect; "" = no resolver
+        self.preview_host = None   # None = default
+        self.http_port = int(os.environ.get("ZEROSTACK_HTTP_PORT") or 80)
+        self.https_port = int(os.environ.get("ZEROSTACK_HTTPS_PORT") or 443)
+
+    @property
+    def project(self):
+        return os.environ.get("COMPOSE_PROJECT_NAME") or "zerostack"
+
+    @property
+    def image(self):
+        return os.environ.get("ZEROSTACK_IMAGE") or f"{IMAGE_NAME}:{self.version or 'latest'}"
+
+    @property
+    def ref(self):
+        return f"v{self.version}" if self.version else "main"
+
+
+def parse_args(argv):
+    o = Options()
+    value_flags = {
+        "--domain": "domain", "--dir": "dir", "--version": "version", "--ip": "ip",
+        "--source": "source", "--proxy": "proxy", "--network": "network",
+        "--dynamic-dir": "dynamic_dir", "--entrypoint": "entrypoint",
+        "--cert-resolver": "cert_resolver", "--preview-host": "preview_host",
+    }
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--yes":
+            o.yes = True
+            i += 1
+            continue
+        if arg == "--check":
+            o.check = True
+            i += 1
+            continue
+        key, val = arg, None
+        if arg.startswith("--") and "=" in arg:
+            key, val = arg.split("=", 1)
+        if key in value_flags:
+            if val is None:
+                if i + 1 >= len(argv):
+                    die(f"{key} needs a value")
+                val = argv[i + 1]
+                i += 2
+            else:
+                i += 1
+            setattr(o, value_flags[key], val)
+            continue
+        die(f"unknown option {arg}")
+    if o.version:
+        o.version = o.version.lstrip("v")
+        if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$", o.version):
+            die(f'"{o.version}" is not a version')
+    if o.proxy:
+        o.proxy = o.proxy.lower()
+    if o.dynamic_dir:
+        if not o.dynamic_dir.startswith("/"):
+            die("--dynamic-dir must be an absolute path")
+        o.dynamic_dir = os.path.normpath(o.dynamic_dir)
+    if o.network is not None and not o.network:
+        die("--network needs a value")
+    if o.entrypoint is not None:
+        for e in o.entrypoint.split(","):
+            if not NAME_RE.match(e.strip()):
+                die(f'"--entrypoint {o.entrypoint}" is not a valid Traefik entry point name')
+    if o.cert_resolver is not None and o.cert_resolver != "" and not NAME_RE.match(o.cert_resolver):
+        die(f'"--cert-resolver {o.cert_resolver}" is not a valid certificate resolver name')
+    return o
+
+
+def validate_domain(o):
+    if not o.domain:
+        if o.yes:
+            die("--domain NAME is required with --yes (for example --domain panel.example.com)")
+        o.domain = ask("Address of the panel (for example panel.example.com):")
+    o.domain = o.domain.lower().strip().rstrip(".")
+    if not DOMAIN_RE.match(o.domain):
+        die(f'"{o.domain}" is not a domain name')
+    if o.preview_host is not None:
+        p = o.preview_host.lower().strip().rstrip(".")
+        if p != "off" and not DOMAIN_RE.match(p):
+            die(f'"{o.preview_host}" is not a domain name (or "off")')
+        if p != "off" and p == o.domain:
+            die("the preview host must differ from the panel domain")
+        o.preview_host = p
+
+
+# Second-level names under which a country's registry sells domains (example.com.tr).
+REGISTRY_LABELS = {"com", "net", "org", "gen", "web", "info", "biz", "co", "ac", "edu", "gov", "or", "ne", "go",
+                   "ltd", "plc", "me", "sch", "k12", "bel", "av", "dr", "name", "tv", "tel", "bbs", "pol"}
+
+
+def registered_labels(labels):
+    """How many labels the registered domain has: example.com 2, example.com.tr 3."""
+    return 3 if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in REGISTRY_LABELS else 2
+
+
+def preview_settings(o):
+    """Default p.<panel>. Certificates that cover one level (Cloudflare's free one) do not reach it
+    when the panel is a subdomain itself; a name beside the panel then is the better choice."""
+    preview = o.preview_host if o.preview_host is not None else "p." + o.domain
+    if preview == "off":
+        return preview, ""
+    labels = preview.split(".")
+    if len(labels) <= registered_labels(labels) + 1:
+        return preview, ""
+    panel = o.domain.split(".")
+    hint = "--preview-host off"
+    if len(panel) > registered_labels(panel):
+        hint = f"--preview-host {panel[0]}-preview.{'.'.join(panel[1:])} (a DNS record beside the panel's) or " + hint
+    return preview, (f"if Cloudflare is in front, its free certificate does not cover the preview host {preview}: "
+                     f"it reaches one level only. Use {hint}.")
+
+
+def public_ip():
+    p = run(["ip", "-4", "route", "get", "203.0.113.1"])
+    ip = ""
+    m = re.search(r"\bsrc\s+([0-9.]+)", p.stdout)
+    if m:
+        ip = m.group(1)
+    try:
+        return ip if ipaddress.ip_address(ip).is_global else ""
+    except ValueError:
+        return ""
+
+
+# --- read-only inspection ----------------------------------------------------------------
+
+
+def containers_running():
+    p = docker("ps", "-q")
+    ids = [x.strip() for x in p.stdout.splitlines() if x.strip()]
+    if not ids:
+        return []
+    # A container that ended since the list was made is an error for docker, but not for us: the
+    # others are in the answer.
+    p = docker("inspect", *ids)
+    try:
+        return json.loads(p.stdout)
+    except json.JSONDecodeError:
+        raise Fail((p.stderr or "could not read docker inspect output").strip())
+
+
+def container_name(c):
+    return (c.get("Name") or "").lstrip("/")
+
+
+def inspect_container(ref):
+    p = docker("inspect", ref)
+    if p.returncode != 0:
+        return None
+    try:
+        data = json.loads(p.stdout)
+        return data[0] if data else None
+    except json.JSONDecodeError:
+        return None
+
+
+def port_owners(containers, port):
+    owners = []
+    want = str(port)
+    for c in containers:
+        matched = False
+        ports = (c.get("NetworkSettings") or {}).get("Ports") or {}
+        for _cport, binds in ports.items():
+            for b in binds or []:
+                if str(b.get("HostPort", "")) == want:
+                    matched = True
+                    break
+            if matched:
+                break
+        if not matched:
+            bindings = (c.get("HostConfig") or {}).get("PortBindings") or {}
+            for _cport, binds in bindings.items():
+                for b in binds or []:
+                    if str(b.get("HostPort", "")) == want:
+                        matched = True
+                        break
+                if matched:
+                    break
+        if matched:
+            owners.append(c)
+    return owners
+
+
+def published_container_ports(c, host_port):
+    """Container port numbers published on host_port."""
+    out = []
+    ports = (c.get("NetworkSettings") or {}).get("Ports") or {}
+    for cport, binds in ports.items():
+        for b in binds or []:
+            if str(b.get("HostPort", "")) == str(host_port):
+                out.append(cport.split("/")[0])
+    if not out:
+        bindings = (c.get("HostConfig") or {}).get("PortBindings") or {}
+        for cport, binds in bindings.items():
+            for b in binds or []:
+                if str(b.get("HostPort", "")) == str(host_port):
+                    out.append(cport.split("/")[0])
+    seen = []
+    for x in out:
+        if x not in seen:
+            seen.append(x)
+    return seen
+
+
+def host_process_names(port):
+    names = []
+    if shutil.which("ss"):
+        p = run(["ss", "-Hltnp", f"sport = :{port}"])
+        for m in re.finditer(r'\("([^"]+)"', p.stdout):
+            names.append(m.group(1))
+    if not names and shutil.which("lsof"):
+        p = run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpc"])
+        cmd = None
+        for line in p.stdout.splitlines():
+            if line.startswith("c"):
+                cmd = line[1:]
+            elif line.startswith("p") and cmd:
+                names.append(cmd)
+                cmd = None
+    out = []
+    for n in names:
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
+def classify_container(c):
+    image = ((c.get("Config") or {}).get("Image") or "").lower()
+    name = container_name(c).lower()
+    hay = image + " " + name
+    if "traefik" in hay:
+        return "traefik"
+    if "caddy" in hay:
+        return "caddy"
+    return "other"
+
+
+def user_networks(c):
+    nets = ((c.get("NetworkSettings") or {}).get("Networks") or {})
+    return [n for n in nets.keys() if n not in ("bridge", "host", "none")]
+
+
+def choose_network(c, o, role):
+    nets = user_networks(c)
+    if o.network:
+        if o.network not in nets:
+            raise Fail(f'network "{o.network}" is not connected to the {role} container "{container_name(c)}" '
+                       f"(its networks: {', '.join(nets) or 'none'}). Nothing was changed.")
+        return o.network
+    if len(nets) == 1:
+        return nets[0]
+    if not nets:
+        raise Fail(f'the {role} container "{container_name(c)}" is not on a user-defined Docker network; '
+                   "pass --network NAME after connecting both to the same network. Nothing was changed.")
+    if o.yes:
+        raise Fail(f'the {role} container "{container_name(c)}" is on several networks ({", ".join(nets)}); '
+                   "pass --network NAME. Nothing was changed.")
+    nets_sorted = sorted(nets)
+    return nets_sorted[ask_choice(f'The {role} container "{container_name(c)}" is on several networks. '
+                                  "Which network should ZeroStack share?", nets_sorted)]
+
+
+def network_subnets(network):
+    p = docker("network", "inspect", network)
+    if p.returncode != 0:
+        raise Fail(f'network "{network}" was not found: {(p.stderr or "").strip()}')
+    try:
+        data = json.loads(p.stdout)[0]
+    except (json.JSONDecodeError, IndexError):
+        raise Fail(f'could not inspect network "{network}"')
+    out = []
+    for cfg in ((data.get("IPAM") or {}).get("Config") or []):
+        sn = cfg.get("Subnet")
+        if sn and sn not in out:
+            out.append(sn)
+    if not out:
+        raise Fail(f'network "{network}" has no IPAM subnet; ZeroStack cannot derive ZEROSTACK_TRUSTED_PROXIES')
+    return out
+
+
+def bind_mounts(c):
+    return [m for m in (c.get("Mounts") or []) if m.get("Type") == "bind" and m.get("Source") and m.get("Destination")]
+
+
+def host_path_for(c, container_path):
+    """Map a path inside the container through its bind mounts, or None."""
+    mounts = bind_mounts(c)
+    best = None
+    cpath = os.path.normpath(container_path)
+    for m in mounts:
+        dest = os.path.normpath(m["Destination"])
+        if cpath == dest or cpath.startswith(dest.rstrip("/") + "/"):
+            if best is None or len(dest) > len(best[0]):
+                best = (dest, m["Source"])
+    if best is None:
+        return None
+    dest, src = best
+    rel = os.path.relpath(cpath, dest)
+    if rel == ".":
+        return os.path.normpath(src)
+    return os.path.normpath(os.path.join(src, rel))
+
+
+def container_config_tokens(c):
+    """All command/entrypoint tokens, keeping order and dropping duplicates."""
+    tokens = []
+    cfg = c.get("Config") or {}
+    candidates = []
+    if c.get("Path"):
+        candidates.append(c["Path"])
+    for key in ("Args", "Entrypoint", "Cmd"):
+        val = c.get(key) if key == "Args" else cfg.get(key)
+        if isinstance(val, str):
+            candidates.append(val)
+        elif isinstance(val, list):
+            candidates.extend(val)
+    for t in candidates:
+        if t and t not in tokens:
+            tokens.append(t)
+    return tokens
+
+
+def strip_yaml_comment(line):
+    out = []
+    quote = None
+    for ch in line:
+        if quote:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+        elif ch == "#":
+            break
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def unquote(v):
+    v = v.strip()
+    if len(v) >= 2 and ((v[0] == v[-1] == '"') or (v[0] == v[-1] == "'")):
+        return v[1:-1]
+    return v
+
+
+def parse_yaml_subset(text):
+    root = {}
+    stack = [(-1, root)]
+    for raw in text.splitlines():
+        line = strip_yaml_comment(raw).rstrip()
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("- "):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        while stack and indent <= stack[-1][0]:
+            stack.pop()
+        parent = stack[-1][1]
+        content = line.strip()
+        m = re.match(r'^("[^"]+"|\'[^\']+\'|[^:]+):(?:\s+(.*))?$', content)
+        if not m:
+            continue
+        key = unquote(m.group(1).strip())
+        val = (m.group(2) or "").strip()
+        if val == "" or val in ("|", ">"):
+            node = {}
+            parent[key] = node
+            stack.append((indent, node))
+        else:
+            parent[key] = unquote(val)
+    return root
+
+
+def parse_config_file(path):
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    stripped = text.lstrip()
+    if stripped.startswith("{"):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
+    if path.lower().endswith(".toml"):
+        try:
+            import tomllib
+            return tomllib.loads(text)
+        except Exception:
+            pass
+        # Minimal TOML fallback for older Python versions.
+        root = {}
+        current = root
+        for raw in text.splitlines():
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                current = root
+                for part in line[1:-1].split("."):
+                    current = current.setdefault(part.strip().lower(), {})
+                continue
+            if "=" in line:
+                k, v = line.split("=", 1)
+                current[k.strip().lower()] = unquote(v.strip())
+        return root
+    return parse_yaml_subset(text)
+
+
+def ci_get(d, key):
+    if not isinstance(d, dict):
+        return None
+    lk = key.lower()
+    for k, v in d.items():
+        if str(k).lower() == lk:
+            return v
+    return None
+
+
+def normalize_bool(v):
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    if s in ("true", "yes", "on", "1"):
+        return True
+    if s in ("false", "no", "off", "0"):
+        return False
+    return None
+
+
+def port_from_address(addr):
+    s = str(addr).strip()
+    s = re.sub(r"/(tcp|udp)$", "", s, flags=re.I)
+    m = re.search(r":(\d+)$", s)
+    if m:
+        return m.group(1)
+    if s.isdigit():
+        return s
+    return None
+
+
+def traefik_config(c):
+    """Merge Traefik static config from mounted file, env and command flags. Values that might
+    be secrets (ACME credentials, emails, ...) are never kept or printed."""
+    cfg = {"directory": None, "filename": None, "watch": None,
+           "entrypoints": {}, "resolvers": [], "config_file": None, "parse_error": None}
+    tokens = container_config_tokens(c)
+    flags = []
+    i = 0
+    config_arg = None
+    while i < len(tokens):
+        t = tokens[i]
+        if t.startswith("--"):
+            body = t[2:]
+            if "=" in body:
+                key, val = body.split("=", 1)
+                i += 1
+            else:
+                key = body
+                if i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+                    val = tokens[i + 1]
+                    i += 2
+                else:
+                    val = "true"
+                    i += 1
+            flags.append((key, val))
+        else:
+            # Some traefik images pass configFile after --configFile=; files as bare args are ignored.
+            i += 1
+    for key, val in flags:
+        if key.lower() in ("configfile", "config-file"):
+            config_arg = val
+
+    env = {}
+    for item in (c.get("Config") or {}).get("Env") or []:
+        if "=" in item:
+            k, v = item.split("=", 1)
+            env[k] = v
+    if not config_arg and "TRAEFIK_CONFIGFILE" in env:
+        config_arg = env["TRAEFIK_CONFIGFILE"]
+
+    candidates = []
+    if config_arg:
+        candidates.append(config_arg)
+    else:
+        for cp in ("/etc/traefik/traefik.yml", "/etc/traefik/traefik.yaml", "/etc/traefik/traefik.toml"):
+            candidates.append(cp)
+
+    data = None
+    for cp in candidates:
+        hp = host_path_for(c, cp)
+        if hp and os.path.isfile(hp):
+            cfg["config_file"] = hp
+            try:
+                data = parse_config_file(hp)
+            except Exception as e:
+                cfg["parse_error"] = f"{hp}: {e}"
+            break
+    if data is None and config_arg:
+        hp = host_path_for(c, config_arg)
+        if hp:
+            cfg["config_file"] = hp
+            if not os.path.isfile(hp):
+                cfg["parse_error"] = f"{cp}: not found on the host ({hp})"
+
+    def apply_data(d):
+        if not isinstance(d, dict):
+            return
+        prov = ci_get(d, "providers")
+        file_prov = ci_get(prov, "file") if isinstance(prov, dict) else None
+        if isinstance(file_prov, dict):
+            v = ci_get(file_prov, "directory")
+            if isinstance(v, str):
+                cfg["directory"] = v
+            v = ci_get(file_prov, "filename")
+            if isinstance(v, str):
+                cfg["filename"] = v
+            v = ci_get(file_prov, "watch")
+            if v is not None:
+                b = normalize_bool(v)
+                if b is not None:
+                    cfg["watch"] = b
+        eps = ci_get(d, "entrypoints")
+        if isinstance(eps, dict):
+            for name, ecfg in eps.items():
+                if isinstance(ecfg, dict):
+                    addr = ci_get(ecfg, "address")
+                    if addr is not None:
+                        cfg["entrypoints"].setdefault(str(name), {})["address"] = str(addr)
+                else:
+                    cfg["entrypoints"].setdefault(str(name), {})
+        crs = ci_get(d, "certificatesresolvers")
+        if isinstance(crs, dict):
+            for name in crs.keys():
+                if str(name) not in cfg["resolvers"]:
+                    cfg["resolvers"].append(str(name))
+
+    apply_data(data)
+
+    for k, v in env.items():
+        kl = k.lower()
+        if kl == "traefik_providers_file_directory":
+            cfg["directory"] = v
+        elif kl == "traefik_providers_file_filename":
+            cfg["filename"] = v
+        elif kl == "traefik_providers_file_watch":
+            b = normalize_bool(v)
+            if b is not None:
+                cfg["watch"] = b
+        elif kl.startswith("traefik_entrypoints_"):
+            rest = k[len("TRAEFIK_ENTRYPOINTS_"):]
+            if rest.lower().endswith("_address"):
+                name = rest[:-len("_address")].lower()
+                cfg["entrypoints"].setdefault(name, {})["address"] = v
+        elif kl.startswith("traefik_certificatesresolvers_"):
+            rest = k[len("TRAEFIK_CERTIFICATESRESOLVERS_"):]
+            name = rest.split("_", 1)[0].lower()
+            if name and name not in cfg["resolvers"]:
+                cfg["resolvers"].append(name)
+
+    for written, val in flags:
+        key = written.lower()  # options in any case; the names in them as they were written
+        if key == "providers.file.directory":
+            cfg["directory"] = val
+        elif key == "providers.file.filename":
+            cfg["filename"] = val
+        elif key == "providers.file.watch":
+            b = normalize_bool(val)
+            if b is not None:
+                cfg["watch"] = b
+        elif key.startswith("entrypoints."):
+            name, dot, attr = written[len("entrypoints."):].partition(".")
+            if dot and attr.lower() == "address":
+                cfg["entrypoints"].setdefault(name, {})["address"] = val
+        elif key.startswith("certificatesresolvers."):
+            name = written[len("certificatesresolvers."):].split(".", 1)[0]
+            if name and name not in cfg["resolvers"]:
+                cfg["resolvers"].append(name)
+    return cfg
+
+
+def config_location(c, default_path):
+    tokens = container_config_tokens(c)
+    cpath = default_path
+    for i, t in enumerate(tokens):
+        if t in ("--config", "-c") and i + 1 < len(tokens):
+            cpath = tokens[i + 1]
+        elif t.startswith("--config="):
+            cpath = t.split("=", 1)[1]
+    hp = host_path_for(c, cpath)
+    return hp if hp else cpath
+
+
+def writable_by_uid_65532(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(st.st_mode):
+        return False
+    if st.st_uid == 65532 and (st.st_mode & stat.S_IWUSR) and (st.st_mode & stat.S_IXUSR):
+        return True
+    if st.st_gid == 65532 and (st.st_mode & stat.S_IWGRP) and (st.st_mode & stat.S_IXGRP):
+        return True
+    if (st.st_mode & stat.S_IWOTH) and (st.st_mode & stat.S_IXOTH):
+        return True
+    return False
+
+
+def host_rules(text, domain):
+    """Whether a Traefik rule names the domain."""
+    for m in re.finditer(r"Host(?:SNI)?\s*\(([^)]*)\)", text, flags=re.I):
+        for host in re.findall(r"[`'\"]([^`'\"]+)[`'\"]", m.group(1)):
+            if host.strip().lower() == domain:
+                return True
+    return False
+
+
+def label_conflicts(containers, domain):
+    """Rules that other containers give to Traefik with labels."""
+    out = []
+    for c in containers:
+        for key, value in ((c.get("Config") or {}).get("Labels") or {}).items():
+            if re.match(r"traefik\.(http|tcp)\.routers\..+\.rule$", key, flags=re.I) and host_rules(str(value), domain):
+                out.append((f'container "{container_name(c)}", label {key}', 0, str(value)[:200]))
+    return out
+
+
+def traefik_conflicts(dyn_dir, domain):
+    conflicts = []
+    own = os.path.join(dyn_dir, PANEL_ROUTE_FILE)
+    if os.path.exists(own):
+        conflicts.append((own, 0, f"{PANEL_ROUTE_FILE} already exists"))
+    if not os.path.isdir(dyn_dir):
+        return conflicts
+    for root, dirs, files in os.walk(dyn_dir):
+        dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__"))
+        for fn in sorted(files):
+            path = os.path.join(root, fn)
+            if path == own:
+                continue
+            try:
+                if os.path.getsize(path) > 4 << 20:
+                    continue
+                text = Path(path).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if host_rules(line, domain):
+                    conflicts.append((path, lineno, line.strip()[:200]))
+    return conflicts
+
+
+def find_traefik_entrypoint(cfg, c, o):
+    if o.entrypoint:
+        return o.entrypoint
+    target_ports = published_container_ports(c, o.https_port) or ["443"]
+    eps = cfg["entrypoints"]
+    matches = []
+    for name, e in eps.items():
+        port = port_from_address(e.get("address", ""))
+        if port and port in target_ports:
+            matches.append(name)
+    if len(matches) == 1:
+        return matches[0]
+    if not eps:
+        raise Fail("could not find Traefik's HTTPS entry point in its static configuration; "
+                   "pass --entrypoint NAME. Nothing was changed.")
+    choices = sorted(set(matches) if matches else set(eps.keys()))
+    if len(choices) == 1 and matches:
+        return choices[0]
+    if o.yes:
+        raise Fail("could not tell which Traefik entry point serves port %d (candidates: %s); "
+                   "pass --entrypoint NAME. Nothing was changed." % (o.https_port, ", ".join(choices)))
+    return choices[ask_choice("Which Traefik entry point listens on port %d?" % o.https_port, choices)]
+
+
+def find_traefik_resolver(cfg, o):
+    if o.cert_resolver is not None:
+        return o.cert_resolver
+    resolvers = sorted(set(cfg["resolvers"]))
+    if not resolvers:
+        return ""
+    if len(resolvers) == 1:
+        return resolvers[0]
+    if o.yes:
+        raise Fail("Traefik defines several certificate resolvers (%s); pass --cert-resolver NAME "
+                   "(or --cert-resolver '' for certificates from files). Nothing was changed." % ", ".join(resolvers))
+    choices = resolvers + ["(none: certificates come from files)"]
+    idx = ask_choice("Which certificate resolver should ZeroStack routes use?", choices)
+    return "" if idx == len(resolvers) else resolvers[idx]
+
+
+def detect_traefik(c, o, containers):
+    name = container_name(c)
+    image = (c.get("Config") or {}).get("Image") or "?"
+    cfg = traefik_config(c)
+    blockers = []
+    findings = []
+    findings.append(f'Existing web server: Docker container "{name}" (image {image}) holds port {o.https_port if published_container_ports(c, o.https_port) else o.http_port}')
+    network = choose_network(c, o, "Traefik")
+    subnets = network_subnets(network)
+
+    config_file = cfg.get("config_file")
+    if cfg.get("parse_error"):
+        findings.append(f"Traefik static configuration could not be read ({cfg['parse_error']})")
+    if cfg.get("watch") is False:
+        where = config_file or "Traefik static configuration"
+        blockers.append(
+            "Traefik's file provider is not watching its directory (watch: false).\n"
+            f"In {where}, under providers.file set:\n"
+            "    providers:\n"
+            "      file:\n"
+            "        directory: <the watched directory>\n"
+            "        watch: true\n"
+            "(or add the flag --providers.file.watch=true). Traefik must be restarted after a static\n"
+            "configuration change.")
+
+    directory = cfg.get("directory")
+    filename = cfg.get("filename")
+    if filename and not directory:
+        where = config_file or "Traefik static configuration"
+        suggested = cfg["filename"].rsplit("/", 1)[0] if cfg["filename"].startswith("/") and "/" in cfg["filename"][1:] else "/etc/traefik/dynamic"
+        blockers.append(
+            f"Traefik's file provider uses a single file (filename: {filename}), not a directory.\n"
+            "ZeroStack writes one file per site into a directory and needs Traefik to watch it.\n"
+            f"In {where}, replace filename: with:\n"
+            "    providers:\n"
+            "      file:\n"
+            f"        directory: {suggested}\n"
+            "        watch: true\n"
+            "Traefik must be restarted after a static configuration change.")
+
+    host_dir = None
+    if o.dynamic_dir:
+        host_dir = o.dynamic_dir
+    elif directory:
+        host_dir = host_path_for(c, directory)
+        if not host_dir:
+            blockers.append(
+                f"Traefik's file provider watches {directory} inside the container, but that directory is\n"
+                "not a host bind mount, so ZeroStack's containers cannot share it.\n"
+                "Mount a host directory into Traefik, for example:\n"
+                f"    -v /srv/traefik-dynamic:{directory}\n"
+                f"and configure providers.file.directory: {directory}. Traefik must be restarted to change mounts.")
+    elif filename:
+        pass  # blocker already added
+    elif cfg.get("parse_error"):
+        blockers.append(
+            f"Could not read Traefik's static configuration ({cfg['parse_error']}); ZeroStack cannot find\n"
+            "the file provider directory. Fix the configuration, or pass --dynamic-dir /host/path")
+    else:
+        where = config_file or "Traefik static configuration"
+        blockers.append(
+            "Traefik has no file provider directory configured.\n"
+            f"In {where}, add:\n"
+            "    providers:\n"
+            "      file:\n"
+            "        directory: /etc/traefik/dynamic\n"
+            "        watch: true\n"
+            "and mount that directory from the host (or use a path you prefer). Traefik must be\n"
+            "restarted after a static configuration change.")
+
+    if host_dir:
+        if not os.path.isdir(host_dir):
+            blockers.append(f"The Traefik dynamic directory {host_dir} does not exist on this host.")
+        else:
+            findings.append(f"Traefik file provider: directory {directory or host_dir} (host {host_dir}), watch: {'false' if cfg.get('watch') is False else 'true'}")
+            conflicts = traefik_conflicts(host_dir, o.domain)
+            if conflicts:
+                lines = []
+                for path, lineno, rule in conflicts[:5]:
+                    where = f"{path}:{lineno}" if lineno else path
+                    lines.append(f"  {where}: {rule}")
+                blockers.append(
+                    f"The Traefik dynamic directory already has a host rule for {o.domain}:\n" + "\n".join(lines) +
+                    "\nZeroStack will not overwrite or duplicate it. Move or remove that rule, or use another --domain.")
+    labelled = label_conflicts(containers, o.domain)
+    if labelled:
+        blockers.append(f"Traefik already has a host rule for {o.domain}:\n" + "\n".join(f"  {w}: {r}" for w, _, r in labelled[:5]) +
+                        "\nMove or remove that rule, or use another --domain.")
+    if directory and not host_dir:
+        findings.append(f"Traefik file provider: directory {directory} (not mapped to a host bind mount)")
+
+    try:
+        entrypoint = find_traefik_entrypoint(cfg, c, o)
+        findings.append(f"HTTPS entry point: {entrypoint}")
+    except Fail as e:
+        blockers.append(str(e))
+        entrypoint = o.entrypoint or ""
+
+    try:
+        resolver = find_traefik_resolver(cfg, o)
+        findings.append("Certificate resolver: " + (resolver if resolver else "none (certificates come from files)"))
+    except Fail as e:
+        blockers.append(str(e))
+        resolver = ""
+
+    target_ports = published_container_ports(c, o.https_port) or ["443"]
+    probe_addr = f"{name}:{target_ports[0]}"
+    findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
+
+    return {
+        "mode": "traefik",
+        "container": c,
+        "container_name": name,
+        "network": network,
+        "trusted_proxies": ",".join(subnets),
+        "dynamic_dir": host_dir,
+        "dynamic_dir_container": directory,
+        "entrypoint": entrypoint,
+        "cert_resolver": resolver,
+        "probe_addr": probe_addr,
+        "findings": findings,
+        "blockers": blockers,
+        "chown_dir": host_dir if host_dir and os.path.isdir(host_dir) and not writable_by_uid_65532(host_dir) else None,
+        "panel_route_file": os.path.join(host_dir, PANEL_ROUTE_FILE) if host_dir else None,
+    }
+
+
+# --- Docker Caddy -------------------------------------------------------------------------
+
+
+def caddy_request(image, network, url, method="GET", body=None):
+    cmd = ["docker", "run", "--rm", "-i", "--network", network, "--entrypoint", "/usr/bin/curl", image,
+           "-sS", "--max-time", "5", "-X", method, "-w", "\n%{http_code}"]
+    if body is not None:
+        cmd += ["-H", "Content-Type: application/json", "--data-binary", "@-"]
+    cmd.append(url)
+    p = run(cmd, input_text=body)
+    if p.returncode in (125, 126, 127):
+        raise Fail(f"the Caddy image {image} has no /usr/bin/curl, which the installer uses to ask Caddy's admin API. "
+                   "Set it up by hand: deploy/compose/caddy/README.md. Nothing was changed.")
+    if p.returncode != 0:
+        return None, None
+    text = p.stdout
+    if "\n" not in text:
+        return None, None
+    resp, code = text.rsplit("\n", 1)
+    try:
+        return int(code), resp
+    except ValueError:
+        return None, None
+
+
+def caddy_candidates(c, network):
+    net = ((c.get("NetworkSettings") or {}).get("Networks") or {}).get(network) or {}
+    aliases = list(net.get("Aliases") or [])
+    cname = container_name(c)
+    out = []
+    for h in aliases + [cname, "caddy"]:
+        if h and h not in out:
+            out.append(h)
+    return out
+
+
+def caddy_route_conflicts(routes, domain, path=""):
+    out = []
+    if not isinstance(routes, list):
+        return out
+    for idx, route in enumerate(routes):
+        if not isinstance(route, dict):
+            continue
+        rid = route.get("@id", "")
+        if rid == PANEL_ROUTE_ID:
+            out.append(f"{path}/{idx} (@id {PANEL_ROUTE_ID})")
+        for m in route.get("match") or []:
+            if not isinstance(m, dict):
+                continue
+            hosts = m.get("host")
+            if isinstance(hosts, list):
+                for h in hosts:
+                    hl = str(h).lower()
+                    if hl == domain or (hl.startswith("*.") and domain.endswith(hl[1:])):
+                        out.append(f"{path}/{idx}" + (f" (@id {rid})" if rid else "") + f" rule host {h}")
+        if isinstance(route.get("routes"), list):
+            out.extend(caddy_route_conflicts(route["routes"], domain, f"{path}/{idx}/routes"))
+    return out
+
+
+def caddy_pick_server(servers, c, o):
+    target_ports = published_container_ports(c, o.https_port) or ["443"]
+    matching = []
+    for name, cfg in servers.items():
+        if not isinstance(cfg, dict):
+            continue
+        listen = cfg.get("listen") or []
+        if isinstance(listen, str):
+            listen = [listen]
+        ports = [port_from_address(a) for a in listen]
+        if any(p in target_ports for p in ports):
+            matching.append(name)
+    if len(matching) == 1:
+        return matching[0]
+    if "srv0" in matching:
+        return "srv0"
+    if len(servers) == 1:
+        return next(iter(servers))
+    if "srv0" in servers and not matching:
+        return "srv0"
+    choices = sorted(matching if matching else servers.keys())
+    if o.yes:
+        raise Fail(f"could not tell which Caddy HTTP server serves port {o.https_port} "
+                   f"(candidates: {', '.join(choices)}). Nothing was changed.")
+    return choices[ask_choice(f"Which Caddy HTTP server serves port {o.https_port}?", choices)]
+
+
+def detect_caddy(c, o):
+    name = container_name(c)
+    image = (c.get("Config") or {}).get("Image") or "?"
+    network = choose_network(c, o, "Caddy")
+    subnets = network_subnets(network)
+    findings = [f'Existing web server: Docker container "{name}" (image {image}) holds port {o.https_port if published_container_ports(c, o.https_port) else o.http_port}']
+    findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
+    blockers = []
+    candidates = caddy_candidates(c, network)
+    caddyfile = config_location(c, "/etc/caddy/Caddyfile")
+    admin_url = None
+    servers = None
+    for cand in candidates:
+        base = f"http://{cand}:2019"
+        code, body = caddy_request(image, network, base + "/config/apps/http/servers/")
+        if code == 200 and body:
+            try:
+                parsed = json.loads(body)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, dict):
+                admin_url = base
+                servers = parsed
+                break
+    if admin_url is None:
+        origin_name = "caddy" if "caddy" in candidates else name
+        blockers.append(
+            f"Caddy's admin API is not reachable from network \"{network}\" at {candidates[0]}:2019\n"
+            f"(tried: {', '.join(candidates)}).\n"
+            f"In {caddyfile}, add or extend the global options block:\n"
+            "    {\n"
+            "        admin 0.0.0.0:2019 {\n"
+            f"            origins {origin_name}:2019\n"
+            "        }\n"
+            "    }\n"
+            "Caddy must be restarted for a changed admin address or origins to take effect; then run\n"
+            "the installer again.")
+        return {
+            "mode": "caddy", "container": c, "container_name": name, "network": network,
+            "trusted_proxies": ",".join(subnets), "findings": findings, "blockers": blockers,
+            "admin_url": None, "server": None, "probe_addr": None, "chown_dir": None,
+        }
+    host = admin_url.split("//", 1)[1].rsplit(":", 1)[0]
+    findings.append(f"Caddy admin API: {admin_url} (reachable on network {network})")
+    try:
+        server = caddy_pick_server(servers, c, o)
+        findings.append(f"Caddy HTTP server: {server}")
+    except Fail as e:
+        blockers.append(str(e))
+        server = ""
+    routes_code, routes_body = caddy_request(image, network, f"{admin_url}/config/apps/http/servers/{server}/routes") if server else (None, None)
+    if server and routes_code == 200 and routes_body:
+        try:
+            routes = json.loads(routes_body)
+        except json.JSONDecodeError:
+            routes = []
+        conflicts = caddy_route_conflicts(routes, o.domain)
+        if conflicts:
+            blockers.append(
+                f"Caddy already has a route for {o.domain}:\n  " + "\n  ".join(conflicts[:5]) +
+                "\nZeroStack will not overwrite or duplicate it. Move or remove that route, or use another --domain.")
+    target_ports = published_container_ports(c, o.https_port) or ["443"]
+    probe_addr = f"{host}:{target_ports[0]}"
+    return {
+        "mode": "caddy",
+        "container": c,
+        "container_name": name,
+        "network": network,
+        "trusted_proxies": ",".join(subnets),
+        "findings": findings,
+        "blockers": blockers,
+        "admin_url": admin_url,
+        "server": server,
+        "probe_addr": probe_addr,
+        "chown_dir": None,
+        "caddyfile": caddyfile,
+    }
+
+
+# --- environment detection and plan -------------------------------------------------------
+
+
+def host_unsupported(findings, port, names):
+    low = " ".join(names).lower()
+    if "traefik" in low:
+        kind = "Traefik running directly on the host"
+    elif "caddy" in low:
+        kind = "Caddy running directly on the host"
+    elif any(n in low for n in ("nginx", "apache", "httpd", "openresty", "haproxy", "lighttpd")):
+        kind = names[0] if names else "another web server"
+    else:
+        kind = "another program" + (f" ({', '.join(names)})" if names else "")
+    msg = (
+        f"Port {port} is in use by {kind}.\n"
+        "ZeroStack's installer can set itself up next to a Docker-based Traefik or Caddy in this\n"
+        "release; a web server running directly on the host is only recognised, not configured.\n"
+        "Follow deploy/compose/caddy/README.md, deploy/compose/traefik/README.md or\n"
+        "deploy/systemd/README.md, or stop that server and run the installer again.\n"
+        "Nothing was installed and nothing was changed."
+    )
+    return {"mode": "unsupported", "findings": findings, "message": msg}
+
+
+def detect_environment(o):
+    containers = containers_running()
+    http_owners = port_owners(containers, o.http_port)
+    https_owners = port_owners(containers, o.https_port)
+    owner_map = {}
+    for c in https_owners + http_owners:
+        owner_map[c.get("Id")] = c
+    owners = list(owner_map.values())
+    busy_ports = [p for p in (o.http_port, o.https_port) if port_open(p)]
+    if not owners:
+        if not busy_ports:
+            return {"mode": "standalone"}
+        # A process on the host owns a port; possibly a Docker container in host network mode.
+        names = []
+        for p in busy_ports:
+            for n in host_process_names(p):
+                if n not in names:
+                    names.append(n)
+        findings = ["Found:", f"  Port {busy_ports[0]} is in use" + (f" by {', '.join(names)}." if names else ".")]
+        d = host_unsupported(findings, busy_ports[0], names)
+        return d
+    if o.proxy == "standalone":
+        raise Fail(f"port {busy_ports[0]} is in use; a standalone installation needs ports {o.http_port} and {o.https_port} free")
+    if o.proxy and o.proxy not in ("traefik", "caddy"):
+        return host_unsupported(
+            ["Found:", f'  Existing web server on port {busy_ports[0] if busy_ports else o.https_port}.'],
+            busy_ports[0] if busy_ports else o.https_port, [o.proxy, owners[0].get("Config", {}).get("Image", "")])
+    if o.proxy:
+        selected = [c for c in owners if classify_container(c) == o.proxy]
+        if not selected:
+            kinds = ", ".join(sorted(set(classify_container(c) for c in owners)))
+            raise Fail(f"--proxy {o.proxy} was given, but the port is held by {kinds} container(s), not {o.proxy}. Nothing was changed.")
+    else:
+        selected = owners
+    if len(selected) > 1:
+        names = [f'{classify_container(c)}: {container_name(c)}' for c in selected]
+        if o.yes:
+            raise Fail(f'several Docker containers hold ports {o.http_port}/{o.https_port} ({"; ".join(names)}); '
+                       "stop all but one or pass --proxy traefik|caddy. Nothing was changed.")
+        idx = ask_choice(f"Several containers hold ports {o.http_port}/{o.https_port}. Which one is the web server?", names)
+        selected = [selected[idx]]
+    c = selected[0]
+    kind = classify_container(c)
+    if kind == "other":
+        image = (c.get("Config") or {}).get("Image") or "unknown"
+        findings = ["Found:", f'  Docker container "{container_name(c)}" (image {image}) holds port {busy_ports[0] if busy_ports else o.https_port}.',
+                    f"  ZeroStack cannot configure this web server automatically."]
+        msg = (
+            f'Port {busy_ports[0] if busy_ports else o.https_port} is in use by Docker container '
+            f'"{container_name(c)}" (image {image}).\n'
+            "ZeroStack's installer can set itself up next to a Docker-based Traefik or Caddy in this\n"
+            "release; this server is only recognised, not configured automatically.\n"
+            "See deploy/compose/caddy/README.md or deploy/compose/traefik/README.md, or stop that\n"
+            "container and run the installer again. Nothing was installed and nothing was changed."
+        )
+        return {"mode": "unsupported", "findings": findings, "message": msg}
+    if kind == "traefik":
+        return detect_traefik(c, o, containers)
+    return detect_caddy(c, o)
+
+
+def build_plan(d, o, preview, preview_note):
+    mode = d["mode"]
+    findings = list(d.get("findings") or [])
+    plan = []
+    not_touch = []
+    if mode == "standalone":
+        findings = ["Found:", f"  Ports {o.http_port} and {o.https_port} are free: no existing web server."]
+        plan = [
+            "Will do:",
+            f"  - Create {o.dir} with compose.yml, Caddyfile and .env (mode 0600)",
+            f"  - Start ZeroStack with its own Caddy on ports {o.http_port} and {o.https_port}",
+            f"  - Image: {o.image}",
+            f"  - Data: Docker volumes {o.project}_*",
+        ]
+        not_touch = [
+            "Will not touch:",
+            "  - Anything outside the new directory, its containers, volumes and network",
+        ]
+    else:
+        role = "Traefik" if mode == "traefik" else "Caddy"
+        findings = ["Found:"] + ["  " + f for f in findings]
+        findings.append(f"  Preview host: {preview}")
+        plan = ["Will do:"]
+        if mode == "traefik":
+            if d.get("chown_dir"):
+                plan.append(f"  - Give the directory {d['chown_dir']} to UID 65532, as which ZeroStack runs: chown 65532:65532 {d['chown_dir']}")
+                plan.append("    (the directory only, not the files in it; Traefik needs no restart)")
+            plan.append(f"  - Write the panel route file {d['panel_route_file']} (new file, router/service zero-panel)")
+        else:
+            plan.append(f"  - Add the panel route (id zero-panel) to Caddy HTTP server \"{d['server']}\" through its admin API")
+        plan += [
+            f"  - Create {o.dir} with compose.yml and .env (mode 0600)",
+            f"  - Start ZeroStack containers on network \"{d['network']}\" as zerostack-control and zerostack-origin",
+            f"  - Image: {o.image}",
+            f"  - Data: Docker volumes {o.project}_*",
+        ]
+        not_touch = [
+            "Will not touch:",
+            f"  - The existing {role} container \"{d['container_name']}\" and its configuration; it is not stopped or restarted",
+        ]
+        if mode == "traefik":
+            not_touch.append(f"  - Other files in {d['dynamic_dir']}")
+        else:
+            not_touch.append("  - Caddy's Caddyfile and its existing routes")
+        not_touch.append("  - Other containers, volumes or networks")
+        if mode == "caddy":
+            plan.append("  Note: Caddy forgets what its admin API was told when its Caddyfile is loaded again. The")
+            plan.append("  installer ends with the lines for your Caddyfile that keep the panel reachable.")
+    if preview_note:
+        plan.append("  Note: " + preview_note)
+    return findings, plan, not_touch
+
+
+# --- installation -------------------------------------------------------------------------
+
+
+def compose(dir_path, *args):
+    return subprocess.run(["docker", "compose", *args], cwd=dir_path, text=True, capture_output=True)
+
+
+def fetch_asset(rel, o, dest):
+    if o.source:
+        src = os.path.join(o.source, rel)
+        if not os.path.isfile(src):
+            raise Fail(f"{rel} was not found in --source {o.source}")
+        shutil.copyfile(src, dest)
+    else:
+        url = f"https://raw.githubusercontent.com/{REPO}/{o.ref}/{rel}"
+        p = run(["curl", "-fsSL", "--proto", "=https", url, "-o", dest])
+        if p.returncode != 0:
+            raise Fail(f"could not download {rel} ({o.ref})")
+
+
+def write_env_file(path, lines):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(path, 0o600)
+
+
+def traefik_panel_route(d, o):
+    eps = [e.strip() for e in d["entrypoint"].split(",") if e.strip()]
+    ep_list = "[" + ", ".join(eps) + "]"
+    tls = "{}" if not d["cert_resolver"] else "{certResolver: " + d["cert_resolver"] + "}"
+    return (
+        "http:\n"
+        "  routers:\n"
+        f"    {PANEL_ROUTE_ID}:\n"
+        f"      rule: Host(`{o.domain}`)\n"
+        f"      entryPoints: {ep_list}\n"
+        f"      service: {PANEL_ROUTE_ID}\n"
+        f"      tls: {tls}\n"
+        "  services:\n"
+        f"    {PANEL_ROUTE_ID}:\n"
+        "      loadBalancer:\n"
+        "        servers:\n"
+        "          - url: \"http://zerostack-control:8080\"\n"
+    )
+
+
+def write_traefik_panel_route(d, o):
+    path = d["panel_route_file"]
+    if os.path.exists(path):
+        raise Fail(f"{path} already exists; ZeroStack will not overwrite it. Nothing was installed.")
+    data = traefik_panel_route(d, o).encode()
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise Fail(f"could not write {path}: {e}")
+
+
+def caddy_add_panel_route(d, o):
+    route = {
+        "@id": PANEL_ROUTE_ID,
+        "match": [{"host": [o.domain]}],
+        "handle": [{"handler": "reverse_proxy", "upstreams": [{"dial": "zerostack-control:8080"}]}],
+        "terminal": True,
+    }
+    image = (d["container"].get("Config") or {}).get("Image") or ""
+    network = d["network"]
+    base = f"{d['admin_url']}/config/apps/http/servers/{quote(d['server'], safe='')}"
+    body = json.dumps(route)
+    code, resp = caddy_request(image, network, base + "/routes/0", "PUT", body)
+    if not code or not (200 <= code < 300):
+        code, resp = caddy_request(image, network, base + "/routes", "PUT", json.dumps([route]))
+    if not code or not (200 <= code < 300):
+        raise Fail(f"Caddy refused the panel route (HTTP {code}). Nothing was installed.")
+
+
+def caddy_remove_panel_route(d):
+    if not d.get("admin_url"):
+        return
+    image = (d["container"].get("Config") or {}).get("Image") or ""
+    caddy_request(image, d["network"], f"{d['admin_url']}/id/{PANEL_ROUTE_ID}", "DELETE")
+
+
+def setup_code_from_logs(dir_path):
+    p = compose(dir_path, "logs", "--no-log-prefix", "control")
+    text = (p.stdout or "") + (p.stderr or "")
+    m = re.search(r'"setup_code":"([^"]+)"', text)
+    if m:
+        return m.group(1)
+    m = re.search(r'setup_code[=:]\s*"?([A-Za-z0-9_-]+)"?', text)
+    return m.group(1) if m else ""
+
+
+def compose_up(dir_path):
+    return compose(dir_path, "up", "-d", "--wait", "--wait-timeout", "180")
+
+
+def install(o, d, preview):
+    say("Starting…")
+    os.umask(0o077)
+    dir_path = o.dir
+    undo = []  # what brings back the state before, last thing first; empty once containers start
+    try:
+        os.makedirs(dir_path, mode=0o700, exist_ok=False)
+        undo.append(lambda: shutil.rmtree(dir_path, ignore_errors=True))
+        if d["mode"] == "standalone":
+            fetch_asset("deploy/compose/standalone/compose.yml", o, os.path.join(dir_path, "compose.yml"))
+            fetch_asset("deploy/compose/standalone/Caddyfile", o, os.path.join(dir_path, "Caddyfile"))
+            os.chmod(os.path.join(dir_path, "Caddyfile"), 0o644)
+        elif d["mode"] == "traefik":
+            fetch_asset("deploy/compose/traefik/compose.yml", o, os.path.join(dir_path, "compose.yml"))
+        elif d["mode"] == "caddy":
+            fetch_asset("deploy/compose/caddy/compose.yml", o, os.path.join(dir_path, "compose.yml"))
+        os.chmod(os.path.join(dir_path, "compose.yml"), 0o644)
+
+        if not os.environ.get("ZEROSTACK_IMAGE"):
+            p = docker("pull", "-q", o.image)
+            if p.returncode != 0:
+                raise Fail(f"could not get {o.image}")
+        p = docker("run", "--rm", "--network", "none", o.image, "admin", "gen-key")
+        key = (p.stdout or "").strip()
+        if p.returncode != 0 or len(key) < 40:
+            raise Fail("could not create the secret key")
+
+        env_lines = [
+            "# Keep an offline copy of this file: without the secret key, stored passwords and backups cannot be read.",
+            f"ZEROSTACK_SECRET_KEY={key}",
+            f"ZEROSTACK_PANEL_HOST={o.domain}",
+            "# Public addresses of this machine, separated by commas; used to tell whether a site's DNS points here.",
+            f"ZEROSTACK_PUBLIC_IPS={o.ip}",
+            f"ZEROSTACK_IMAGE={o.image}",
+            f"ZEROSTACK_PREVIEW_HOST={preview}",
+        ]
+        if d["mode"] == "standalone":
+            env_lines += [
+                f"ZEROSTACK_HTTP_PORT={o.http_port}",
+                f"ZEROSTACK_HTTPS_PORT={o.https_port}",
+                f"ZEROSTACK_CADDY_OPTION={os.environ.get('ZEROSTACK_CADDY_OPTION', '')}",
+            ]
+        elif d["mode"] == "traefik":
+            env_lines += [
+                f"ZEROSTACK_PROXY_NETWORK={d['network']}",
+                f"TRAEFIK_DYNAMIC_DIR={d['dynamic_dir']}",
+                f"ZEROSTACK_TRAEFIK_ENTRYPOINTS={d['entrypoint']}",
+                f"ZEROSTACK_TRAEFIK_CERT_RESOLVER={d['cert_resolver']}",
+                f"ZEROSTACK_PROBE_ADDR={d['probe_addr']}",
+                f"ZEROSTACK_TRUSTED_PROXIES={d['trusted_proxies']}",
+            ]
+        elif d["mode"] == "caddy":
+            env_lines += [
+                f"ZEROSTACK_PROXY_NETWORK={d['network']}",
+                f"ZEROSTACK_CADDY_ADMIN={d['admin_url']}",
+                f"ZEROSTACK_CADDY_SERVER={d['server']}",
+                f"ZEROSTACK_PROBE_ADDR={d['probe_addr']}",
+                f"ZEROSTACK_TRUSTED_PROXIES={d['trusted_proxies']}",
+            ]
+        env_lines.append(f"# Every other setting: https://github.com/{REPO}/blob/main/deploy/CONFIGURATION.md")
+        write_env_file(os.path.join(dir_path, ".env"), env_lines)
+
+        if d["mode"] == "traefik":
+            if d.get("chown_dir"):
+                before = os.stat(d["chown_dir"])
+                os.chown(d["chown_dir"], 65532, 65532)
+                undo.append(lambda: os.chown(d["chown_dir"], before.st_uid, before.st_gid))
+                if not writable_by_uid_65532(d["chown_dir"]):
+                    raise Fail(f"{d['chown_dir']} is not writable for its owner; run `chmod u+rwx {d['chown_dir']}` first")
+            write_traefik_panel_route(d, o)
+            undo.append(lambda: os.unlink(d["panel_route_file"]))
+        elif d["mode"] == "caddy":
+            caddy_add_panel_route(d, o)
+            undo.append(lambda: caddy_remove_panel_route(d))
+
+        undo.clear()
+        p = compose_up(dir_path)
+        if p.returncode != 0:
+            say("")
+            say("The containers did not become healthy. Everything is left in place to look at:")
+            say(f"  cd {dir_path} && docker compose logs")
+            say("When the cause is gone: docker compose up -d")
+            raise SystemExit(1)
+        code = setup_code_from_logs(dir_path)
+        say("")
+        say("ZeroStack is running.")
+        if d["mode"] in ("traefik", "caddy"):
+            say(f"  Existing {d['mode'].capitalize()} container \"{d['container_name']}\" was not restarted.")
+        say(f"  1. Point {o.domain} to {o.ip or 'this machine'} (DNS A record), if it does not yet.")
+        say(f"  2. Open https://{o.domain}")
+        say(f"  3. Create the administrator with this one-time code: {code or 'see: cd ' + dir_path + ' && docker compose logs control'}")
+        if d["mode"] == "caddy":
+            say("")
+            say(f"Add this to your Caddyfile ({d['caddyfile']}), or the panel is gone when Caddy loads it again:")
+            say(f"  {o.domain} {{")
+            say("      reverse_proxy zerostack-control:8080")
+            say("  }")
+            say("The sites' routes come back by themselves.")
+        say("")
+        say(f"Keep a copy of {dir_path}/.env in a safe place: backups cannot be read without its secret key.")
+    except BaseException:
+        for step in reversed(undo):
+            try:
+                step()
+            except (Fail, OSError) as e:
+                print(f"could not be undone: {e}", file=sys.stderr)
+        raise
+
+
+def main():
+    o = parse_args(sys.argv[1:])
+    if not shutil.which("docker"):
+        die("Docker is missing. See https://docs.docker.com/engine/install/ and start again.")
+    p = docker("compose", "version")
+    if p.returncode != 0:
+        die("Docker Compose is missing. See https://docs.docker.com/compose/install/ and start again.")
+    p = docker("info")
+    if p.returncode != 0:
+        die("Docker does not answer. Is it running, and may you use it (sudo)?")
+    if not o.dir.startswith("/"):
+        die("--dir must be an absolute path")
+    if os.path.exists(o.dir):
+        die(f"{o.dir} exists already. Nothing was changed there.")
+    p = docker("volume", "inspect", f"{o.project}_control")
+    if p.returncode == 0:
+        die(f"the data of an earlier installation is still there (Docker volume {o.project}_control). It was not touched.")
+    validate_domain(o)
+    if not o.ip:
+        o.ip = public_ip()
+    if o.ip and not re.match(r"^[0-9a-fA-F.:,]*$", o.ip):
+        die(f'"{o.ip}" is not an address')
+    preview, preview_note = preview_settings(o)
+
+    try:
+        d = detect_environment(o)
+    except Fail as e:
+        die(str(e))
+
+    if d["mode"] == "unsupported":
+        for line in d.get("findings") or []:
+            say(line)
+        die(d["message"])
+
+    blockers = d.get("blockers") or []
+    findings, plan, not_touch = build_plan(d, o, preview, preview_note)
+    findings = list(findings)
+    if blockers:
+        for line in findings:
+            say(line)
+        say("")
+        say("Needs a change first:")
+        for b in blockers:
+            for line in b.splitlines():
+                say("  " + line)
+        say("")
+        say("Nothing was installed and nothing was changed.")
+        raise SystemExit(1)
+
+    if d.get("chown_dir") and o.yes and not o.check:
+        die(f"UID 65532 cannot write to {d['chown_dir']}; run `chown 65532:65532 {d['chown_dir']}` and start again "
+            "(without --yes the installer asks and does it). Nothing was changed.")
+
+    for line in findings:
+        say(line)
+    say("")
+    for line in plan:
+        say(line)
+    say("")
+    for line in not_touch:
+        say(line)
+    if d["mode"] != "standalone":
+        say("")
+        say("  Existing web server: not modified and not restarted.")
+    if o.check:
+        say("")
+        say("Check only: nothing was changed.")
+        return
+    if not o.yes:
+        ans = ask("Install? [y/N]")
+        if ans.lower() not in ("y", "yes"):
+            die("you did not confirm")
+    try:
+        install(o, d, preview)
+    except (Fail, OSError) as e:
+        die(str(e))
+    except KeyboardInterrupt:
+        die("stopped")
+
+
+if __name__ == "__main__":
+    main()
+ZEROSTACK_PY

@@ -26,6 +26,9 @@ All notable changes to this project are documented here. The format follows
   e-mail, Cloudflare and backups, each of which can wait. They can be opened again from the settings.
 - The ZeroStack logo in the panel, on the sign-in page and in the README.
 - The sign-in and the first setup page have a picture beside the form, on a phone above it.
+- The installer also sets ZeroStack up beside a Traefik or Caddy that runs in Docker: it finds their settings, shows
+  the plan, never changes or restarts them, and stops with the exact lines when something is missing. Other web
+  servers are only reported. `--check` changes nothing.
 - Installation with one command on a server whose ports 80 and 443 are free: `deploy/install.sh` brings ZeroStack
   with its own Caddy, shows what it will do and asks first, and ends with the one-time code for the first sign-in.
 - Update screen in Settings: current version, last check, check now and pre-release setting, the new signed

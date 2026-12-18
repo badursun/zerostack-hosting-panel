@@ -5,6 +5,20 @@ folder that has `compose.yml` and `.env` (after `deploy/install.sh` that is `/op
 Docker, see [systemd](systemd/README.md) and run `zerostack …` as the user `zerostack` with
 `--config /etc/zerostack/zerostack.env`.
 
+## Installed next to an existing web server
+
+When `deploy/install.sh` ran next to a Docker-based Traefik or Caddy, the installation folder
+(`/opt/zerostack` by default) and the Compose commands on this page are the same; the services are
+still `control` and `origin`. On the shared network they are reachable as `zerostack-control` and
+`zerostack-origin`, so another project's `control` or `origin` container does not clash with them.
+
+The existing proxy is not restarted or reconfigured by ZeroStack. Behind Traefik, the installer
+writes the panel route to its own file `zero-panel.yml` in the watched dynamic directory; do not
+rename it to start with `zerostack-` (ZeroStack manages that prefix for site routes and certificates
+and removes files there that it does not own). Behind Caddy, the panel route (ID `zero-panel`) is
+added through Caddy's Admin API; add the panel to your Caddyfile too, as the installer says at its end, or
+the route is gone when Caddy loads that file again. `docker compose logs control`, backups, updates and rollbacks work as described below.
+
 ## What to keep in a safe place
 
 | What | Why |
