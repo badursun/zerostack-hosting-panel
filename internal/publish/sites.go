@@ -20,7 +20,14 @@ type Domain struct {
 	Redirect bool   `json:"redirect"` // answers with 301 to the primary domain
 	Proxy    string `json:"proxy_state"`
 	TLS      string `json:"tls_state"`
-	Error    string `json:"last_error,omitempty"`
+	DNS      string `json:"dns_state"`
+	// DNSDetail lists the addresses the domain resolves to.
+	DNSDetail string `json:"dns_detail,omitempty"`
+	// TLSExpires (Unix milliseconds) and TLSIssuer describe the certificate last seen.
+	TLSExpires *int64 `json:"tls_expires_at,omitempty"`
+	TLSIssuer  string `json:"tls_issuer,omitempty"`
+	CheckedAt  *int64 `json:"checked_at,omitempty"`
+	Error      string `json:"last_error,omitempty"`
 }
 
 // Site is a site as the API shows it.
@@ -224,7 +231,8 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 	if len(out) == 0 {
 		return out, nil
 	}
-	drows, err := p.db.W.QueryContext(ctx, `SELECT domain, site_id, is_primary, redirect, proxy_state, tls_state, last_error FROM site_domains ORDER BY is_primary DESC, domain`)
+	drows, err := p.db.W.QueryContext(ctx, `SELECT domain, site_id, is_primary, redirect, proxy_state, tls_state, dns_state, dns_detail,
+		tls_expires_at, tls_issuer, checked_at, last_error FROM site_domains ORDER BY is_primary DESC, domain`)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +240,8 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 	for drows.Next() {
 		var d Domain
 		var site string
-		if err := drows.Scan(&d.Name, &site, &d.Primary, &d.Redirect, &d.Proxy, &d.TLS, &d.Error); err != nil {
+		if err := drows.Scan(&d.Name, &site, &d.Primary, &d.Redirect, &d.Proxy, &d.TLS, &d.DNS, &d.DNSDetail,
+			&d.TLSExpires, &d.TLSIssuer, &d.CheckedAt, &d.Error); err != nil {
 			return nil, err
 		}
 		if i, ok := idx[site]; ok {
@@ -318,16 +327,31 @@ func (p *Publisher) UpdateDetails(ctx context.Context, id string, in DetailsInpu
 		if domains == nil {
 			return nil
 		}
-		if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {
+		// Domains that stay keep what was observed about them (DNS, certificate).
+		keep := map[string]bool{}
+		for _, d := range domains {
+			keep[d.Name] = true
+		}
+		for _, d := range cur.Domains {
+			if !keep[d.Name] {
+				if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE domain = ? AND site_id = ?`, d.Name, id); err != nil {
+					return err
+				}
+			}
+		}
+		// One primary per site is a unique index: clear it before setting the new one.
+		if _, err := t.ExecContext(ctx, `UPDATE site_domains SET is_primary = 0 WHERE site_id = ?`, id); err != nil {
 			return err
 		}
 		for _, d := range domains {
-			if _, err := t.ExecContext(ctx, `INSERT INTO site_domains (domain, site_id, is_primary, redirect) VALUES (?, ?, ?, ?)`,
-				d.Name, id, d.Primary, d.Redirect); err != nil {
-				if strings.Contains(err.Error(), "UNIQUE") {
-					return refuse("domain.taken", map[string]any{"domain": d.Name})
-				}
+			res, err := t.ExecContext(ctx, `INSERT INTO site_domains (domain, site_id, is_primary, redirect) VALUES (?, ?, ?, ?)
+				ON CONFLICT(domain) DO UPDATE SET is_primary = excluded.is_primary, redirect = excluded.redirect
+				WHERE site_domains.site_id = excluded.site_id`, d.Name, id, d.Primary, d.Redirect)
+			if err != nil {
 				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return refuse("domain.taken", map[string]any{"domain": d.Name})
 			}
 		}
 		return nil

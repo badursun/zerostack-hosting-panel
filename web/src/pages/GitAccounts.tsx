@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ExternalLink, GitBranch, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { api } from '@/api/client'
+import { gitKeys, useGitAccounts } from '@/api/hooks'
+import type { GitAccount } from '@/api/types'
+import { errorMessage } from '@/i18n/errors'
+import { useI18n } from '@/i18n/provider'
+import { ConfirmDialog } from '@/ui/confirm'
+import { ErrorAlert, Field, Select } from '@/ui/form'
+import { useToast } from '@/ui/toast'
+import { SettingsCard } from './SettingsCard'
+
+const tokenPage = {
+  github: 'https://github.com/settings/personal-access-tokens/new',
+  gitlab: 'https://gitlab.com/-/user_settings/personal_access_tokens',
+} as const
+
+/** Connected GitHub and GitLab accounts, used to publish private repositories. */
+export function GitAccounts() {
+  const { t } = useI18n()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const accounts = useGitAccounts()
+  const [provider, setProvider] = useState<'github' | 'gitlab'>('github')
+  const [host, setHost] = useState('')
+  const [token, setToken] = useState('')
+  const [removing, setRemoving] = useState<GitAccount | null>(null)
+  const connect = useMutation({
+    mutationFn: () => api<{ login: string }>('POST', '/api/git/accounts', { provider, host, token }),
+    onSuccess: (r) => {
+      setToken('')
+      toast(t('account.git.connected', { login: r.login }))
+      void qc.invalidateQueries({ queryKey: ['git'] })
+    },
+  })
+  return (
+    <>
+      <SettingsCard title={t('account.git.title')} description={t('account.git.hint')}>
+        {accounts.data?.length === 0 && <p className="text-muted-foreground text-sm">{t('account.git.empty')}</p>}
+        {!!accounts.data?.length && (
+          <ul className="divide-y rounded-lg border">
+            {accounts.data.map((a) => (
+              <li key={a.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+                <GitBranch aria-hidden="true" className="text-muted-foreground size-4" />
+                <span className="grid min-w-0 flex-1">
+                  <span className="truncate font-medium">{a.login}</span>
+                  <span className="text-muted-foreground text-xs">
+                    {a.host} · {t('account.git.sites', { count: a.sites })}
+                  </span>
+                </span>
+                <Button variant="ghost" size="icon" aria-label={t('account.git.removeLabel', { login: a.login })} onClick={() => setRemoving(a)}>
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SettingsCard>
+      <SettingsCard title={t('account.git.add')} description={t('account.git.addHint')}>
+        <form
+          className="grid max-w-md gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            connect.mutate()
+          }}
+        >
+          <ErrorAlert message={connect.isError ? errorMessage(t, connect.error) : ''} />
+          <div className="grid gap-1.5">
+            <Label htmlFor="git-provider">{t('account.git.provider')}</Label>
+            <Select id="git-provider" value={provider} onChange={(e) => setProvider(e.target.value as 'github' | 'gitlab')}>
+              <option value="github">{t('account.git.github')}</option>
+              <option value="gitlab">{t('account.git.gitlab')}</option>
+            </Select>
+          </div>
+          <div className="bg-muted/50 grid gap-2 rounded-lg border p-3 text-sm">
+            <p>{provider === 'github' ? t('account.git.githubSteps') : t('account.git.gitlabSteps')}</p>
+            <a href={tokenPage[provider]} target="_blank" rel="noopener noreferrer" className="text-primary inline-flex w-fit items-center gap-1 font-medium hover:underline">
+              {t('account.git.createToken')}
+              <ExternalLink aria-hidden="true" className="size-3.5" />
+            </a>
+          </div>
+          <Field id="git-token" type="password" autoComplete="off" label={t('account.git.token')} hint={t('account.git.tokenHint')} required value={token} onChange={(e) => setToken(e.target.value)} />
+          <details className="text-sm">
+            <summary className="text-muted-foreground">{t('account.git.selfHosted')}</summary>
+            <Field
+              id="git-host"
+              className="mt-3"
+              label={t('account.git.host')}
+              hint={t('account.git.hostHint')}
+              placeholder={`${provider}.com`}
+              value={host}
+              onChange={(e) => setHost(e.target.value)}
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+          </details>
+          <Button type="submit" className="w-fit" disabled={connect.isPending || !token.trim()}>
+            {connect.isPending ? t('account.git.connecting') : t('account.git.connect')}
+          </Button>
+        </form>
+      </SettingsCard>
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={t('account.git.remove')}
+        confirmLabel={t('account.git.remove')}
+        destructive
+        description={<p>{t('account.git.removeExplain', { login: removing?.login ?? '' })}</p>}
+        onConfirm={async () => {
+          await api('DELETE', `/api/git/accounts/${removing?.id}`)
+          await qc.invalidateQueries({ queryKey: gitKeys.accounts })
+        }}
+      />
+    </>
+  )
+}

@@ -3,88 +3,83 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Neutral zinc surfaces with one accent colour. The theme provider sets .dark, data-accent,
-   data-contrast and data-status on <html> (system, light or dark; see src/theme). */
-:root {
-  --radius: 0.625rem;
-  --background: oklch(0.985 0.002 247);
-  --foreground: oklch(0.21 0.006 286);
+/* A theme is a hue (--h), how strongly surfaces take it (--c, 0 to 1) and a primary colour; all
+   surfaces derive from them. The theme provider sets .dark, data-theme, data-contrast and
+   data-status on <html>; the theme previews set .dark and data-theme on themselves. */
+:root,
+[data-theme] {
+  --h: 264;
+  --c: 0;
+  --background: oklch(0.985 calc(0.002 + 0.01 * var(--c)) var(--h));
+  --foreground: oklch(0.21 calc(0.006 + 0.02 * var(--c)) var(--h));
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.006 286);
+  --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.006 286);
+  --popover-foreground: var(--foreground);
   --primary: oklch(0.546 0.215 262.9);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.003 264.5);
-  --secondary-foreground: oklch(0.21 0.006 286);
-  --muted: oklch(0.967 0.003 264.5);
-  --muted-foreground: oklch(0.552 0.016 285.9);
-  --accent: oklch(0.955 0.006 264.5);
-  --accent-foreground: oklch(0.21 0.006 286);
+  --secondary: oklch(calc(0.967 - 0.012 * var(--c)) calc(0.003 + 0.018 * var(--c)) var(--h));
+  --secondary-foreground: var(--foreground);
+  --muted: var(--secondary);
+  --muted-foreground: oklch(calc(0.545 - 0.04 * var(--c)) calc(0.016 + 0.02 * var(--c)) var(--h));
+  --accent: oklch(calc(0.955 - 0.015 * var(--c)) calc(0.006 + 0.024 * var(--c)) var(--h));
+  --accent-foreground: var(--foreground);
   --destructive: oklch(0.577 0.245 27.3);
-  --border: oklch(0.92 0.004 286.3);
-  --input: oklch(0.92 0.004 286.3);
-  --ring: oklch(0.623 0.214 259.8);
-  --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.37 0.013 285.8);
-  --sidebar-primary: oklch(0.546 0.215 262.9);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.967 0.003 264.5);
-  --sidebar-accent-foreground: oklch(0.21 0.006 286);
-  --sidebar-border: oklch(0.92 0.004 286.3);
-  --sidebar-ring: oklch(0.623 0.214 259.8);
+  --border: oklch(calc(0.92 - 0.02 * var(--c)) calc(0.004 + 0.022 * var(--c)) var(--h));
+  --input: var(--border);
+  --ring: var(--primary);
+  --sidebar: oklch(calc(1 - 0.045 * var(--c)) calc(0.03 * var(--c)) var(--h));
+  --sidebar-foreground: oklch(0.37 calc(0.013 + 0.03 * var(--c)) var(--h));
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(calc(0.967 - 0.055 * var(--c)) calc(0.003 + 0.045 * var(--c)) var(--h));
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
   --status-ok: oklch(0.627 0.17 149.2);
   --status-ok-fg: oklch(0.448 0.119 151.3);
   --status-warn: oklch(0.769 0.165 70.1);
-  --status-warn-fg: oklch(0.555 0.146 49);
+  --status-warn-fg: oklch(0.52 0.135 49);
   --status-bad: oklch(0.637 0.208 25.3);
   --status-bad-fg: oklch(0.505 0.19 27.5);
 }
 
 .dark {
-    color-scheme: dark;
-    --background: oklch(0.16 0.005 285.8);
-    --foreground: oklch(0.96 0.002 286);
-    --card: oklch(0.2 0.006 285.9);
-    --card-foreground: oklch(0.96 0.002 286);
-    --popover: oklch(0.2 0.006 285.9);
-    --popover-foreground: oklch(0.96 0.002 286);
-    --primary: oklch(0.623 0.214 259.8);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.27 0.006 286);
-    --secondary-foreground: oklch(0.96 0.002 286);
-    --muted: oklch(0.27 0.006 286);
-    --muted-foreground: oklch(0.705 0.015 286.1);
-    --accent: oklch(0.27 0.006 286);
-    --accent-foreground: oklch(0.96 0.002 286);
-    --destructive: oklch(0.704 0.191 22.2);
-    --border: oklch(1 0 0 / 9%);
-    --input: oklch(1 0 0 / 14%);
-    --ring: oklch(0.623 0.214 259.8);
-    --sidebar: oklch(0.19 0.006 285.9);
-    --sidebar-foreground: oklch(0.87 0.006 286);
-    --sidebar-primary: oklch(0.623 0.214 259.8);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.27 0.006 286);
-    --sidebar-accent-foreground: oklch(0.96 0.002 286);
-    --sidebar-border: oklch(1 0 0 / 9%);
-    --sidebar-ring: oklch(0.623 0.214 259.8);
-    --status-ok-fg: oklch(0.792 0.153 152.5);
-    --status-warn-fg: oklch(0.837 0.164 84.4);
-    --status-bad-fg: oklch(0.75 0.153 22.7);
+  color-scheme: dark;
+  --background: oklch(0.16 calc(0.005 + 0.013 * var(--c)) var(--h));
+  --foreground: oklch(0.96 calc(0.002 + 0.008 * var(--c)) var(--h));
+  --card: oklch(0.2 calc(0.006 + 0.017 * var(--c)) var(--h));
+  --popover: var(--card);
+  --primary: oklch(0.623 0.214 259.8);
+  --secondary: oklch(0.27 calc(0.006 + 0.034 * var(--c)) var(--h));
+  --muted-foreground: oklch(0.72 calc(0.015 + 0.02 * var(--c)) var(--h));
+  --accent: var(--secondary);
+  --destructive: oklch(0.704 0.191 22.2);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --sidebar: oklch(0.185 calc(0.006 + 0.02 * var(--c)) var(--h));
+  --sidebar-foreground: oklch(0.87 calc(0.006 + 0.02 * var(--c)) var(--h));
+  --sidebar-accent: oklch(0.28 calc(0.006 + 0.045 * var(--c)) var(--h));
+  --status-ok-fg: oklch(0.792 0.153 152.5);
+  --status-warn-fg: oklch(0.837 0.164 84.4);
+  --status-bad-fg: oklch(0.75 0.153 22.7);
 }
 
-/* Accent colours (light, then dark adjustments). */
-[data-accent="violet"] { --primary: oklch(0.541 0.247 293); --ring: oklch(0.606 0.25 292.7); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
-[data-accent="emerald"] { --primary: oklch(0.527 0.137 150); --ring: oklch(0.627 0.17 149.2); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
-[data-accent="orange"] { --primary: oklch(0.553 0.195 38.4); --ring: oklch(0.705 0.187 47.6); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
-[data-accent="rose"] { --primary: oklch(0.514 0.222 16.9); --ring: oklch(0.645 0.246 16.4); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
-[data-accent="slate"] { --primary: oklch(0.279 0.041 260); --ring: oklch(0.554 0.046 257.4); --sidebar-primary: var(--primary); --sidebar-ring: var(--ring); }
-.dark[data-accent="violet"] { --primary: oklch(0.606 0.25 292.7); }
-.dark[data-accent="emerald"] { --primary: oklch(0.627 0.17 149.2); }
-.dark[data-accent="orange"] { --primary: oklch(0.646 0.222 41.1); }
-.dark[data-accent="rose"] { --primary: oklch(0.645 0.246 16.4); }
-.dark[data-accent="slate"] { --primary: oklch(0.869 0.022 252.9); --primary-foreground: oklch(0.21 0.006 286); }
+/* Themes (light, then the dark primary; dark text where the dark primary is bright). */
+[data-theme="ocean"] { --h: 220; --c: 1; --primary: oklch(0.5 0.1 225); }
+[data-theme="lavender"] { --h: 295; --c: 1; --primary: oklch(0.52 0.22 293); }
+[data-theme="forest"] { --h: 155; --c: 1; --primary: oklch(0.48 0.115 153); }
+[data-theme="sunset"] { --h: 48; --c: 1; --primary: oklch(0.54 0.175 40); }
+[data-theme="rose"] { --h: 5; --c: 1; --primary: oklch(0.52 0.21 12); }
+[data-theme="sand"] { --h: 85; --c: 1; --primary: oklch(0.44 0.07 65); }
+[data-theme="graphite"] { --h: 260; --c: 0.35; --primary: oklch(0.3 0.03 260); }
+.dark[data-theme="ocean"] { --primary: oklch(0.76 0.12 215); --primary-foreground: oklch(0.18 0.04 220); }
+.dark[data-theme="lavender"] { --primary: oklch(0.74 0.15 295); --primary-foreground: oklch(0.18 0.06 295); }
+.dark[data-theme="forest"] { --primary: oklch(0.76 0.15 155); --primary-foreground: oklch(0.18 0.05 155); }
+.dark[data-theme="sunset"] { --primary: oklch(0.77 0.15 55); --primary-foreground: oklch(0.2 0.05 48); }
+.dark[data-theme="rose"] { --primary: oklch(0.74 0.15 8); --primary-foreground: oklch(0.18 0.06 5); }
+.dark[data-theme="sand"] { --primary: oklch(0.83 0.08 85); --primary-foreground: oklch(0.2 0.03 80); }
+.dark[data-theme="graphite"] { --primary: oklch(0.88 0.015 255); --primary-foreground: oklch(0.2 0.01 260); }
 
 /* High contrast: stronger text, borders and focus rings. */
 :root:not(.dark)[data-contrast="high"] {
@@ -134,10 +129,13 @@
 }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Square corners everywhere (owner's choice); only the stacked sheet's outer edge, which
+     uses rounded-s-2xl, stays round. */
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

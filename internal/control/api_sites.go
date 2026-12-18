@@ -40,6 +40,7 @@ func (s *Server) siteRoutes() []route {
 		{http.MethodDelete, "/api/sites/{id}/files", true, s.removeFile},
 		{http.MethodGet, "/api/sites/{id}/releases", true, s.listReleases},
 		{http.MethodPost, "/api/sites/{id}/preview", true, s.previewLink},
+		{http.MethodGet, "/api/sites/{id}/thumbnail", true, s.previewLink},
 		{http.MethodPost, "/api/sites/{id}/releases/{gen}/rollback", true, s.rollback},
 	}
 }
@@ -531,9 +532,11 @@ func (s *Server) previewLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	exp := time.Now().Add(preview.TTL)
-	s.audited(r, "site.preview", site.ID, nil, nil)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"url":        s.cfg.PreviewURL + preview.OpenPath + preview.Sign(key, site.ID, exp),
-		"expires_at": exp.UTC(),
-	})
+	link := s.cfg.PreviewURL + preview.OpenPath + preview.Sign(key, site.ID, exp)
+	if r.Method == http.MethodGet { // the panel's own picture of the site, not worth an audit entry
+		link = s.cfg.PreviewURL + preview.ThumbPath + preview.Sign(key, site.ID, exp) + "/"
+	} else {
+		s.audited(r, "site.preview", site.ID, nil, nil)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"url": link, "expires_at": exp.UTC()})
 }

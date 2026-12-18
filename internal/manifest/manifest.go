@@ -59,8 +59,10 @@ type Manifest struct {
 	ProbeToken string `json:"probe_token,omitempty"`
 	// PreviewHost serves any site to a browser holding a preview cookie signed with
 	// PreviewKey (hex); see ADR-0010. Empty disables previews.
-	PreviewHost string          `json:"preview_host,omitempty"`
-	PreviewKey  string          `json:"preview_key,omitempty"`
+	PreviewHost string `json:"preview_host,omitempty"`
+	PreviewKey  string `json:"preview_key,omitempty"`
+	// PanelOrigin may show site thumbnails in a frame (a CSP frame-ancestors source).
+	PanelOrigin string          `json:"panel_origin,omitempty"`
 	Sites       map[string]Site `json:"sites"`
 	Hosts       map[string]Host `json:"hosts"`
 }
@@ -107,6 +109,9 @@ func (m *Manifest) Validate() error {
 		}
 		if _, clash := m.Hosts[m.PreviewHost]; clash {
 			errs = append(errs, fmt.Errorf("preview host %q is also a site domain", m.PreviewHost))
+		}
+		if strings.ContainsAny(m.PanelOrigin, " ;,\r\n") {
+			errs = append(errs, fmt.Errorf("invalid panel origin %q", m.PanelOrigin))
 		}
 		if len(m.PreviewKey) < 32 {
 			errs = append(errs, fmt.Errorf("preview key missing"))

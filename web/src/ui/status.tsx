@@ -16,7 +16,7 @@ const tone = {
 export function Status({ kind, children, className }: { kind: keyof typeof tone; children: React.ReactNode; className?: string }) {
   return (
     <span className={cn('inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs font-medium whitespace-nowrap', tone[kind], className)}>
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[var(--dot)]" />
+      <span aria-hidden="true" className="size-1.5 shrink-0 bg-[var(--dot)]" />
       {children}
     </span>
   )
@@ -42,7 +42,8 @@ export function domainStatus(d: Domain): { kind: keyof typeof tone; key: Message
   if (d.tls_state === 'pending') return { kind: 'warn', key: 'domain.status.waitingTLS' }
   if (d.tls_state === 'error') return { kind: 'bad', key: 'domain.status.tlsError' }
   if (d.tls_state === 'ready') return d.last_error ? { kind: 'warn', key: 'domain.status.notRouted' } : { kind: 'ok', key: 'domain.status.live' }
-  if (d.proxy_state === 'manual') return { kind: 'muted', key: 'domain.status.manual' }
+  if (d.dns_state === 'ok' || d.dns_state === 'proxied') return { kind: 'ok', key: 'domain.status.connected' }
+  if (d.checked_at) return { kind: 'muted', key: 'domain.status.unknown' }
   return { kind: 'muted', key: 'domain.status.unchecked' }
 }
 
@@ -58,11 +59,10 @@ export function domainDetail(t: ReturnType<typeof useI18n>['t'], d: Domain): str
   if (d.proxy_state === 'error') return t('domain.detail.proxyError', { error: d.last_error ?? '' })
   if (d.dns_state === 'mismatch') return t('domain.detail.mismatch', { ips: d.dns_detail ?? '' })
   if (d.dns_state === 'nxdomain') return t('domain.detail.nxdomain')
-  if (d.dns_state === 'proxied') return t('domain.detail.proxied')
   if (d.tls_state === 'pending') return t('domain.detail.tlsPending')
   if (d.tls_state === 'error') return t('domain.detail.tlsError')
   if (d.tls_state === 'ready' && d.last_error) return t('domain.detail.notRouted')
-  if (d.proxy_state === 'manual' && d.tls_state !== 'ready') return t('domain.detail.manual')
+  if (d.dns_state === 'proxied') return t('domain.detail.proxied')
   return ''
 }
 

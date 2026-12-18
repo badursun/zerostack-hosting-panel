@@ -30,9 +30,14 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 // pageCSP is the policy of the panel page itself: like csp, plus <style> elements carrying
 // the page's nonce and inline style attributes, both needed by the code editor (Monaco renders
 // lines with positioned style attributes and creates its theme styles at runtime). Scripts
-// stay restricted to 'self'; nothing uploaded is ever rendered in the panel.
-func pageCSP(nonce string) string {
-	return strings.Replace(csp, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'; style-src-attr 'unsafe-inline'", 1)
+// stay restricted to 'self'. The preview host may be framed for site thumbnails, which are
+// sandboxed documents of another origin (ADR-0016).
+func (s *Server) pageCSP(nonce string) string {
+	policy := strings.Replace(csp, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'; style-src-attr 'unsafe-inline'", 1)
+	if s.cfg.PreviewHost != "" {
+		policy += "; frame-src " + s.cfg.PreviewURL
+	}
+	return policy
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {

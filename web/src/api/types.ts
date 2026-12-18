@@ -7,6 +7,9 @@ export type Domain = {
   tls_state: string
   dns_state?: string
   dns_detail?: string
+  tls_expires_at?: number
+  tls_issuer?: string
+  checked_at?: number
   last_error?: string
 }
 
@@ -84,10 +87,26 @@ export type GitSource = {
   subdir: string
   auto_deploy: boolean
   ssh: boolean
+  account_id?: string
   public_key?: string
   webhook_url: string
   webhook_ready: boolean
   last_commit?: string
   last_deploy_at?: string
   last_error?: string
+}
+
+export type GitAccount = { id: string; provider: 'github' | 'gitlab'; host: string; login: string; sites: number; created_at: number }
+
+export type GitRepo = { full_name: string; url: string; private: boolean; default_branch: string }
+
+/** How this installation is set up (read-only). */
+export type SystemInfo = {
+  version: string
+  proxy: 'caddy' | 'traefik' | 'none'
+  public_ips: string[]
+  panel_host: string
+  preview_host: string
+  domain_checks: boolean
+  max_upload: number
 }

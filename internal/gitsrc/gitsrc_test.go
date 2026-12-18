@@ -7,14 +7,11 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 )
 
 func codeOf(err error) string {
@@ -130,13 +127,12 @@ func TestCloneOverHTTPS(t *testing.T) {
 
 	// The production address policy refuses the loopback server.
 	src := Source{Repo: srv.URL + "/repo.git", Branch: "main", Subdir: "site"}
-	if _, err := Clone(ctx, src, filepath.Join(root, "c0"), nil, ""); codeOf(err) != "source.url_forbidden" {
+	if _, err := Clone(ctx, src, filepath.Join(root, "c0"), nil, "", nil); codeOf(err) != "source.url_forbidden" {
 		t.Fatalf("loopback clone allowed: %v", err)
 	}
 
-	Allow = func(netip.Addr) bool { return true }
-	defer func() { Allow = fetch.Public }()
-	res, err := Clone(ctx, src, filepath.Join(root, "c1"), nil, "")
+	defer UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
+	res, err := Clone(ctx, src, filepath.Join(root, "c1"), nil, "", nil)
 	if err != nil || len(res.Commit) != 40 {
 		t.Fatalf("clone: %+v %v", res, err)
 	}
@@ -144,10 +140,10 @@ func TestCloneOverHTTPS(t *testing.T) {
 	if string(b) != "<h1>from git</h1>" {
 		t.Fatalf("checkout: %q", b)
 	}
-	if _, err := Clone(ctx, Source{Repo: srv.URL + "/repo.git", Branch: "nope"}, filepath.Join(root, "c2"), nil, ""); codeOf(err) != "source.git_not_found" {
+	if _, err := Clone(ctx, Source{Repo: srv.URL + "/repo.git", Branch: "nope"}, filepath.Join(root, "c2"), nil, "", nil); codeOf(err) != "source.git_not_found" {
 		t.Fatalf("missing branch: %v", err)
 	}
-	if _, err := Clone(ctx, Source{Repo: srv.URL + "/missing.git", Branch: "main"}, filepath.Join(root, "c3"), nil, ""); err == nil {
+	if _, err := Clone(ctx, Source{Repo: srv.URL + "/missing.git", Branch: "main"}, filepath.Join(root, "c3"), nil, "", nil); err == nil {
 		t.Fatal("missing repository cloned")
 	}
 }

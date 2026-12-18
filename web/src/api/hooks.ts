@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
-import type { AuditEntry, FileInfo, Listing, Redirect, Release, Report, SessionView, Site } from './types'
+import type { AuditEntry, FileInfo, GitAccount, GitRepo, Listing, Redirect, Release, Report, SessionView, Site, SystemInfo } from './types'
 
 export const keys = {
   sites: ['sites'] as const,
@@ -66,7 +66,41 @@ export function useReleases(id: string | null) {
   })
 }
 
+export function useSystem() {
+  return useQuery({ queryKey: ['system'], queryFn: () => api<SystemInfo>('GET', '/api/system'), staleTime: Infinity })
+}
+
+export const gitKeys = { accounts: ['git', 'accounts'] as const }
+
+export function useGitAccounts() {
+  return useQuery({
+    queryKey: gitKeys.accounts,
+    queryFn: () => api<{ accounts: GitAccount[] }>('GET', '/api/git/accounts').then((r) => r.accounts),
+  })
+}
+
+export function useGitRepos(account: string) {
+  return useQuery({
+    queryKey: ['git', 'repos', account],
+    queryFn: () => api<{ repos: GitRepo[] }>('GET', `/api/git/accounts/${account}/repos`).then((r) => r.repos),
+    enabled: !!account,
+    staleTime: 60_000,
+  })
+}
+
+export function useGitBranches(account: string, repo: string) {
+  return useQuery({
+    queryKey: ['git', 'branches', account, repo],
+    queryFn: () => api<{ branches: string[] }>('GET', `/api/git/accounts/${account}/branches?repo=${enc(repo)}`).then((r) => r.branches),
+    enabled: !!account && !!repo,
+    staleTime: 60_000,
+  })
+}
+
 export const siteApi = {
+  thumbnail: (id: string) => api<{ url: string }>('GET', `/api/sites/${id}/thumbnail`),
+  checkDomains: (id: string) => api<{ site: Site }>('POST', `/api/sites/${id}/domains/check`, {}),
+  retryCertificate: (id: string, domain: string) => api<{ site: Site }>('POST', `/api/sites/${id}/domains/${enc(domain)}/certificate`, {}),
   previewLink: (id: string) => api<{ url: string; expires_at: string }>('POST', `/api/sites/${id}/preview`),
   rollback: (id: string, generation: number) => api<{ generation: number }>('POST', `/api/sites/${id}/releases/${generation}/rollback`),
   setState: (id: string, state: Site['state']) => api('POST', `/api/sites/${id}/state`, { state }),

@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Domains and SSL in one sheet: change the main domain (the old one can keep forwarding), add
+  subdomains or other domains, DNS records to create, certificate expiry and issuer, check now,
+  and request a certificate again when it is stuck (rate limited).
+- Subscription sheet: days left, dates, extend, suspend and delete in one place.
+- Connected GitHub and GitLab accounts (access token, stored encrypted): choose private
+  repositories and branches from a list, also when creating a site.
+- Live, sandboxed picture of the home page on the site card.
+- Square corners throughout the panel; only the stacked sheets keep their rounded edge.
+- Themes with miniature previews (replacing the accent colour); settings have their own side
+  menu; line wrapping in the code editor, on by default.
 - Site content from a URL (new site or replace): https only, private and loopback addresses
   refused at connect time (also after redirects and DNS changes), size and time limits.
 - Deploy from Git: repository, branch and optional folder per site; public repositories over

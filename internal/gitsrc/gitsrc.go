@@ -16,7 +16,6 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -153,15 +152,7 @@ func init() { installHTTPS(nil) }
 // installHTTPS routes the Git client's HTTPS through a dialer that refuses non-public
 // addresses, without environment proxies. tlsConf is for tests (custom roots).
 func installHTTPS(tlsConf *tls.Config) {
-	tr := &http.Transport{
-		DialContext: func(ctx context.Context, n, a string) (net.Conn, error) {
-			return fetch.Dialer(Allow).DialContext(ctx, n, a)
-		},
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second,
-		TLSClientConfig:       tlsConf,
-	}
-	client.InstallProtocol("https", githttp.NewClient(&http.Client{Transport: tr, Timeout: 10 * time.Minute}))
+	client.InstallProtocol("https", githttp.NewClient(newHTTPClient(tlsConf, 10*time.Minute)))
 }
 
 // checkHost resolves host and refuses private addresses (SSH has no dial hook in the client).
@@ -185,8 +176,9 @@ type Result struct {
 }
 
 // Clone fetches the branch head into dir. privPEM may be nil for public repositories;
-// knownHostKey, when set, must match the server's SSH host key.
-func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHostKey string) (Result, error) {
+// knownHostKey, when set, must match the server's SSH host key. An account's token, when
+// given, is used for HTTPS and only on that account's host.
+func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHostKey string, acct *Account) (Result, error) {
 	p, err := src.Validate()
 	if err != nil {
 		return Result{}, err
@@ -198,6 +190,12 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	opts := &git.CloneOptions{
 		URL: p.URL, ReferenceName: plumbing.NewBranchReferenceName(src.Branch),
 		SingleBranch: true, Depth: 1, NoCheckout: false, Tags: git.NoTags,
+	}
+	if acct != nil {
+		if !acct.Owns(p.URL) {
+			return Result{}, ErrRepo
+		}
+		opts.Auth = &githttp.BasicAuth{Username: "oauth2", Password: acct.Token}
 	}
 	if p.SSH {
 		if len(privPEM) == 0 {
@@ -316,8 +314,10 @@ func UseTestTLS(conf *tls.Config) (restore func()) {
 	prev := Allow
 	Allow = func(netip.Addr) bool { return true }
 	installHTTPS(conf)
+	apiClient = newHTTPClient(conf, 30*time.Second)
 	return func() {
 		Allow = prev
 		installHTTPS(nil)
+		apiClient = newHTTPClient(nil, 30*time.Second)
 	}
 }

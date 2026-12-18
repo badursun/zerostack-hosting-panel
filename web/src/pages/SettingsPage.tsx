@@ -1,44 +1,120 @@
 import { useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { GitBranch, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api/client'
-import { useSessions } from '@/api/hooks'
+import { useSessions, useSystem } from '@/api/hooks'
 import { useSession } from '@/auth/session'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
-import { formatDateTime } from '@/lib/format'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ErrorAlert, Field, Select } from '@/ui/form'
+import { formatBytes, formatDateTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { isLanguage, LANGUAGES, type MessageKey } from '@/i18n/i18n'
+import { GitAccounts } from './GitAccounts'
+import { SettingsCard } from './SettingsCard'
+import { ErrorAlert, Field, Row, Select } from '@/ui/form'
 import { PageHeader } from '@/ui/page'
 import { ConfirmDialog } from '@/ui/confirm'
 import { AppearanceCard } from '@/theme/AppearanceCard'
 import { useToast } from '@/ui/toast'
 
+const sections = {
+  appearance: { label: 'settings.nav.appearance', icon: Palette, body: () => <AppearanceCard /> },
+  general: { label: 'settings.nav.general', icon: SlidersHorizontal, body: () => <General /> },
+  security: { label: 'settings.nav.security', icon: ShieldCheck, body: () => <Security /> },
+  git: { label: 'settings.nav.git', icon: GitBranch, body: () => <GitAccounts /> },
+  server: { label: 'settings.nav.server', icon: Server, body: () => <ServerInfo /> },
+} as const satisfies Record<string, { label: MessageKey; icon: typeof Palette; body: () => React.ReactNode }>
+type SectionName = keyof typeof sections
+
+/** Settings with their own side menu: one subject per page (/settings/<section>). */
 export function SettingsPage() {
   const { t } = useI18n()
+  const { section } = useParams()
+  const current: SectionName = section && section in sections ? (section as SectionName) : 'appearance'
   return (
     <>
       <PageHeader title={t('settings.title')} description={t('settings.subtitle')} />
-      <div className="grid max-w-3xl gap-4">
-        <AppearanceCard />
-        <PublicPages />
-        <PasswordForm />
-        <Sessions />
+      <div className="grid items-start gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
+        <nav aria-label={t('settings.title')} className="-mx-1 flex gap-1 overflow-x-auto p-1 md:sticky md:top-6 md:flex-col">
+          {(Object.keys(sections) as SectionName[]).map((name) => {
+            const { label, icon: Icon } = sections[name]
+            return (
+              <Link
+                key={name}
+                to={`/settings/${name}`}
+                aria-current={name === current ? 'page' : undefined}
+                className={cn(
+                  'focus-visible:ring-ring/50 flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm outline-none focus-visible:ring-[3px]',
+                  name === current ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )}
+              >
+                <Icon aria-hidden="true" className="size-4" />
+                {t(label)}
+              </Link>
+            )
+          })}
+        </nav>
+        <div className="grid max-w-3xl min-w-0 gap-4">{sections[current].body()}</div>
       </div>
     </>
   )
 }
 
-function SettingsCard({ title, description, action, children }: { title: string; description?: string; action?: React.ReactNode; children: React.ReactNode }) {
+function General() {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-        {action && <CardAction>{action}</CardAction>}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
+    <>
+      <PanelLanguage />
+      <PublicPages />
+    </>
+  )
+}
+
+function Security() {
+  return (
+    <>
+      <PasswordForm />
+      <Sessions />
+    </>
+  )
+}
+
+function PanelLanguage() {
+  const { t, lang, setLanguage } = useI18n()
+  return (
+    <SettingsCard title={t('settings.panelLanguage')} description={t('theme.hint')}>
+      <Select aria-label={t('settings.panelLanguage')} className="w-fit" value={lang} onChange={(e) => isLanguage(e.target.value) && setLanguage(e.target.value)}>
+        {LANGUAGES.map((code) => (
+          <option key={code} value={code}>
+            {t(`language.${code}`)}
+          </option>
+        ))}
+      </Select>
+    </SettingsCard>
+  )
+}
+
+/** What the installation's environment says; read-only here. */
+function ServerInfo() {
+  const { t, lang } = useI18n()
+  const system = useSystem()
+  const s = system.data
+  return (
+    <SettingsCard title={t('settings.nav.server')} description={t('settings.server.hint')}>
+      <ErrorAlert message={system.isError ? errorMessage(t, system.error) : ''} />
+      {s && (
+        <div className="grid gap-3">
+          <Row label={t('settings.server.version')}>{s.version}</Row>
+          <Row label={t('settings.server.panel')}>{s.panel_host}</Row>
+          <Row label={t('settings.server.preview')}>{s.preview_host || t('settings.server.off')}</Row>
+          <Row label={t('settings.server.proxy')}>{s.proxy === 'none' ? t('settings.server.noProxy') : s.proxy === 'caddy' ? 'Caddy' : 'Traefik'}</Row>
+          <Row label={t('settings.server.ips')}>{s.public_ips.join(', ') || t('settings.server.notSet')}</Row>
+          <Row label={t('settings.server.checks')}>{s.domain_checks ? t('settings.server.on') : t('settings.server.off')}</Row>
+          <Row label={t('settings.server.upload')}>{formatBytes(lang, s.max_upload)}</Row>
+        </div>
+      )}
+    </SettingsCard>
   )
 }
 

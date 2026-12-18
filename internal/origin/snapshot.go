@@ -32,6 +32,7 @@ type snapshot struct {
 	// Preview host (ADR-0010): sites by id, served to holders of a signed cookie.
 	previewHost string
 	previewKey  []byte
+	panelOrigin string // the only page that may frame thumbnails
 	siteByID    map[string]*site
 }
 
@@ -75,7 +76,7 @@ func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log
 		lang = "en"
 	}
 	key, _ := hex.DecodeString(m.PreviewKey)
-	snap := &snapshot{serial: m.Serial, publicLang: lang, probeToken: m.ProbeToken, previewHost: m.PreviewHost, previewKey: key, siteByID: sites, hosts: make(map[string]hostRef, len(m.Hosts)), sites: len(sites)}
+	snap := &snapshot{serial: m.Serial, publicLang: lang, probeToken: m.ProbeToken, previewHost: m.PreviewHost, previewKey: key, panelOrigin: m.PanelOrigin, siteByID: sites, hosts: make(map[string]hostRef, len(m.Hosts)), sites: len(sites)}
 	for h, target := range m.Hosts {
 		snap.hosts[h] = hostRef{site: sites[target.Site], redirectTo: target.RedirectTo}
 	}

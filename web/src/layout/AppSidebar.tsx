@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Globe, Languages, LogOut, Monitor, Moon, Palette, Plus, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
+import { ChevronsUpDown, Globe, Languages, LogOut, Monitor, Moon, Palette, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -33,7 +33,6 @@ import { useSites } from '@/api/hooks'
 import { useSession } from '@/auth/session'
 import { isLanguage, LANGUAGES } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
-import { useSheetNav } from '@/ui/nav'
 import { useTheme } from '@/theme/provider'
 import type { Mode } from '@/theme/theme'
 import { Logo } from './Logo'
@@ -41,7 +40,6 @@ import { Logo } from './Logo'
 export function AppSidebar() {
   const { t } = useI18n()
   const { pathname } = useLocation()
-  const { open } = useSheetNav()
   const { setOpenMobile } = useSidebar()
   const sites = useSites()
   const nav = [
@@ -81,18 +79,6 @@ export function AppSidebar() {
           <SidebarGroupLabel>{t('nav.hosting')}</SidebarGroupLabel>
           <SidebarMenu>
             {nav.slice(0, 1).map((n) => item(n.to, n.label, n.icon, n.badge))}
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                tooltip={t('sites.new')}
-                onClick={() => {
-                  setOpenMobile(false)
-                  open({ new: '1' })
-                }}
-              >
-                <Plus />
-                <span>{t('sites.new')}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
         <SidebarGroup>
@@ -144,7 +130,7 @@ function NavUser() {
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem asChild>
-                <Link to="/settings">
+                <Link to="/settings/security">
                   <ShieldCheck />
                   {t('account.security')}
                 </Link>
@@ -186,7 +172,7 @@ function NavUser() {
                   </DropdownMenuRadioGroup>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
-                    <Link to="/settings">{t('theme.more')}</Link>
+                    <Link to="/settings/appearance">{t('theme.more')}</Link>
                   </DropdownMenuItem>
                 </DropdownMenuSubContent>
               </DropdownMenuSub>

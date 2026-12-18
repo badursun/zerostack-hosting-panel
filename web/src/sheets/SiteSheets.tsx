@@ -2,7 +2,7 @@ import { StackableSheet } from '@/components/sheets'
 import { useSite } from '@/api/hooks'
 import { useI18n } from '@/i18n/provider'
 import { useSheetNav } from '@/ui/nav'
-import { DetailsSheet } from './DetailsSheet'
+import { DomainsSheet } from './DomainsSheet'
 import { EditorSheet } from './EditorSheet'
 import { FilesSheet } from './FilesSheet'
 import { NewSiteSheet } from './NewSiteSheet'
@@ -11,8 +11,9 @@ import { GitSheet } from './GitSheet'
 import { ReleasesSheet } from './ReleasesSheet'
 import { ReplaceSheet } from './ReplaceSheet'
 import { SiteOverview } from './SiteOverview'
+import { SubscriptionSheet } from './SubscriptionSheet'
 
-export const panels = ['details', 'files', 'replace', 'redirects', 'releases', 'git'] as const
+export const panels = ['domains', 'subscription', 'files', 'replace', 'redirects', 'releases', 'git'] as const
 export type Panel = (typeof panels)[number]
 
 /** Every sheet of the site workflow, driven by the URL (see ui/nav.ts). */
@@ -43,7 +44,8 @@ export function SiteSheets() {
       </StackableSheet>
       {s && (
         <>
-          <DetailsSheet site={s} open={panel === 'details'} onClose={() => close('panel')} />
+          <DomainsSheet site={s} open={panel === 'domains'} onClose={() => close('panel')} />
+          <SubscriptionSheet site={s} open={panel === 'subscription'} onClose={() => close('panel')} />
           <RedirectsSheet site={s} open={panel === 'redirects'} onClose={() => close('panel')} />
           <ReplaceSheet site={s} open={panel === 'replace'} onClose={() => close('panel')} />
           <ReleasesSheet site={s} open={panel === 'releases'} onClose={() => close('panel')} />

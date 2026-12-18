@@ -1,9 +1,18 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { expectOrigin, originGet, signIn, siteZip, watchConsole } from './helpers'
 
 const mod = 'Control'
 
+/** The open sheet's content fits its width (nothing is cut off on phones). */
+async function expectNoSideScroll(sheet: Locator) {
+  const wide = await sheet.evaluate((el) =>
+    [el, ...el.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(e).overflowY)),
+  )
+  expect(wide).toBe(false)
+}
+
 test('full site workflow', async ({ page }, info) => {
+  test.setTimeout(150_000) // the longest flow; WebKit on CI needs more than the default minute
   const problems = watchConsole(page)
   const domain = `${info.project.name}-${Date.now()}.example.com`
   const name = `Site ${info.project.name}`
@@ -29,7 +38,7 @@ test('full site workflow', async ({ page }, info) => {
   expect((await originGet(domain, '/hakkimizda.asp')).status).toBe(404)
 
   // Preview on the preview host, independent of DNS (opens a new tab).
-  const [preview] = await Promise.all([page.waitForEvent('popup'), page.getByRole('dialog', { name }).getByRole('button', { name: 'Preview' }).click()])
+  const [preview] = await Promise.all([page.waitForEvent('popup'), page.getByRole('dialog', { name }).getByRole('button', { name: 'Preview', exact: true }).click()])
   await expect(preview.getByRole('heading', { name })).toBeVisible()
   expect(new URL(preview.url()).hostname).toBe('p.localhost')
   await preview.close()
@@ -37,13 +46,27 @@ test('full site workflow', async ({ page }, info) => {
   // Site sheet → Files → editor.
   const site = page.getByRole('dialog', { name })
   await expect(site).toBeVisible()
+  // The card shows the live home page, isolated from the panel, with its root-relative CSS.
+  const thumb = site.locator('iframe')
+  await expect(thumb).toHaveAttribute('sandbox', 'allow-scripts')
+  const framed = site.frameLocator('iframe')
+  await expect(framed.getByRole('heading', { name, includeHidden: true })).toBeAttached()
+  await expect(framed.locator('body')).toHaveCSS('margin-top', '0px')
+  await expectNoSideScroll(site)
   await page.screenshot({ path: info.outputPath('03-site.png'), fullPage: true })
-  await site.getByRole('button', { name: 'Files', exact: true }).click()
+  await site.getByRole('button', { name: /^Files/ }).click()
   const files = page.getByRole('dialog', { name: 'Files' })
   await files.getByRole('button', { name: 'index.html', exact: true }).click()
   const editor = page.getByTestId('monaco')
   await expect(editor).toBeVisible()
   await expect(page.locator('.monaco-editor .view-lines')).toContainText(name)
+  // Long lines wrap by default and the choice is a toggle.
+  const wrap = page.getByRole('button', { name: 'Wrap lines' })
+  await expect(wrap).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.locator('.monaco-editor .view-line').count()).toBeGreaterThan(1)
+  await wrap.click()
+  await expect(page.locator('.monaco-editor .view-line')).toHaveCount(1)
+  await wrap.click()
   await page.screenshot({ path: info.outputPath('04-editor.png'), fullPage: true })
   await page.locator('.monaco-editor .view-lines').click()
   await page.keyboard.press(`${mod}+A`)
@@ -94,6 +117,7 @@ test('full site workflow', async ({ page }, info) => {
   await git.getByRole('button', { name: 'Generate deploy key' }).click()
   await expect(git.getByText(/^ssh-ed25519 \S+ zerostack s_/)).toBeVisible()
   await git.getByRole('button', { name: 'Create webhook secret' }).click()
+  await expectNoSideScroll(git)
   await expect(git.getByText('Shown only now.', { exact: false })).toBeVisible()
   await expect(git.getByText(/\/hooks\/git\/s_/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -112,26 +136,59 @@ test('full site workflow', async ({ page }, info) => {
   await page.keyboard.press('Escape')
   await expect(replace).toBeHidden()
 
+  // Domains: add a subdomain, then move the site to a new main address; the old one forwards.
+  await site.getByRole('button', { name: /^Domains and SSL/ }).click()
+  const domains = page.getByRole('dialog', { name: 'Domains and SSL' })
+  await domains.getByLabel('Subdomain').fill('shop')
+  await domains.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(domains.getByRole('link', { name: `shop.${domain}` })).toBeVisible()
+  await expectOrigin(`shop.${domain}`, '/', (r) => r.status === 200)
+  await domains.getByRole('button', { name: 'Check now' }).click()
+  await expect(page.getByText('Domains checked.')).toBeVisible({ timeout: 25_000 })
+  await expectNoSideScroll(domains)
+  await page.screenshot({ path: info.outputPath('05-domains.png'), fullPage: true })
+  await domains.getByRole('button', { name: 'Change domain' }).click()
+  const change = page.getByRole('alertdialog', { name: 'Change domain' })
+  await change.getByLabel('New domain').fill(`new-${domain}`)
+  await change.getByRole('button', { name: 'Change domain' }).click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expectOrigin(`new-${domain}`, '/', (r) => r.status === 200)
+  await expectOrigin(domain, '/', (r) => r.status === 301 && r.headers.location === `https://new-${domain}/`)
+  // And back again through the menu.
+  await domains.getByRole('button', { name: `Actions for ${domain}`, exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Make main address' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Make main address' }).click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expectOrigin(domain, '/', (r) => r.status === 200)
+  await page.keyboard.press('Escape')
+  await expect(domains).toBeHidden()
+
+  // Subscription: everything about the hosting period in one sheet.
+  await site.getByRole('button', { name: /^Subscription/ }).click()
+  const subscription = page.getByRole('dialog', { name: 'Subscription' })
+  await expectNoSideScroll(subscription)
+  await page.screenshot({ path: info.outputPath('06-subscription.png'), fullPage: true })
+
   // Extend by one year: the new date is shown before anything changes.
-  await site.getByRole('button', { name: /^Extend by 1 year/ }).click()
+  await subscription.getByRole('button', { name: /^Extend by 1 year/ }).click()
   const extend = page.getByRole('alertdialog', { name: 'Extend by 1 year' })
   await expect(extend.getByText('The expiry date moves from')).toBeVisible()
   await extend.getByRole('button', { name: 'Extend', exact: true }).click()
   await expect(page.getByText(/Now expires on/)).toBeVisible()
 
   // Suspend needs the domain typed; then 503. Resume → 200.
-  await site.getByRole('button', { name: 'Suspend site', exact: true }).click()
+  await subscription.getByRole('button', { name: 'Suspend site', exact: true }).click()
   const suspend = page.getByRole('alertdialog', { name: 'Suspend site' })
   await expect(suspend.getByRole('button', { name: 'Suspend site' })).toBeDisabled()
   await suspend.getByLabel(/^Type .* to confirm/).fill(domain)
   await suspend.getByRole('button', { name: 'Suspend site' }).click()
   await expectOrigin(domain, '/', (r) => r.status === 503 && r.headers['cache-control'] === 'no-store')
-  await site.getByRole('button', { name: 'Resume site', exact: true }).click()
+  await subscription.getByRole('button', { name: 'Resume site', exact: true }).click()
   await page.getByRole('alertdialog', { name: 'Resume site' }).getByRole('button', { name: 'Resume site' }).click()
   await expectOrigin(domain, '/', (r) => r.status === 200)
 
   // Delete: refused while active (offers to suspend), then typed confirmation.
-  await site.getByRole('button', { name: /^Delete site/ }).click()
+  await subscription.getByRole('button', { name: 'Delete site' }).click()
   const first = page.getByRole('alertdialog', { name: 'Delete site' })
   await expect(first.getByText('Only a suspended site can be deleted')).toBeVisible()
   await first.getByRole('button', { name: 'Suspend site' }).click()
@@ -139,7 +196,7 @@ test('full site workflow', async ({ page }, info) => {
   await suspend2.getByLabel(/^Type .* to confirm/).fill(domain)
   await suspend2.getByRole('button', { name: 'Suspend site' }).click()
   await expect(suspend2).toBeHidden()
-  await site.getByRole('button', { name: /^Delete site/ }).click()
+  await subscription.getByRole('button', { name: 'Delete site' }).click()
   const del = page.getByRole('alertdialog', { name: 'Delete site' })
   await del.getByLabel(/^Type .* to confirm/).fill(name)
   await del.getByRole('button', { name: 'Delete site' }).click()
@@ -148,7 +205,7 @@ test('full site workflow', async ({ page }, info) => {
 
   // Uploaded scripts never ran in the panel, and the page never violated its CSP.
   expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined()
-  expect(await page.locator('iframe').count()).toBe(0)
+  expect(await page.locator('iframe:not([sandbox="allow-scripts"])').count()).toBe(0)
   // WebKit still reports a few runtime <style> elements without the nonce (known issue, see
   // the P5 notes); every other browser must be free of CSP violations.
   if (info.project.name !== 'webkit') expect(problems).toEqual([])
@@ -193,19 +250,34 @@ test('conflict between two editor tabs', async ({ browser, page }, info) => {
   await second.close()
 })
 
-test('appearance: mode, accent, contrast and colour-blind palette persist', async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop', 'one viewport is enough')
+test('settings: sections, themes and Git accounts', async ({ page }, info) => {
   await signIn(page)
   await page.goto('/settings')
+  const nav = page.getByRole('navigation', { name: 'Settings' })
+  await expect(nav.getByRole('link')).toHaveCount(5)
   await page.getByRole('radio', { name: 'Dark' }).click()
-  await page.getByRole('radio', { name: 'Violet' }).click()
+  await page.getByRole('radio', { name: 'Ocean' }).click()
+  await page.screenshot({ path: info.outputPath('settings-ocean-dark.png'), fullPage: true })
   await page.getByRole('radio', { name: 'High contrast' }).click()
   await page.getByRole('radio', { name: 'Colour-blind safe' }).click()
   await page.reload()
   const html = page.locator('html')
   await expect(html).toHaveClass(/dark/)
-  await expect(html).toHaveAttribute('data-accent', 'violet')
+  await expect(html).toHaveAttribute('data-theme', 'ocean')
   await expect(html).toHaveAttribute('data-contrast', 'high')
   await expect(html).toHaveAttribute('data-status', 'cvd')
-  await page.screenshot({ path: info.outputPath('appearance-dark-hc.png'), fullPage: true })
+
+  await nav.getByRole('link', { name: 'Security' }).click()
+  await expect(page.getByLabel('Current password')).toBeVisible()
+  await nav.getByRole('link', { name: 'Server' }).click()
+  await expect(page.getByText('p.localhost')).toBeVisible()
+
+  // A token is never sent into a private network.
+  await nav.getByRole('link', { name: 'Git accounts' }).click()
+  await page.getByLabel('Access token').fill('token')
+  await page.getByText('Own GitHub Enterprise or GitLab server').click()
+  await page.getByLabel('Server address').fill('127.0.0.1')
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(page.getByText('That address points into a private network')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('settings-git.png'), fullPage: true })
 })

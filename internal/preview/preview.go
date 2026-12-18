@@ -23,6 +23,9 @@ const CookieName = "zs_preview"
 // OpenPath is the prefix of the link that starts a preview.
 const OpenPath = "/_zs/preview/"
 
+// ThumbPath is the prefix of the live picture shown in the panel: ThumbPath + token + path.
+const ThumbPath = "/_zs/thumb/"
+
 func mac(key []byte, payload string) string {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(payload))

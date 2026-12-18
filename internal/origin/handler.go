@@ -180,7 +180,9 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 	}
 	hdr := w.Header()
 	hdr.Set("X-Content-Type-Options", "nosniff")
-	hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	if hdr.Get("Referrer-Policy") == "" {
+		hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	}
 	hdr.Set("X-Frame-Options", "SAMEORIGIN")
 	if len(e.Enc) > 0 {
 		hdr.Set("Vary", "Accept-Encoding")
@@ -270,6 +272,10 @@ func etagMatches(header, etag string) bool {
 // state, never cached and never indexed. Without a valid cookie nothing is served.
 func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *snapshot) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if rest, ok := strings.CutPrefix(r.URL.Path, preview.ThumbPath); ok {
+		h.serveThumbnail(w, r, snap, rest)
+		return
+	}
 	now := time.Now()
 	if token, ok := strings.CutPrefix(r.URL.Path, preview.OpenPath); ok {
 		site, exp, valid := preview.Verify(snap.previewKey, token, now)

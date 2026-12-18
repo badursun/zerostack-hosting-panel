@@ -28,6 +28,7 @@ import (
 func (s *Server) sourceRoutes() []route {
 	return []route{
 		{http.MethodPost, "/api/sites/from-url", true, s.createFromURL},
+		{http.MethodPost, "/api/sites/from-git", true, s.createFromGit},
 		{http.MethodPost, "/api/sites/{id}/content/url", true, s.replaceFromURL},
 		{http.MethodGet, "/api/sites/{id}/source", true, s.getSource},
 		{http.MethodPut, "/api/sites/{id}/source", true, s.putSource},
@@ -112,6 +113,50 @@ func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"site": site, "report": rep})
 }
 
+// createFromGit publishes a new site from a repository and keeps the repository connected,
+// so later deploys need no setup.
+func (s *Server) createFromGit(w http.ResponseWriter, r *http.Request) {
+	extendDeadlines(w)
+	var in struct {
+		Name      string      `json:"name"`
+		Domain    string      `json:"domain"`
+		OpensOn   string      `json:"opens_on"`
+		ExpiresOn string      `json:"expires_on"`
+		Source    sourceInput `json:"source"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Source.AutoDeploy = false // needs the webhook, which needs the site
+	src, acct, err := s.parseSource(r.Context(), in.Source)
+	if err != nil {
+		s.writeSourceError(w, r, err)
+		return
+	}
+	zipPath, res, err := s.fetchGit(r.Context(), src, nil, "", acct)
+	if err != nil {
+		s.writeSourceError(w, r, err)
+		return
+	}
+	defer os.Remove(zipPath)
+	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: in.Name, Domain: in.Domain, OpensOn: in.OpensOn,
+		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: releaseSource(src, res)})
+	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "source": "git", "repo": src.Repo})
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	// The site is online; failing to remember its repository must not report a failure.
+	ctx := context.WithoutCancel(r.Context())
+	if err := s.saveSource(ctx, site.ID, src, in.Source); err != nil {
+		s.log.Error("cannot save git source", "site", site.ID, "error", err)
+	} else if _, err := s.db.W.ExecContext(ctx, `UPDATE site_sources SET last_commit = ?, last_deploy_at = ? WHERE site_id = ?`,
+		res.Commit, time.Now().UnixMilli(), site.ID); err != nil {
+		s.log.Error("cannot save git source", "site", site.ID, "error", err)
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"site": site, "report": rep})
+}
+
 func (s *Server) replaceFromURL(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
 	var in struct {
@@ -153,6 +198,7 @@ type sourceView struct {
 	AutoDeploy   bool       `json:"auto_deploy"`
 	SSH          bool       `json:"ssh"`
 	PublicKey    string     `json:"public_key,omitempty"`
+	AccountID    string     `json:"account_id,omitempty"`
 	WebhookURL   string     `json:"webhook_url"`
 	WebhookReady bool       `json:"webhook_ready"`
 	LastCommit   string     `json:"last_commit,omitempty"`
@@ -164,12 +210,13 @@ type sourceRow struct {
 	gitsrc.Source
 	AutoDeploy bool
 	HostKey    string
+	AccountID  string
 }
 
 func (s *Server) loadSource(ctx context.Context, id string) (*sourceRow, error) {
 	var row sourceRow
-	err := s.db.W.QueryRowContext(ctx, `SELECT repo, branch, subdir, auto_deploy, host_key FROM site_sources WHERE site_id = ?`, id).
-		Scan(&row.Repo, &row.Branch, &row.Subdir, &row.AutoDeploy, &row.HostKey)
+	err := s.db.W.QueryRowContext(ctx, `SELECT repo, branch, subdir, auto_deploy, host_key, coalesce(account_id, '') FROM site_sources WHERE site_id = ?`, id).
+		Scan(&row.Repo, &row.Branch, &row.Subdir, &row.AutoDeploy, &row.HostKey, &row.AccountID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -191,8 +238,8 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 	}
 	v := sourceView{WebhookURL: s.panelBase() + "/hooks/git/" + id}
 	var lastAt sql.NullInt64
-	err := s.db.W.QueryRowContext(r.Context(), `SELECT repo, branch, subdir, auto_deploy, last_commit, last_deploy_at, last_error
-		FROM site_sources WHERE site_id = ?`, id).Scan(&v.Repo, &v.Branch, &v.Subdir, &v.AutoDeploy, &v.LastCommit, &lastAt, &v.LastError)
+	err := s.db.W.QueryRowContext(r.Context(), `SELECT repo, branch, subdir, auto_deploy, last_commit, last_deploy_at, last_error, coalesce(account_id, '')
+		FROM site_sources WHERE site_id = ?`, id).Scan(&v.Repo, &v.Branch, &v.Subdir, &v.AutoDeploy, &v.LastCommit, &lastAt, &v.LastError, &v.AccountID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -219,12 +266,7 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) putSource(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var in struct {
-		Repo       string `json:"repo"`
-		Branch     string `json:"branch"`
-		Subdir     string `json:"subdir"`
-		AutoDeploy bool   `json:"auto_deploy"`
-	}
+	var in sourceInput
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -232,24 +274,60 @@ func (s *Server) putSource(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	src := gitsrc.Source{Repo: strings.TrimSpace(in.Repo), Branch: strings.TrimSpace(in.Branch), Subdir: strings.Trim(strings.TrimSpace(in.Subdir), "/")}
-	p, err := src.Validate()
+	src, _, err := s.parseSource(r.Context(), in)
 	if err != nil {
 		s.writeSourceError(w, r, err)
 		return
 	}
-	// A new host means a new SSH host key to learn.
-	_, err = s.db.W.ExecContext(r.Context(), `INSERT INTO site_sources (site_id, repo, branch, subdir, auto_deploy, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET
-		host_key = CASE WHEN site_sources.repo = excluded.repo THEN site_sources.host_key ELSE '' END,
-		repo = excluded.repo, branch = excluded.branch, subdir = excluded.subdir, auto_deploy = excluded.auto_deploy,
-		updated_at = excluded.updated_at`, id, src.Repo, src.Branch, src.Subdir, in.AutoDeploy, time.Now().UnixMilli())
-	s.audited(r, "site.source", id, err, map[string]any{"repo_host": p.Host, "branch": src.Branch, "auto_deploy": in.AutoDeploy})
+	err = s.saveSource(r.Context(), id, src, in)
+	s.audited(r, "site.source", id, err, map[string]any{"repo": src.Repo, "branch": src.Branch, "auto_deploy": in.AutoDeploy})
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
 	s.getSource(w, r)
+}
+
+type sourceInput struct {
+	Repo       string `json:"repo"`
+	Branch     string `json:"branch"`
+	Subdir     string `json:"subdir"`
+	AutoDeploy bool   `json:"auto_deploy"`
+	AccountID  string `json:"account_id"`
+}
+
+// parseSource validates a source; a connected account is only accepted for its own host.
+func (s *Server) parseSource(ctx context.Context, in sourceInput) (gitsrc.Source, *gitsrc.Account, error) {
+	src := gitsrc.Source{Repo: strings.TrimSpace(in.Repo), Branch: strings.TrimSpace(in.Branch), Subdir: strings.Trim(strings.TrimSpace(in.Subdir), "/")}
+	if _, err := src.Validate(); err != nil {
+		return src, nil, err
+	}
+	if in.AccountID == "" {
+		return src, nil, nil
+	}
+	acct, err := s.gitAccount(ctx, in.AccountID)
+	if err != nil {
+		return src, nil, err
+	}
+	if !acct.Owns(src.Repo) {
+		return src, nil, gitsrc.ErrRepo
+	}
+	return src, acct, nil
+}
+
+func (s *Server) saveSource(ctx context.Context, id string, src gitsrc.Source, in sourceInput) error {
+	var account any
+	if in.AccountID != "" {
+		account = in.AccountID
+	}
+	// Another repository may mean another host and a new SSH host key to learn.
+	_, err := s.db.W.ExecContext(ctx, `INSERT INTO site_sources (site_id, repo, branch, subdir, auto_deploy, account_id, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET
+		host_key = CASE WHEN site_sources.repo = excluded.repo THEN site_sources.host_key ELSE '' END,
+		repo = excluded.repo, branch = excluded.branch, subdir = excluded.subdir, auto_deploy = excluded.auto_deploy,
+		account_id = excluded.account_id, updated_at = excluded.updated_at`,
+		id, src.Repo, src.Branch, src.Subdir, in.AutoDeploy, account, time.Now().UnixMilli())
+	return err
 }
 
 func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request) {
@@ -319,18 +397,17 @@ func (s *Server) deployGit(ctx context.Context, id string) (publish.Report, erro
 	} else if !errors.Is(err, secrets.ErrNotFound) {
 		return publish.Report{}, err
 	}
-	work, err := os.MkdirTemp(filepath.Join(s.cfg.DataDir, "control", "tmp"), "git-*")
-	if err != nil {
-		return publish.Report{}, err
-	}
-	defer os.RemoveAll(work)
-	res, err := gitsrc.Clone(ctx, src.Source, filepath.Join(work, "repo"), key, src.HostKey)
-	var rep publish.Report
-	if err == nil {
-		zipPath := filepath.Join(work, "site.zip")
-		if err = gitsrc.ZipTree(filepath.Join(work, "repo"), src.Subdir, zipPath, s.cfg.MaxUpload); err == nil {
-			rep, err = s.pub.DeployContent(ctx, id, zipPath, "git", src.Branch+"@"+res.Commit[:min(7, len(res.Commit))])
+	var acct *gitsrc.Account
+	if src.AccountID != "" {
+		if acct, err = s.gitAccount(ctx, src.AccountID); err != nil {
+			return publish.Report{}, err
 		}
+	}
+	var rep publish.Report
+	zipPath, res, err := s.fetchGit(ctx, src.Source, key, src.HostKey, acct)
+	if err == nil {
+		defer os.Remove(zipPath)
+		rep, err = s.pub.DeployContent(ctx, id, zipPath, "git", releaseSource(src.Source, res))
 	}
 	now := time.Now().UnixMilli()
 	if err != nil {
@@ -340,6 +417,33 @@ func (s *Server) deployGit(ctx context.Context, id string) (publish.Report, erro
 	_, err = s.db.W.ExecContext(ctx, `UPDATE site_sources SET last_commit = ?, last_deploy_at = ?, last_error = '',
 		host_key = CASE WHEN host_key = '' THEN ? ELSE host_key END, updated_at = ? WHERE site_id = ?`, res.Commit, now, res.HostKey, now, id)
 	return rep, err
+}
+
+func releaseSource(src gitsrc.Source, res gitsrc.Result) string {
+	return src.Branch + "@" + res.Commit[:min(7, len(res.Commit))]
+}
+
+// fetchGit clones a source and packs its files into a temporary ZIP the caller removes.
+func (s *Server) fetchGit(ctx context.Context, src gitsrc.Source, key []byte, hostKey string, acct *gitsrc.Account) (string, gitsrc.Result, error) {
+	zipPath, err := s.tmpFile("git-*.zip") // also creates the directory
+	if err != nil {
+		return "", gitsrc.Result{}, err
+	}
+	work, err := os.MkdirTemp(filepath.Dir(zipPath), "git-*")
+	if err != nil {
+		os.Remove(zipPath)
+		return "", gitsrc.Result{}, err
+	}
+	defer os.RemoveAll(work)
+	res, err := gitsrc.Clone(ctx, src, filepath.Join(work, "repo"), key, hostKey, acct)
+	if err == nil {
+		err = gitsrc.ZipTree(filepath.Join(work, "repo"), src.Subdir, zipPath, s.cfg.MaxUpload)
+	}
+	if err != nil {
+		os.Remove(zipPath)
+		return "", res, err
+	}
+	return zipPath, res, nil
 }
 
 func errorCode(err error) string {

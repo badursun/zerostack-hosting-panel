@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 )
 
@@ -17,7 +18,22 @@ func (s *Server) settingsRoutes() []route {
 	return []route{
 		{http.MethodGet, "/api/settings", true, s.getSettings},
 		{http.MethodPut, "/api/settings", true, s.putSettings},
+		{http.MethodGet, "/api/system", true, s.getSystem},
 	}
+}
+
+// getSystem describes how this installation is set up (read-only: it comes from the
+// environment), so the panel can tell where a domain's DNS has to point.
+func (s *Server) getSystem(w http.ResponseWriter, _ *http.Request) {
+	ips := []string{}
+	for _, ip := range s.checker.PublicIPs {
+		ips = append(ips, ip.String())
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version": buildinfo.Version, "proxy": s.provider.Name(), "public_ips": ips,
+		"panel_host": s.cfg.PanelHost, "preview_host": s.cfg.PreviewHost,
+		"domain_checks": s.cfg.ProbeAddr != "", "max_upload": s.cfg.MaxUpload,
+	})
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {

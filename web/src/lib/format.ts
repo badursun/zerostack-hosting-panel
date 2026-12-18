@@ -13,6 +13,11 @@ export function formatDateTime(lang: Language, iso: string | number): string {
   return new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
 }
 
+/** The calendar date of a moment, e.g. when a certificate expires. */
+export function formatTimestampDate(lang: Language, ms: number): string {
+  return new Intl.DateTimeFormat(lang, { dateStyle: 'medium' }).format(new Date(ms))
+}
+
 export function formatBytes(lang: Language, n: number): string {
   const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const
   let i = 0

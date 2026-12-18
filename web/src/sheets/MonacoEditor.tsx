@@ -33,6 +33,7 @@ export default function MonacoEditor({
   onChange,
   onSave,
   label,
+  wrap,
 }: {
   /** Text placed in the editor when it is created and whenever `revision` changes. */
   initial: string
@@ -41,12 +42,14 @@ export default function MonacoEditor({
   onChange: (v: string) => void
   onSave: () => void
   label: string
+  wrap: boolean
 }) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const save = useRef(onSave)
   const change = useRef(onChange)
   const text = useRef(initial)
+  const wrapping = useRef(wrap)
   useEffect(() => {
     save.current = onSave
     change.current = onChange
@@ -65,7 +68,8 @@ export default function MonacoEditor({
       theme: high ? (dark ? 'hc-black' : 'hc-light') : dark ? 'vs-dark' : 'vs',
       automaticLayout: true,
       minimap: { enabled: false },
-      wordWrap: narrow ? 'on' : 'off',
+      wordWrap: wrapping.current ? 'on' : 'off',
+      wrappingIndent: 'same',
       fontSize: narrow ? 15 : 13,
       lineNumbers: 'on',
       scrollBeyondLastLine: false,
@@ -82,6 +86,11 @@ export default function MonacoEditor({
     }
     // The editor is created once per file; later value changes come from the user.
   }, [path])
+
+  useEffect(() => {
+    wrapping.current = wrap
+    editor.current?.updateOptions({ wordWrap: wrap ? 'on' : 'off' })
+  }, [wrap])
 
   // Replace the content only when the file was explicitly reloaded from the server.
   useEffect(() => {
