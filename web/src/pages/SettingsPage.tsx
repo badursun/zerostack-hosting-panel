@@ -17,7 +17,8 @@ import { GitAccounts } from './GitAccounts'
 import { AuditSettingsSection } from './AuditSettings'
 import { Mail as MailSection } from './Mail'
 import { SettingsCard } from './SettingsCard'
-import { ErrorAlert, Field, Row, Select } from '@/ui/form'
+import { ErrorAlert, Field, Row } from '@/ui/form'
+import { Select } from '@/ui/select'
 import { ConfirmDialog } from '@/ui/confirm'
 import { AppearanceCard } from '@/theme/AppearanceCard'
 import { useToast } from '@/ui/toast'
@@ -97,13 +98,13 @@ function PanelLanguage() {
   const { t, lang, setLanguage } = useI18n()
   return (
     <SettingsCard title={t('settings.panelLanguage')} description={t('theme.hint')}>
-      <Select aria-label={t('settings.panelLanguage')} className="w-fit" value={lang} onChange={(e) => isLanguage(e.target.value) && setLanguage(e.target.value)}>
-        {LANGUAGES.map((code) => (
-          <option key={code} value={code}>
-            {t(`language.${code}`)}
-          </option>
-        ))}
-      </Select>
+      <Select
+        aria-label={t('settings.panelLanguage')}
+        className="w-fit"
+        value={lang}
+        onChange={(value) => isLanguage(value) && setLanguage(value)}
+        options={LANGUAGES.map((code) => ({ value: code, label: t(`language.${code}`) }))}
+      />
     </SettingsCard>
   )
 }
@@ -151,12 +152,13 @@ function PublicPages() {
         className="w-fit"
         value={settings.data?.public_pages_language ?? 'en'}
         disabled={!settings.isSuccess || save.isPending}
-        onChange={(e) => save.mutate(e.target.value)}
-      >
-        <option value="en">{t('language.en')}</option>
-        <option value="tr">{t('language.tr')}</option>
-        <option value="auto">{t('settings.publicPages.auto')}</option>
-      </Select>
+        onChange={(value) => save.mutate(value)}
+        options={[
+          { value: 'en', label: t('language.en') },
+          { value: 'tr', label: t('language.tr') },
+          { value: 'auto', label: t('settings.publicPages.auto') },
+        ]}
+      />
     </SettingsCard>
   )
 }

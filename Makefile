@@ -50,8 +50,8 @@ web-check: ## Web lint, i18n, typecheck, tests, build
 	$(PNPM) check
 
 .PHONY: bench
-bench: ## Origin micro-benchmarks
-	go test -run='^$$' -bench=. -benchmem ./internal/origin
+bench: ## Origin micro-benchmarks + local load/soak benchmark report (docs/benchmarks.md)
+	scripts/bench.sh
 
 .PHONY: fuzz
 fuzz: ## Fuzz the origin path normalizer for 30s

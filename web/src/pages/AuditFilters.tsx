@@ -1,4 +1,3 @@
-import { Input } from '@/components/ui/input'
 import { useI18n } from '@/i18n/provider'
 import {
   activeAuditFilterCount,
@@ -9,8 +8,9 @@ import {
   type AuditFiltersValue,
   type AuditResultFilter,
 } from '@/lib/audit'
+import { DateRangePicker } from '@/ui/date-picker'
 import { FilterBar, FilterField } from '@/ui/filter-bar'
-import { Select } from '@/ui/form'
+import { Select } from '@/ui/select'
 
 type Props = {
   value: AuditFiltersValue
@@ -30,70 +30,51 @@ export function AuditFilters({ value, onChange, sites = [] }: Props) {
       placeholder={t('audit.searchPlaceholder')}
       count={activeAuditFilterCount(value)}
       onReset={() => onChange(emptyAuditFilters)}
-      className="lg:grid-cols-[minmax(10rem,1fr)_minmax(8rem,1fr)_minmax(10rem,1fr)_9.5rem_9.5rem_auto]"
+      className="lg:grid-cols-[minmax(10rem,1fr)_minmax(8rem,1fr)_minmax(10rem,1fr)_minmax(12rem,1fr)_auto]"
     >
       <FilterField id="audit-filter-action" label={t('audit.action')}>
         <Select
           id="audit-filter-action"
           className="w-full min-w-0"
           value={value.action}
-          onChange={(e) => set({ action: e.target.value })}
-        >
-          <option value="">{t('audit.actionAll')}</option>
-          {auditActionGroups.map((group) => (
-            <optgroup key={group.key} label={t(group.label)}>
-              <option value={group.key}>{t('audit.groupAll', { group: t(group.label) })}</option>
-              {group.actions.map((action) => (
-                <option key={action} value={action}>
-                  {auditActionLabel(t, action)}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </Select>
+          onChange={(action) => set({ action })}
+          options={[{ value: '', label: t('audit.actionAll') }]}
+          groups={auditActionGroups.map((group) => ({
+            label: t(group.label),
+            options: [
+              { value: group.key, label: t('audit.groupAll', { group: t(group.label) }) },
+              ...group.actions.map((code) => ({ value: code, label: auditActionLabel(t, code) })),
+            ],
+          }))}
+        />
       </FilterField>
       <FilterField id="audit-filter-result" label={t('audit.result')}>
         <Select
           id="audit-filter-result"
           className="w-full min-w-0"
           value={value.result}
-          onChange={(e) => set({ result: e.target.value as AuditResultFilter })}
-        >
-          {auditResults.map((result) => (
-            <option key={result} value={result}>
-              {result ? t(`audit.result.${result}`) : t('audit.resultAll')}
-            </option>
-          ))}
-        </Select>
-      </FilterField>
-      <FilterField id="audit-filter-site" label={t('audit.site')}>
-        <Select id="audit-filter-site" className="w-full min-w-0" value={value.site} onChange={(e) => set({ site: e.target.value })}>
-          <option value="">{t('audit.siteAll')}</option>
-          {sites.map((site) => (
-            <option key={site.id} value={site.id}>
-              {site.name}
-            </option>
-          ))}
-        </Select>
-      </FilterField>
-      <FilterField id="audit-filter-from" label={t('audit.dateFrom')}>
-        <Input
-          id="audit-filter-from"
-          type="date"
-          className="w-full"
-          max={value.to || undefined}
-          value={value.from}
-          onChange={(e) => set({ from: e.target.value })}
+          onChange={(result) => set({ result: result as AuditResultFilter })}
+          options={auditResults.map((result) => ({
+            value: result,
+            label: result ? t(`audit.result.${result}`) : t('audit.resultAll'),
+          }))}
         />
       </FilterField>
-      <FilterField id="audit-filter-to" label={t('audit.dateTo')}>
-        <Input
-          id="audit-filter-to"
-          type="date"
-          className="w-full"
-          min={value.from || undefined}
-          value={value.to}
-          onChange={(e) => set({ to: e.target.value })}
+      <FilterField id="audit-filter-site" label={t('audit.site')}>
+        <Select
+          id="audit-filter-site"
+          className="w-full min-w-0"
+          value={value.site}
+          onChange={(site) => set({ site })}
+          options={[{ value: '', label: t('audit.siteAll') }, ...sites.map((site) => ({ value: site.id, label: site.name }))]}
+        />
+      </FilterField>
+      <FilterField id="audit-filter-range" label={t('picker.dateRange')}>
+        <DateRangePicker
+          id="audit-filter-range"
+          className="w-full min-w-0"
+          value={{ from: value.from, to: value.to }}
+          onChange={(range) => set({ from: range.from, to: range.to })}
         />
       </FilterField>
     </FilterBar>

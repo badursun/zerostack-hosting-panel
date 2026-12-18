@@ -14,8 +14,9 @@ import { formatBytes, formatDateTime, snapshotTime } from '@/lib/format'
 import { usePages } from '@/lib/pages'
 import { RestoreSheet } from '@/sheets/RestoreSheet'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Field, Row, Select } from '@/ui/form'
+import { ErrorAlert, Field, Row } from '@/ui/form'
 import { Pager } from '@/ui/pager'
+import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
@@ -183,14 +184,13 @@ function RunHistory() {
     <div data-paged="" className="grid gap-4">
       <div className="grid gap-1.5">
         <Label htmlFor="backup-state">{t('audit.result')}</Label>
-        <Select id="backup-state" className="w-full sm:w-fit" value={state} onChange={(e) => setState(e.target.value)}>
-          <option value="">{t('audit.resultAll')}</option>
-          {runStates.map((s) => (
-            <option key={s} value={s}>
-              {t(`backup.state.${s}`)}
-            </option>
-          ))}
-        </Select>
+        <Select
+          id="backup-state"
+          className="w-full sm:w-fit"
+          value={state}
+          onChange={setState}
+          options={[{ value: '', label: t('audit.resultAll') }, ...runStates.map((s) => ({ value: s, label: t(`backup.state.${s}`) }))]}
+        />
       </div>
       <ErrorAlert message={runs.isError ? errorMessage(t, runs.error) : ''} />
       {runs.isPending && <Skeleton className="h-24 w-full" />}

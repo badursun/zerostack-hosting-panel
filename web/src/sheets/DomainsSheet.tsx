@@ -19,7 +19,8 @@ import { useI18n } from '@/i18n/provider'
 import { formatDateTime, formatTimestampDate } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Copyable } from '@/ui/copyable'
-import { ErrorAlert, Field, Section, Select } from '@/ui/form'
+import { ErrorAlert, Field, Section } from '@/ui/form'
+import { Select } from '@/ui/select'
 import { DomainBadge, domainDetail } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
@@ -285,10 +286,16 @@ function AddDomain({ site, onAdd }: { site: Site; onAdd: (row: Row) => Promise<v
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid content-start gap-1.5">
             <Label htmlFor="domain-kind">{t('domains.kind')}</Label>
-            <Select className="w-full min-w-0" id="domain-kind" value={kind} onChange={(e) => setKind(e.target.value as 'sub' | 'other')}>
-              <option value="sub">{t('domains.kind.sub')}</option>
-              <option value="other">{t('domains.kind.other')}</option>
-            </Select>
+            <Select
+              className="w-full min-w-0"
+              id="domain-kind"
+              value={kind}
+              onChange={(next) => setKind(next as 'sub' | 'other')}
+              options={[
+                { value: 'sub', label: t('domains.kind.sub') },
+                { value: 'other', label: t('domains.kind.other') },
+              ]}
+            />
           </div>
           <div className="grid content-start gap-1.5">
             <Label htmlFor="domain-name">{kind === 'sub' ? t('domains.kind.sub') : t('new.domain')}</Label>
@@ -310,10 +317,16 @@ function AddDomain({ site, onAdd }: { site: Site; onAdd: (row: Row) => Promise<v
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="domain-role">{t('domains.role')}</Label>
-          <Select className="w-full min-w-0" id="domain-role" value={redirect ? 'redirect' : 'same'} onChange={(e) => setRedirect(e.target.value === 'redirect')}>
-            <option value="same">{t('domains.role.same')}</option>
-            <option value="redirect">{t('domains.role.redirect')}</option>
-          </Select>
+          <Select
+            className="w-full min-w-0"
+            id="domain-role"
+            value={redirect ? 'redirect' : 'same'}
+            onChange={(next) => setRedirect(next === 'redirect')}
+            options={[
+              { value: 'same', label: t('domains.role.same') },
+              { value: 'redirect', label: t('domains.role.redirect') },
+            ]}
+          />
           <p className="text-muted-foreground text-xs">{t('domains.addHint')}</p>
         </div>
         <ErrorAlert message={error} />

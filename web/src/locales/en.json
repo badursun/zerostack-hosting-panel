@@ -4,6 +4,18 @@
   "language.en": "English",
   "language.tr": "Türkçe",
   "common.retry": "Try again",
+  "picker.selectPlaceholder": "Select…",
+  "picker.chooseDate": "Choose a date",
+  "picker.dateRange": "Date range",
+  "picker.today": "Today",
+  "picker.clear": "Clear",
+  "picker.presets": "Quick ranges",
+  "picker.preset.today": "Today",
+  "picker.preset.last7": "Last 7 days",
+  "picker.preset.last30": "Last 30 days",
+  "picker.preset.last90": "Last 90 days",
+  "picker.preset.thisMonth": "This month",
+  "picker.preset.lastMonth": "Last month",
   "shell.logout": "Sign out",
   "login.title": "Sign in",
   "login.username": "Username",
@@ -968,5 +980,7 @@
   "errors.cloudflare.api": "Cloudflare returned an error.",
   "errors.cloudflare.not_configured": "No Cloudflare account is connected.",
   "errors.cloudflare.no_zone": "No Cloudflare zone matched the site's domains.",
-  "errors.cloudflare.settings_invalid": "The Cloudflare setting is not valid."
+  "errors.cloudflare.settings_invalid": "The Cloudflare setting is not valid.",
+  "picker.previousYear": "Previous year",
+  "picker.nextYear": "Next year"
 }

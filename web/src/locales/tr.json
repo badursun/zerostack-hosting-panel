@@ -4,6 +4,18 @@
   "language.en": "English",
   "language.tr": "Türkçe",
   "common.retry": "Tekrar dene",
+  "picker.selectPlaceholder": "Seçin…",
+  "picker.chooseDate": "Tarih seç",
+  "picker.dateRange": "Tarih aralığı",
+  "picker.today": "Bugün",
+  "picker.clear": "Temizle",
+  "picker.presets": "Hızlı aralıklar",
+  "picker.preset.today": "Bugün",
+  "picker.preset.last7": "Son 7 gün",
+  "picker.preset.last30": "Son 30 gün",
+  "picker.preset.last90": "Son 90 gün",
+  "picker.preset.thisMonth": "Bu ay",
+  "picker.preset.lastMonth": "Geçen ay",
   "shell.logout": "Çıkış yap",
   "login.title": "Giriş yap",
   "login.username": "Kullanıcı adı",
@@ -966,5 +978,7 @@
   "errors.cloudflare.api": "Cloudflare bir hata döndürdü.",
   "errors.cloudflare.not_configured": "Bağlı Cloudflare hesabı yok.",
   "errors.cloudflare.no_zone": "Sitenin alan adlarıyla eşleşen Cloudflare bölgesi yok.",
-  "errors.cloudflare.settings_invalid": "Cloudflare ayarı geçerli değil."
+  "errors.cloudflare.settings_invalid": "Cloudflare ayarı geçerli değil.",
+  "picker.previousYear": "Önceki yıl",
+  "picker.nextYear": "Sonraki yıl"
 }

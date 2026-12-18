@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { api, ApiError } from '@/api/client'
 import { keys, useGitAccounts, type CreateResult } from '@/api/hooks'
@@ -8,6 +9,7 @@ import { uploadForm } from '@/api/upload'
 import { domainSuggestion, errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { addYearISO, todayISO } from '@/lib/format'
+import { DatePicker } from '@/ui/date-picker'
 import { ErrorAlert, Field } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
@@ -127,9 +129,15 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
           </Button>
         )}
       </div>
-      <Field id="site-expires" type="date" label={t('new.expires')} required value={expires} onChange={(e) => setExpires(e.target.value)} disabled={busy} />
+      <div className="grid gap-1.5">
+        <Label htmlFor="site-expires">{t('new.expires')}</Label>
+        <DatePicker id="site-expires" value={expires} onChange={setExpires} required disabled={busy} />
+      </div>
       {changeOpens ? (
-        <Field id="site-opens" type="date" label={t('sites.col.opens')} required value={opens} onChange={(e) => setOpens(e.target.value)} disabled={busy} />
+        <div className="grid gap-1.5">
+          <Label htmlFor="site-opens">{t('sites.col.opens')}</Label>
+          <DatePicker id="site-opens" value={opens} onChange={setOpens} required disabled={busy} />
+        </div>
       ) : (
         <p className="text-muted-foreground text-sm">
           {t('new.opensToday')}{' '}

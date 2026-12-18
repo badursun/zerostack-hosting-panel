@@ -140,6 +140,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, fmt.Errorf("recover publications: %w", err)
 	}
+	if err := s.recoverInterruptedLoadtests(ctx); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("recover load tests: %w", err)
+	}
 	if has, err := s.auth.HasAdmin(ctx); err != nil {
 		d.Close()
 		return nil, err
@@ -155,6 +159,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.backupRoutes()...)
 	s.routes = append(s.routes, s.auditRoutes()...)
 	s.routes = append(s.routes, s.cloudflareRoutes()...)
+	s.routes = append(s.routes, s.perfRoutes()...)
 	return s, nil
 }
 
@@ -185,6 +190,9 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: mail.JobDeliver, MaxAttempts: 5, Lease: 5 * time.Minute, Handler: s.mailer.RunDeliver})
 	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.mailer.RunRetention})
 	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfPurgeJob})
+	s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Lease: 2 * time.Minute, Handler: s.analyzeJob})
+	s.jobs.Register(jobs.Kind{Name: JobOptimize, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.optimizeJob})
+	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
 }
 
 func (s *Server) apiRoutes() []route {

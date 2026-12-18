@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { CalendarPlus, Power, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
 import { keys, siteApi } from '@/api/hooks'
@@ -11,7 +12,8 @@ import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { ErrorAlert, Field, Section } from '@/ui/form'
+import { DatePicker } from '@/ui/date-picker'
+import { ErrorAlert, Section } from '@/ui/form'
 import { RenewalBadge, StateBadge, Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { DeleteDialog, ExtendDialog, StateDialog } from './ActionSheets'
@@ -186,8 +188,14 @@ function Dates({ site }: { site: Site }) {
       >
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="opens" type="date" label={t('sites.col.opens')} required value={opens} onChange={(e) => setOpens(e.target.value)} />
-          <Field id="expires" type="date" label={t('sites.col.expires')} required value={expires} onChange={(e) => setExpires(e.target.value)} />
+          <div className="grid gap-1.5">
+            <Label htmlFor="opens">{t('sites.col.opens')}</Label>
+            <DatePicker id="opens" value={opens} onChange={setOpens} required />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="expires">{t('sites.col.expires')}</Label>
+            <DatePicker id="expires" value={expires} onChange={setExpires} required />
+          </div>
         </div>
         <Button type="submit" variant="outline" className="w-fit" disabled={!changed || save.isPending}>
           {t('subscription.saveDates')}

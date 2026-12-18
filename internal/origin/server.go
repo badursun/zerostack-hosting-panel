@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -83,6 +84,7 @@ type Server struct {
 	log        *slog.Logger
 	h          *Handler
 	contentDir string
+	reloadMu   sync.Mutex // serializes Reload and DropCache
 	lastStat   os.FileInfo
 	badSerial  string
 }
@@ -121,7 +123,15 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 
 // Reload reads the manifest if it changed (or force is set) and swaps the snapshot.
 // Problems are logged; the previous snapshot stays in service.
-func (s *Server) Reload(force bool) {
+func (s *Server) Reload(force bool) { s.reload(force, false) }
+
+// DropCache reloads the current manifest and discards the cached site indexes, so the next
+// requests load them from disk again (used by the local load test cold pass).
+func (s *Server) DropCache() { s.reload(true, true) }
+
+func (s *Server) reload(force, dropIndexCache bool) {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
 	path := filepath.Join(s.contentDir, manifest.FileName)
 	st, err := os.Stat(path)
 	if err != nil {
@@ -131,7 +141,7 @@ func (s *Server) Reload(force bool) {
 		s.lastStat = nil
 		return
 	}
-	if !force && s.lastStat != nil && os.SameFile(st, s.lastStat) &&
+	if !force && !dropIndexCache && s.lastStat != nil && os.SameFile(st, s.lastStat) &&
 		st.ModTime().Equal(s.lastStat.ModTime()) && st.Size() == s.lastStat.Size() {
 		return
 	}
@@ -154,7 +164,11 @@ func (s *Server) Reload(force bool) {
 		}
 		return
 	}
-	snap := buildSnapshot(s.h.snap.Load(), m, s.h.files, s.log)
+	prev := s.h.snap.Load()
+	if dropIndexCache {
+		prev = nil
+	}
+	snap := buildSnapshot(prev, m, s.h.files, s.log)
 	s.h.snap.Store(snap)
 	s.log.Info("manifest loaded", "serial", snap.serial, "sites", snap.sites, "hosts", len(snap.hosts))
 }
@@ -239,11 +253,21 @@ func (s *Server) adminHandler() http.Handler {
 	})
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
 		c := &s.h.counts
+		cpu, rss := processStats()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]uint64{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"requests_total": c.total.Load(), "responses_2xx": c.s2xx.Load(), "responses_3xx": c.s3xx.Load(),
 			"responses_4xx": c.s4xx.Load(), "responses_5xx": c.s5xx.Load(),
+			"cpu_seconds": cpu, "rss_bytes": rss,
 		})
+	})
+	mux.HandleFunc("POST /cache/drop", func(w http.ResponseWriter, _ *http.Request) {
+		s.DropCache()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"dropped": true})
 	})
 	return mux
 }
+
+// AdminHandler exposes the internal health/metrics listener handler (tests and tooling).
+func (s *Server) AdminHandler() http.Handler { return s.adminHandler() }

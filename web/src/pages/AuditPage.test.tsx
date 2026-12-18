@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n/provider'
 import { emptyAuditFilters, readAuditFilters, writeAuditFilters } from '@/lib/audit'
+import { chooseOption } from '@/test/choose'
 import { AuditPage } from './AuditPage'
 
 type Handler = (url: URL) => unknown
@@ -108,7 +109,7 @@ it('keeps filters in the address bar and queries the API with them', async () =>
     expect(query.get('result')).toBe('failed')
     expect(query.get('limit')).toBe('50')
   })
-  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'auth.login' } })
+  await chooseOption(screen.getByLabelText('Action'), 'Sign in')
   await waitFor(() => {
     const last = calls.toReversed().find((c) => c.startsWith('/api/audit?'))!
     const query = new URL(last, 'http://localhost').searchParams

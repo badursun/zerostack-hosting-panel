@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The ZeroStack icon in the panel, on the sign-in page and in the browser tab.
+- Performance & optimization backend (P8): per-site measured analysis (transfer size with
+  brotli/gzip, compressible files without derivatives, cache classes, unfingerprinted
+  assets, large/oversized images incl. WebP header dims, missing references, missing charset,
+  mixed content, absolute links, .asp links without redirect), Optimize (brotli 11/gzip 9
+  re-derivation with identical source fingerprint, no release when nothing changed), bounded
+  local load test against the origin upstream only (presets/caps, one at a time, 1/minute per
+  site, cold/warm/conditional rows, mixed encodings and ETag 304s, origin CPU/RSS from
+  `/metrics` after `/cache/drop`), and a `make bench` harness that appends measured numbers
+  to `docs/benchmarks.md`.
 - Optional Cloudflare integration (P11.1-2 backend, ADR-0017): connect one or more scoped API
   tokens (stored encrypted, sent only to api.cloudflare.com with redirects refused), per-site
   status (longest-suffix zone match, proxied flag, SSL mode with a Flexible warning, missing
@@ -26,6 +36,11 @@ All notable changes to this project are documented here. The format follows
   in a sheet, so the settings pages only show what is there.
 - The header stays in place while a page scrolls; the settings menu fills the height and stays too.
 - E-mail services are one ordered list: add, move, switch off, test or remove each of them.
+- Shared pickers replace every native `<select>` and `type="date"` field in the panel: one Radix
+  Select (grouped options, selectable empty "all" value, 44px touch targets) and one DayPicker
+  date/range picker (single date and range with presets, en/tr locale and week start, two months on
+  wide screens, keyboard support, Escape inside a sheet closes only the picker). The audit and
+  e-mail log date filters use one range button; a lint check rejects new native fields.
 - Audit log backend: server-side filters (date range, action group or exact code, result, site,
   user/IP search), keyset id pagination without totals, composite indexes (migration 0010),
   panel retention 30/90/180/365 days with env override, impact preview, chunked deletion and

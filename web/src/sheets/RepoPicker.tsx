@@ -7,7 +7,8 @@ import { useGitAccounts, useGitBranches, useGitRepos } from '@/api/hooks'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cn } from '@/lib/utils'
-import { ErrorAlert, Field, Select } from '@/ui/form'
+import { ErrorAlert, Field } from '@/ui/form'
+import { Select } from '@/ui/select'
 
 export type RepoChoice = { account_id: string; repo: string; branch: string; subdir: string }
 
@@ -32,14 +33,15 @@ export function RepoPicker({ value, onChange }: { value: RepoChoice; onChange: (
       {accounts.data && accounts.data.length > 0 ? (
         <div className="grid gap-1.5">
           <Label htmlFor="git-account">{t('repo.from')}</Label>
-          <Select id="git-account" value={value.account_id} onChange={(e) => onChange({ ...value, account_id: e.target.value, repo: '' })}>
-            {accounts.data.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.login} ({a.host})
-              </option>
-            ))}
-            <option value="">{t('repo.byAddress')}</option>
-          </Select>
+          <Select
+            id="git-account"
+            value={value.account_id}
+            onChange={(account_id) => onChange({ ...value, account_id, repo: '' })}
+            options={[
+              ...accounts.data.map((a) => ({ value: a.id, label: `${a.login} (${a.host})` })),
+              { value: '', label: t('repo.byAddress') },
+            ]}
+          />
         </div>
       ) : (
         accounts.isSuccess && (
@@ -115,14 +117,15 @@ export function RepoPicker({ value, onChange }: { value: RepoChoice; onChange: (
         {value.account_id && names.length > 0 ? (
           <div className="grid content-start gap-1.5">
             <Label htmlFor="git-branch">{t('git.branch')}</Label>
-            <Select id="git-branch" value={value.branch} onChange={(e) => set({ branch: e.target.value })}>
-              {!names.includes(value.branch) && <option value={value.branch}>{value.branch}</option>}
-              {names.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </Select>
+            <Select
+              id="git-branch"
+              value={value.branch}
+              onChange={(branch) => set({ branch })}
+              options={[
+                ...(names.includes(value.branch) ? [] : [{ value: value.branch, label: value.branch }]),
+                ...names.map((b) => ({ value: b, label: b })),
+              ]}
+            />
           </div>
         ) : (
           <Field id="git-branch" className="content-start" label={t('git.branch')} required value={value.branch} onChange={(e) => set({ branch: e.target.value })} autoCapitalize="none" spellCheck={false} />
