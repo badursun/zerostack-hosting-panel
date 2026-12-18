@@ -77,7 +77,18 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   })
   await page.route('**/api/cloudflare/zones', async (route) => {
     const zones = [...Array.from({ length: 60 }, (_, i) => `z${String(i).padStart(2, '0')}.example`), 'free.example.com'].map((name) => ({ name, status: 'active', account_label: 'Production' }))
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ zones, in_use: 2, account_problems: [] }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ zones, names: [...zones.map((z) => z.name), 'example.com'], in_use: 2, account_problems: [] }) })
+  })
+  // Before the site exists: what would change, for approval.
+  await page.route('**/api/cloudflare/dns/preview*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const name = query.get('domain') ?? ''
+    const record = { ...desiredRecord(name), proxied: query.get('proxied') === 'true' }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ domain: name, zone: dnsZone, current: [], desired: [record], changes: [{ op: 'create', type: 'A', name, new: record }], has_changes: true, confirm: `new-${record.proxied}` }),
+    })
   })
   await page.route('**/api/cloudflare/accounts/*', async (route) => {
     if (route.request().method() === 'DELETE') {
@@ -229,7 +240,26 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('01c-new-site.png') })
   await newSite.getByLabel('Domain').fill(domain)
   await newSite.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
+  await newSite.getByRole('checkbox', { name: /^Update DNS at Cloudflare/ }).check()
   await newSite.getByRole('button', { name: 'Create site' }).click()
+  // The change is approved first; going back creates nothing.
+  const approve = page.getByRole('dialog', { name: 'Confirm the DNS change' })
+  await expect(approve.getByText(`Create A ${domain}: 192.0.2.10`)).toBeVisible()
+  await approve.getByRole('button', { name: 'Back' }).click()
+  await expect(approve).toBeHidden()
+  expect(dnsApplies).toEqual([])
+  expect(await page.evaluate(async () => ((await (await fetch('/api/sites')).json()) as { sites: { name: string }[] }).sites.map((x) => x.name))).not.toContain(name)
+  await newSite.getByRole('button', { name: 'Create site' }).click()
+  await approve.getByRole('checkbox', { name: /^Through Cloudflare/ }).check()
+  await expect(approve.getByText('Proxied', { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('01d-approve-dns.png') })
+  await approve.getByRole('button', { name: 'Approve and create the site' }).click()
+  await expect(approve).toBeHidden()
+  await expect(newSite.getByText('DNS was updated at Cloudflare.')).toBeVisible()
+  expect(dnsApplies).toEqual([{ domain, confirm: 'new-true', proxied: true }])
+  // The rest of this test starts from a wrong record again.
+  dnsApplied = false
+  dnsApplies.length = 0
   await expect(newSite.getByText('is published.')).toBeVisible()
   // A domain in the account can be corrected right there.
   await expect(newSite.getByRole('button', { name: 'Fix in Cloudflare' })).toBeVisible({ timeout: 25_000 })

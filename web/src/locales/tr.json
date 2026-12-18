@@ -1105,5 +1105,16 @@
   "new.step.site": "Site",
   "new.step.dns": "DNS ve SSL",
   "new.dnsDone": "Alan adı zaten buraya yönleniyor.",
-  "new.later": "Şimdi bitirebilirsiniz: alan adı düzenli olarak denetlenir. Bunların hepsi sitenin “Alan adları ve SSL” bölümünde de var."
+  "new.later": "Şimdi bitirebilirsiniz: alan adı düzenli olarak denetlenir. Bunların hepsi sitenin “Alan adları ve SSL” bölümünde de var.",
+  "new.updateDns": "Cloudflare DNS’i güncelle",
+  "new.updateDnsHint": "Değişecek kayıtlar önce onayınıza sunulur.",
+  "new.dnsConfirm": "DNS değişikliğini onayla",
+  "new.dnsConfirmHint": "Site oluşturulduktan hemen sonra bu kayıtlar Cloudflare’de değiştirilir. Site oluşturulamazsa hiçbir şey değişmez.",
+  "new.dnsApprove": "Onayla ve siteyi oluştur",
+  "new.dnsSkip": "DNS’i değiştirmeden oluştur",
+  "new.dnsProxied": "Cloudflare üzerinden (proxy, turuncu bulut)",
+  "new.dnsProxiedHint": "Cloudflare siteyi önbelleğe alır ve bu sunucunun adresini gizler. Daha sonra oradan değiştirebilirsiniz.",
+  "new.dnsUpdated": "Cloudflare’de DNS güncellendi. Her yerde görünmesi birkaç dakika sürebilir.",
+  "new.dnsFailed": "Site oluşturuldu, ama DNS güncellenemedi: {error}",
+  "common.back": "Geri"
 }

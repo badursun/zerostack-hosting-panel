@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A new site can update DNS at Cloudflare on the way: the records that change are shown for approval,
+  and they change once the site exists.
 - Creating a site ends with a second step: whether the domain reaches this server, the DNS record it
   needs (or its correction at Cloudflare) and its certificate.
 - A domain can be chosen from the connected Cloudflare accounts, from those no site uses yet. Wrong
