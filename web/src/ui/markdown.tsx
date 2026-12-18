@@ -49,7 +49,7 @@ function inline(text: string, prefix: string): ReactNode[] {
       if (end > i + 1) {
         flush()
         out.push(
-          <code key={`${prefix}-c${n++}`} className="bg-muted rounded px-1 py-0.5 font-mono text-[0.85em]">
+          <code key={`${prefix}-c${n++}`} className="bg-muted px-1 py-0.5 font-mono text-[0.85em]">
             {text.slice(i + 1, end)}
           </code>,
         )
@@ -142,7 +142,7 @@ function renderBlocks(source: string): ReactNode[] {
         <pre
           key={`b${key++}`}
           tabIndex={0}
-          className="bg-muted focus-visible:ring-ring/50 overflow-x-auto rounded p-3 font-mono text-xs leading-5 outline-none focus-visible:ring-[3px]"
+          className="bg-muted focus-visible:ring-ring/50 overflow-x-auto p-3 font-mono text-xs leading-5 outline-none focus-visible:ring-[3px]"
         >
           <code>{code.join('\n')}</code>
         </pre>,

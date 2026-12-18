@@ -26,6 +26,7 @@ export function updateInfo(patch: Partial<UpdateInfo> = {}): UpdateInfo {
     available: false,
     available_reason: 'update.not_newer',
     release: updateRelease(),
+    trial: false,
     blocked: [],
     rollback: { available: false, version: '', snapshot: '' },
     job: { id: 0, state: '', version: '', error: '' },

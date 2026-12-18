@@ -60,6 +60,7 @@ type updateView struct {
 	Available       bool               `json:"available"`
 	AvailableReason string             `json:"available_reason"`
 	Release         updateReleaseView  `json:"release"`
+	Trial           bool               `json:"trial"` // this release still has to prove itself and may be taken back
 	Blocked         []string           `json:"blocked"`
 	Rollback        updateRollbackView `json:"rollback"`
 	Job             updateJobView      `json:"job"`
@@ -99,6 +100,7 @@ func (s *Server) updateView(ctx context.Context) (updateView, error) {
 	}
 	v.Prereleases = pre
 	v.CanApply = v.Supported && v.Mode == "in-app"
+	v.Trial = s.onTrial()
 	if st, err := launcher.Load(s.cfg.DataDir); err == nil {
 		if st.Blocked != nil {
 			v.Blocked = append(v.Blocked, st.Blocked...)

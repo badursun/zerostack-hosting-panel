@@ -180,3 +180,27 @@ it('reports when the old version came back after an interruption', async () => {
   expect(within(sheet).getByText('The previous version v0.1.0 is running again; sites stayed online.')).toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent('The update did not finish.')
 })
+
+it('does not call it done while the new version may still be taken back', async () => {
+  let back = false
+  handler = (method, path) => {
+    if (method === 'POST' && path === '/api/update/apply') return json({ job_id: 9, version: 'v0.2.0' }, 202)
+    if (method === 'GET' && path === '/api/update') {
+      return json(
+        back
+          ? updateInfo({ version: 'v0.1.0', blocked: ['v0.2.0'], job: { id: 9, state: 'failed', version: 'v0.2.0', error: 'update.interrupted' } })
+          : updateInfo({ version: 'v0.2.0', trial: true, job: { id: 9, state: 'done', version: 'v0.2.0', error: '' } }),
+      )
+    }
+    return new Response('{}', { status: 404 })
+  }
+  renderSheet()
+  const sheet = await screen.findByRole('dialog', { name: 'Update to v0.2.0' })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }))
+  fireEvent.change(within(sheet).getByLabelText('Your password'), { target: { value: 'pw' } })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Start update' }))
+  expect(await within(sheet).findByText('Checking that v0.2.0 works…')).toBeInTheDocument()
+  expect(within(sheet).queryByText('The panel is now running v0.2.0.')).not.toBeInTheDocument()
+  back = true
+  expect(await within(sheet).findByText('The previous version v0.1.0 is running again; sites stayed online.')).toBeInTheDocument()
+})

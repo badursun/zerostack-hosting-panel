@@ -15,7 +15,7 @@ import { useToast } from '@/ui/toast'
 import { ToolIntro, ToolRunning } from '@/ui/tool'
 
 type Phase = 'plan' | 'password' | 'progress' | 'result'
-type RunStatus = 'installing' | 'restarting' | 'reconnecting'
+type RunStatus = 'installing' | 'restarting' | 'reconnecting' | 'proving'
 type Outcome =
   | { kind: 'ok'; version: string }
   | { kind: 'rolledBack'; version: string }
@@ -24,7 +24,8 @@ type Outcome =
 type Run = { jobId: number; target: string; from: string }
 
 const STEP_MS = 1000
-const WAIT_MS = 180_000
+// Longer than the download and two trials of two minutes, after which the old version is back.
+const WAIT_MS = 600_000
 
 /**
  * Updating the panel from a signed release: what will happen first, the password, the running
@@ -130,6 +131,13 @@ export function UpdateSheet({
         if (info.version === run!.target) {
           qc.setQueryData(keys.update, info)
           addLine('back', 'ok', t('update.console.back', { version: info.version }))
+          if (info.trial) {
+            // It runs, but is taken back when it does not prove healthy: not a success yet.
+            addLine('proving', 'dim', t('update.console.proving'))
+            setStatus('proving')
+            schedule()
+            return
+          }
           finish({ kind: 'ok', version: info.version })
           return
         }
@@ -173,18 +181,9 @@ export function UpdateSheet({
         try {
           const health = await api<{ status: string; version: string }>('GET', '/api/health')
           if (stopped) return
-          if (health.version === run!.target) {
-            addLine('back', 'ok', t('update.console.back', { version: health.version }))
-            try {
-              const fresh = await updateApi.get()
-              if (!stopped) qc.setQueryData(keys.update, fresh)
-            } catch {
-              // The health answer already confirmed the version; the page reads it again shortly.
-            }
-            finish({ kind: 'ok', version: health.version })
-            return
-          }
-          addLine('waiting', 'dim', t('update.console.waitingPanel'))
+          // Whether it stays is only known from the update answer, on the next tick.
+          if (health.version === run!.target) addLine('back', 'ok', t('update.console.back', { version: health.version }))
+          else addLine('waiting', 'dim', t('update.console.waitingPanel'))
         } catch {
           // Still restarting: try again on the next tick.
         }
@@ -368,7 +367,9 @@ export function UpdateSheet({
                   ? 'update.running.installing'
                   : status === 'restarting'
                     ? 'update.running.restarting'
-                    : 'update.running.reconnecting',
+                    : status === 'proving'
+                      ? 'update.running.proving'
+                      : 'update.running.reconnecting',
                 { version },
               )}
               hint={t('update.running.hint')}

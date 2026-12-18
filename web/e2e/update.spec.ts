@@ -33,6 +33,7 @@ function updateInfo(patch: Record<string, unknown> = {}) {
     available: true,
     available_reason: '',
     release: RELEASE,
+    trial: false,
     blocked: [],
     rollback: { available: false, version: '', snapshot: '' },
     job: { id: 0, state: '', version: '', error: '' },

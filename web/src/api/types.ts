@@ -606,6 +606,8 @@ export type UpdateInfo = {
   available: boolean
   available_reason: string
   release: UpdateRelease
+  /** The running release still has to prove itself and may be taken back. */
+  trial: boolean
   blocked: string[]
   rollback: UpdateRollback
   job: UpdateJob
