@@ -254,6 +254,7 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
                     variant="ghost"
                     size="icon"
                     aria-label={t('files.deleteItem', { name: e.name })}
+                    title={e.path === '/index.html' ? t('errors.files.index_required') : undefined}
                     disabled={e.path === '/index.html'}
                     onClick={() => setDeleting(e.path)}
                   >

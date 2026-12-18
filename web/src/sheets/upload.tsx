@@ -138,13 +138,28 @@ export function SourcePicker({
   const kinds: SourceKind[] = git ? ['zip', 'git', 'url'] : ['zip', 'url']
   return (
     <div className="grid gap-3">
-      <div role="radiogroup" aria-label={t('source.kind')} className="bg-muted grid w-full auto-cols-fr grid-flow-col rounded-lg p-1 sm:inline-flex sm:w-fit">
+      <div
+        role="radiogroup"
+        aria-label={t('source.kind')}
+        className="bg-muted grid w-full auto-cols-fr grid-flow-col rounded-lg p-1 sm:inline-flex sm:w-fit"
+        onKeyDown={(e) => {
+          if (disabled) return
+          const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+          if (!dir) return
+          e.preventDefault()
+          const index = kinds.indexOf(kind)
+          const next = kinds[(index + dir + kinds.length) % kinds.length]!
+          onKind(next)
+          e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[kinds.indexOf(next)]?.focus()
+        }}
+      >
         {kinds.map((k) => (
           <button
             key={k}
             type="button"
             role="radio"
             aria-checked={kind === k}
+            tabIndex={kind === k ? 0 : -1}
             disabled={disabled}
             onClick={() => onKind(k)}
             className={cn(
