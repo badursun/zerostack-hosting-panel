@@ -48,7 +48,7 @@ export function AppSidebar() {
   ]
   const item = (to: string, label: string, Icon: typeof Globe, badge?: number) => (
     <SidebarMenuItem key={to}>
-      <SidebarMenuButton asChild isActive={to === '/' ? pathname === '/' : pathname.startsWith(to)} tooltip={label}>
+      <SidebarMenuButton asChild isActive={to === '/' ? pathname === '/' : pathname.startsWith(to)} tooltip={label} className="pointer-coarse:min-h-11">
         <Link to={to} onClick={() => setOpenMobile(false)}>
           <Icon />
           <span>{label}</span>

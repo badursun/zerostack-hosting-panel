@@ -59,8 +59,9 @@ export function Row({ label, children }: { label: string; children: React.ReactN
 export function Select({ className, ...props }: React.ComponentProps<'select'>) {
   return (
     <select
+      data-slot="select"
       className={cn(
-        'border-input bg-background focus-visible:ring-ring/50 h-9 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-[3px]',
+        'border-input bg-background focus-visible:ring-ring/50 pointer-coarse:h-11 h-9 rounded-md border px-2.5 text-sm outline-none focus-visible:ring-[3px]',
         className,
       )}
       {...props}
