@@ -29,6 +29,12 @@ services:
     deploy:
       resources:
         limits: {cpus: "1.0", memory: 512M}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "control"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   origin:
     <<: *zerostack
@@ -36,6 +42,16 @@ services:
     volumes:
       - content:/var/lib/zerostack/content:ro
       - releases:/var/lib/zerostack/releases:ro
+    # No hard CPU cap on origin by default; the memory limit protects the host.
+    deploy:
+      resources:
+        limits: {memory: 1G}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "origin"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   control:

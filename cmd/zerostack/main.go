@@ -27,6 +27,7 @@ Usage:
   zerostack origin  [--config FILE] [--print-config]   run the static origin
   zerostack admin   create|reset-password|gen-key|key-id administrative commands
   zerostack restore ...                                disaster recovery from a backup
+  zerostack healthcheck control|origin                 container health probe
   zerostack version                                    print version information
 
 Configuration is read from ZEROSTACK_* environment variables and an optional env file.
@@ -54,6 +55,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return admin(rest, os.Stdin, stdout, stderr)
 	case "restore":
 		return restore(rest, stdout, stderr)
+	case "healthcheck":
+		return healthcheck(rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zerostack: unknown command %q\n\n%s", cmd, usage)
 		return 2
@@ -78,8 +81,16 @@ func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	log := logging.New(stderr, cfg.LogFormat, cfg.LogLevel)
-	decision := launcher.Select(cfg.DataDir)
+	decision := launcher.Select(launcher.Options{DataDir: cfg.DataDir, Running: buildinfo.Version, Control: mode == config.ModeControl,
+		Launched: os.Getenv(launcher.LaunchedEnv)})
 	log.Info("starting", "mode", mode, "version", buildinfo.Version, "launcher", decision.Reason)
+	if decision.TakenBack != "" {
+		log.Error("update taken back: the new version did not start properly", "version", decision.TakenBack)
+	}
+	if decision.Exec != "" {
+		// Only comes back when the release cannot be started; then this binary serves.
+		log.Error("installed release not started", "version", decision.Version, "error", decision.Run(os.Args, os.Environ()))
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
