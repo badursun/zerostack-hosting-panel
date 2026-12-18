@@ -396,3 +396,35 @@ func TestSecretsAndPasswordsNeverLeak(t *testing.T) {
 		}
 	}
 }
+
+// Panel paths addressed to a site host or a bare IP must never reach the panel, directly or
+// through a trusted proxy's X-Forwarded-Host.
+func TestPanelPathsNotReachableOnSiteHosts(t *testing.T) {
+	e := newEnv(t)
+	paths := []string{"/api/health", "/api/session", "/api/sites", "/api/audit", "/assets/index-B7ukJ-sh.js", "/assets/app.js", "/setup", "/setup/step"}
+	hosts := []struct {
+		host, remote string
+		headers      map[string]string
+	}{
+		{"customer.example.org", "", nil},
+		{"203.0.113.10", "", nil},
+		{"203.0.113.10:8080", "", nil},
+		{"[2001:db8::1]:443", "", nil},
+		{"customer.example.org", "", map[string]string{"X-Forwarded-Host": panelHost}},
+		{"customer.example.org", "10.0.0.5:1", map[string]string{"X-Forwarded-Host": panelHost}},
+	}
+	for _, h := range hosts {
+		for _, p := range paths {
+			for _, method := range []string{"GET", "POST"} {
+				rec := e.do(req{method: method, path: p, host: h.host, remote: h.remote, headers: h.headers,
+					origin: origin, body: "{}"})
+				if rec.Code != 404 {
+					t.Errorf("%s %s host=%s remote=%s: %d %s", method, p, h.host, h.remote, rec.Code, rec.Body.String())
+				}
+				if strings.Contains(rec.Body.String(), "csrf_token") || strings.Contains(rec.Body.String(), "setup_required") {
+					t.Errorf("%s %s host=%s leaked panel response", method, p, h.host)
+				}
+			}
+		}
+	}
+}

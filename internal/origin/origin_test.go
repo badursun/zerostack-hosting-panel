@@ -376,3 +376,29 @@ func TestPlantedSymlinkAndHardlinkInsideObjectsRefused(t *testing.T) {
 		}
 	})
 }
+
+// Panel paths requested from a site host are served by origin as ordinary site paths (404
+// when the site has no such file); they never reach the panel or its bundle/API.
+func TestPanelPathsOnSiteHostsNeverReachPanel(t *testing.T) {
+	f := newFixture(t, testsite.Options{})
+	paths := []string{"/api/health", "/api/session", "/api/sites", "/api/audit", "/assets/index-B7ukJ-sh.js", "/setup", "/setup/step"}
+	for _, host := range []string{testsite.AlphaHost, testsite.BetaHost} {
+		for _, p := range paths {
+			rec := f.do("GET", host, p)
+			if rec.Code != 404 {
+				t.Errorf("origin %s %s: %d", host, p, rec.Code)
+			}
+			body := rec.Body.String()
+			if strings.Contains(body, "setup_required") || strings.Contains(body, "csrf_token") ||
+				strings.Contains(body, "/assets/index-") || strings.Contains(body, "ZeroStack") {
+				t.Errorf("origin %s %s served panel content: %q", host, p, body[:min(len(body), 120)])
+			}
+		}
+	}
+	// The panel host is not a published site host on origin either.
+	for _, p := range []string{"/", "/assets/index-B7ukJ-sh.js", "/api/health"} {
+		if rec := f.do("GET", "panel.example.com", p); rec.Code != 404 {
+			t.Errorf("origin panel host %s: %d", p, rec.Code)
+		}
+	}
+}
