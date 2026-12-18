@@ -1,59 +1,65 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
-    <img src="assets/brand/logo-light.svg" alt="ZeroStack" width="420">
+    <img src="assets/brand/logo-light.svg" alt="ZeroStack Hosting Panel logo" width="420">
   </picture>
 </p>
 
 <h1 align="center">ZeroStack Hosting Panel</h1>
 
 <p align="center">
-  <strong>A lightweight, self-hosted control panel for static websites.</strong><br>
+  <strong>Self-hosted static website hosting with a lightweight, open-source hosting control panel.</strong><br>
   One Go binary · one SQLite file · your existing Caddy or Traefik · no PHP, no Node, no database server.
 </p>
 
 <p align="center">
-  <a href="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
+  <a href="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml"><img alt="CI status on develop" src="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
-  <img alt="Status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-orange.svg">
+  <img alt="Project status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-orange.svg">
 </p>
 
-**New site → name → domain → expiry date → ZIP → live.** ZeroStack Hosting Panel publishes plain
-HTML/CSS/JavaScript websites in seconds and then serves them for years with minimum maintenance.
-It was born from moving legacy Classic ASP / IIS websites, exported to static HTML, off Windows
-servers — and it fits any agency, freelancer or team that hosts many small static sites.
+<p align="center"><strong>English</strong> · <a href="README.tr.md">Türkçe</a></p>
+
+<p align="center">
+  <img src="assets/screenshots/panel.png" alt="ZeroStack admin panel showing the Sites list with domain, opening date, expiry date, state and renewal columns" width="100%">
+</p>
+<p align="center"><sub>The ZeroStack panel (development build) — Sites overview.</sub></p>
 
 > [!IMPORTANT]
-> ZeroStack is **under active development and not usable yet**. Star or watch the repository to
-> follow progress; the first release will be `v0.1.0`.
+> ZeroStack is under active development and not ready for production use yet. The first release will be `v0.1.0`; the screenshots here show the current development build.
 
-## Why ZeroStack?
+## What is ZeroStack?
 
-Classic hosting panels (cPanel, Plesk, DirectAdmin…) are built for dynamic sites and carry PHP,
-MySQL, mail and FTP servers you don't need for static websites. Static hosting platforms are
-great but put your sites on someone else's infrastructure. ZeroStack sits in between: a small,
-secure, self-hosted **static site hosting panel** for your own Linux server.
+ZeroStack is a **self-hosted static website hosting** platform and **static site hosting panel** for Linux. It is an **open-source hosting control panel** that stays a **lightweight hosting panel**: publish a ZIP of HTML, CSS and JavaScript, connect a domain, and serve it through the Caddy or Traefik server you already run. It is a focused **cPanel alternative for static websites** — no PHP, no Node runtime, no database server, just a small Go control service, a read-only static origin and a SQLite file.
 
-## Features (planned for v0.1)
+It solves three everyday problems for people who host static sites on their own server:
 
-- **Publish from a ZIP** — validated (Zip Slip, zip bombs, unsafe files), staged and published
-  atomically. Replace a whole site or edit single files in the browser with a code editor.
-- **Fast static origin** — one Go server for all sites: precompressed Brotli and Gzip, strong
-  ETags, `304 Not Modified`, Range requests, safe cache headers, fingerprinted assets cached
-  immutably. Keeps serving when the panel is down.
-- **Caddy and Traefik integration** — routes your domains through the reverse proxy you already
-  run (Caddy Admin API or Traefik file provider), never touching other applications' routes.
-  Automatic HTTPS stays with your proxy; ZeroStack reports the real DNS/TLS state.
-- **Legacy URL redirects** — per-site 301 rules such as `/about.asp` → `/about.html`.
-- **Suspend and resume** — a real `503 Service Unavailable` page, no files deleted.
-- **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", 30/7/1-day e-mail
-  reminders via SMTP and/or Resend with fallback. Sites are never suspended automatically.
-- **Backups to S3-compatible storage** — Cloudflare R2, MinIO, AWS S3: daily incremental,
-  one independent ZIP per site, three restore points, per-site restore, disaster recovery command.
-- **In-app updates** — signed releases, changelog in the panel, automatic rollback.
-- **Multi-language** — panel, e-mails and public pages; English and Turkish first.
-- **Secure by default** — single admin, Argon2id, CSRF and host checks, panel isolated from
-  hosted sites, read-only non-root origin, encrypted secrets.
+- **Moving legacy sites off Windows/IIS** — export Classic ASP pages to static HTML, keep old `.asp` URLs working with per-site redirects, and retire the old server.
+- **Hosting many small sites without a full hosting stack** — agencies, freelancers and teams get one place for publishing, file edits, renewals, suspend/resume and backups without maintaining PHP, MySQL, mail and FTP services.
+- **Keeping static hosting simple and self-hosted** — **Caddy and Traefik hosting** stays with your existing proxy; ZeroStack routes only the domains you give it, never other routes, and reports the real DNS/TLS state in the panel.
+
+**Who it is for:** agencies, freelancers, small teams and self-hosters running a Linux server with Caddy or Traefik who manage static HTML sites. It is **not** for dynamic applications, server-side code, databases, e-mail hosting, customer accounts or resellers.
+
+## A look at the panel
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/screenshots/login.png" alt="ZeroStack sign-in screen with the ZeroStack logo, username and password fields, and a language switch" width="440"><br><sub>Sign in</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/site-management.png" alt="Site management sheet for acme.example.com showing the site preview, domains and SSL, subscription, files, redirects and releases" width="440"><br><sub>Site management</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/screenshots/file-manager.png" alt="File manager listing the css, images and js folders plus about.html and index.html for acme.example.com" width="440"><br><sub>File manager</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/security.png" alt="Security settings showing password change, the active session and audit log retention controls" width="440"><br><sub>Security settings</sub></td>
+  </tr>
+</table>
+
+## Create and publish a site
+
+<p align="center">
+  <img src="assets/screenshots/create-site.gif" alt="Short recording of creating a site in ZeroStack: entering a site name and domain, attaching a ZIP archive, publishing the site and opening its overview" width="880">
+</p>
+
+Name a site, enter its domain, attach a ZIP archive and publish. ZeroStack validates the archive, publishes it as a new release and serves it from the static origin.
 
 ## How it works
 
@@ -62,51 +68,99 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
                               └── any-site.example ─── zerostack origin  ── read-only site files
 ```
 
-The **control** process runs the admin panel and writes a publication manifest. The **origin**
-process only reads that manifest and the site files and answers `GET`/`HEAD`. Public traffic
-never touches the database or the panel.
+The **control** process runs the admin panel and writes a publication manifest. The **origin** process only reads that manifest and the site files and answers `GET`/`HEAD`. Public traffic never touches the database or the panel.
 
-## Install
+## How it compares
 
-> Available with the first release, `v0.1.0`. There is nothing to download yet.
+ZeroStack is deliberately narrow. cPanel and Plesk are mature general-purpose hosting panels with broad feature sets and ecosystems; traditional shared hosting bundles a provider-managed stack. The table compares the typical model of each option — exact features depend on versions, plans and configuration.
 
-On a Linux server with Docker whose ports 80 and 443 are free:
+| | ZeroStack | cPanel | Plesk | Traditional shared hosting |
+|---|---|---|---|---|
+| Best fit | Many static HTML/CSS/JS sites on your own Linux server | Dynamic sites needing PHP, databases, mail and DNS | Dynamic sites and WordPress with a broad hosting toolkit | Hands-off hosting on a provider-managed account |
+| Where it runs | Your server; separate control and read-only static origin processes | Your server or a hosting provider | Your server, VPS or provider | Provider infrastructure |
+| Runtime footprint | One Go control binary, one Go origin, SQLite; no PHP/Node runtime or database server | Web server, PHP, MySQL/MariaDB, mail, FTP and related services | Web server, PHP, databases, mail, DNS and extensions | Provider-managed stack, often PHP/MySQL |
+| Static HTML hosting | Built-in static origin with Brotli/Gzip, ETag/304, Range and cache headers | Depends on web server setup, extensions or a CDN | Depends on web server setup, extensions or a CDN | Varies by plan and provider |
+| Caddy and Traefik hosting | Uses the Caddy Admin API or Traefik file provider you already run | Usually manages its own web server instead | Usually manages its own web server instead | Managed by the provider |
+| Admin model | Single administrator; no customers, billing or resellers | Multi-user, resellers and billing integrations | Multi-user, resellers and billing integrations | One customer account per plan; provider portal |
+| Source and license | Open source under AGPL-3.0 | Commercial/proprietary, varies by edition | Commercial/proprietary, varies by edition | Proprietary provider service |
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash -s -- --domain panel.example.com
-```
+## What is in the v0.1 scope
 
-It shows what it will do and asks first. Details and the steps by hand:
-[a server of its own](deploy/compose/standalone/README.md) · behind an existing
-[Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md).
+The first release is still in development. The planned scope includes:
+
+- **Publish from a ZIP, URL or Git** — validated archives (Zip Slip, zip bombs, unsafe files), staged atomic releases, a browser file manager and code editor.
+- **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
+- **Caddy and Traefik hosting integration** — routes domains through the Caddy Admin API or Traefik file provider without touching other applications' routes; DNS/TLS state is shown in the panel.
+- **Legacy URL redirects** — per-site 301/308 rules such as `/about.asp` → `/about.html`.
+- **Suspend and resume** — a real `503 Service Unavailable` page; files are kept.
+- **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", and 30/7/1-day reminders through SMTP and/or Resend with fallback; sites are never suspended automatically.
+- **Backups to S3-compatible storage** — Cloudflare R2, MinIO or AWS S3; incremental per-site archives, restore points, per-site restore and a disaster-recovery command.
+- **Also in development** — performance analysis and optimization tools, optional Cloudflare integration and signed in-app updates with rollback (see the roadmap for status).
+- **Multi-language** — English and Turkish first for the panel, e-mails and public pages.
+- **Small security surface** — single admin, Argon2id password hashing, CSRF and host checks, the panel isolated from hosted sites, a read-only non-root origin and encrypted secrets.
 
 ## Roadmap
 
-| Phase | Scope |
-|---|---|
-| P0 | Foundation: binary, web app skeleton, CI |
-| P1 | Static origin server |
-| P2 | Control plane core and security |
-| P3 | Site lifecycle (ZIP publish, files, redirects, suspend, expiry) |
-| P4 | Caddy and Traefik providers |
-| P5 | Admin panel UI |
-| P6 | E-mail and renewal reminders |
-| P7 | Backup and restore |
-| P8 | Performance analysis and optimization |
-| P9 | Build pipeline and in-app updates |
-| P10 | Hardening, documentation, `v0.1.0` |
+| Phase | Scope | Status |
+|---|---|---|
+| P0 | Foundation: binary, web app skeleton, CI | ✅ Done |
+| P1 | Static origin server | ✅ Done |
+| P2 | Control plane core and security | ✅ Done |
+| P3 | Site lifecycle (ZIP publish, files, redirects, suspend, expiry) | ✅ Done |
+| P4 | Caddy and Traefik providers | ✅ Done |
+| P5 | Admin panel UI | ✅ Done |
+| P6 | E-mail and renewal reminders | 🚧 In progress |
+| P7 | Backup and restore | 🚧 In progress |
+| P8 | Performance analysis and optimization | 🚧 In progress |
+| P9 | Build pipeline and in-app updates | 🚧 In progress |
+| P10 | Hardening, documentation and `v0.1.0` release | ⬜ Planned |
+| P11 | Cloudflare integration | 🚧 In progress |
+
+## Install and releases
+
+ZeroStack has not been released yet. The first release will be `v0.1.0`; there is no installable binary, container image or one-line installer to download yet. Release notes, container images, documentation and installation instructions will be linked here when they are ready.
+
+## FAQ
+
+### Is ZeroStack ready for production?
+
+No. ZeroStack is pre-alpha and under active development, and `v0.1.0` has not been released. The screenshots and feature list describe the current development build and planned v0.1 scope. Star or watch the repository to follow progress.
+
+### Is ZeroStack a cPanel alternative?
+
+For static websites, yes — it is a focused **cPanel alternative for static websites**. If you need PHP, MySQL, mailboxes, DNS hosting, resellers or billing, use cPanel, Plesk or a traditional hosting panel; those features are intentionally out of scope.
+
+### Does ZeroStack support PHP, databases or Node.js?
+
+No. It is built for static HTML hosting: plain HTML, CSS and JavaScript files. There is no PHP/ASP/CGI execution, no site database server, no Node runtime in production and no FTP/SFTP.
+
+### How does Caddy and Traefik hosting work?
+
+ZeroStack uses the reverse proxy you already run — the Caddy Admin API or the Traefik file provider — to route your domains. It does not replace your proxy or modify unrelated routes. Automatic HTTPS stays with Caddy or Traefik; ZeroStack reads the real DNS/TLS state and shows it in the panel.
+
+### Is ZeroStack open source and self-hosted?
+
+Yes. ZeroStack is open source under AGPL-3.0 and runs on your own Linux server with Docker or a binary. The control service and the static origin are separate Go processes; state lives in a SQLite file and a content directory, with no vendor-hosted dependency.
+
+### Who is ZeroStack for?
+
+Agencies, freelancers, small teams and self-hosters managing many small static sites on a Linux server with Caddy or Traefik. It is especially useful when moving legacy Classic ASP/IIS sites exported to static HTML.
+
+### How is ZeroStack different from static hosting platforms?
+
+Managed static hosting platforms run your sites on their infrastructure. ZeroStack is self-hosted: you keep the server, domains, TLS proxy and data, while getting a small admin panel and a static origin built for that job. It is the middle ground between a general-purpose hosting panel and a managed static platform.
+
+### Which languages are supported?
+
+English and Turkish are the first supported languages for the panel, e-mails and public pages. The locale files are part of the public repository.
 
 ## Not in scope
 
-No CMS or page builder, no server-side code (PHP, ASP, Node, CGI), no site databases, no
-FTP/SFTP, no mail server, no customer accounts, billing or multi-tenancy, no Git deploys or
-version history. ZeroStack stays small on purpose.
+No CMS or page builder, no server-side code (PHP, ASP, Node, CGI), no site databases, no FTP/SFTP, no mail server, no customer accounts, billing or multi-tenancy. ZeroStack stays small on purpose.
 
 ## Contributing
 
-Issues and pull requests are welcome — please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-Translations are especially appreciated once the panel lands.
+Issues and pull requests are welcome — please read [CONTRIBUTING.md](CONTRIBUTING.md) first. Translations are welcome too; the project uses locale files for the panel and server messages.
 
 ## Security
 
@@ -114,5 +168,4 @@ Please report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE). You may use, modify and self-host ZeroStack
-freely; if you offer a modified version as a network service, you must publish your changes.
+[GNU Affero General Public License v3.0](LICENSE). You may use, modify and self-host ZeroStack freely; if you offer a modified version as a network service, you must publish your changes.
