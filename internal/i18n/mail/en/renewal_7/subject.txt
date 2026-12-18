@@ -1,1 +1,1 @@
-{{.Site}} expires in {{.DaysLeft}} days
+{{.Site}} expires in {{if eq .DaysLeft 1}}1 day{{else}}{{.DaysLeft}} days{{end}}

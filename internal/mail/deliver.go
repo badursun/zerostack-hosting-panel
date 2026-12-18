@@ -273,6 +273,12 @@ func (s *Service) renderForMessage(ctx context.Context, msg *messageRow, st Sett
 	if name == "" {
 		return "", "", "", "unknown reminder template", nil
 	}
+	// A reminder whose delivery was delayed past the expiry date should say it expired, not
+	// "tomorrow": use the expired wording when the date has already passed.
+	if msg.Threshold != "expired" && days < 0 {
+		name = tplRenewalExpired
+		data.DaysLeft, data.DaysAgo = days, -days
+	}
 	subject, text, html, err = RenderTemplate(lang, name, data)
 	return subject, text, html, "", err
 }

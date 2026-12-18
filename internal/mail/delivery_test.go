@@ -733,3 +733,22 @@ func TestRecoverPendingAfterQueueLoss(t *testing.T) {
 		t.Fatalf("recorded outcome recovery: state=%s hits=%d", e.messageState(m4), f.count()-hitsBefore)
 	}
 }
+
+func TestDelayedReminderUsesExpiredWording(t *testing.T) {
+	e := newTestEnv(t)
+	st := resendSettings()
+	st.Resend.APIKey = "re_key_1234567890"
+	e.now = time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	msg := messageRow{
+		ID: 1, Recipient: "admin@example.com", Threshold: "7", PeriodExpiresOn: "2026-12-20",
+		SiteID: sql.NullString{String: "s_1", Valid: true}, SiteExists: true, SiteName: "Alpha",
+		SiteDomain: "alpha.example.com", SiteExpires: "2026-12-20",
+	}
+	subject, text, _, skip, err := e.svc.renderForMessage(context.Background(), &msg, st)
+	if err != nil || skip != "" {
+		t.Fatalf("render: skip=%q err=%v", skip, err)
+	}
+	if !strings.Contains(subject, "expired") || !strings.Contains(text, "5 days ago") {
+		t.Fatalf("delayed reminder wording: subject=%q text=%q", subject, text)
+	}
+}
