@@ -6,8 +6,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
 #     | sudo bash
 #
-# It asks for the address of the panel, looks at the machine, says what it will do and asks before
-# it does it (with --domain NAME --yes it asks nothing). It needs Docker with
+# It shows what is needed and what of it is missing, asks for the addresses, says where the
+# certificate comes from and what it will do, and asks before it does it (with --domain NAME --yes it asks nothing). It needs Docker with
 # Compose, never installs or changes anything else on the machine, and never touches a
 # running web server or an installation that exists.
 #
@@ -27,7 +27,24 @@
 #   --preview-host NAME   preview host (default p.<panel host>; "off" disables previews)
 set -euo pipefail
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "Not installed: python3 is required by the installer." >&2
+  # The installer itself is written in Python, so this part says what is missing without it.
+  get="with the package manager of this system"
+  for tool in apt-get dnf yum zypper; do
+    if command -v "$tool" >/dev/null 2>&1; then get="$tool install -y python3"; break; fi
+  done
+  {
+    echo "ZeroStack needs:"
+    echo "  missing  Python 3        $get"
+    if ! command -v docker >/dev/null 2>&1; then
+      echo "  missing  Docker          https://docs.docker.com/engine/install/"
+    elif ! docker compose version >/dev/null 2>&1; then
+      echo "  missing  Docker Compose  https://docs.docker.com/compose/install/"
+    else
+      echo "  here     Docker and Docker Compose"
+    fi
+    echo
+    echo "Not installed, nothing was changed. Install what is missing and start again."
+  } >&2
   exit 1
 fi
 exec python3 - "$@" <<'ZEROSTACK_PY'
@@ -35,10 +52,12 @@ import ipaddress
 import itertools
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
 import socket
+import ssl
 import stat
 import subprocess
 import sys
@@ -104,26 +123,42 @@ def say(text="", sign=""):
 
 def done(text):
     """A line for something that is finished or was found."""
-    print(f"{edge()} {paint('✓', GREEN)} {text}" if PRETTY else f"  {text}")
+    say(text if PRETTY else f"  {text}", paint("✓", GREEN) + " ")
+
+
+def warn(text):
+    """Something to take care of that does not stop the installation."""
+    say(text if PRETTY else f"  Note: {text}", paint("!", YELLOW) + " ")
+
+
+LOGO = (
+    ("▀▀▀▀█                 ", "▄▀▀▀▀  █              █"),
+    ("  ▄▀  ▄▀▀▀▄ █▄▀▀ ▄▀▀▀▄", "▀▄▄▄  ▀█▀▀  ▀▀▀▄ ▄▀▀▀ █ ▄▀"),
+    ("▄▀    █▀▀▀▀ █    █   █", "    █  █   ▄▀▀▀█ █    █▀▄"),
+    ("▀▀▀▀▀  ▀▀▀  ▀     ▀▀▀ ", "▀▀▀▀    ▀▀  ▀▀▀▀  ▀▀▀ ▀  ▀"),
+)
 
 
 def banner():
     if not PRETTY:
         return
     print()
-    for mark, text in (("▗▄▄▄▄▄▖", ""), ("▝▀▀▗▟▛▘", paint("ZeroStack", BOLD) + " Hosting Panel"),
-                       ("▗▟▛▘▄▄▖", paint("Installation", DIM)), ("▝▀▀▀▀▀▘", "")):
-        print(f"  {paint(mark, ORANGE)}   {text}".rstrip())
+    if shutil.get_terminal_size((90, 24)).columns >= 60:
+        for zero, stack in LOGO:
+            print(f"  {paint(zero, ORANGE)} {stack}")
+        print(f"  {paint('Hosting Panel · Installation', DIM)}")
+    else:
+        print(f"  {paint('Zero', ORANGE, BOLD)}{paint('Stack', BOLD)} Hosting Panel {paint('Installation', DIM)}")
 
 
 def step(number, title):
     global rail
     if not PRETTY:
-        print(f"\nStep {number} of 3 · {title}")
+        print(f"\nStep {number} of 4 · {title}")
         return
     print(edge().rstrip() if rail else "")
     rail = True
-    print(f"{paint('◆', ORANGE)}  {paint(title, BOLD)} {paint(f'{number}/3', DIM)}")
+    print(f"{paint('◆', ORANGE)}  {paint(title, BOLD)} {paint(f'{number}/4', DIM)}")
 
 
 class Working:
@@ -204,7 +239,10 @@ def ask_choice(question, choices):
 
 
 def run(cmd, env=None, input_text=None):
-    return subprocess.run(cmd, env=env, text=True, capture_output=True, input=input_text)
+    try:
+        return subprocess.run(cmd, env=env, text=True, capture_output=True, input=input_text)
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(cmd, 127, "", f"{cmd[0]} is not installed")
 
 
 def docker(*args, input_text=None, check=False):
@@ -324,22 +362,22 @@ def ask_domain(question):
         say(f'  "{answer}" is not a domain name. Try again, or press Enter to stop.')
 
 
-def validate_domain(o):
+def validate_names(o):
+    """What the options say; anything missing is asked later."""
     if o.domain:
         if not clean_domain(o.domain):
             die(f'"{o.domain}" is not a domain name')
         o.domain = clean_domain(o.domain)
     elif o.yes:
         die("--domain NAME is required with --yes (for example --domain panel.example.com)")
-    else:
-        o.domain = ask_domain("  Address of the panel, for example panel.example.com:")
-    if o.preview_host is not None:
-        p = o.preview_host.lower().strip().rstrip(".")
-        if p != "off" and not DOMAIN_RE.match(p):
+    if o.preview_host is not None and o.preview_host.strip().lower() != "off":
+        if not clean_domain(o.preview_host):
             die(f'"{o.preview_host}" is not a domain name (or "off")')
-        if p != "off" and p == o.domain:
+        o.preview_host = clean_domain(o.preview_host)
+        if o.preview_host == o.domain:
             die("the preview host must differ from the panel domain")
-        o.preview_host = p
+    elif o.preview_host is not None:
+        o.preview_host = "off"
 
 
 # Second-level names under which a country's registry sells domains (example.com.tr).
@@ -1029,19 +1067,6 @@ def detect_traefik(c, o, containers):
             blockers.append(f"The Traefik dynamic directory {host_dir} does not exist on this host.")
         else:
             findings.append(f"Traefik file provider: directory {directory or host_dir} (host {host_dir}), watch: {'false' if cfg.get('watch') is False else 'true'}")
-            conflicts = traefik_conflicts(host_dir, o.domain)
-            if conflicts:
-                lines = []
-                for path, lineno, rule in conflicts[:5]:
-                    where = f"{path}:{lineno}" if lineno else path
-                    lines.append(f"  {where}: {rule}")
-                blockers.append(
-                    f"The Traefik dynamic directory already has a host rule for {o.domain}:\n" + "\n".join(lines) +
-                    "\nZeroStack will not overwrite or duplicate it. Move or remove that rule, or use another --domain.")
-    labelled = label_conflicts(containers, o.domain)
-    if labelled:
-        blockers.append(f"Traefik already has a host rule for {o.domain}:\n" + "\n".join(f"  {w}: {r}" for w, _, r in labelled[:5]) +
-                        "\nMove or remove that rule, or use another --domain.")
     if directory and not host_dir:
         findings.append(f"Traefik file provider: directory {directory} (not mapped to a host bind mount)")
 
@@ -1071,6 +1096,7 @@ def detect_traefik(c, o, containers):
         "trusted_proxies": ",".join(subnets),
         "dynamic_dir": host_dir,
         "dynamic_dir_container": directory,
+        "containers": containers,
         "entrypoint": entrypoint,
         "cert_resolver": resolver,
         "probe_addr": probe_addr,
@@ -1219,16 +1245,12 @@ def detect_caddy(c, o):
         blockers.append(str(e))
         server = ""
     routes_code, routes_body = caddy_request(image, network, f"{admin_url}/config/apps/http/servers/{server}/routes") if server else (None, None)
-    if server and routes_code == 200 and routes_body:
+    routes = []
+    if routes_code == 200 and routes_body:
         try:
             routes = json.loads(routes_body)
         except json.JSONDecodeError:
-            routes = []
-        conflicts = caddy_route_conflicts(routes, o.domain)
-        if conflicts:
-            blockers.append(
-                f"Caddy already has a route for {o.domain}:\n  " + "\n  ".join(conflicts[:5]) +
-                "\nZeroStack will not overwrite or duplicate it. Move or remove that route, or use another --domain.")
+            pass
     target_ports = published_container_ports(c, o.https_port) or ["443"]
     probe_addr = f"{host}:{target_ports[0]}"
     return {
@@ -1241,6 +1263,7 @@ def detect_caddy(c, o):
         "blockers": blockers,
         "admin_url": admin_url,
         "server": server,
+        "routes": routes,
         "probe_addr": probe_addr,
         "chown_dir": None,
         "caddyfile": caddyfile,
@@ -1248,6 +1271,16 @@ def detect_caddy(c, o):
 
 
 # --- environment detection and plan -------------------------------------------------------
+
+
+def address_conflicts(d, domain):
+    """Where the existing web server already uses the name."""
+    if d["mode"] == "traefik":
+        found = traefik_conflicts(d["dynamic_dir"], domain) + label_conflicts(d["containers"], domain)
+        return [f"{path}:{line}: {rule}" if line else f"{path}: {rule}" for path, line, rule in found]
+    if d["mode"] == "caddy":
+        return caddy_route_conflicts(d["routes"], domain)
+    return []
 
 
 def host_unsupported(findings, port, names):
@@ -1353,7 +1386,6 @@ def build_plan(d, o, preview, preview_note):
     else:
         role = "Traefik" if mode == "traefik" else "Caddy"
         findings = ["Found:"] + ["  " + f for f in findings]
-        findings.append(f"  Preview host: {preview}")
         plan = ["Will do:"]
         if mode == "traefik":
             if d.get("chown_dir"):
@@ -1618,78 +1650,288 @@ def install(o, d, preview):
         raise
 
 
-def main():
-    o = parse_args(sys.argv[1:])
+# --- step 1: what is needed -----------------------------------------------------------------
+
+
+def package_hint(package):
+    for tool in ("apt-get", "dnf", "yum", "zypper"):
+        if shutil.which(tool):
+            return f"{tool} install -y {package}"
+    return f"install {package} with the package manager of this system"
+
+
+def basics(o):
+    """Everything but the web server: (ok | note | missing, what, how to get it) rows, and whether Docker can be used."""
+    rows = []
+    add = lambda state, what, how="": rows.append((state, what, how))
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64", "aarch64", "arm64"):
+        add("ok", f"{platform.system()}, {machine}")
+    else:
+        add("missing", f"A 64-bit processor (x86-64 or ARM64); this one is {machine}", "ZeroStack has no version for it.")
+    add("ok", f"Python {platform.python_version()}")
+    usable = False
     if not shutil.which("docker"):
-        die("Docker is missing. See https://docs.docker.com/engine/install/ and start again.")
-    p = docker("compose", "version")
-    if p.returncode != 0:
-        die("Docker Compose is missing. See https://docs.docker.com/compose/install/ and start again.")
-    p = docker("info")
-    if p.returncode != 0:
-        die("Docker does not answer. Is it running, and may you use it (sudo)?")
-    banner()
-    if not o.dir.startswith("/"):
-        die("--dir must be an absolute path")
+        add("missing", "Docker", "https://docs.docker.com/engine/install/")
+    else:
+        info = docker("info", "--format", "{{.ServerVersion}}|{{.DockerRootDir}}")
+        version, _, root = info.stdout.strip().partition("|")
+        if info.returncode != 0 or not version:
+            add("missing", "Docker is installed but does not answer", "Start it (systemctl start docker), or start this with sudo.")
+        else:
+            usable = True
+            add("ok", f"Docker {version}")
+        if docker("compose", "version").returncode == 0:
+            add("ok", "Docker Compose")
+        else:
+            usable = False
+            add("missing", "Docker Compose", "https://docs.docker.com/compose/install/")
+        if usable:
+            place = root if os.path.isdir(root) else "/"
+            free = shutil.disk_usage(place).free / 1e9
+            if free < 0.5:
+                add("missing", f"Room on the disk: {free:.1f} GB free", f"At least 0.5 GB in {place}, better more than 2 GB.")
+            else:
+                add("note" if free < 2 else "ok", f"Room on the disk: {free:.0f} GB free" if free >= 2 else f"Little room on the disk: {free:.1f} GB free")
+    if not o.source and not shutil.which("curl"):
+        add("missing", "curl", package_hint("curl"))
+    parent = os.path.dirname(os.path.normpath(o.dir))
+    while not os.path.isdir(parent):
+        parent = os.path.dirname(parent)
+    if not os.access(parent, os.W_OK):
+        add("missing", f"The right to write to {parent}", "Start this with sudo.")
     if os.path.exists(o.dir):
-        die(f"{o.dir} exists already. Nothing was changed there.")
-    p = docker("volume", "inspect", f"{o.project}_control")
-    if p.returncode == 0:
-        die(f"the data of an earlier installation is still there (Docker volume {o.project}_control). It was not touched.")
-    step(1, "Addresses")
-    validate_domain(o)
-    done(f"Panel: {o.domain}")
-    if not o.ip:
-        o.ip = public_ip()
-    if o.ip and not re.match(r"^[0-9a-fA-F.:,]*$", o.ip):
-        die(f'"{o.ip}" is not an address')
-    preview, preview_note = preview_settings(o)
-    if preview_note and o.preview_host is None and not o.yes and not o.check:
-        beside = beside_panel(o.domain)
-        choices = ([beside] if beside else []) + [preview, "no previews"]
-        say("")
-        say("  Previews show a site before its domain points here, at an address with its own DNS record.")
-        say(f"  Behind Cloudflare its free certificate does not reach {preview}.")
-        say("")
-        chosen = choices[ask_choice("  Address for previews:", choices)]
-        o.preview_host = "off" if chosen == "no previews" else chosen
-        preview, preview_note = o.preview_host, ""
-        done(f"Previews: {preview}")
+        add("missing", f"{o.dir} exists already", "ZeroStack seems to be installed. Nothing was changed there; --dir takes another folder.")
+    if usable:
+        if docker("volume", "inspect", f"{o.project}_control").returncode == 0:
+            add("missing", f"The data of an earlier installation is still there (Docker volume {o.project}_control)", "It was not touched.")
+        if not os.environ.get("ZEROSTACK_IMAGE"):
+            if docker("manifest", "inspect", o.image).returncode == 0:
+                add("ok", f"{o.image} can be downloaded")
+            else:
+                add("missing", f"{o.image} cannot be downloaded", "Is the server online, and does this version exist?")
+    return rows, usable
 
-    step(2, "This server")
-    try:
-        with Working("Looking, nothing is changed", "Looked, nothing was changed"):
+
+def check_requirements(o):
+    """Shows everything that is needed at once, before any question. Returns the web server to work with."""
+    say("Nothing is changed while looking.")
+    with Working("Looking", "Looked at this server"):
+        rows, usable = basics(o)
+    for state, what, how in rows:
+        if state == "ok":
+            done(what)
+        elif state == "note":
+            warn(what)
+        else:
+            say(f"{what}" if PRETTY else f"  missing: {what}", paint("✗", RED) + " ")
+            if how:
+                say(f"    {how}")
+    missing = [what for state, what, _ in rows if state == "missing"]
+    say("")
+    say("Web server: receives the visitors and brings the certificates. Caddy or Traefik.")
+    d = None
+    if usable:
+        try:
             d = detect_environment(o)
-    except Fail as e:
-        die(str(e))
-
-    if d["mode"] == "unsupported":
-        for line in d.get("findings") or []:
-            say(line)
+        except Fail as e:
+            die(str(e))
+    else:
+        busy = [p for p in (o.http_port, o.https_port) if port_open(p)]
+        names = [n for p in busy for n in host_process_names(p)]
+        if busy:
+            warn(f"Port {busy[0]} is in use" + (f" by {', '.join(dict.fromkeys(names))}" if names else "") + "; more about it once Docker works")
+        else:
+            done(f"Ports {o.http_port} and {o.https_port} are free: ZeroStack brings its own Caddy")
+    if d and d["mode"] == "unsupported":
+        for line in (d.get("findings") or [])[1:]:
+            say(line.strip() if PRETTY else line, paint("✗", RED) + " ")
         die(d["message"])
-
-    blockers = d.get("blockers") or []
-    findings, plan, not_touch = build_plan(d, o, preview, preview_note)
-    findings = list(findings)
-    if blockers:
-        for line in findings:
-            say(line)
-        say("")
-        say("Needs a change first:")
-        for b in blockers:
-            for line in b.splitlines():
-                say("  " + line)
+    if d:
+        found = d.get("findings") or [f"Ports {o.http_port} and {o.https_port} are free: ZeroStack brings its own Caddy"]
+        if not PRETTY:
+            say("Found:")
+        for line in found:
+            done(line)
+        if d.get("blockers"):
+            say("")
+            say("Needs a change first:")
+            for b in d["blockers"]:
+                for line in b.splitlines():
+                    print(f"{edge()}   {line}" if PRETTY else "  " + line)
+    if missing:
+        die("missing: " + "; ".join(missing) + ".\nNothing was changed. Put that right and start again.")
+    if d.get("blockers"):
         say("")
         say("Nothing was installed and nothing was changed.")
         raise SystemExit(1)
-
     if d.get("chown_dir") and o.yes and not o.check:
         die(f"UID 65532 cannot write to {d['chown_dir']}; run `chown 65532:65532 {d['chown_dir']}` and start again "
             "(without --yes the installer asks and does it). Nothing was changed.")
+    return d
 
-    for line in findings[1:] if PRETTY else findings:
-        say(line.strip() if PRETTY else line, paint("✓", GREEN) + " ")
-    step(3, "Plan")
+
+# --- step 2: addresses ------------------------------------------------------------------------
+
+CLOUDFLARE = [ipaddress.ip_network(n) for n in (
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",  # scan-private:allow (Cloudflare published ranges)
+    "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",  # scan-private:allow (Cloudflare published ranges)
+    "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22")]  # scan-private:allow (Cloudflare published ranges)
+
+
+def dns_state(name, ip):
+    """none | here | cloudflare | elsewhere | unknown, and the addresses."""
+    found = []
+
+    def look():
+        try:
+            found.extend(sorted({a[4][0] for a in socket.getaddrinfo(name, 443, socket.AF_INET, socket.SOCK_STREAM)}))
+        except OSError:
+            pass
+
+    t = threading.Thread(target=look, daemon=True)
+    t.start()
+    t.join(6)
+    if not found:
+        return "none", []
+    if any(ipaddress.ip_address(a) in net for a in found for net in CLOUDFLARE):
+        return "cloudflare", found
+    if not ip:
+        return "unknown", found
+    return ("here" if set(found) & set(ip.split(",")) else "elsewhere"), found
+
+
+def show_address(label, name, o):
+    state, found = dns_state(name, o.ip)
+    here = o.ip or "this server"
+    done(f"{label}: {name}" + {"here": " points to this server", "cloudflare": " goes through Cloudflare"}.get(state, ""))
+    if state == "none":
+        warn(f"It has no DNS record yet. Add one of type A to {here}; you can do that after the installation.")
+    elif state == "elsewhere":
+        warn(f"It points to {', '.join(found)} and not to {here}. Change the DNS record, or it will not open.")
+    elif state == "unknown":
+        warn(f"It points to {', '.join(found)}. Make sure that is this server.")
+    return state
+
+
+def ask_addresses(d, o):
+    """The address of the panel and the one of the previews, each shown with the state of its DNS."""
+    asked = not o.domain
+    while True:
+        if not o.domain:
+            o.domain = ask_domain("  Address of the panel, for example panel.example.com:")
+        conflicts = address_conflicts(d, o.domain)
+        if not conflicts:
+            break
+        say(f"{d['mode'].capitalize()} already has a host rule for {o.domain}:")
+        for line in conflicts[:5]:
+            say("  " + line)
+        if not asked:
+            say("Move or remove that rule, or use another --domain.")
+            say("")
+            say("Nothing was installed and nothing was changed.")
+            raise SystemExit(1)
+        say("Take another address, or press Enter to stop and remove that rule first.")
+        o.domain = ""
+    dns = show_address("Panel", o.domain, o)
+    preview, note = preview_settings(o)
+    if o.preview_host is None and not o.yes and not o.check:
+        best = beside_panel(o.domain) if note and beside_panel(o.domain) else preview
+        say("")
+        say("Previews show a site before its own domain points here. They need a second address with a DNS record.")
+        while True:
+            answer = ask(f"  Address for previews; Enter for {best}, another name, or off:").strip().lower()
+            name = "off" if answer == "off" else clean_domain(answer) if answer else best
+            if not name:
+                say(f'  "{answer}" is not a domain name.')
+            elif name == o.domain:
+                say("  It must differ from the address of the panel.")
+            elif name != "off" and address_conflicts(d, name):
+                say(f"  {name} is already used on this server.")
+            else:
+                break
+        o.preview_host = name
+        preview, note = preview_settings(o)
+    if preview == "off":
+        done("Previews: off")
+    else:
+        show_address("Previews", preview, o)
+    return dns, preview, note
+
+
+# --- step 3: the certificate --------------------------------------------------------------------
+
+
+def certificate_covers(port, domain):
+    """Whether the web server already shows a certificate with the name; None when that cannot be told."""
+    if not shutil.which("openssl"):
+        return None
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=4) as plain:
+            with context.wrap_socket(plain, server_hostname=domain) as s:
+                pem = ssl.DER_cert_to_PEM_cert(s.getpeercert(True))
+    except OSError:
+        return None
+    text = run(["openssl", "x509", "-noout", "-text"], input_text=pem).stdout
+    names = [n.lower() for n in re.findall(r"DNS:([^,\s]+)", text)]
+    return domain in names or "*." + domain.split(".", 1)[1] in names
+
+
+def explain_certificate(d, o, dns):
+    proxied = dns == "cloudflare"
+    later = "" if dns in ("here", "cloudflare") else " as soon as its DNS points here"
+    automatic = True
+    if d["mode"] == "standalone":
+        done(f"ZeroStack's Caddy gets a free certificate from Let's Encrypt{later} and renews it.")
+    elif d["mode"] == "caddy":
+        done(f"Your Caddy gets the certificate{later} and renews it.")
+    elif d["cert_resolver"]:
+        done(f"Your Traefik gets the certificate through its resolver {d['cert_resolver']}{later} and renews it.")
+    else:
+        automatic = False
+        covered = certificate_covers(o.https_port, o.domain)
+        if covered:
+            done(f"Your Traefik already has a certificate for {o.domain}.")
+        elif proxied:
+            warn(f"Your Traefik has no certificate for {o.domain}. Behind Cloudflare that works with the SSL mode Full; "
+                 "Full (strict) needs a Cloudflare origin certificate for it in Traefik.")
+        else:
+            warn(f"Your Traefik has no certificate for {o.domain}, so browsers will warn. Add one to Traefik, give it a "
+                 "certificate resolver, or put Cloudflare in front.")
+    if proxied:
+        done("Visitors get the certificate of Cloudflare. Set its SSL mode to Full or Full (strict), never to Flexible.")
+        if automatic:
+            warn("If the panel does not open: switch the proxy (orange cloud) of the record off until it has opened once, "
+                 "so that the certificate can be made.")
+
+
+def main():
+    o = parse_args(sys.argv[1:])
+    if not o.dir.startswith("/"):
+        die("--dir must be an absolute path")
+    if o.ip and not re.match(r"^[0-9a-fA-F.:,]*$", o.ip):
+        die(f'"{o.ip}" is not an address')
+    validate_names(o)
+    if not o.ip:
+        o.ip = public_ip()
+    banner()
+    step(1, "What ZeroStack needs")
+    d = check_requirements(o)
+    if o.check and not o.domain:
+        say("")
+        say("This server is ready. With --domain NAME the check also shows the addresses, the certificate and the plan.")
+        say("Check only: nothing was changed.")
+        return
+
+    step(2, "Addresses")
+    dns, preview, preview_note = ask_addresses(d, o)
+    step(3, "Certificate")
+    explain_certificate(d, o, dns)
+    step(4, "Plan")
+    _, plan, not_touch = build_plan(d, o, preview, preview_note)
     for line in plan:
         say(line)
     say("")
