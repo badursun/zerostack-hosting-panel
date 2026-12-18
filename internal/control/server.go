@@ -66,6 +66,7 @@ type Server struct {
 	cfDNSMu      sync.Mutex // serializes Cloudflare DNS apply operations
 	cfProtectMu  sync.Mutex // serializes Cloudflare protection (attack/bot) changes
 	originCertMu sync.Mutex // one origin certificate change at a time
+	images       imageRuns
 	routes       []route
 }
 
@@ -198,6 +199,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: CFJobAttackSync, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfAttackSyncJob})
 	s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Lease: 2 * time.Minute, Handler: s.analyzeJob})
 	s.jobs.Register(jobs.Kind{Name: JobOptimize, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.optimizeJob})
+	s.jobs.Register(jobs.Kind{Name: JobImages, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.imagesJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
 }
 

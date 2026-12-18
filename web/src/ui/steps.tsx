@@ -11,7 +11,7 @@ export function Steps({ step, labels }: { step: number; labels: readonly string[
         const current = n === step
         const last = n === labels.length
         return (
-          <li key={label} aria-current={current ? 'step' : undefined} className={cn('flex min-w-0 items-center', !last && 'flex-1', current ? 'font-medium' : 'text-muted-foreground')}>
+          <li key={label} aria-current={current ? 'step' : undefined} className={cn('flex items-center', !current && 'min-w-0', !last && 'flex-1', current ? 'font-medium' : 'text-muted-foreground')}>
             <span
               aria-hidden="true"
               className={cn('flex size-7 shrink-0 items-center justify-center border', n <= step ? 'border-primary bg-primary text-primary-foreground' : 'bg-background', n < step && 'opacity-80')}

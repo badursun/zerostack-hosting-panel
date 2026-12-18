@@ -15,6 +15,7 @@ import type {
   CloudflareSiteStatus,
   CloudflareZones,
   FileInfo,
+  ImageProgress,
   SitePerformance,
   GitAccount,
   GitRepo,
@@ -231,6 +232,9 @@ export const performanceApi = {
   optimize: (siteId: string) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/optimize`, {}),
   loadtest: (siteId: string, body: { preset: string; requests?: number; concurrency?: number; max_seconds?: number }) =>
     api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/loadtest`, body),
+  images: (siteId: string) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/images`, {}),
+  imagesStop: (siteId: string) => api<{ stopped: boolean }>('POST', `/api/sites/${enc(siteId)}/images/stop`, {}),
+  imagesProgress: (siteId: string, after: number) => api<ImageProgress>('GET', `/api/sites/${enc(siteId)}/images/progress?after=${after}`),
 }
 
 export function usePerformance(siteId: string | null, enabled = true) {
@@ -241,7 +245,7 @@ export function usePerformance(siteId: string | null, enabled = true) {
     staleTime: 0,
     refetchInterval: (query) => {
       const pending = query.state.data?.pending
-      return pending && (pending.analyze || pending.optimize || pending.loadtest) ? 1500 : false
+      return pending && (pending.analyze || pending.optimize || pending.loadtest || pending.images) ? 1500 : false
     },
   })
 }

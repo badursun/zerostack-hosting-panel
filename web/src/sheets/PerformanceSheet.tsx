@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Activity, ChevronRight, CircleAlert, FileArchive, FileCheck2, History, Info, OctagonAlert, ScanSearch, ShieldCheck, Timer, Zap } from 'lucide-react'
+import { Activity, ChevronRight, CircleAlert, FileArchive, FileCheck2, History, Images, Info, OctagonAlert, ScanSearch, ShieldCheck, Timer, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { keys, performanceApi, usePerformance } from '@/api/hooks'
@@ -15,13 +15,14 @@ import { useSheetNav } from '@/ui/nav'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
 import { AmountBars, ToolIntro, ToolRow, ToolRunning } from '@/ui/tool'
+import { ImagesSheet } from './ImagesSheet'
 import { LoadTestSheet } from './LoadTestSheet'
 
 const PAGE_SIZE = 50
 
-type Tool = 'analysis' | 'optimize' | 'loadtest'
+type Tool = 'analysis' | 'images' | 'optimize' | 'loadtest'
 
-/** The three tools for a faster site, each in its own sheet. The one that makes sense next is marked. */
+/** The tools for a faster site, each in its own sheet. The one that makes sense next is marked. */
 export function PerformanceSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
   const { t, lang } = useI18n()
   const perf = usePerformance(site.id, open)
@@ -34,7 +35,7 @@ export function PerformanceSheet({ site, open, onClose }: { site: Site; open: bo
     onClose()
   }
 
-  const next: Tool | null = !data ? null : !data.analysis ? 'analysis' : !data.optimization ? 'optimize' : !data.loadtest ? 'loadtest' : null
+  const next: Tool | null = !data ? null : !data.analysis ? 'analysis' : !data.images ? 'images' : !data.optimization ? 'optimize' : !data.loadtest ? 'loadtest' : null
   type State = React.ComponentProps<typeof ToolRow>['state']
   const state = (name: Tool, running: boolean, failed: boolean | undefined, result: State): State => {
     if (running) return { kind: 'info', text: t('performance.state.running') }
@@ -71,6 +72,21 @@ export function PerformanceSheet({ site, open, onClose }: { site: Site; open: bo
             onClick={() => setTool('analysis')}
           />
           <ToolRow
+            icon={Images}
+            tint="amber"
+            title={t('images.title')}
+            description={t('images.desc')}
+            state={state(
+              'images',
+              !!data.pending.images,
+              data.failed?.images,
+              data.images
+                ? { kind: 'ok', text: data.images.result.converted > 0 ? t('performance.state.saved', { bytes: formatBytes(lang, data.images.result.before_bytes - data.images.result.after_bytes) }) : t('performance.state.optimal') }
+                : undefined,
+            )}
+            onClick={() => setTool('images')}
+          />
+          <ToolRow
             icon={Zap}
             tint="violet"
             title={t('performance.optimize.title')}
@@ -96,7 +112,8 @@ export function PerformanceSheet({ site, open, onClose }: { site: Site; open: bo
             )}
             onClick={() => setTool('loadtest')}
           />
-          <AnalysisSheet site={site} data={data} open={open && tool === 'analysis'} onClose={back} onOptimize={() => setTool('optimize')} />
+          <AnalysisSheet site={site} data={data} open={open && tool === 'analysis'} onClose={back} next={next === 'images' || next === 'optimize' ? next : null} onNext={setTool} />
+          <ImagesSheet site={site} data={data} open={open && tool === 'images'} onClose={back} />
           <OptimizeSheet site={site} data={data} open={open && tool === 'optimize'} onClose={back} />
           <LoadTestSheet siteId={site.id} display={display} open={open && tool === 'loadtest'} onClose={back} />
         </div>
@@ -122,7 +139,7 @@ const levels: Record<FindingLevel, { Icon: typeof Info; color: string; title: Me
   info: { Icon: Info, color: 'text-primary', title: 'performance.level.info' },
 }
 
-function AnalysisSheet({ site, data, open, onClose, onOptimize }: { site: Site; data: SitePerformance; open: boolean; onClose: () => void; onOptimize: () => void }) {
+function AnalysisSheet({ site, data, open, onClose, next, onNext }: { site: Site; data: SitePerformance; open: boolean; onClose: () => void; next: 'images' | 'optimize' | null; onNext: (tool: Tool) => void }) {
   const { t, lang } = useI18n()
   const run = useStart(site.id, performanceApi.analyze)
   const [shown, setShown] = useState<Finding | null>(null)
@@ -148,9 +165,9 @@ function AnalysisSheet({ site, data, open, onClose, onOptimize }: { site: Site; 
             <Button type="button" variant="outline" disabled={data.pending.optimize} onClick={start}>
               {t('performance.analysis.again')}
             </Button>
-            {!data.optimization && (
-              <Button type="button" onClick={onOptimize}>
-                {t('performance.nextOptimize')}
+            {next && (
+              <Button type="button" onClick={() => onNext(next)}>
+                {t(next === 'images' ? 'performance.nextImages' : 'performance.nextOptimize')}
                 <ChevronRight aria-hidden="true" />
               </Button>
             )}

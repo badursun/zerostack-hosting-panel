@@ -161,7 +161,10 @@ test('performance: analysis findings, optimize and load test', async ({ page }, 
   await page.keyboard.press('Escape')
   await expect(large).toBeHidden()
 
-  await analyze.getByRole('button', { name: 'Next: Optimize' }).click()
+  await expect(analyze.getByRole('button', { name: 'Next: Images' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(analyze).toBeHidden()
+  await sheet.getByRole('button', { name: /^Optimize/ }).click()
   const optimize = page.getByRole('dialog', { name: 'Optimize' })
   await expect(optimize.getByText('Original files stay exactly as they are')).toBeVisible()
   await page.screenshot({ path: info.outputPath('03a-optimize.png') })

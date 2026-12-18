@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
   walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
 ### Added
+- Images to WebP: smaller copies of the JPEG and PNG pictures a site uses, with the new names written into its
+  HTML, CSS and JavaScript, as a new release. The progress runs line by line, and the result shows before and
+  after, per page too. The originals stay.
 - What is replaced is shown the same way everywhere, line by line: now → after, old in red, new in green. DNS
   corrections, the record a domain needs and a changed main address use it.
 - The addresses of a site are a list with signs for DNS and SSL. Changing the main address starts from the one

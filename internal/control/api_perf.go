@@ -42,6 +42,9 @@ func (s *Server) perfRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/analyze", true, s.analyzeSite},
 		{http.MethodPost, "/api/sites/{id}/optimize", true, s.optimizeSite},
 		{http.MethodPost, "/api/sites/{id}/loadtest", true, s.loadtestSite},
+		{http.MethodPost, "/api/sites/{id}/images", true, s.convertSiteImages},
+		{http.MethodPost, "/api/sites/{id}/images/stop", true, s.stopSiteImages},
+		{http.MethodGet, "/api/sites/{id}/images/progress", true, s.siteImagesProgress},
 	}
 }
 
@@ -413,9 +416,15 @@ type performanceView struct {
 	Analysis     *analysisView     `json:"analysis"`
 	Optimization *optimizationView `json:"optimization"`
 	Loadtest     *loadtestView     `json:"loadtest"`
+	Images       *imagesView       `json:"images"`
 	Pending      map[string]bool   `json:"pending"`
 	// Failed: the last run of the job gave up, so an older result shown beside it is not its answer.
 	Failed map[string]bool `json:"failed"`
+}
+
+type imagesView struct {
+	FinishedAt int64                `json:"finished_at"`
+	Result     publish.ImagesResult `json:"result"`
 }
 
 type analysisView struct {
@@ -475,6 +484,18 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	err = s.db.R.QueryRowContext(ctx, `SELECT finished_at, result FROM site_image_runs WHERE site_id = ?`, id).Scan(&at, &raw)
+	if err == nil {
+		var res publish.ImagesResult
+		if uerr := json.Unmarshal([]byte(raw), &res); uerr != nil {
+			s.writeDomainError(w, r, uerr)
+			return
+		}
+		view.Images = &imagesView{FinishedAt: at, Result: res}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		s.writeDomainError(w, r, err)
+		return
+	}
 	var lv loadtestView
 	var started, finished sql.NullInt64
 	var result string
@@ -502,7 +523,7 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	needle := `%"site_id":"` + id + `"%`
-	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest} {
+	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest, JobImages} {
 		var state string
 		err := s.db.R.QueryRowContext(ctx, `SELECT state FROM jobs WHERE kind = ? AND payload LIKE ? ORDER BY id DESC LIMIT 1`, kind, needle).Scan(&state)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

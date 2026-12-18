@@ -10,7 +10,7 @@ LDFLAGS := -s -w \
 	-X $(MODULE)/internal/buildinfo.Version=$(VERSION) \
 	-X $(MODULE)/internal/buildinfo.Commit=$(COMMIT) \
 	-X $(MODULE)/internal/buildinfo.Date=$(DATE)
-GOFLAGS_BUILD := -trimpath -tags webui -ldflags "$(LDFLAGS)"
+GOFLAGS_BUILD := -trimpath -tags webui,nodynamic -ldflags "$(LDFLAGS)"
 PNPM := pnpm --dir web
 
 .PHONY: help
@@ -42,7 +42,7 @@ go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	go vet ./...
 	go tool staticcheck ./...
-	go test -race -count=1 ./...
+	go test -race -tags nodynamic -count=1 ./...
 	go tool govulncheck ./...
 
 .PHONY: web-check
