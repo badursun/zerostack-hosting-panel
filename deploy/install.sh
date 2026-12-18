@@ -4,12 +4,14 @@
 # recognised and reported, but not configured automatically in this release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-#     | sudo bash -s -- --domain panel.example.com
+#     | sudo bash
 #
-# It says what it will do and asks first (--yes skips the question). It needs Docker with
+# It asks for the address of the panel, looks at the machine, says what it will do and asks before
+# it does it (with --domain NAME --yes it asks nothing). It needs Docker with
 # Compose, never installs or changes anything else on the machine, and never touches a
 # running web server or an installation that exists.
 #
+# Options, after "bash -s --":
 #   --domain NAME         address of the panel; its DNS must point to this machine
 #   --dir PATH            where the configuration goes (default /opt/zerostack)
 #   --version X.Y.Z       version to install (default: the latest release)
@@ -193,14 +195,36 @@ def parse_args(argv):
     return o
 
 
+def clean_domain(text):
+    """The name in what was typed or pasted, also from an address such as https://panel.example.com/."""
+    name = re.sub(r"^https?://", "", text.strip().lower()).split("/", 1)[0].rstrip(".")
+    return name if DOMAIN_RE.match(name) else ""
+
+
+def ask_domain(question):
+    while True:
+        answer = ask(question)
+        if not answer:
+            die("no address was given")
+        if clean_domain(answer):
+            return clean_domain(answer)
+        say(f'  "{answer}" is not a domain name. Try again, or press Enter to stop.')
+
+
+def step(number, title):
+    say("")
+    say(f"Step {number} of 3 · {title}")
+
+
 def validate_domain(o):
-    if not o.domain:
-        if o.yes:
-            die("--domain NAME is required with --yes (for example --domain panel.example.com)")
-        o.domain = ask("Address of the panel (for example panel.example.com):")
-    o.domain = o.domain.lower().strip().rstrip(".")
-    if not DOMAIN_RE.match(o.domain):
-        die(f'"{o.domain}" is not a domain name')
+    if o.domain:
+        if not clean_domain(o.domain):
+            die(f'"{o.domain}" is not a domain name')
+        o.domain = clean_domain(o.domain)
+    elif o.yes:
+        die("--domain NAME is required with --yes (for example --domain panel.example.com)")
+    else:
+        o.domain = ask_domain("  Address of the panel, for example panel.example.com:")
     if o.preview_host is not None:
         p = o.preview_host.lower().strip().rstrip(".")
         if p != "off" and not DOMAIN_RE.match(p):
@@ -220,6 +244,12 @@ def registered_labels(labels):
     return 3 if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in REGISTRY_LABELS else 2
 
 
+def beside_panel(domain):
+    """A preview name on the level of the panel, or "" when that would be somebody else's domain."""
+    labels = domain.split(".")
+    return f"{labels[0]}-preview.{'.'.join(labels[1:])}" if len(labels) > registered_labels(labels) else ""
+
+
 def preview_settings(o):
     """Default p.<panel>. Certificates that cover one level (Cloudflare's free one) do not reach it
     when the panel is a subdomain itself; a name beside the panel then is the better choice."""
@@ -229,10 +259,9 @@ def preview_settings(o):
     labels = preview.split(".")
     if len(labels) <= registered_labels(labels) + 1:
         return preview, ""
-    panel = o.domain.split(".")
     hint = "--preview-host off"
-    if len(panel) > registered_labels(panel):
-        hint = f"--preview-host {panel[0]}-preview.{'.'.join(panel[1:])} (a DNS record beside the panel's) or " + hint
+    if beside_panel(o.domain):
+        hint = f"--preview-host {beside_panel(o.domain)} (a DNS record beside the panel's) or " + hint
     return preview, (f"if Cloudflare is in front, its free certificate does not cover the preview host {preview}: "
                      f"it reaches one level only. Use {hint}.")
 
@@ -1479,13 +1508,26 @@ def main():
     p = docker("volume", "inspect", f"{o.project}_control")
     if p.returncode == 0:
         die(f"the data of an earlier installation is still there (Docker volume {o.project}_control). It was not touched.")
+    step(1, "Addresses")
     validate_domain(o)
+    say(f"  Panel: {o.domain}")
     if not o.ip:
         o.ip = public_ip()
     if o.ip and not re.match(r"^[0-9a-fA-F.:,]*$", o.ip):
         die(f'"{o.ip}" is not an address')
     preview, preview_note = preview_settings(o)
+    if preview_note and o.preview_host is None and not o.yes and not o.check:
+        beside = beside_panel(o.domain)
+        choices = ([beside] if beside else []) + [preview, "no previews"]
+        say("")
+        say("  Previews show a site before its domain points here. They need an address of their own with a")
+        say(f"  DNS record. With Cloudflare in front, its free certificate does not reach {preview}.")
+        chosen = choices[ask_choice("  Address for previews:", choices)]
+        o.preview_host = "off" if chosen == "no previews" else chosen
+        preview, preview_note = o.preview_host, ""
 
+    step(2, "This server")
+    say("  Looking, nothing is changed…")
     try:
         d = detect_environment(o)
     except Fail as e:
@@ -1517,7 +1559,7 @@ def main():
 
     for line in findings:
         say(line)
-    say("")
+    step(3, "Plan")
     for line in plan:
         say(line)
     say("")

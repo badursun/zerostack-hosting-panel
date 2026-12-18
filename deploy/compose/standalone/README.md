@@ -12,10 +12,12 @@ server.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash -s -- --domain panel.example.com
+  | sudo bash
 ```
 
-The script shows what it will do and asks before it does anything. It creates `/opt/zerostack` and the
+The script asks for the address of the panel, looks at the server, shows what it will do and asks before it
+does anything. To answer in the command: `sudo bash -s -- --domain panel.example.com`, with `--yes` for no
+questions at all. It creates `/opt/zerostack` and the
 containers, and ends with the address of the panel and a one-time code for the first sign-in. If ports
 80/443 are already held by a Docker-based Traefik or Caddy, the same command detects it and offers to
 set ZeroStack up beside it without touching or restarting that proxy; other web servers (nginx, Apache,
