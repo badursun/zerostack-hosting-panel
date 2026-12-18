@@ -38,12 +38,18 @@ secure, self-hosted **static site hosting panel** for your own Linux server.
 
 - **Publish from a ZIP** — validated (Zip Slip, zip bombs, unsafe files), staged and published
   atomically. Replace a whole site or edit single files in the browser with a code editor.
+- **Publish from Git** — GitHub, GitLab or any Git address, by hand or on every push; earlier releases
+  can be brought back.
+- **Previews** — look at a site through a signed link before its DNS points to the server.
 - **Fast static origin** — one Go server for all sites: precompressed Brotli and Gzip, strong
   ETags, `304 Not Modified`, Range requests, safe cache headers, fingerprinted assets cached
   immutably. Keeps serving when the panel is down.
 - **Caddy and Traefik integration** — routes your domains through the reverse proxy you already
   run (Caddy Admin API or Traefik file provider), never touching other applications' routes.
   Automatic HTTPS stays with your proxy; ZeroStack reports the real DNS/TLS state.
+- **Cloudflare (optional)** — DNS records with a before/after view, origin certificates, cache and protection.
+- **Faster pages** — finds broken links and heavy files, converts images to WebP after showing the plan,
+  and has a load test.
 - **Legacy URL redirects** — per-site 301 rules such as `/about.asp` → `/about.html`.
 - **Suspend and resume** — a real `503 Service Unavailable` page, no files deleted.
 - **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", 30/7/1-day e-mail
@@ -79,7 +85,11 @@ curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/ma
 
 It shows what it will do and asks first. Details and the steps by hand:
 [a server of its own](deploy/compose/standalone/README.md) · behind an existing
-[Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md).
+[Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) ·
+[without Docker](deploy/systemd/README.md).
+
+Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deploy/OPERATIONS.md). All settings:
+[CONFIGURATION.md](deploy/CONFIGURATION.md).
 
 ## Roadmap
 
@@ -100,8 +110,8 @@ It shows what it will do and asks first. Details and the steps by hand:
 ## Not in scope
 
 No CMS or page builder, no server-side code (PHP, ASP, Node, CGI), no site databases, no
-FTP/SFTP, no mail server, no customer accounts, billing or multi-tenancy, no Git deploys or
-version history. ZeroStack stays small on purpose.
+FTP/SFTP, no mail server, no customer accounts, billing or multi-tenancy, no build step for Git
+deploys. ZeroStack stays small on purpose.
 
 ## Contributing
 

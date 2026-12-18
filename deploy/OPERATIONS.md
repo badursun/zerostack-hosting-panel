@@ -1,0 +1,107 @@
+# Running ZeroStack
+
+Commands for the day-to-day care of an installation. They are written for Docker Compose and run in the
+folder that has `compose.yml` and `.env` (after `deploy/install.sh` that is `/opt/zerostack`). Without
+Docker, see [systemd](systemd/README.md) and run `zerostack …` as the user `zerostack` with
+`--config /etc/zerostack/zerostack.env`.
+
+## What to keep in a safe place
+
+| What | Why |
+|---|---|
+| `ZEROSTACK_SECRET_KEY` from `.env` | Backups and stored passwords can only be read with it. Nobody can recover it. |
+| Address, bucket and keys of the backup storage | A new server needs them to get the backups. |
+
+Do not change the key of a running installation: what was stored with the old one cannot be read any more.
+`docker compose exec control zerostack admin key-id` prints a short ID of the key, to compare a copy
+without showing the key itself.
+
+## Updates
+
+**From the panel.** Settings > Update shows a new version, what changed in it, and what will happen. It asks
+for your password. ZeroStack then
+
+1. checks the signature and the checksum of the download,
+2. copies the database,
+3. restarts the panel with the new version and tests it for up to two minutes.
+
+When the new version does not work, the old one comes back by itself, with the database as it was, and the
+failed version is not offered again. Changes made in the panel during that test are lost in this case.
+Sites stay online all the time.
+
+**With the image.** Set `ZEROSTACK_UPDATE_MODE=image` to be told about new versions only, and update with
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+`ZEROSTACK_UPDATE_MODE=off` makes no requests for updates at all.
+
+**Back to the version before**, also when the panel does not start:
+
+```sh
+docker compose stop control origin
+docker compose run --rm --no-deps control admin rollback
+docker compose up -d
+```
+
+This undoes an update made from the panel. When the new version changed the structure of the database, the
+command says so and needs `--restore-database`, which loses what was changed since the update.
+
+## Backups
+
+Connect the storage in Settings > Backups (Cloudflare R2, Amazon S3, MinIO and others). A backup is made every
+night; the newest three restore points are kept. Single sites are restored in the panel.
+
+### After losing the server
+
+Install ZeroStack on the new server, but before the first start put the **old** `ZEROSTACK_SECRET_KEY` and the
+storage into `.env`. The storage is needed there even if it was connected in the panel before:
+
+```ini
+ZEROSTACK_SECRET_KEY=<the old key>
+ZEROSTACK_S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+ZEROSTACK_S3_BUCKET=<bucket>
+ZEROSTACK_S3_ACCESS_KEY=<key id>
+ZEROSTACK_S3_SECRET_KEY=<secret>
+```
+
+```sh
+docker compose run --rm --no-deps control restore --list
+docker compose run --rm --no-deps control restore --snapshot latest
+docker compose up -d
+```
+
+The data must still be empty. The administrator, the settings and all sites come back; then point the DNS
+records to the new server. Moving to another server works the same way: make a backup in the panel first, and
+stop the old installation.
+
+## Forgotten password
+
+```sh
+docker compose exec control zerostack admin reset-password
+```
+
+It asks for the new password and signs out everyone. The panel can stay open meanwhile.
+
+## When something is wrong
+
+```sh
+docker compose ps                         # both must be "healthy"
+docker compose logs --tail 100 control    # panel, jobs, backups, updates
+docker compose logs --tail 100 origin     # the sites
+```
+
+- **The panel is down, the sites work:** that is by design. `origin` serves what was published last and needs
+  neither the panel nor the database. `docker compose restart control`.
+- **The one-time code for the first sign-in:** `docker compose logs control | grep setup_code`. A restart makes
+  a new one until there is an administrator.
+- **A domain has no certificate:** the site's "Domains and SSL" says what is missing. Most often its DNS does
+  not point to this server yet.
+- **Everything else:** Settings > Server > "Open the setup steps" checks storage, web server, DNS and
+  certificate of the panel.
+
+## Removing ZeroStack
+
+`docker compose down` stops it and keeps all data in Docker volumes. Deleting the volumes deletes every site
+and the panel for good; only the backups in your storage are left.
