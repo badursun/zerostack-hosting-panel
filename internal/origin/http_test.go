@@ -413,3 +413,22 @@ func BenchmarkNotModified304(b *testing.B) {
 	etag := f.do("GET", testsite.AlphaHost, "/index.html", "Accept-Encoding", "br").Header().Get("ETag")
 	benchmarkRequest(b, "/index.html", "Accept-Encoding", "br", "If-None-Match", etag)
 }
+
+func TestReloadAndDropCacheConcurrent(t *testing.T) {
+	f := newFixture(t, testsite.Options{})
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := range 40 {
+				if i%2 == 0 {
+					f.srv.Reload(j%3 == 0)
+				} else {
+					f.srv.DropCache()
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+}

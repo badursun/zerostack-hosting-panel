@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -83,6 +84,7 @@ type Server struct {
 	log        *slog.Logger
 	h          *Handler
 	contentDir string
+	reloadMu   sync.Mutex // serializes Reload and DropCache
 	lastStat   os.FileInfo
 	badSerial  string
 }
@@ -128,6 +130,8 @@ func (s *Server) Reload(force bool) { s.reload(force, false) }
 func (s *Server) DropCache() { s.reload(true, true) }
 
 func (s *Server) reload(force, dropIndexCache bool) {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
 	path := filepath.Join(s.contentDir, manifest.FileName)
 	st, err := os.Stat(path)
 	if err != nil {

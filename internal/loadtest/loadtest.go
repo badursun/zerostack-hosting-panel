@@ -123,6 +123,8 @@ type sample struct {
 	err      bool
 	encoding string
 	bytes    int64
+	start    time.Time
+	end      time.Time
 	dur      time.Duration
 }
 
@@ -135,6 +137,7 @@ type accumulator struct {
 	bytes       int64
 	enc         map[string]int
 	durs        []time.Duration
+	first, last time.Time
 }
 
 func newAccumulator() *accumulator { return &accumulator{enc: map[string]int{}} }
@@ -143,6 +146,12 @@ func (a *accumulator) add(s sample) {
 	a.count++
 	a.bytes += s.bytes
 	a.durs = append(a.durs, s.dur)
+	if !s.start.IsZero() && (a.first.IsZero() || s.start.Before(a.first)) {
+		a.first = s.start
+	}
+	if !s.end.IsZero() && s.end.After(a.last) {
+		a.last = s.end
+	}
 	enc := s.encoding
 	if enc == "" {
 		enc = "identity"
@@ -166,13 +175,24 @@ func (a *accumulator) add(s sample) {
 	}
 }
 
-func (a *accumulator) stats(elapsed time.Duration) Stats {
+// span is the wall time from the first recorded request start to the last one's end.
+func (a *accumulator) span() time.Duration {
+	if a.count == 0 || a.first.IsZero() || a.last.IsZero() {
+		return 0
+	}
+	if d := a.last.Sub(a.first); d > 0 {
+		return d
+	}
+	return 0
+}
+
+func (a *accumulator) stats() Stats {
 	s := Stats{Count: a.count, Status200: a.status200, Status304: a.status304, StatusOther: a.statusOther,
 		Encodings: a.enc, Errors: a.errors, BytesTransferred: a.bytes}
 	if a.count > 0 {
 		s.ErrorRate = float64(a.errors) / float64(a.count)
 	}
-	if elapsed.Seconds() > 0 {
+	if elapsed := a.span(); elapsed > 0 {
 		s.ThroughputRPS = float64(a.count) / elapsed.Seconds()
 	}
 	if len(a.durs) > 0 {
@@ -248,7 +268,7 @@ func Run(ctx context.Context, opts Options, candidates []Candidate) (Result, err
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
 		return res, fmt.Errorf("loadtest: invalid upstream %q", opts.Upstream)
 	}
-	upstreamAddr := base.Host
+	upstreamAddr := dialAddress(base)
 	dial := opts.Dialer
 	if dial == nil {
 		nd := &net.Dialer{Timeout: 10 * time.Second}
@@ -293,6 +313,12 @@ func Run(ctx context.Context, opts Options, candidates []Candidate) (Result, err
 
 	do := func(c Candidate, encIdx int, conditional bool, group string) {
 		reqStart := time.Now()
+		emit := func(s sample) {
+			s.start = reqStart
+			s.end = time.Now()
+			s.dur = s.end.Sub(reqStart)
+			samples <- s
+		}
 		enc := encFor(encIdx)
 		u := *base
 		u.Path = c.Path
@@ -301,7 +327,7 @@ func Run(ctx context.Context, opts Options, candidates []Candidate) (Result, err
 		u.Fragment = ""
 		req, err := http.NewRequestWithContext(runCtx, http.MethodGet, u.String(), nil)
 		if err != nil {
-			samples <- sample{group: group, err: true, dur: time.Since(reqStart)}
+			emit(sample{group: group, err: true})
 			return
 		}
 		req.Host = opts.Host
@@ -323,17 +349,24 @@ func Run(ctx context.Context, opts Options, candidates []Candidate) (Result, err
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			samples <- sample{group: group, err: true, dur: time.Since(reqStart)}
+			// Requests cut off when the load test's own deadline expires are not errors.
+			if runCtx.Err() != nil {
+				return
+			}
+			emit(sample{group: group, err: true})
 			return
 		}
 		n, readErr := io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
+		if readErr != nil && runCtx.Err() != nil {
+			return
+		}
 		s := sample{group: group, status: resp.StatusCode, encoding: resp.Header.Get("Content-Encoding"),
-			bytes: n, dur: time.Since(reqStart)}
+			bytes: n}
 		if readErr != nil || (resp.StatusCode != 200 && resp.StatusCode != 304) {
 			s.err = true
 		}
-		samples <- s
+		emit(s)
 	}
 
 	// Cold pass: one sequential request per path after dropping the origin's index cache.
@@ -394,7 +427,7 @@ func Run(ctx context.Context, opts Options, candidates []Candidate) (Result, err
 	elapsed := time.Since(start)
 	res.DurationMS = elapsed.Milliseconds()
 	for _, g := range []string{"overall", "cold", "warm", "conditional"} {
-		stats := groups[g].stats(elapsed)
+		stats := groups[g].stats()
 		switch g {
 		case "overall":
 			res.Overall = stats
@@ -410,6 +443,20 @@ func Run(ctx context.Context, opts Options, candidates []Candidate) (Result, err
 		res.TimedOut = true
 	}
 	return res, nil
+}
+
+// dialAddress returns the host:port the transport dials for the upstream URL, with the
+// scheme's default port when the URL omits one.
+func dialAddress(base *url.URL) string {
+	port := base.Port()
+	if port == "" {
+		if base.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(base.Hostname(), port)
 }
 
 // Admin talks to origin's internal health/metrics listener.

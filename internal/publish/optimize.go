@@ -59,13 +59,12 @@ func (p *Publisher) Optimize(ctx context.Context, site string) (OptimizeResult, 
 	if after := Fingerprint(files); after != beforeFP {
 		return OptimizeResult{}, errors.New("optimize would change the source fingerprint; refusing")
 	}
-	newGen, err := p.commit(ctx, site, gen, change{files: files, dirs: ix.Dirs, reason: "optimize", source: "optimize"})
-	if err != nil {
-		return OptimizeResult{}, err
-	}
-	// Remove stale derivatives/indexes of this site while keeping the release catalog.
-	if _, gcErr := p.gcSiteLocked(ctx, site, newGen, p.now(), nil); gcErr != nil {
-		p.log.Warn("optimize gc failed", "site", site, "error", gcErr)
+	newGen := gen
+	if !optimizedUnchanged(ix.Files, files) {
+		newGen, err = p.commit(ctx, site, gen, change{files: files, dirs: ix.Dirs, reason: "optimize", source: "optimize"})
+		if err != nil {
+			return OptimizeResult{}, err
+		}
 	}
 	afterTransfer := transferBytes(files)
 	return OptimizeResult{
@@ -74,4 +73,25 @@ func (p *Publisher) Optimize(ctx context.Context, site string) (OptimizeResult, 
 		SavingsBytes: beforeTransfer - afterTransfer, Fingerprint: beforeFP,
 		DerivatizedFiles: derivatized,
 	}, nil
+}
+
+// optimizedUnchanged reports whether Optimize produced the same entries as the current
+// generation. Repeating the action then must not create another release (which would push
+// real rollback history out of the retained window).
+func optimizedUnchanged(old, cur map[string]*content.Entry) bool {
+	if len(old) != len(cur) {
+		return false
+	}
+	for pth, e := range old {
+		ne, ok := cur[pth]
+		if !ok || ne.Cache != e.Cache || len(ne.Enc) != len(e.Enc) {
+			return false
+		}
+		for enc, size := range e.Enc {
+			if ne.Enc[enc] != size {
+				return false
+			}
+		}
+	}
+	return true
 }

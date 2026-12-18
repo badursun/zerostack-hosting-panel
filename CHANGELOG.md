@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows
   brotli/gzip, compressible files without derivatives, cache classes, unfingerprinted
   assets, large/oversized images incl. WebP header dims, missing references, missing charset,
   mixed content, absolute links, .asp links without redirect), Optimize (brotli 11/gzip 9
-  re-derivation with identical source fingerprint and stale derivative collection), bounded
+  re-derivation with identical source fingerprint, no release when nothing changed), bounded
   local load test against the origin upstream only (presets/caps, one at a time, 1/minute per
   site, cold/warm/conditional rows, mixed encodings and ETag 304s, origin CPU/RSS from
   `/metrics` after `/cache/drop`), and a `make bench` harness that appends measured numbers

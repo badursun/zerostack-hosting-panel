@@ -100,7 +100,9 @@ func checkFile(f *os.File, rel string, size int64) (*os.File, error) {
 		f.Close()
 		return nil, err
 	}
-	if !st.Mode().IsRegular() || st.Size() != size {
+	// A negative size means "do not check": derived files are shared by generations
+	// and Optimize may replace them at a different brotli quality (and size).
+	if !st.Mode().IsRegular() || (size >= 0 && st.Size() != size) {
 		f.Close()
 		return nil, fmt.Errorf("%s: %w", rel, ErrMismatch)
 	}
@@ -115,14 +117,16 @@ func (r *Reader) OpenObject(site string, e *Entry) (*os.File, error) {
 	return r.openIn(SiteDir(site)+"/objects", e.SHA256, e.Size)
 }
 
-// OpenDerived opens an encoded representation of an entry.
+// OpenDerived opens an encoded representation of an entry. The size recorded in the index
+// is not enforced: the same derived file can be recompressed by Optimize (a different
+// quality and size) while older generations and rollbacks still reference it. Callers that
+// need the representation length take it from the opened file.
 func (r *Reader) OpenDerived(site string, e *Entry, enc string) (*os.File, error) {
-	size, ok := e.Enc[enc]
-	if !ok {
+	if _, ok := e.Enc[enc]; !ok {
 		return nil, os.ErrNotExist
 	}
 	if !ValidSiteID(site) || !ValidHash(e.SHA256) {
 		return nil, fs.ErrInvalid
 	}
-	return r.openIn(SiteDir(site)+"/derived", e.SHA256+DerivedSuffix[enc], size)
+	return r.openIn(SiteDir(site)+"/derived", e.SHA256+DerivedSuffix[enc], -1)
 }

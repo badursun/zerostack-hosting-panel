@@ -227,22 +227,27 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 		}
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		h.log.Error("opened file unavailable", "site", s.id, "sha256", e.SHA256, "error", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	size := st.Size()
 
 	hdr.Set("Content-Type", e.Type)
 	if enc != "" {
 		hdr.Set("Content-Encoding", enc)
 		hdr.Set("ETag", e.EncodedETag(enc))
 		// http.ServeContent leaves Content-Length to the caller for encoded content.
-		hdr.Set("Content-Length", strconv.FormatInt(e.Enc[enc], 10))
+		// Take it from the opened file: an older generation (or a rollback) may hold an
+		// index whose derivative size predates an Optimize run that recompressed it.
+		hdr.Set("Content-Length", strconv.FormatInt(size, 10))
 	} else {
 		hdr.Set("ETag", e.ETag())
 	}
 
 	if status != http.StatusOK {
-		size := e.Size
-		if enc != "" {
-			size = e.Enc[enc]
-		}
 		hdr.Set("Cache-Control", "no-cache")
 		hdr.Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(status)

@@ -140,6 +140,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, fmt.Errorf("recover publications: %w", err)
 	}
+	if err := s.recoverInterruptedLoadtests(ctx); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("recover load tests: %w", err)
+	}
 	if has, err := s.auth.HasAdmin(ctx); err != nil {
 		d.Close()
 		return nil, err

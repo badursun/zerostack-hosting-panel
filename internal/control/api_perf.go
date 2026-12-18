@@ -18,6 +18,15 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
+// recoverInterruptedLoadtests marks rows that were left 'running' by a previous process as
+// failed. Without this, the recovered job would find the row no longer 'queued', exit without
+// clearing it, and every later load test would fail with loadtest.busy forever.
+func (s *Server) recoverInterruptedLoadtests(ctx context.Context) error {
+	_, err := s.db.W.ExecContext(ctx, `UPDATE site_loadtests SET state = 'failed', finished_at = ?, error = 'loadtest.interrupted'
+		WHERE state = 'running'`, time.Now().UnixMilli())
+	return err
+}
+
 // P8 performance endpoints and jobs.
 const (
 	JobAnalyze  = "analyze"

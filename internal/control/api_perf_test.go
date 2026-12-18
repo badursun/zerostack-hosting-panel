@@ -2,6 +2,7 @@ package control
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -14,10 +15,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/andybalholm/brotli"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
@@ -256,7 +260,8 @@ func TestPerfOptimizeKeepsSourceAndImprovesDerivatives(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A stale derivative file that no generation references is collected by Optimize.
+	// A stale derivative file that no generation references is left to the hourly GC:
+	// Optimize must not bypass its grace period and active-backup pins.
 	derivedDir := filepath.Join(e.s.pub.Store().SiteRoot(siteID), "derived")
 	stale := filepath.Join(derivedDir, strings.Repeat("0", 64)+".br")
 	if err := os.WriteFile(stale, []byte("stale"), 0o644); err != nil {
@@ -292,8 +297,38 @@ func TestPerfOptimizeKeepsSourceAndImprovesDerivatives(t *testing.T) {
 	if reason != "optimize" {
 		t.Fatalf("release reason: %q", reason)
 	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Fatalf("optimize must leave garbage collection to GC: %v", err)
+	}
+	st, err := e.s.pub.GC(ctx, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Fatalf("stale derivative not collected: %v", err)
+		t.Fatalf("stale derivative not collected by GC: %v", err)
+	}
+	_ = st
+	// Repeating Optimize with no changes does not create another release.
+	var optReleases int
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM publications WHERE site_id = ? AND reason = 'optimize'`, siteID).Scan(&optReleases)
+	if optReleases != 1 {
+		t.Fatalf("optimize releases: %d", optReleases)
+	}
+	rec = runPerfPost(t, e, cookie, csrf, "/api/sites/"+siteID+"/optimize", "")
+	if rec.Code != 202 {
+		t.Fatalf("second optimize: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := e.s.jobs.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v2 := getPerformance(t, e, cookie, siteID)
+	if v2.Optimization == nil || v2.Optimization.Result.Generation != res.Generation ||
+		v2.Optimization.Result.SavingsBytes != 0 || v2.Optimization.Result.BeforeTransferBytes != v2.Optimization.Result.AfterTransferBytes {
+		t.Fatalf("second optimize result: %+v", v2.Optimization)
+	}
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM publications WHERE site_id = ? AND reason = 'optimize'`, siteID).Scan(&optReleases)
+	if optReleases != 1 {
+		t.Fatalf("unchanged optimize created a release: %d", optReleases)
 	}
 	// Source object bytes are still there.
 	reader, err := content.OpenReader(e.s.pub.Store().Root)
@@ -432,3 +467,156 @@ func TestPerfLoadtestRealOriginAndCaps(t *testing.T) {
 }
 
 var _ = sync.Mutex{}
+
+func decodePerfBody(t *testing.T, enc string, body []byte) []byte {
+	t.Helper()
+	switch enc {
+	case "br":
+		out, err := io.ReadAll(brotli.NewReader(bytes.NewReader(body)))
+		if err != nil {
+			t.Fatalf("brotli decode: %v", err)
+		}
+		return out
+	case "gzip":
+		zr, err := gzip.NewReader(bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("gzip open: %v", err)
+		}
+		defer zr.Close()
+		out, err := io.ReadAll(zr)
+		if err != nil {
+			t.Fatalf("gzip decode: %v", err)
+		}
+		return out
+	default:
+		return body
+	}
+}
+
+func TestPerfOriginContentLengthAfterOptimizeAndRollback(t *testing.T) {
+	e := newEnvWith(t, func(c *config.Config) { c.OriginReload = time.Hour })
+	cookie, csrf := e.login()
+	ctx := context.Background()
+	indexHTML := "<!doctype html><html><head><title>opt</title></head><body>" + strings.Repeat("content ", 400) + "</body></html>"
+	files := map[string]string{
+		"index.html": indexHTML,
+		"app.js":     strings.Repeat("function f(){return 42}\n", 500),
+	}
+	siteID := createZipSite(t, e, cookie, csrf, "OptLen", "opt-len.invalid", files)
+	_, genBefore, err := e.s.pub.CurrentIndex(ctx, siteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream, admin := startTestOrigin(t, e)
+
+	rec := runPerfPost(t, e, cookie, csrf, "/api/sites/"+siteID+"/optimize", "")
+	if rec.Code != 202 {
+		t.Fatalf("optimize: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := e.s.jobs.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v := getPerformance(t, e, cookie, siteID)
+	if v.Optimization == nil || v.Optimization.Result.Generation != genBefore+1 {
+		t.Fatalf("optimize result: %+v", v.Optimization)
+	}
+	if v.Optimization.Result.AfterTransferBytes >= v.Optimization.Result.BeforeTransferBytes {
+		t.Fatalf("fixture must shrink when optimized: %+v", v.Optimization.Result)
+	}
+
+	check := func(stage string) {
+		t.Helper()
+		for _, enc := range []string{"br", "gzip"} {
+			do := func(method string) (int, int, []byte) {
+				req, err := http.NewRequest(method, upstream.URL+"/index.html", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Host = "opt-len.invalid"
+				req.Header.Set("Accept-Encoding", enc)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatalf("%s %s %s: %v", stage, method, enc, err)
+				}
+				defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				if err != nil {
+					t.Fatalf("%s %s %s read: %v", stage, method, enc, err)
+				}
+				if resp.StatusCode != 200 || resp.Header.Get("Content-Encoding") != enc {
+					t.Fatalf("%s %s %s: status=%d encoding=%q", stage, method, enc, resp.StatusCode, resp.Header.Get("Content-Encoding"))
+				}
+				cl, err := strconv.Atoi(resp.Header.Get("Content-Length"))
+				if err != nil {
+					t.Fatalf("%s %s %s: content-length %q", stage, method, enc, resp.Header.Get("Content-Length"))
+				}
+				if method == http.MethodGet {
+					if cl != len(body) {
+						t.Fatalf("%s GET %s: content-length %d, body %d", stage, enc, cl, len(body))
+					}
+					if string(decodePerfBody(t, enc, body)) != indexHTML {
+						t.Fatalf("%s GET %s: decoded body differs", stage, enc)
+					}
+				} else if len(body) != 0 || cl == 0 {
+					t.Fatalf("%s HEAD %s: body=%d content-length=%d", stage, enc, len(body), cl)
+				}
+				return resp.StatusCode, cl, body
+			}
+			_, getLen, _ := do(http.MethodGet)
+			_, headLen, _ := do(http.MethodHead)
+			if getLen != headLen {
+				t.Fatalf("%s %s: GET length %d, HEAD length %d", stage, enc, getLen, headLen)
+			}
+		}
+	}
+	// The live snapshot still holds the pre-Optimize generation while its derivative files
+	// have already been replaced with different lengths.
+	check("live old generation")
+	// Roll back to the old release: its index also records the old derivative sizes.
+	if _, err := e.s.pub.Rollback(ctx, siteID, genBefore); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&loadtest.Admin{BaseURL: admin.URL}).DropCache(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("after rollback")
+}
+
+func TestPerfLoadtestInterruptedRecoveredOnStartup(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	siteID := createZipSite(t, e, cookie, csrf, "Recover", "recover-loadtest.invalid", map[string]string{
+		"index.html": "<!doctype html><html><body>" + strings.Repeat("x", 400) + "</body></html>",
+	})
+	rec := runPerfPost(t, e, cookie, csrf, "/api/sites/"+siteID+"/loadtest", `{"preset":"light","requests":10,"concurrency":2,"max_seconds":10}`)
+	if rec.Code != 202 {
+		t.Fatalf("loadtest: %d %s", rec.Code, rec.Body.String())
+	}
+	// Simulate a process that died while the job held the row in 'running'.
+	if _, err := e.s.db.W.Exec(`UPDATE site_loadtests SET state = 'running', started_at = ? WHERE site_id = ?`,
+		time.Now().Add(-2*time.Minute).UnixMilli(), siteID); err != nil {
+		t.Fatal(err)
+	}
+	cfg, log := e.s.cfg, e.s.log
+	if err := e.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := New(context.Background(), cfg, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s2.Close() })
+	var state, errText string
+	if err := s2.db.R.QueryRow(`SELECT state, error FROM site_loadtests WHERE site_id = ?`, siteID).Scan(&state, &errText); err != nil {
+		t.Fatal(err)
+	}
+	if state != "failed" || errText != "loadtest.interrupted" {
+		t.Fatalf("interrupted row after restart: state=%q error=%q", state, errText)
+	}
+	e2 := &env{t: t, s: s2, h: s2.Handler(), logs: e.logs}
+	cookie2, csrf2 := e2.login()
+	rec = runPerfPost(t, e2, cookie2, csrf2, "/api/sites/"+siteID+"/loadtest", `{"preset":"light","requests":10,"concurrency":2}`)
+	if rec.Code != 202 {
+		t.Fatalf("queue after recovery: %d %s", rec.Code, rec.Body.String())
+	}
+}
