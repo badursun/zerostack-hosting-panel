@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Send } from 'lucide-react'
+import { ArrowDown, ArrowUp, Pencil, Plus, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
@@ -11,6 +12,7 @@ import type { MailLogEntry, MailProvider, MailSettings, MailTestResult } from '@
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatDateTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert, Field, Select } from '@/ui/form'
 import { Status } from '@/ui/status'
@@ -53,7 +55,7 @@ function useSaveMail() {
   }
 }
 
-/** Renewal reminders by e-mail: the services, their order, who gets them, and what happened. */
+/** Renewal reminders by e-mail: the services in their order, who gets them, and what happened. */
 export function Mail() {
   const { t } = useI18n()
   const settings = useQuery({ queryKey: key, queryFn: () => api<MailSettings>('GET', '/api/mail/settings') })
@@ -79,7 +81,6 @@ export function Mail() {
   return (
     <>
       <Services saved={settings.data} />
-      <Order saved={settings.data} />
       <Reminders saved={settings.data} />
       <MailLog />
     </>
@@ -88,50 +89,101 @@ export function Mail() {
 
 const services: MailProvider[] = ['smtp', 'resend']
 
-/** Step 1: set up each service on its own, and try it on its own. */
+/** The services that send, in their order; then those that are set up but switched off. */
+function arrange(saved: MailSettings) {
+  const active: MailProvider[] = saved.primary ? [saved.primary, ...(saved.fallback_enabled ? [other(saved.primary)] : [])] : []
+  const rows = [...active, ...services.filter((p) => saved[p].configured && !active.includes(p))]
+  return { active, rows, missing: services.filter((p) => !rows.includes(p)) }
+}
+
+/** What to store so that exactly these services send, in this order. */
+const orderOf = (active: MailProvider[]): Partial<MailSettings> => ({ primary: active[0] ?? '', fallback_enabled: active.length > 1 })
+
+/** One list: add a service, move it, switch it off, try it. The list is the sending order. */
 function Services({ saved }: { saved: MailSettings }) {
   const { t } = useI18n()
+  const toast = useToast()
   const qc = useQueryClient()
+  const store = useSaveMail()
   const [editing, setEditing] = useState<MailProvider | null>(null)
   const [testing, setTesting] = useState<MailProvider | null>(null)
   const [removing, setRemoving] = useState<MailProvider | null>(null)
+  const { active, rows, missing } = arrange(saved)
+  const reorder = useMutation({
+    mutationFn: (next: MailProvider[]) => store(payload(saved, orderOf(next))),
+    onError: (e) => toast(errorMessage(t, e), 'error'),
+  })
   return (
     <SettingsCard title={t('mail.services')} description={t('mail.services.hint')}>
-      <ul className="divide-y border-y">
-        {services.map((p) => {
-          const ready = saved[p].configured
-          return (
-            <li key={p} className="grid gap-3 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="grid min-w-0">
-                  <span className="text-sm font-medium">{brand[p]}</span>
-                  <span className="text-muted-foreground text-xs break-all">
-                    {ready ? (p === 'smtp' ? `${saved.smtp.host}:${saved.smtp.port} · ${saved.smtp.from}` : saved.resend.from) : t(`mail.${p}.hint`)}
+      {rows.length === 0 && <p className="text-muted-foreground mb-3 text-sm">{t('mail.services.empty')}</p>}
+      {rows.length > 0 && (
+        <ol aria-label={t('mail.services')} className="mb-3 grid gap-2">
+          {rows.map((p) => {
+            const place = active.indexOf(p)
+            const on = place >= 0
+            return (
+              <li key={p} aria-label={brand[p]} className={cn('grid gap-3 border p-3', !on && 'bg-muted/40')}>
+                <div className="flex items-start gap-3">
+                  <span aria-hidden="true" className={cn('flex size-8 shrink-0 items-center justify-center text-sm font-semibold', on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+                    {on ? place + 1 : '–'}
                   </span>
-                </span>
-                <Status kind={ready ? 'ok' : 'muted'}>{ready ? t('mail.service.ready') : t('mail.service.missing')}</Status>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant={ready ? 'outline' : 'default'} aria-label={`${brand[p]}: ${ready ? t('mail.service.edit') : t('mail.service.add')}`} onClick={() => setEditing(p)}>
-                  {ready ? <Pencil aria-hidden="true" /> : <Plus aria-hidden="true" />}
-                  {ready ? t('mail.service.edit') : t('mail.service.add')}
-                </Button>
-                {ready && (
-                  <>
-                    <Button size="sm" variant="outline" aria-label={`${brand[p]}: ${t('mail.test.send')}`} onClick={() => setTesting(p)}>
-                      <Send aria-hidden="true" />
-                      {t('mail.test.send')}
+                  <span className="grid min-w-0 flex-1">
+                    <span className="text-sm font-medium">{brand[p]}</span>
+                    <span className="text-muted-foreground text-xs break-all">{p === 'smtp' ? `${saved.smtp.host}:${saved.smtp.port} · ${saved.smtp.from}` : saved.resend.from}</span>
+                    <span className="text-xs">{!on ? t('mail.service.off') : place === 0 ? t('mail.service.first') : t('mail.service.next')}</span>
+                  </span>
+                  {on && active.length > 1 && (
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      className="size-8"
+                      disabled={reorder.isPending}
+                      aria-label={t(place === 0 ? 'mail.service.down' : 'mail.service.up', { provider: brand[p] })}
+                      title={t(place === 0 ? 'mail.service.down' : 'mail.service.up', { provider: brand[p] })}
+                      onClick={() => reorder.mutate(active.toReversed())}
+                    >
+                      {place === 0 ? <ArrowDown aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
                     </Button>
-                    <Button size="sm" variant="ghost" className="text-destructive" aria-label={`${brand[p]}: ${t('mail.service.remove')}`} onClick={() => setRemoving(p)}>
-                      {t('mail.service.remove')}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setEditing(p)}>
+                    <Pencil aria-hidden="true" />
+                    {t('mail.service.edit')}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setTesting(p)}>
+                    <Send aria-hidden="true" />
+                    {t('mail.test.send')}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={reorder.isPending} onClick={() => reorder.mutate(on ? active.filter((x) => x !== p) : [...active, p])}>
+                    {on ? t('mail.service.pause') : t('mail.service.use')}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(p)}>
+                    {t('mail.service.remove')}
+                  </Button>
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+      {missing.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant={rows.length ? 'outline' : 'default'}>
+              <Plus aria-hidden="true" />
+              {t('mail.service.add')}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {missing.map((p) => (
+              <DropdownMenuItem key={p} onSelect={() => setEditing(p)}>
+                {brand[p]}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       <StackableSheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title={editing ? brand[editing] : ''} size="md">
         {editing && <ServiceForm key={editing} service={editing} saved={saved} onClose={() => setEditing(null)} />}
       </StackableSheet>
@@ -165,8 +217,8 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
       store(
         payload(
           saved,
-          // The first service that is set up also sends.
-          { smtp, resend, primary: saved.primary || service },
+          // A new service joins at the end of the order; an existing one keeps its place.
+          { smtp, resend, ...(saved[service].configured ? {} : orderOf([...arrange(saved).active, service])) },
           service === 'smtp' ? { password: secret } : { api_key: secret },
         ),
       ),
@@ -311,52 +363,7 @@ function TestMail({ service, saved }: { service: MailProvider; saved: MailSettin
   )
 }
 
-type Plan = '' | MailProvider | `${MailProvider}+`
-
-/** Step 2: which of the services that are set up send, and in which order. Saved at once. */
-function Order({ saved }: { saved: MailSettings }) {
-  const { t } = useI18n()
-  const toast = useToast()
-  const store = useSaveMail()
-  const ready = services.filter((p) => saved[p].configured)
-  const plans: Plan[] = [...ready, ...(ready.length === 2 ? ready.map((p): Plan => `${p}+`) : []), '']
-  const current: Plan = saved.primary ? (saved.fallback_enabled ? `${saved.primary}+` : saved.primary) : ''
-  const save = useMutation({
-    mutationFn: (plan: Plan) => store(payload(saved, { primary: plan.replace('+', '') as MailSettings['primary'], fallback_enabled: plan.endsWith('+') })),
-    onSuccess: () => toast(t('common.saved')),
-  })
-  const label = (plan: Plan) => {
-    if (!plan) return t('mail.off')
-    const first = plan.replace('+', '') as MailProvider
-    return plan.endsWith('+') ? t('mail.order.both', { first: brand[first], second: brand[other(first)] }) : t('mail.order.only', { provider: brand[first] })
-  }
-  return (
-    <SettingsCard title={t('mail.order')} description={t('mail.order.hint')}>
-      {ready.length === 0 ? (
-        <p className="text-muted-foreground text-sm">{t('mail.order.empty')}</p>
-      ) : (
-        <fieldset disabled={save.isPending} className="grid gap-1">
-          <legend className="sr-only">{t('mail.order')}</legend>
-          {plans.map((plan) => (
-            <label key={plan || 'off'} className="pointer-coarse:min-h-11 flex items-center gap-3 py-1.5 text-sm">
-              <input
-                type="radio"
-                name="mail-order"
-                className="accent-primary size-5 shrink-0"
-                checked={(save.isPending ? save.variables : current) === plan}
-                onChange={() => save.mutate(plan)}
-              />
-              {label(plan)}
-            </label>
-          ))}
-          <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
-        </fieldset>
-      )}
-    </SettingsCard>
-  )
-}
-
-/** Step 3: who gets the reminders. */
+/** Who gets the reminders. */
 function Reminders({ saved }: { saved: MailSettings }) {
   const { t } = useI18n()
   const toast = useToast()
