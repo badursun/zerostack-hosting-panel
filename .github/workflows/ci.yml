@@ -52,6 +52,8 @@ jobs:
           go-version-file: go.mod
       - name: Caddy and Traefik integration tests
         run: make itest
+      - name: Update rehearsal (Docker Compose)
+        run: make update-rehearsal
 
   e2e:
     name: e2e

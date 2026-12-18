@@ -89,6 +89,10 @@ smoke: build ## End-to-end smoke test of the real binary (control + origin)
 install-smoke: ## From-scratch compose smoke test (Caddy then Traefik, local image, needs Docker)
 	scripts/install-smoke.sh
 
+.PHONY: update-rehearsal
+update-rehearsal: ## Docker Compose update rehearsal: vA->vB under load, failed vC taken back, restart, admin rollback (needs Docker)
+	scripts/update-rehearsal.sh
+
 .PHONY: ci-check
 ci-check: deps check smoke ## CI entry point
 
