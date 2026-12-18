@@ -92,7 +92,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
         <p className="font-medium">{t('new.created', { name: result.site.name })}</p>
         <ReportView report={result.report} />
         <p className="text-muted-foreground text-sm">{t('new.dnsHint')}</p>
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             {t('common.done')}
           </Button>
@@ -122,7 +122,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
           disabled={busy}
         />
         {suggestion && (
-          <Button type="button" variant="link" className="h-auto w-fit p-0" onClick={() => setDomain(suggestion)}>
+          <Button type="button" variant="link" className="h-auto w-fit max-w-full justify-start p-0 text-start break-all whitespace-normal" onClick={() => setDomain(suggestion)}>
             {t('new.useSuggestion', { domain: suggestion })}
           </Button>
         )}
@@ -133,7 +133,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
       ) : (
         <p className="text-muted-foreground text-sm">
           {t('new.opensToday')}{' '}
-          <Button type="button" variant="link" className="h-auto p-0" onClick={() => setChangeOpens(true)}>
+          <Button type="button" variant="link" className="h-auto p-0 pointer-coarse:px-1 pointer-coarse:-mx-1" onClick={() => setChangeOpens(true)}>
             {t('new.changeOpens')}
           </Button>
         </p>
@@ -144,7 +144,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
         <p className="text-muted-foreground text-xs">{t('new.zipHint')}</p>
       </div>
       {busy && <Progress value={progress ?? null} label={kind !== 'zip' ? t('upload.downloading') : progress === null ? t('upload.publishing') : t('upload.uploading')} />}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
         </Button>

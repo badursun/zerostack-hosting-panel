@@ -89,7 +89,7 @@ export function ReleasesSheet({ site, open, onClose }: { site: Site; open: boole
               </span>
             </span>
             {!r.current && (
-              <Button variant="outline" size="sm" disabled={!r.available} onClick={() => setTarget(r)}>
+              <Button variant="outline" size="sm" className="max-sm:w-full" disabled={!r.available} onClick={() => setTarget(r)}>
                 <RotateCcw aria-hidden="true" />
                 {t('releases.rollback')}
               </Button>

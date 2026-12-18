@@ -258,7 +258,7 @@ function Preview({ site, file, sizeText }: { site: Site; file: FileInfo; sizeTex
     if (blob.data) URL.revokeObjectURL(blob.data)
   }, [blob.data])
   return (
-    <div className="grid h-full place-items-center gap-4 overflow-auto p-6 text-center">
+    <div className="grid h-full place-items-center gap-4 overflow-auto overscroll-contain p-6 text-center">
       {image && blob.data && <img src={blob.data} alt={file.path} className="max-h-[70dvh] max-w-full border object-contain" />}
       <div className="grid gap-2 text-sm">
         <p className="text-muted-foreground">

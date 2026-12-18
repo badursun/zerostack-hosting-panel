@@ -322,7 +322,7 @@ export function StackableSheet({
           data-sheet-content=""
           aria-busy={loading || busy || undefined}
           className={
-            layout === 'custom' ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6'
+            layout === 'custom' ? 'min-h-0 flex-1 overflow-hidden overscroll-contain' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6'
           }
         >
           {loading ? (

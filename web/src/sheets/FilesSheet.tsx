@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Download, File as FileIcon, FilePlus, Folder, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -51,6 +51,7 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
   const [deleting, setDeleting] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
+  const uploadInput = useRef<HTMLInputElement>(null)
 
   const entries = useMemo(() => (listing.data ? children(listing.data.files, listing.data.dirs, dir) : []), [listing.data, dir])
   const crumbs = dir === '/' ? [] : dir.slice(1).split('/')
@@ -122,13 +123,13 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
       <div className="grid gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <nav aria-label={t('files.path')} className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm">
-            <button type="button" className="hover:underline" onClick={() => go({ dir: '' })}>
+            <button type="button" className="max-w-full text-start break-all hover:underline" onClick={() => go({ dir: '' })}>
               {site.domains.find((d) => d.primary)?.display ?? '/'}
             </button>
             {crumbs.map((c, i) => (
-              <span key={i} className="flex items-center gap-1">
-                <ChevronRight aria-hidden="true" className="text-muted-foreground size-3.5" />
-                <button type="button" className="hover:underline" onClick={() => go({ dir: '/' + crumbs.slice(0, i + 1).join('/') })}>
+              <span key={i} className="flex min-w-0 items-center gap-1">
+                <ChevronRight aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
+                <button type="button" className="text-start break-all hover:underline" onClick={() => go({ dir: '/' + crumbs.slice(0, i + 1).join('/') })}>
                   {c}
                 </button>
               </span>
@@ -143,19 +144,29 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
               <FolderPlus aria-hidden="true" />
               <span className="max-sm:sr-only">{t('files.newFolder')}</span>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <label>
-                <Upload aria-hidden="true" />
-                <span className="max-sm:sr-only">{t('files.upload')}</span>
-                <input type="file" multiple className="sr-only" onChange={(e) => void upload(e.target.files)} />
-              </label>
+            <Button type="button" variant="outline" size="sm" onClick={() => uploadInput.current?.click()}>
+              <Upload aria-hidden="true" />
+              <span className="max-sm:sr-only">{t('files.upload')}</span>
             </Button>
           </div>
+          <input
+            ref={uploadInput}
+            type="file"
+            multiple
+            className="hidden"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e) => {
+              const list = e.target.files
+              void upload(list)
+              e.target.value = ''
+            }}
+          />
         </div>
         <ErrorAlert message={error} />
         {creating && (
           <form
-            className="flex gap-2"
+            className="flex flex-wrap gap-2"
             onSubmit={(e) => {
               e.preventDefault()
               create.mutate()
@@ -163,6 +174,7 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
           >
             <Input
               autoFocus
+              className="min-w-48 flex-1"
               aria-label={creating === 'dir' ? t('files.newFolder') : t('files.newFile')}
               placeholder={creating === 'dir' ? 'images' : 'page.html'}
               value={newName}
@@ -191,13 +203,13 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
             <li key={e.path} className="flex min-h-11 items-center gap-2 px-2 py-1.5 text-sm">
               {renaming === e.path ? (
                 <form
-                  className="flex flex-1 gap-2"
+                  className="flex min-w-0 flex-1 flex-wrap gap-2"
                   onSubmit={(ev) => {
                     ev.preventDefault()
                     rename.mutate(e.path)
                   }}
                 >
-                  <Input autoFocus aria-label={t('files.rename')} value={renameTo} onChange={(ev) => setRenameTo(ev.target.value)} />
+                  <Input autoFocus className="min-w-48 flex-1" aria-label={t('files.rename')} value={renameTo} onChange={(ev) => setRenameTo(ev.target.value)} />
                   <Button type="submit" size="sm" disabled={rename.isPending}>
                     {t('common.save')}
                   </Button>
@@ -209,7 +221,7 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
                 <>
                   <button
                     type="button"
-                    className="flex min-w-0 flex-1 items-center gap-2 py-1 text-start hover:underline"
+                    className="focus-visible:outline-ring flex min-h-11 min-w-0 flex-1 items-center gap-2 self-stretch py-1 text-start outline-none hover:underline focus-visible:underline pointer-coarse:focus-visible:ring-[3px]"
                     onClick={() => (e.kind === 'dir' ? go({ dir: e.path }) : go({ file: e.path }))}
                   >
                     {e.kind === 'dir' ? (

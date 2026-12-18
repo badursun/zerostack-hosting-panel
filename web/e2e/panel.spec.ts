@@ -21,6 +21,7 @@ test('full site workflow', async ({ page }, info) => {
   // New site: name → domain (with a scheme, refused with a suggestion) → expiry → ZIP.
   await page.getByRole('button', { name: 'New site' }).first().click()
   const sheet = page.getByRole('dialog', { name: 'New site' })
+  await expectNoSideScroll(sheet)
   await sheet.getByLabel('Site name').fill(name)
   await sheet.getByLabel('Domain').fill(`https://${domain}/`)
   await sheet.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
@@ -55,6 +56,13 @@ test('full site workflow', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('03-site.png'), fullPage: true })
   await site.getByRole('button', { name: /^Files/ }).click()
   const files = page.getByRole('dialog', { name: 'Files' })
+  await expectNoSideScroll(files)
+  // Upload is reachable from the keyboard and opens the file picker.
+  const upload = files.getByRole('button', { name: 'Upload' })
+  await upload.focus()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')])
+  await chooser.setFiles({ name: 'keyboard.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Keyboard</h1>') })
+  await expect(files.getByRole('button', { name: 'keyboard.html', exact: true })).toBeVisible()
   await files.getByRole('button', { name: 'index.html', exact: true }).click()
   const editor = page.getByTestId('monaco')
   await expect(editor).toBeVisible()
@@ -88,6 +96,7 @@ test('full site workflow', async ({ page }, info) => {
   await redirects.getByRole('button', { name: 'Add rule' }).click()
   await redirects.getByLabel('From path').fill('/hakkimizda.asp')
   await redirects.getByLabel('To', { exact: true }).fill('/')
+  await expectNoSideScroll(redirects)
   await redirects.getByRole('button', { name: 'Save' }).click()
   await expect(redirects).toBeHidden()
   await expectOrigin(domain, '/hakkimizda.asp', (r) => r.status === 301 && r.headers.location === '/')
@@ -96,6 +105,7 @@ test('full site workflow', async ({ page }, info) => {
   await site.getByRole('button', { name: /^Releases/ }).click()
   const releases = page.getByRole('dialog', { name: 'Releases' })
   await expect(releases.getByText('Live')).toBeVisible()
+  await expectNoSideScroll(releases)
   await releases.getByRole('listitem').filter({ hasText: '#1' }).getByRole('button', { name: 'Roll back' }).click()
   const rollback = page.getByRole('alertdialog', { name: 'Roll back to release #1' })
   await rollback.getByLabel(/^Type .* to confirm/).fill(domain)
@@ -211,6 +221,33 @@ test('full site workflow', async ({ page }, info) => {
   else expect(problems.filter((p) => !p.startsWith('Refused to apply a stylesheet'))).toEqual([])
 })
 
+test('touch inputs stay 16px and pages do not overscroll', async ({ page }) => {
+  await page.goto('/')
+  const viewport = await page.locator('meta[name=viewport]').getAttribute('content')
+  expect(viewport).toContain('width=device-width')
+  expect(viewport).toContain('initial-scale=1')
+  expect(viewport).toContain('viewport-fit=cover')
+  expect(viewport).toContain('interactive-widget=resizes-content')
+  expect(viewport).not.toMatch(/user-scalable\s*=\s*no/i)
+  expect(viewport).not.toMatch(/maximum-scale/i)
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
+  expect(
+    await page.evaluate(() => [
+      getComputedStyle(document.documentElement).overscrollBehaviorY,
+      getComputedStyle(document.body).overscrollBehaviorY,
+    ]),
+  ).toEqual(['none', 'none'])
+  const loginFont = await page.getByLabel('Username').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  if (coarse) expect(loginFont).toBeGreaterThanOrEqual(16)
+  await signIn(page)
+  await page.getByRole('button', { name: 'New site' }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'New site' })
+  const nameFont = await sheet.getByLabel('Site name').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  if (coarse) expect(nameFont).toBeGreaterThanOrEqual(16)
+  expect(await sheet.locator('[data-sheet-content]').evaluate((el) => getComputedStyle(el).overscrollBehaviorY)).toBe('contain')
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden')
+})
+
 test('conflict between two editor tabs', async ({ browser, page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough')
   const domain = `conflict-${Date.now()}.example.com`
@@ -254,6 +291,7 @@ test('settings: sections, themes and Git accounts', async ({ page }, info) => {
   await page.goto('/settings')
   const nav = page.getByRole('navigation', { name: 'Settings' })
   await expect(nav.getByRole('link')).toHaveCount(5)
+  await page.screenshot({ path: info.outputPath('settings-appearance-light.png'), fullPage: true })
   await page.getByRole('radio', { name: 'Dark' }).click()
   await page.getByRole('radio', { name: 'Ocean' }).click()
   await page.screenshot({ path: info.outputPath('settings-ocean-dark.png'), fullPage: true })
