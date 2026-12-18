@@ -49,7 +49,8 @@ it('lists archives and confirms a shorter retention with the affected count', as
     'GET /api/audit/settings': () => settings,
     'PUT /api/audit/settings': (_method, body) => ({ ...settings, ...JSON.parse(body ?? '{}') }),
     'GET /api/audit/archives': () => ({
-      archives: [{ name: '2026-11.jsonl.gz.enc', created_at: '2026-12-01T00:00:00Z', size: 2048 }],
+      configured: true,
+      archives: [{ name: '2026-11.jsonl.gz.enc', month: '2026-11', first_id: 1, last_id: 10, size: 2048, modified: '2026-12-01T00:00:00Z' }],
     }),
     'GET /api/audit/retention/impact': () => ({ affected: 5 }),
   }
@@ -93,4 +94,27 @@ it('shows retention as read-only when the environment sets it', async () => {
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   expect(screen.getByText(/environment file/)).toBeInTheDocument()
   expect(screen.getAllByText(/Backup storage is not connected/).length).toBeGreaterThan(0)
+})
+
+it('explains that entries are kept when archive storage is not connected', async () => {
+  const settings = { retention_days: 90, allowed_days: [30, 90, 180, 365], source: 'panel', without_storage: 'keep', archive: { configured: false } }
+  routes = {
+    'GET /api/audit/settings': () => settings,
+    'PUT /api/audit/settings': (_method, body) => ({ ...settings, ...JSON.parse(body ?? '{}') }),
+    'GET /api/audit/archives': () => ({ configured: false, archives: [] }),
+    'GET /api/audit/retention/impact': () => ({ affected: 5 }),
+  }
+  renderSettings()
+  fireEvent.change(await screen.findByLabelText('Keep entries for'), { target: { value: '30' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Shorten audit log retention')).toBeInTheDocument()
+  expect(screen.getByText('5 entries older than 30 days will be kept until archive storage is connected.')).toBeInTheDocument()
+  const keep = screen.getByRole('button', { name: 'Shorten retention' })
+  expect(keep).toBeEnabled()
+  fireEvent.click(keep)
+  await waitFor(() => {
+    const put = calls.find((c) => c.key === 'PUT /api/audit/settings')
+    expect(put).toBeTruthy()
+    expect(JSON.parse(put!.body!)).toEqual({ retention_days: 30, without_storage: 'keep' })
+  })
 })

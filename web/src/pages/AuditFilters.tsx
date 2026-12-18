@@ -52,6 +52,7 @@ export function AuditFilters({ value, onChange, sites = [], className }: Props) 
               id="audit-filter-search"
               type="search"
               className="ps-8"
+              maxLength={200}
               placeholder={t('audit.searchPlaceholder')}
               value={value.q}
               onChange={(e) => set({ q: e.target.value })}
@@ -91,7 +92,8 @@ export function AuditFilters({ value, onChange, sites = [], className }: Props) 
           >
             <option value="">{t('audit.actionAll')}</option>
             {auditActionGroups.map((group) => (
-              <optgroup key={group.label} label={t(group.label)}>
+              <optgroup key={group.key} label={t(group.label)}>
+                <option value={group.key}>{t('audit.groupAll', { group: t(group.label) })}</option>
                 {group.actions.map((action) => (
                   <option key={action} value={action}>
                     {auditActionLabel(t, action)}

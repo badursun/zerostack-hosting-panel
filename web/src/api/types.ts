@@ -166,7 +166,7 @@ export type AuditQuery = {
   q?: string
 }
 
-export type AuditPage = { entries: AuditEntry[]; next_cursor: string | null }
+export type AuditPage = { entries: AuditEntry[]; next_cursor?: string | null }
 
 export type AuditSettings = {
   retention_days: number
@@ -174,6 +174,7 @@ export type AuditSettings = {
   source: 'env' | 'panel'
   without_storage: 'keep' | 'delete'
   archive: { configured: boolean }
+  env_retention_days?: number
 }
 
-export type AuditArchive = { name: string; created_at: string | number; size: number }
+export type AuditArchive = { name: string; month: string; first_id: number; last_id: number; size: number; modified: string }

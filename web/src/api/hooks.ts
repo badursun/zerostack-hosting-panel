@@ -153,9 +153,7 @@ export const auditApi = {
     api<AuditSettings>('PUT', '/api/audit/settings', body),
   impact: (days: number) => api<{ affected: number }>('GET', `/api/audit/retention/impact?days=${days}`),
   archives: () =>
-    api<{ archives?: AuditArchive[] } | AuditArchive[]>('GET', '/api/audit/archives').then((r) =>
-      Array.isArray(r) ? r : (r.archives ?? []),
-    ),
+    api<{ configured: boolean; archives: AuditArchive[] }>('GET', '/api/audit/archives').then((r) => r.archives ?? []),
   archiveURL: (name: string) => `/api/audit/archives/${encodeURIComponent(name)}`,
 }
 

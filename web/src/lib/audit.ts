@@ -7,10 +7,12 @@ export function auditActionLabel(t: Translate, action: string): string {
   return label === key ? action : label
 }
 
-/** The actions the control handlers write, grouped for the filter menu. */
-export const auditActionGroups: { label: MessageKey; actions: readonly string[] }[] = [
-  { label: 'audit.filter.auth', actions: ['auth.login', 'auth.logout', 'auth.setup', 'auth.password_change', 'auth.sessions_revoked'] },
+/** The actions the control handlers write, grouped for the filter menu. The key is also the
+ * bare group name the API accepts as an action filter. */
+export const auditActionGroups: { key: string; label: MessageKey; actions: readonly string[] }[] = [
+  { key: 'auth', label: 'audit.filter.auth', actions: ['auth.login', 'auth.logout', 'auth.setup', 'auth.password_change', 'auth.sessions_revoked'] },
   {
+    key: 'site',
     label: 'audit.filter.sites',
     actions: [
       'site.create',
@@ -29,11 +31,13 @@ export const auditActionGroups: { label: MessageKey; actions: readonly string[] 
       'site.git_deploy',
     ],
   },
-  { label: 'audit.filter.files', actions: ['file.write', 'file.upload', 'file.mkdir', 'file.rename', 'file.delete'] },
-  { label: 'audit.filter.domains', actions: ['domain.certificate'] },
-  { label: 'audit.filter.git', actions: ['git.account_connected', 'git.account_removed'] },
-  { label: 'audit.filter.settings', actions: ['settings.update'] },
-  { label: 'audit.filter.backups', actions: ['backup.run', 'backup.restore', 'backup.storage', 'backup.storage_removed'] },
+  { key: 'file', label: 'audit.filter.files', actions: ['file.write', 'file.upload', 'file.mkdir', 'file.rename', 'file.delete'] },
+  { key: 'domain', label: 'audit.filter.domains', actions: ['domain.certificate'] },
+  { key: 'git', label: 'audit.filter.git', actions: ['git.account_connected', 'git.account_removed'] },
+  { key: 'settings', label: 'audit.filter.settings', actions: ['settings.update'] },
+  { key: 'backup', label: 'audit.filter.backups', actions: ['backup.run', 'backup.restore', 'backup.storage', 'backup.storage_removed'] },
+  { key: 'mail', label: 'audit.filter.mail', actions: ['mail.test'] },
+  { key: 'audit', label: 'audit.filter.audit', actions: ['audit.archive_download'] },
 ]
 
 export const auditResults = ['', 'ok', 'failed', 'denied'] as const

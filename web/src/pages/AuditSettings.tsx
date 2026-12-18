@@ -14,7 +14,7 @@ import { ErrorAlert, Select } from '@/ui/form'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
 
-type PendingShorten = { days: number; without_storage: AuditSettingsData['without_storage']; affected: number }
+type PendingShorten = { days: number; without_storage: AuditSettingsData['without_storage']; affected: number; willDelete: boolean }
 
 function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
   const { t } = useI18n()
@@ -48,7 +48,8 @@ function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
       setChecking(true)
       try {
         const { affected } = await auditApi.impact(selectedDays)
-        setPending({ days: selectedDays, without_storage: selectedStorage, affected })
+        const willDelete = settings.archive.configured || selectedStorage === 'delete'
+        setPending({ days: selectedDays, without_storage: selectedStorage, affected, willDelete })
       } catch (e) {
         setError(errorMessage(t, e))
       } finally {
@@ -118,13 +119,23 @@ function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
           open
           onOpenChange={(o) => !o && setPending(null)}
           title={t('audit.retention.confirmTitle')}
-          confirmLabel={t('audit.retention.confirm')}
-          destructive
-          requireText={String(pending.days)}
+          confirmLabel={pending.willDelete ? t('audit.retention.confirmDelete') : t('audit.retention.confirmKeep')}
+          destructive={pending.willDelete}
+          requireText={pending.willDelete ? String(pending.days) : undefined}
           description={
             <div className="grid gap-2">
-              <p>{t('audit.retention.willDelete', { count: pending.affected, days: pending.days })}</p>
-              <p>{t('audit.retention.archiveNote')}</p>
+              <p>
+                {pending.willDelete
+                  ? t('audit.retention.willDelete', { count: pending.affected, days: pending.days })
+                  : t('audit.retention.willKeep', { count: pending.affected, days: pending.days })}
+              </p>
+              <p>
+                {pending.willDelete
+                  ? settings.archive.configured
+                    ? t('audit.retention.archiveNote')
+                    : t('audit.retention.deleteNote')
+                  : t('audit.retention.keepNote')}
+              </p>
             </div>
           }
           onConfirm={() => save.mutateAsync({ retention_days: pending.days, without_storage: pending.without_storage })}
@@ -162,7 +173,7 @@ function AuditArchivesSection({ configured }: { configured: boolean }) {
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="font-mono text-xs break-all">{a.name}</span>
                 <span className="text-muted-foreground text-xs">
-                  {formatDateTime(lang, a.created_at)} · {formatBytes(lang, a.size)}
+                  {formatDateTime(lang, a.modified)} · {formatBytes(lang, a.size)}
                 </span>
               </span>
               <Button asChild variant="outline" size="sm" className="max-sm:w-full">
