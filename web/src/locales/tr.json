@@ -536,5 +536,6 @@
   "errors.git.account_in_use": {
     "one": "{count} site hâlâ bu hesabı kullanıyor. Önce orada Git bağlantısını kaldırın.",
     "other": "{count} site hâlâ bu hesabı kullanıyor. Önce oralarda Git bağlantısını kaldırın."
-  }
+  },
+  "errors.domain.proxy_failed": "Web sunucusu güncellenemedi. Otomatik olarak yeniden denenecek."
 }

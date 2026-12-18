@@ -89,11 +89,10 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 // DNS, TLS and routing state. Proxy failures are recorded per domain; published content and
 // other applications' routes are never touched.
 func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
-	routes, err := s.desiredRoutes(ctx)
+	routes, applyErr, err := s.applyRoutes(ctx)
 	if err != nil {
 		return err
 	}
-	applyErr := s.applyRoutes(ctx, routes)
 	for _, r := range routes {
 		if r.Site == proxy.PreviewSite {
 			continue // no site_domains rows to update
@@ -105,15 +104,18 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 	return applyErr // retried with backoff by the job runner
 }
 
-// applyRoutes is the only place that changes the proxy, one change at a time.
-func (s *Server) applyRoutes(ctx context.Context, routes []proxy.Route) error {
+// applyRoutes makes the proxy match the database, one change at a time. The routes are read
+// under the lock: applying a list read earlier could drop a route added in between.
+func (s *Server) applyRoutes(ctx context.Context) (routes []proxy.Route, applyErr, err error) {
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()
-	err := s.provider.Apply(ctx, routes)
-	if err != nil {
-		s.log.Error("proxy apply failed", "provider", s.provider.Name(), "error", err)
+	if routes, err = s.desiredRoutes(ctx); err != nil {
+		return nil, nil, err
 	}
-	return err
+	if applyErr = s.provider.Apply(ctx, routes); applyErr != nil {
+		s.log.Error("proxy apply failed", "provider", s.provider.Name(), "error", applyErr)
+	}
+	return routes, applyErr, nil
 }
 
 // observe records the real proxy, DNS and TLS state of a route's domains.

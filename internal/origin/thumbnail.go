@@ -55,8 +55,14 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, snap *s
 	hdr := w.Header()
 	// The sandboxed document has an opaque origin: fonts and modules need this.
 	hdr.Set("Access-Control-Allow-Origin", "*")
+	hdr.Set("Referrer-Policy", "no-referrer") // the address contains the token
 	html := strings.HasPrefix(e.Type, "text/html")
-	if !html && !strings.HasPrefix(e.Type, "text/css") || e.Size > maxThumbText {
+	if html && e.Size > maxThumbText {
+		// Never hand out a page without the sandbox below.
+		h.pages.write(w, r, pageNotFound, snap.publicLang)
+		return
+	}
+	if !html && (!strings.HasPrefix(e.Type, "text/css") || e.Size > maxThumbText) {
 		h.serveEntry(w, r, s, e, http.StatusOK, snap.publicLang, true)
 		return
 	}
@@ -75,16 +81,17 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, snap *s
 	body = rewriteRoot(body, prefix, hosts)
 	if html {
 		csp := "sandbox allow-scripts; default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; form-action 'none'"
-		if snap.panelOrigin != "" {
-			csp += "; frame-ancestors " + snap.panelOrigin
+		ancestors := snap.panelOrigin
+		if ancestors == "" {
+			ancestors = "'none'"
 		}
+		csp += "; frame-ancestors " + ancestors
 		hdr.Set("Content-Security-Policy", csp)
 	}
 	hdr.Set("Content-Type", e.Type)
 	hdr.Set("Content-Length", strconv.Itoa(len(body)))
 	hdr.Set("Cache-Control", "private, no-store")
 	hdr.Set("X-Content-Type-Options", "nosniff")
-	hdr.Set("Referrer-Policy", "no-referrer") // the address contains the token
 	w.WriteHeader(http.StatusOK)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)

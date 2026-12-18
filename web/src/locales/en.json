@@ -536,5 +536,6 @@
   "errors.git.account_in_use": {
     "one": "{count} site still uses this account. Disconnect Git there first.",
     "other": "{count} sites still use this account. Disconnect Git there first."
-  }
+  },
+  "errors.domain.proxy_failed": "The web server could not be updated. It is tried again automatically."
 }

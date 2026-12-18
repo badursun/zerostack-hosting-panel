@@ -60,6 +60,15 @@ func TestThumbnail(t *testing.T) {
 	if rec := f.do("GET", host, base+"/..%2f..%2fetc/passwd"); rec.Code != 400 {
 		t.Errorf("traversal: %d", rec.Code)
 	}
+	// Other files keep the token out of referrers too; without a panel nothing may frame.
+	m.PanelOrigin = ""
+	if err := f.store.WriteManifest(); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.Reload(true)
+	if csp := f.do("GET", host, base+"/").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Errorf("frame-ancestors without panel: %s", csp)
+	}
 	// Only the preview host serves thumbnails.
 	if rec := f.do("GET", testsite.OffHost, base+"/"); rec.Code != 503 {
 		t.Errorf("public domain: %d", rec.Code)

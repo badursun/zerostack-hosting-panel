@@ -111,15 +111,24 @@ func (s *Server) addGitAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) saveGitAccount(ctx context.Context, acct gitsrc.Account, login string) (string, error) {
-	b := make([]byte, 8)
-	rand.Read(b)
-	id := "g_" + hex.EncodeToString(b)
-	if err := s.db.W.QueryRowContext(ctx, `INSERT INTO git_accounts (id, provider, host, login, created_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(provider, host, login) DO UPDATE SET login = excluded.login RETURNING id`,
-		id, acct.Provider, acct.Host, login, time.Now().UnixMilli()).Scan(&id); err != nil {
+	var id string
+	err := s.db.W.QueryRowContext(ctx, `SELECT id FROM git_accounts WHERE provider = ? AND host = ? AND login = ?`,
+		acct.Provider, acct.Host, login).Scan(&id)
+	known := err == nil
+	if errors.Is(err, sql.ErrNoRows) {
+		b := make([]byte, 8)
+		rand.Read(b)
+		id = "g_" + hex.EncodeToString(b)
+	} else if err != nil {
 		return "", err
 	}
-	return id, s.secrets.Set(ctx, accountSecret(id), acct.Token)
+	// The token first: an account must never be listed without one.
+	if err := s.secrets.Set(ctx, accountSecret(id), acct.Token); err != nil || known {
+		return id, err
+	}
+	_, err = s.db.W.ExecContext(ctx, `INSERT INTO git_accounts (id, provider, host, login, created_at) VALUES (?, ?, ?, ?, ?)`,
+		id, acct.Provider, acct.Host, login, time.Now().UnixMilli())
+	return id, err
 }
 
 func (s *Server) removeGitAccount(w http.ResponseWriter, r *http.Request) {

@@ -43,26 +43,32 @@ func (s *Server) domainRoutes() []route {
 	}
 }
 
-// siteRoute returns the desired routes and the index of one site's route in them.
-func (s *Server) siteRoute(ctx context.Context, id string) ([]proxy.Route, int, error) {
-	routes, err := s.desiredRoutes(ctx)
-	if err != nil {
-		return nil, -1, err
-	}
+// release gives an attempt back when no request reached the certificate authority.
+func (g *retryGate) release(domain string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.last, domain)
+}
+
+// routeOf finds one site's route.
+func routeOf(routes []proxy.Route, id string) (int, error) {
 	i := slices.IndexFunc(routes, func(r proxy.Route) bool { return r.Site == id })
 	if i < 0 || id == proxy.PreviewSite {
-		return nil, -1, publish.ErrNotFound
+		return -1, publish.ErrNotFound
 	}
-	return routes, i, nil
+	return i, nil
 }
 
 // checkDomains re-applies the routes and looks at the site's DNS and certificates now.
 func (s *Server) checkDomains(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
 	id := r.PathValue("id")
-	routes, i, err := s.siteRoute(r.Context(), id)
+	routes, applyErr, err := s.applyRoutes(r.Context())
 	if err == nil {
-		err = s.observe(r.Context(), routes[i], routes[i].Domains, s.applyRoutes(r.Context(), routes))
+		var i int
+		if i, err = routeOf(routes, id); err == nil {
+			err = s.observe(r.Context(), routes[i], routes[i].Domains, applyErr)
+		}
 	}
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -91,11 +97,13 @@ func (s *Server) restartCertificate(ctx context.Context, id, domain string) erro
 	if s.provider.Name() == "none" {
 		return &publish.Error{Code: "domain.no_proxy"}
 	}
-	routes, i, err := s.siteRoute(ctx, id)
+	routes, err := s.desiredRoutes(ctx)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(routes[i].Domains, domain) {
+	if i, err := routeOf(routes, id); err != nil {
+		return err
+	} else if !slices.Contains(routes[i].Domains, domain) {
 		return publish.ErrNotFound
 	}
 	switch st := s.checker.Check(ctx, domain, id); {
@@ -110,21 +118,50 @@ func (s *Server) restartCertificate(ctx context.Context, id, domain string) erro
 
 	// From here the route must come back even if the browser goes away.
 	ctx = context.WithoutCancel(ctx)
-	without := slices.Clone(routes)
-	without[i].Domains = slices.DeleteFunc(slices.Clone(routes[i].Domains), func(d string) bool { return d == domain })
-	if len(without[i].Domains) == 0 {
-		without = slices.Delete(without, i, i+1)
+	removeErr := s.withdrawDomain(ctx, id, domain)
+	routes, applyErr, err := s.applyRoutes(ctx)
+	if failed := errors.Join(removeErr, applyErr, err); failed != nil {
+		s.log.Error("certificate retry failed", "domain", domain, "error", failed)
+		s.retries.release(domain)
+		s.requestReconcile() // keeps trying until the proxy has the route again
+		if err != nil {
+			return err
+		}
 	}
+	i, err := routeOf(routes, id)
+	if err != nil {
+		return err
+	}
+	if err := s.observe(ctx, routes[i], []string{domain}, applyErr); err != nil {
+		return err
+	}
+	if removeErr != nil || applyErr != nil {
+		return &publish.Error{Code: "domain.proxy_failed"}
+	}
+	return nil
+}
+
+// withdrawDomain takes one domain out of the proxy and leaves every other route as it is.
+func (s *Server) withdrawDomain(ctx context.Context, id, domain string) error {
 	s.proxyMu.Lock()
-	removeErr := s.provider.Apply(ctx, without)
+	defer s.proxyMu.Unlock()
+	routes, err := s.desiredRoutes(ctx)
+	if err != nil {
+		return err
+	}
+	i, err := routeOf(routes, id)
+	if err != nil {
+		return err
+	}
+	routes[i].Domains = slices.DeleteFunc(routes[i].Domains, func(d string) bool { return d == domain })
+	if len(routes[i].Domains) == 0 {
+		routes = slices.Delete(routes, i, i+1)
+	}
+	if err := s.provider.Apply(ctx, routes); err != nil {
+		return err
+	}
 	if s.provider.Name() == "traefik" {
 		time.Sleep(s.proxySettle) // Traefik batches file changes; let it see the removal
 	}
-	applyErr := s.provider.Apply(ctx, routes)
-	s.proxyMu.Unlock()
-	if err := errors.Join(removeErr, applyErr); err != nil {
-		s.log.Error("certificate retry failed", "domain", domain, "error", err)
-		s.requestReconcile()
-	}
-	return s.observe(ctx, routes[i], []string{domain}, applyErr)
+	return nil
 }

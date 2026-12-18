@@ -180,7 +180,9 @@ func (h *Handler) serveEntry(w http.ResponseWriter, r *http.Request, s *site, e 
 	}
 	hdr := w.Header()
 	hdr.Set("X-Content-Type-Options", "nosniff")
-	hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	if hdr.Get("Referrer-Policy") == "" {
+		hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	}
 	hdr.Set("X-Frame-Options", "SAMEORIGIN")
 	if len(e.Enc) > 0 {
 		hdr.Set("Vary", "Accept-Encoding")

@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,10 @@ import (
 )
 
 // fakeProxy records every applied set of domains.
-type fakeProxy struct{ applied []string }
+type fakeProxy struct {
+	applied []string
+	onApply func() error
+}
 
 func (f *fakeProxy) Name() string { return "fake" }
 func (f *fakeProxy) Apply(_ context.Context, routes []proxy.Route) error {
@@ -26,6 +30,9 @@ func (f *fakeProxy) Apply(_ context.Context, routes []proxy.Route) error {
 		}
 	}
 	f.applied = append(f.applied, strings.Join(all, " "))
+	if f.onApply != nil {
+		return f.onApply()
+	}
 	return nil
 }
 func (f *fakeProxy) Inspect(context.Context, proxy.Route) (bool, error) { return true, nil }
@@ -84,6 +91,28 @@ func TestDomainCheckAndCertificateRetry(t *testing.T) {
 	if rec := post("new.example.net/certificate"); errCode(t, rec) != "domain.certificate_wait" {
 		t.Errorf("second retry: %s", rec.Body.String())
 	}
+
+	// A site added while the domain is out of the proxy is not lost when it comes back.
+	e.s.retries.release("new.example.net")
+	fake.applied = nil
+	fake.onApply = func() error {
+		if len(fake.applied) == 1 {
+			e.createSite(cookie, csrf, "Meanwhile", "meanwhile.example.net")
+		}
+		return nil
+	}
+	if rec := post("new.example.net/certificate"); rec.Code != 200 || !strings.Contains(fake.applied[len(fake.applied)-1], "meanwhile.example.net") {
+		t.Fatalf("stale routes applied: %d %q", rec.Code, fake.applied)
+	}
+	// A proxy failure is reported and does not use up the attempt.
+	e.s.retries.release("new.example.net")
+	fake.onApply = func() error { return errors.New("proxy down") }
+	for range 2 {
+		if rec := post("new.example.net/certificate"); errCode(t, rec) != "domain.proxy_failed" {
+			t.Fatalf("proxy failure: %s", rec.Body.String())
+		}
+	}
+	fake.onApply = nil
 
 	// Changing the primary domain keeps what is known about the domains that stay.
 	patch = e.do(req{method: "PATCH", path: "/api/sites/" + id, cookie: cookie, csrf: csrf, origin: origin,
