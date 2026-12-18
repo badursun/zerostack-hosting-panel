@@ -1,5 +1,5 @@
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { SettingsCard } from '@/pages/SettingsCard'
 import { useI18n } from '@/i18n/provider'
 import type { MessageKey } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
@@ -63,12 +63,8 @@ export function AppearanceCard() {
     { mode: 'dark', icon: Moon, key: 'theme.mode.dark' },
   ]
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t('theme.title')}</CardTitle>
-        <CardDescription>{t('theme.hint')}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-5">
+    <SettingsCard title={t('theme.title')} description={t('theme.hint')}>
+      <div className="grid gap-5">
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{t('theme.mode')}</legend>
           <div role="radiogroup" className="flex flex-wrap gap-2">
@@ -132,7 +128,7 @@ export function AppearanceCard() {
             <Status kind="bad">{t('domain.status.proxyError')}</Status>
           </div>
         </fieldset>
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsCard>
   )
 }
