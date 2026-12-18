@@ -126,9 +126,9 @@ function Domains({ site }: { site: Site }) {
                   </a>
                   <div className="ms-auto flex shrink-0 items-center gap-1">
                     {d.primary ? (
-                      <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
+                      <Button variant="outline" size="sm" aria-label={t('domains.change')} onClick={() => setChanging(true)}>
                         <Pencil aria-hidden="true" />
-                        {t('domains.change')}
+                        <span className="max-sm:hidden">{t('domains.change')}</span>
                       </Button>
                     ) : (
                       <DropdownMenu>
