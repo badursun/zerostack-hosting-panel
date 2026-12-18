@@ -1,6 +1,7 @@
 // Command releasesign makes and uses the key that signs ZeroStack releases.
 //
 //	releasesign keygen -out FILE       new key pair; the private key goes to FILE (0600)
+//	releasesign describe ...           writes release.json, SHA256SUMS and NOTES.md for built binaries
 //	releasesign sign   release.json    reads the private key from ZEROSTACK_RELEASE_KEY
 //	releasesign verify release.json    checks release.json.sig against the keys in this repository
 //
@@ -32,7 +33,7 @@ func main() {
 
 func run(args []string, key string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: releasesign keygen|sign|verify")
+		return errors.New("usage: releasesign keygen|describe|sign|verify")
 	}
 	switch args[0] {
 	case "keygen":
@@ -45,6 +46,8 @@ func run(args []string, key string, out io.Writer) error {
 			return errors.New("keygen needs -out FILE")
 		}
 		return keygen(*file, out)
+	case "describe":
+		return describeCommand(args[1:])
 	case "sign":
 		if len(args) != 2 {
 			return errors.New("usage: releasesign sign release.json")
