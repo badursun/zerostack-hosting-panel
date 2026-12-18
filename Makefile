@@ -46,7 +46,8 @@ go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
 	go tool govulncheck ./...
 
 .PHONY: web-check
-web-check: ## Web lint, i18n, typecheck, tests, build
+web-check: ## Web lint, i18n, typecheck, tests, build, production dependency audit
+	$(PNPM) audit --prod
 	$(PNPM) check
 
 .PHONY: bench
