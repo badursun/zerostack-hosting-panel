@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- GitHub, GitLab and Cloudflare are shown with their own icons.
 - A new site can update DNS at Cloudflare on the way: the records that change are shown for approval,
   and they change once the site exists.
 - Creating a site ends with a second step: whether the domain reaches this server, the DNS record it

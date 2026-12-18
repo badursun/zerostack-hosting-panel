@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, ChevronRight, Cloud, ExternalLink, MoreHorizontal, Pencil, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { ArrowRight, ChevronRight, ExternalLink, MoreHorizontal, Pencil, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -18,6 +18,7 @@ import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
 import { bareDomain, validDomain } from '@/lib/domain'
 import { formatDateTime } from '@/lib/format'
+import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field, Section } from '@/ui/form'
@@ -250,7 +251,7 @@ function CloudflareRow({ status, onOpen }: { status: CloudflareSiteStatus; onOpe
       onClick={onOpen}
       className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-h-14 w-full items-center gap-3 border px-4 py-3 text-start outline-none focus-visible:ring-[3px]"
     >
-      <Cloud aria-hidden="true" className="text-muted-foreground size-5 shrink-0" />
+      <BrandIcon name="cloudflare" className="size-5" />
       <span className="grid min-w-0 flex-1">
         <span className="text-sm font-medium">{t('settings.nav.cloudflare')}</span>
         <span className="text-muted-foreground text-xs">{found ? t('cloudflare.found', { count: found, total: status.domains.length }) : t('cloudflare.foundNone')}</span>

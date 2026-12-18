@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Cloud, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +10,7 @@ import { cloudflareApi, keys, useCloudflareAccounts } from '@/api/hooks'
 import { useI18n } from '@/i18n/provider'
 import { accountProblemText, cloudflareErrorText } from '@/lib/cloudflare'
 import { bareDomain, validDomain } from '@/lib/domain'
+import { BrandIcon } from './brand-icon'
 import { ErrorAlert } from './form'
 
 type Props = {
@@ -62,7 +63,7 @@ export function DomainInput({ id, label, hint, error, value, disabled, onChange,
         />
         {!!accounts.data?.length && (
           <Button type="button" variant="outline" size="icon" className="pointer-coarse:size-11 shrink-0 border-s-0" disabled={disabled} aria-label={t('zones.open')} title={t('zones.open')} onClick={() => setChoosing(true)}>
-            <Cloud aria-hidden="true" />
+            <BrandIcon name="cloudflare" className="size-5" />
           </Button>
         )}
       </div>

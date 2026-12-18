@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Cloud, ExternalLink, Plus, Trash2 } from 'lucide-react'
+import { ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -13,6 +13,7 @@ import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText, permissionLabel } from '@/lib/cloudflare'
 import { formatDateTime } from '@/lib/format'
 import { StackableSheet } from '@/components/sheets'
+import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert, Field } from '@/ui/form'
 import { Status } from '@/ui/status'
@@ -125,9 +126,7 @@ export function Cloudflare() {
                 const expiry = expiryBadge(a.token_expires_on, now)
                 return (
                   <li key={a.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
-                    <span className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center">
-                      <Cloud aria-hidden="true" className="size-4" />
-                    </span>
+                    <BrandIcon name="cloudflare" className="size-9" />
                     <span className="grid min-w-0 flex-1 gap-0.5">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-medium break-words">{labelOf(a)}</span>

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Cloud, Lock, LockOpen, RefreshCw, RotateCw } from 'lucide-react'
+import { Lock, LockOpen, RefreshCw, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { keys, siteApi, useCloudflareSite, useSite, useSystem } from '@/api/hooks'
 import type { CloudflareSiteStatus, Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatTimestampDate } from '@/lib/format'
+import { BrandIcon } from '@/ui/brand-icon'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert } from '@/ui/form'
 import { DomainBadge, domainDetail } from '@/ui/status'
@@ -116,7 +117,7 @@ export function DnsRecords({
         className="w-fit max-sm:w-full"
         onClick={() => setFix((current) => ({ open: true, session: current.session + 1 }))}
       >
-        <Cloud aria-hidden="true" />
+        <BrandIcon name="cloudflare" />
         {t('cloudflare.dns.fix')}
       </Button>
       <CloudflareDnsFix
