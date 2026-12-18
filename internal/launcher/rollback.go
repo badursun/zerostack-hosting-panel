@@ -2,21 +2,18 @@ package launcher
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
-
-	"github.com/badursun/zerostack-hosting-panel/internal/fsutil"
 )
 
-const rollbackFile = "rollback.json"
+// RollbackSettingKey is the settings row that remembers how to undo the last installed
+// update: the release that was running before, the database snapshot taken before it, and
+// whether that release was an installed one (otherwise the embedded binary is the previous
+// version). It lives in the database, so the pre-update snapshot restored when a trial fails
+// also brings back the record of the last successful update.
+const RollbackSettingKey = "update_rollback"
 
-// RollbackRecord remembers how to undo an installed update: the release that was running
-// before, the database snapshot taken before it, and whether that release was an installed
-// one (otherwise the embedded binary is the previous version). It lives beside state.json and
-// is only read by `zerostack admin rollback`; the launcher itself does not need it.
+// RollbackRecord remembers how to undo an installed update.
 type RollbackRecord struct {
 	FromVersion       string     `json:"from_version"`
 	FromSchemaVersion int        `json:"from_schema_version"`
@@ -25,32 +22,13 @@ type RollbackRecord struct {
 	Snapshot          string     `json:"snapshot"`
 }
 
-// RollbackPath is where the rollback record is stored.
-func RollbackPath(dataDir string) string { return filepath.Join(Releases(dataDir), rollbackFile) }
-
-// LoadRollback reads the rollback record. A missing file is not an error.
-func LoadRollback(dataDir string) (RollbackRecord, bool, error) {
+// ParseRollback decodes a stored rollback record.
+func ParseRollback(raw string) (RollbackRecord, error) {
 	var r RollbackRecord
-	b, err := os.ReadFile(RollbackPath(dataDir))
-	if errors.Is(err, fs.ErrNotExist) {
-		return r, false, nil
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		return RollbackRecord{}, fmt.Errorf("rollback record: %w", err)
 	}
-	if err != nil {
-		return r, false, err
-	}
-	if err := json.Unmarshal(b, &r); err != nil {
-		return RollbackRecord{}, false, fmt.Errorf("rollback record: %w", err)
-	}
-	return r, true, nil
-}
-
-// SaveRollback writes the rollback record atomically.
-func SaveRollback(dataDir string, r RollbackRecord) error {
-	b, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return err
-	}
-	return fsutil.WriteFileAtomic(RollbackPath(dataDir), b, 0o644)
+	return r, nil
 }
 
 // RestoreDatabase puts the pre-update snapshot back in place of <data dir>/control/zerostack.db.

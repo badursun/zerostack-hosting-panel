@@ -104,7 +104,7 @@ func (s *Server) updateView(ctx context.Context) (updateView, error) {
 			v.Blocked = append(v.Blocked, st.Blocked...)
 		}
 		if st.Healthy != nil {
-			if rec, ok, err := launcher.LoadRollback(s.cfg.DataDir); err == nil && ok && rec.ToVersion == st.Healthy.Version {
+			if rec, ok, err := s.loadRollback(ctx); err == nil && ok && rec.ToVersion == st.Healthy.Version {
 				v.Rollback = updateRollbackView{Available: true, Version: rec.FromVersion, Snapshot: rec.Snapshot}
 			}
 		}
