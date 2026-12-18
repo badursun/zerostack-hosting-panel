@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Optional Cloudflare integration (P11.1-2 backend, ADR-0017): connect one or more scoped API
+  tokens (stored encrypted, sent only to api.cloudflare.com with redirects refused), per-site
+  status (longest-suffix zone match, proxied flag, SSL mode with a Flexible warning, missing
+  permission probing), hostname-only cache purge per site (never purge_everything) with manual
+  button and optional automatic purge after each publication (delayed for origin reload,
+  covers domain changes, suspend and delete through remembered hosts; failures never block
+  publishing and retry as a job).
 - Audit log backend: server-side filters (date range, action group or exact code, result, site,
   user/IP search), keyset id pagination without totals, composite indexes (migration 0010),
   panel retention 30/90/180/365 days with env override, impact preview, chunked deletion and

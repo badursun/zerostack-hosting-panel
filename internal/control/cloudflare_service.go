@@ -1,0 +1,340 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+)
+
+type cfLastPurge struct {
+	At     int64  `json:"at"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+type cfDomainStatus struct {
+	Domain       string   `json:"domain"`
+	ZoneFound    bool     `json:"zone_found"`
+	ZoneID       string   `json:"zone_id,omitempty"`
+	ZoneName     string   `json:"zone_name,omitempty"`
+	AccountID    string   `json:"account_id,omitempty"`
+	AccountLabel string   `json:"account_label,omitempty"`
+	Proxied      *bool    `json:"proxied"`
+	SSLMode      string   `json:"ssl_mode"`
+	Warnings     []string `json:"warnings"`
+}
+
+type cfSiteStatus struct {
+	Configured         bool             `json:"configured"`
+	AutoPurge          bool             `json:"auto_purge"`
+	Domains            []cfDomainStatus `json:"domains"`
+	MissingPermissions []string         `json:"missing_permissions"`
+	LastPurge          *cfLastPurge     `json:"last_purge,omitempty"`
+}
+
+type cfPurgeZoneResult struct {
+	ZoneID    string   `json:"zone_id"`
+	ZoneName  string   `json:"zone_name"`
+	AccountID string   `json:"account_id,omitempty"`
+	Hosts     []string `json:"hosts"`
+	Accepted  bool     `json:"accepted"`
+	Error     string   `json:"error,omitempty"`
+}
+
+type cfPurgeResult struct {
+	Zones     []cfPurgeZoneResult `json:"zones"`
+	Unmatched []string            `json:"unmatched"`
+}
+
+type cfPurgePayload struct {
+	SiteID string `json:"site_id"`
+}
+
+func domainNames(site publish.Site) []string {
+	out := make([]string, 0, len(site.Domains))
+	for _, d := range site.Domains {
+		out = append(out, d.Name)
+	}
+	return out
+}
+
+func addWarn(list []string, w string) []string {
+	for _, x := range list {
+		if x == w {
+			return list
+		}
+	}
+	return append(list, w)
+}
+
+func addMissing(list []string, p string) []string {
+	if p == "" {
+		return list
+	}
+	for _, x := range list {
+		if x == p {
+			return list
+		}
+	}
+	return append(list, p)
+}
+
+// cloudflareSiteStatus builds the read-only Cloudflare view of one site: zone match per domain,
+// proxy status, SSL mode, warnings and missing token permissions. Only GET API calls are made.
+func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (cfSiteStatus, error) {
+	view := cfSiteStatus{Domains: []cfDomainStatus{}, MissingPermissions: []string{}}
+	row, err := s.loadCFSite(ctx, site.ID)
+	if err != nil {
+		return view, err
+	}
+	view.AutoPurge = row.AutoPurge
+	if row.LastPurgeAt != nil {
+		view.LastPurge = &cfLastPurge{At: *row.LastPurgeAt, Status: row.LastPurgeStatus, Error: row.LastPurgeError}
+	}
+	for _, d := range site.Domains {
+		view.Domains = append(view.Domains, cfDomainStatus{Domain: d.Name, SSLMode: "unknown", Warnings: []string{}})
+	}
+	accounts, err := s.cloudflareAccounts(ctx)
+	if err != nil {
+		return view, err
+	}
+	view.Configured = len(accounts) > 0
+	if len(accounts) == 0 {
+		return view, nil
+	}
+	zones, missing, err := s.collectCFZones(ctx, accounts)
+	if err != nil {
+		return view, err
+	}
+	view.MissingPermissions = missing
+	for _, p := range missing {
+		if p == "zone_read" {
+			for i := range view.Domains {
+				view.Domains[i].Warnings = addWarn(view.Domains[i].Warnings, "missing_permission:zone_read")
+			}
+		}
+	}
+	type sslInfo struct {
+		mode    string
+		missing bool
+		gone    bool
+	}
+	sslCache := map[string]sslInfo{}
+	for i := range view.Domains {
+		ds := &view.Domains[i]
+		z, ok := matchCFZone(ds.Domain, zones)
+		if !ok {
+			continue
+		}
+		ds.ZoneFound = true
+		ds.ZoneID, ds.ZoneName = z.ID, z.Name
+		ds.AccountID, ds.AccountLabel = z.AccountID, z.AccountLabel
+
+		info, cached := sslCache[z.ID]
+		if !cached {
+			mode, serr := s.cf.ZoneSSLMode(ctx, z.Token, z.ID)
+			switch {
+			case serr == nil:
+				info.mode = mode
+			case cloudflare.CodeOf(serr) == cloudflare.CodeMissingPermission:
+				info.missing = true
+			case cloudflare.CodeOf(serr) == cloudflare.CodeZoneMissing:
+				info.gone = true
+			default:
+				return view, serr
+			}
+			sslCache[z.ID] = info
+		}
+		switch {
+		case info.gone:
+			ds.ZoneFound = false
+			ds.ZoneID, ds.ZoneName, ds.AccountID, ds.AccountLabel = "", "", "", ""
+			ds.Warnings = addWarn(ds.Warnings, "zone_missing")
+		case info.missing:
+			view.MissingPermissions = addMissing(view.MissingPermissions, "ssl_read")
+			ds.Warnings = addWarn(ds.Warnings, "missing_permission:ssl_read")
+		default:
+			ds.SSLMode = info.mode
+			if info.mode == "flexible" {
+				ds.Warnings = addWarn(ds.Warnings, "ssl_flexible")
+			}
+		}
+		if info.gone {
+			continue
+		}
+		proxied, found, derr := s.cf.DNSProxied(ctx, z.Token, z.ID, ds.Domain)
+		switch {
+		case derr == nil:
+			if found {
+				ds.Proxied = &proxied
+			} else {
+				f := false
+				ds.Proxied = &f
+				ds.Warnings = addWarn(ds.Warnings, "dns_record_missing")
+			}
+		case cloudflare.CodeOf(derr) == cloudflare.CodeMissingPermission:
+			view.MissingPermissions = addMissing(view.MissingPermissions, "dns_read")
+			ds.Warnings = addWarn(ds.Warnings, "missing_permission:dns_read")
+		case cloudflare.CodeOf(derr) == cloudflare.CodeZoneMissing:
+			ds.Warnings = addWarn(ds.Warnings, "zone_missing")
+		default:
+			return view, derr
+		}
+	}
+	sort.Strings(view.MissingPermissions)
+	return view, nil
+}
+
+// purgeCFHosts purges exactly the given hostnames, grouped by the matched zone of the
+// connected accounts. It never sends purge_everything or any host that is not in hosts.
+func (s *Server) purgeCFHosts(ctx context.Context, hosts []string) (cfPurgeResult, error) {
+	res := cfPurgeResult{Zones: []cfPurgeZoneResult{}, Unmatched: []string{}}
+	accounts, err := s.cloudflareAccounts(ctx)
+	if err != nil {
+		return res, err
+	}
+	if len(accounts) == 0 {
+		return res, &cloudflare.Error{Code: cloudflare.CodeNotConfigured}
+	}
+	zones, missing, err := s.collectCFZones(ctx, accounts)
+	if err != nil {
+		return res, err
+	}
+	if len(zones) == 0 && len(missing) > 0 {
+		return res, &cloudflare.Error{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": missing[0]}}
+	}
+	type key struct{ account, zone string }
+	groupHosts := map[key][]string{}
+	zoneOf := map[key]cfZoneRef{}
+	var order []key
+	for _, h := range uniqueHosts(hosts) {
+		z, ok := matchCFZone(h, zones)
+		if !ok {
+			res.Unmatched = append(res.Unmatched, h)
+			continue
+		}
+		k := key{z.AccountID, z.ID}
+		if _, seen := zoneOf[k]; !seen {
+			zoneOf[k] = z
+			order = append(order, k)
+		}
+		groupHosts[k] = append(groupHosts[k], h)
+	}
+	if len(order) == 0 {
+		return res, &cloudflare.Error{Code: cloudflare.CodeNoZone, Params: map[string]any{"unmatched": res.Unmatched}}
+	}
+	var firstErr error
+	for _, k := range order {
+		z := zoneOf[k]
+		zr := cfPurgeZoneResult{ZoneID: z.ID, ZoneName: z.Name, AccountID: z.AccountID, Hosts: groupHosts[k]}
+		if perr := s.cf.PurgeHosts(ctx, z.Token, z.ID, zr.Hosts); perr != nil {
+			code := cloudflare.CodeOf(perr)
+			if code == "" {
+				code = cloudflare.CodeAPI
+			}
+			s.log.Warn("cloudflare purge failed", "zone", z.Name, "error", perr.Error())
+			zr.Accepted, zr.Error = false, code
+			if firstErr == nil {
+				firstErr = perr
+			}
+		} else {
+			zr.Accepted = true
+		}
+		res.Zones = append(res.Zones, zr)
+	}
+	return res, firstErr
+}
+
+// requestCloudflarePurge is called from the publisher's OnChange hook after a manifest
+// change. With auto_purge enabled it queues a purge job that runs after origin had time to
+// reload the new manifest (ZEROSTACK_ORIGIN_RELOAD plus one second). It never blocks the
+// publication.
+func (s *Server) requestCloudflarePurge(siteID string) {
+	if siteID == "" || s.jobs == nil {
+		return
+	}
+	ctx := context.Background()
+	row, err := s.loadCFSite(ctx, siteID)
+	if err != nil {
+		s.log.Error("cannot read cloudflare site settings", "site", siteID, "error", err)
+		return
+	}
+	if !row.AutoPurge {
+		return
+	}
+	var n int
+	if err := s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM cloudflare_accounts`).Scan(&n); err != nil || n == 0 {
+		return
+	}
+	reload := s.cfg.OriginReload
+	if reload <= 0 {
+		reload = time.Second
+	}
+	runAfter := time.Now().Add(reload + time.Second)
+	key := fmt.Sprintf("cloudflare.purge:%s:%d", siteID, time.Now().UnixNano())
+	if _, err := s.jobs.Enqueue(ctx, CFJobPurge, key, cfPurgePayload{SiteID: siteID}, runAfter); err != nil {
+		s.log.Error("cannot queue cloudflare purge", "site", siteID, "error", err)
+	}
+}
+
+// cfPurgeJob purges the site's current and previously known hostnames after a publication.
+// A Cloudflare failure only updates last_purge_* and makes the job retry; the publication
+// itself has already succeeded.
+func (s *Server) cfPurgeJob(ctx context.Context, payload json.RawMessage) error {
+	var p cfPurgePayload
+	if err := json.Unmarshal(payload, &p); err != nil || p.SiteID == "" {
+		return nil
+	}
+	bg := context.WithoutCancel(ctx)
+	row, err := s.loadCFSite(bg, p.SiteID)
+	if err != nil {
+		return err
+	}
+	if !row.AutoPurge {
+		return nil
+	}
+	var current []string
+	site, err := s.pub.Get(bg, p.SiteID)
+	switch {
+	case err == nil:
+		current = domainNames(site)
+	case errors.Is(err, publish.ErrNotFound):
+		// Deleted site: still purge its last known hostnames once.
+	default:
+		return err
+	}
+	hosts := uniqueHosts(current, row.KnownHosts)
+	if len(hosts) == 0 {
+		return nil
+	}
+	res, perr := s.purgeCFHosts(bg, hosts)
+	now := time.Now().UnixMilli()
+	if perr != nil {
+		code := cloudflare.CodeOf(perr)
+		if code == "" {
+			code = cloudflare.CodeAPI
+		}
+		if code == cloudflare.CodeNotConfigured {
+			return nil
+		}
+		if uerr := s.updateCFPurgeResult(bg, p.SiteID, &row, now, "failed", code); uerr != nil {
+			s.log.Error("cannot store cloudflare purge result", "site", p.SiteID, "error", uerr)
+		}
+		if code == cloudflare.CodeNoZone {
+			return nil
+		}
+		return perr
+	}
+	row.KnownHosts = uniqueHosts(current)
+	if err := s.updateCFPurgeResult(bg, p.SiteID, &row, now, "accepted", ""); err != nil {
+		return err
+	}
+	s.log.Info("cloudflare purge done", "site", p.SiteID, "zones", len(res.Zones), "hosts", len(hosts), "unmatched", len(res.Unmatched))
+	return nil
+}
