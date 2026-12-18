@@ -332,6 +332,9 @@ func TestDisasterRecovery(t *testing.T) {
 	a, b := f.site("a.example.com", "A1"), f.site("b.example.com", "B1")
 	f.p.DeployContent(ctx, b, f.zip("B2"), "replace", "")
 	f.d.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('public_pages_language', 'tr', 0)`)
+	if _, err := f.d.W.Exec(`INSERT INTO admin (id, username, password_hash, password_changed_at, created_at) VALUES (1, 'admin', 'hash-of-the-old-password', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
 	f.backup()
 
 	// A new, empty machine.
@@ -371,6 +374,11 @@ func TestDisasterRecovery(t *testing.T) {
 	d.R.QueryRow(`SELECT value FROM settings WHERE key = 'public_pages_language'`).Scan(&lang)
 	if lang != "tr" {
 		t.Fatal("settings not recovered")
+	}
+	var hash string
+	d.R.QueryRow(`SELECT password_hash FROM admin WHERE username = 'admin'`).Scan(&hash)
+	if hash != "hash-of-the-old-password" {
+		t.Fatal("the administrator and the password are not recovered")
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "content", "manifest.json")); err != nil || !strings.Contains(string(b), "b.example.com") {
 		t.Fatalf("manifest: %v", err)

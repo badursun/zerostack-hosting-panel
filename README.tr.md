@@ -1,0 +1,185 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
+    <img src="assets/brand/logo-light.svg" alt="ZeroStack Hosting Panel logosu" width="420">
+  </picture>
+</p>
+
+<h1 align="center">ZeroStack Hosting Panel</h1>
+
+<p align="center">
+  <strong>Hafif, açık kaynaklı bir kontrol paneliyle kendi sunucunuzda statik web sitesi barındırma.</strong><br>
+  Tek Go ikilisi · tek SQLite dosyası · mevcut Caddy veya Traefik'iniz · PHP yok, Node yok, veritabanı sunucusu yok.
+</p>
+
+<p align="center">
+  <a href="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml"><img alt="develop dalı CI durumu" src="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
+  <a href="LICENSE"><img alt="Lisans: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
+  <img alt="Proje durumu: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-orange.svg">
+</p>
+
+<p align="center"><a href="README.md">English</a> · <strong>Türkçe</strong></p>
+
+<p align="center">
+  <img src="assets/screenshots/panel.png" alt="ZeroStack yönetim panelinde alan adı, açılış tarihi, bitiş tarihi, durum ve yenileme sütunlarıyla Siteler listesi" width="100%">
+</p>
+<p align="center"><sub>ZeroStack paneli (geliştirme sürümü) — Siteler genel görünümü.</sub></p>
+
+> [!IMPORTANT]
+> ZeroStack aktif geliştirme aşamasındadır ve henüz üretimde kullanıma hazır değildir. İlk sürüm `v0.1.0` olacak; buradaki ekran görüntüleri mevcut geliştirme sürümünü gösterir.
+
+## ZeroStack nedir?
+
+ZeroStack, Linux için kendi sunucunuzda çalıştırabileceğiniz bir **statik web sitesi barındırma platformu** ve **statik site barındırma panelidir**. Açık kaynaklı bir **barındırma kontrol paneli** olarak hafif kalır: HTML, CSS ve JavaScript'ten oluşan bir ZIP yükleyin, bir alan adı bağlayın ve sitenizi hâlihazırda kullandığınız Caddy veya Traefik sunucusu üzerinden yayınlayın. **Statik web siteleri için odaklı bir cPanel alternatifidir** — PHP yok, Node çalışma zamanı yok, veritabanı sunucusu yok; yalnızca küçük bir Go kontrol servisi, salt okunur bir statik origin ve bir SQLite dosyası vardır.
+
+Kendi sunucusunda statik site barındıran kişiler için üç günlük sorunu çözer:
+
+- **Eski siteleri Windows/IIS'ten taşımak** — Classic ASP sayfalarını statik HTML'e aktarın, eski `.asp` adreslerini site başına yönlendirmelerle çalışır tutun ve eski sunucuyu kapatın.
+- **Tam bir barındırma yığını olmadan çok sayıda küçük siteyi yönetmek** — ajanslar, serbest çalışanlar ve ekipler; PHP, MySQL, posta ve FTP servislerini sürdürmek zorunda kalmadan yayınlama, dosya düzenleme, yenileme, askıya alma/geri açma ve yedeklemeyi tek yerden yapar.
+- **Statik barındırmayı basit ve kendi sunucunuzda tutmak** — **Caddy ve Traefik barındırma** mevcut proxy'nizde kalır; ZeroStack yalnızca verdiğiniz alan adlarını yönlendirir, başka yolları asla değiştirmez ve panelde gerçek DNS/TLS durumunu gösterir.
+
+**Kimler için:** Caddy veya Traefik çalışan bir Linux sunucusunda statik HTML siteleri yöneten ajanslar, serbest çalışanlar, küçük ekipler ve kendi sunucusunu yönetenler. Dinamik uygulamalar, sunucu taraflı kod, veritabanları, e-posta barındırma, müşteri hesapları veya bayi (reseller) hizmetleri için **değildir**.
+
+## Panele bir bakış
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/screenshots/login.png" alt="ZeroStack logosu, kullanıcı adı ve parola alanları ile dil seçiciyi gösteren ZeroStack giriş ekranı" width="440"><br><sub>Giriş</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/site-management.png" alt="acme.example.com için site önizlemesi, alan adları ve SSL, abonelik, dosyalar, yönlendirmeler ve sürümleri gösteren site yönetimi sayfası" width="440"><br><sub>Site yönetimi</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/screenshots/file-manager.png" alt="acme.example.com için css, images ve js klasörleri ile about.html ve index.html dosyalarını listeleyen dosya yöneticisi" width="440"><br><sub>Dosya yöneticisi</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/security.png" alt="Parola değiştirme, etkin oturum ve denetim günlüğü saklama ayarlarını gösteren güvenlik ekranı" width="440"><br><sub>Güvenlik ayarları</sub></td>
+  </tr>
+</table>
+
+## Site oluşturma ve yayınlama
+
+<p align="center">
+  <img src="assets/screenshots/create-site.gif" alt="ZeroStack'te site oluşturma kaydı: site adı ve alan adını girme, ZIP arşivi ekleme, siteyi yayınlama ve yeni site özetini açma" width="880">
+</p>
+
+Siteye bir ad verin, alan adını girin, ZIP arşivini ekleyin ve yayınlayın. ZeroStack arşivi doğrular, yeni bir sürüm olarak yayınlar ve statik origin üzerinden sunar.
+
+## Nasıl çalışır?
+
+```text
+Internet ── Caddy / Traefik ──┬── panel.example.com ── zerostack control ── SQLite, backups, mail
+                              └── any-site.example ─── zerostack origin  ── read-only site files
+```
+
+**control** süreci yönetim panelini çalıştırır ve bir yayın manifesti yazar. **origin** süreci yalnızca bu manifesti ve site dosyalarını okur; `GET`/`HEAD` isteklerini yanıtlar. Site trafiği veritabanına veya panele hiç dokunmaz.
+
+## Nasıl karşılaştırılır?
+
+ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş özellik ve ekosisteme sahip olgun, genel amaçlı barındırma panelleridir; geleneksel paylaşımlı barındırma ise sağlayıcının yönettiği bir yığın sunar. Tablo her seçeneğin tipik modelini karşılaştırır — kesin özellikler sürüme, plana ve yapılandırmaya bağlıdır.
+
+| | ZeroStack | cPanel | Plesk | Geleneksel paylaşımlı barındırma |
+|---|---|---|---|---|
+| En uygun olduğu yer | Kendi Linux sunucunuzda çok sayıda statik HTML/CSS/JS sitesi | PHP, veritabanı, posta ve DNS gerektiren dinamik siteler | Geniş barındırma araç setiyle dinamik siteler ve WordPress | Sağlayıcının yönettiği hesapta elle iş gerektirmeyen barındırma |
+| Nerede çalışır | Sizin sunucunuz; ayrı kontrol ve salt okunur statik origin süreçleri | Sizin sunucunuz veya bir barındırma sağlayıcısı | Sizin sunucunuz, VPS veya sağlayıcı | Sağlayıcı altyapısı |
+| Çalışma zamanı ayak izi | Tek Go kontrol ikilisi, tek Go origin, SQLite; PHP/Node çalışma zamanı veya veritabanı sunucusu yok | Web sunucusu, PHP, MySQL/MariaDB, posta, FTP ve ilgili servisler | Web sunucusu, PHP, veritabanları, posta, DNS ve uzantılar | Sağlayıcının yönettiği yığın, genellikle PHP/MySQL |
+| Statik HTML barındırma | Brotli/Gzip, ETag/304, Range ve önbellek başlıklarıyla yerleşik statik origin | Web sunucusu kurulumuna, uzantılara veya CDN'e bağlı | Web sunucusu kurulumuna, uzantılara veya CDN'e bağlı | Plana ve sağlayıcıya göre değişir |
+| Caddy ve Traefik barındırma | Hâlihazırda çalıştırdığınız Caddy Admin API'sini veya Traefik dosya sağlayıcısını kullanır | Genellikle kendi web sunucusunu yönetir | Genellikle kendi web sunucusunu yönetir | Sağlayıcı yönetir |
+| Yönetim modeli | Tek yönetici; müşteri, faturalama veya bayi yok | Çok kullanıcı, bayi hesapları ve faturalama entegrasyonları | Çok kullanıcı, bayi hesapları ve faturalama entegrasyonları | Plan başına tek müşteri hesabı; sağlayıcı portalı |
+| Kaynak ve lisans | AGPL-3.0 altında açık kaynak | Ticari/sahipli, sürüme göre değişir | Ticari/sahipli, sürüme göre değişir | Sağlayıcıya ait hizmet |
+
+## v0.1 kapsamında neler var?
+
+İlk sürüm hâlâ geliştirme aşamasındadır. Planlanan kapsam şunları içerir:
+
+- **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), aşamalı atomik yayınlar, tarayıcıda dosya yöneticisi ve kod düzenleyici.
+- **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
+- **Caddy ve Traefik barındırma entegrasyonu** — alan adlarını Caddy Admin API'si veya Traefik dosya sağlayıcısıyla, diğer uygulamaların yollarına dokunmadan yönlendirir; DNS/TLS durumu panelde gösterilir.
+- **Eski URL yönlendirmeleri** — `/about.asp` → `/about.html` gibi site başına 301/308 kuralları.
+- **Askıya alma ve geri açma** — gerçek `503 Service Unavailable` sayfası; dosyalar korunur.
+- **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
+- **S3 uyumlu depolamaya yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve felaket kurtarma komutu.
+- **Önizleme** — DNS'i sunucuya yönlenmeden siteye imzalı bir bağlantıyla bakın.
+- **Daha hızlı sayfalar** — kırık bağlantıları ve ağır dosyaları bulur, planı gösterdikten sonra görselleri WebP'ye çevirir, yük testi yapar.
+- **Cloudflare (isteğe bağlı)** — önce/sonra görünümlü DNS kayıtları, origin sertifikaları, önbellek ve koruma.
+- **Panelden güncelleme** — imzalı sürümler ve değişiklikleri panelde; çalışmayan sürüm kendiliğinden geri alınır.
+- **Çok dilli** — önce panel, e-postalar ve herkese açık sayfalar için İngilizce ve Türkçe.
+- **Küçük güvenlik yüzeyi** — tek yönetici, Argon2id parola karması, CSRF ve host kontrolleri, panelin barındırılan sitelerden yalıtılması, salt okunur ve root olmayan origin, şifreli sırlar.
+
+## Yol haritası
+
+| Aşama | Kapsam | Durum |
+|---|---|---|
+| P0 | Temel: ikili, web uygulaması iskeleti, CI | ✅ Tamamlandı |
+| P1 | Statik origin sunucusu | ✅ Tamamlandı |
+| P2 | Kontrol düzlemi çekirdeği ve güvenlik | ✅ Tamamlandı |
+| P3 | Site yaşam döngüsü (ZIP yayını, dosyalar, yönlendirmeler, askıya alma, bitiş) | ✅ Tamamlandı |
+| P4 | Caddy ve Traefik sağlayıcıları | ✅ Tamamlandı |
+| P5 | Yönetim paneli arayüzü | ✅ Tamamlandı |
+| P6 | E-posta ve yenileme hatırlatmaları | 🚧 Devam ediyor |
+| P7 | Yedekleme ve geri yükleme | 🚧 Devam ediyor |
+| P8 | Performans analizi ve iyileştirme | 🚧 Devam ediyor |
+| P9 | Derleme hattı ve panel içi güncellemeler | 🚧 Devam ediyor |
+| P10 | Sıkılaştırma, dokümantasyon ve `v0.1.0` sürümü | ⬜ Planlandı |
+| P11 | Cloudflare entegrasyonu | 🚧 Devam ediyor |
+
+## Kurulum
+
+> İlk sürüm `v0.1.0` ile kullanılabilir olacak. Henüz indirilecek bir şey yok.
+
+Docker kurulu, 80 ve 443 portları boş bir Linux sunucusunda:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
+  | sudo bash -s -- --domain panel.example.com
+```
+
+Önce ne yapacağını gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [kendi sunucusunda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
+
+Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletmek](deploy/OPERATIONS.md). Bütün ayarlar: [CONFIGURATION.md](deploy/CONFIGURATION.md).
+
+## SSS
+
+### ZeroStack üretim için hazır mı?
+
+Hayır. ZeroStack pre-alpha aşamasındadır ve aktif olarak geliştirilmektedir; `v0.1.0` henüz yayınlanmadı. Ekran görüntüleri ve özellik listesi mevcut geliştirme sürümünü ve planlanan v0.1 kapsamını anlatır. Gelişmeleri takip etmek için depoyu yıldızlayın veya izleyin.
+
+### ZeroStack bir cPanel alternatifi mi?
+
+Statik web siteleri için evet — statik web siteleri için odaklı bir **cPanel alternatifidir**. PHP, MySQL, posta kutuları, DNS barındırma, bayi hesapları veya faturalama gerekiyorsa cPanel, Plesk veya geleneksel bir barındırma paneli kullanın; bu özellikler bilinçli olarak kapsam dışındadır.
+
+### ZeroStack PHP, veritabanları veya Node.js destekliyor mu?
+
+Hayır. Statik HTML barındırma için geliştirilmiştir: düz HTML, CSS ve JavaScript dosyaları. PHP/ASP/CGI çalıştırma, site veritabanı sunucusu, üretimde Node çalışma zamanı ve FTP/SFTP yoktur.
+
+### Caddy ve Traefik barındırma nasıl çalışır?
+
+ZeroStack alan adlarınızı yönlendirmek için hâlihazırda çalıştırdığınız ters proxy'yi — Caddy Admin API'sini veya Traefik dosya sağlayıcısını — kullanır. Proxy'nizin yerini almaz veya ilgisiz yolları değiştirmez. Otomatik HTTPS Caddy veya Traefik'te kalır; ZeroStack gerçek DNS/TLS durumunu okuyup panelde gösterir.
+
+### ZeroStack açık kaynak mı ve kendi sunucumda mı çalışır?
+
+Evet. ZeroStack AGPL-3.0 altında açık kaynaklıdır ve kendi Linux sunucunuzda Docker veya ikili dosya ile çalışır. Kontrol servisi ve statik origin ayrı Go süreçleridir; durum bir SQLite dosyasında ve bir içerik dizininde tutulur, satıcıya bağlı bir hizmet yoktur.
+
+### ZeroStack kimler için?
+
+Caddy veya Traefik çalışan bir Linux sunucusunda çok sayıda küçük statik siteyi yöneten ajanslar, serbest çalışanlar, küçük ekipler ve kendi sunucusunu yönetenler. Özellikle statik HTML'e aktarılmış eski Classic ASP/IIS sitelerini taşırken kullanışlıdır.
+
+### ZeroStack yönetilen statik barındırma platformlarından nasıl farklı?
+
+Yönetilen statik barındırma platformları sitelerinizi kendi altyapılarında çalıştırır. ZeroStack kendi sunucunuzda çalışır: sunucu, alan adları, TLS proxy'si ve veriler sizde kalır; yanında bu iş için tasarlanmış küçük bir yönetim paneli ve statik origin bulunur. Genel amaçlı bir barındırma paneli ile yönetilen statik platform arasındaki orta yoldur.
+
+### Hangi diller destekleniyor?
+
+Panel, e-postalar ve herkese açık sayfalar için desteklenen ilk diller İngilizce ve Türkçedir. Yerelleştirme dosyaları herkese açık deponun parçasıdır.
+
+## Kapsam dışında
+
+İçerik yönetim sistemi veya sayfa oluşturucu yok; sunucu taraflı kod (PHP, ASP, Node, CGI) yok; site veritabanları yok; FTP/SFTP yok; posta sunucusu yok; müşteri hesapları, faturalama veya çok kiracılılık yok. ZeroStack bilinçli olarak küçük kalır.
+
+## Katkıda bulunma
+
+Hata bildirimleri ve pull request'ler memnuniyetle karşılanır — lütfen önce [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyun. Çeviriler de memnuniyetle karşılanır; proje panel ve sunucu iletileri için yerelleştirme dosyalarını kullanır.
+
+## Güvenlik
+
+Güvenlik açıklarını lütfen özel olarak bildirin; bkz. [SECURITY.md](SECURITY.md).
+
+## Lisans
+
+[GNU Affero General Public License v3.0](LICENSE). ZeroStack'i özgürce kullanabilir, değiştirebilir ve kendi sunucunuzda barındırabilirsiniz; değiştirilmiş bir sürümü ağ hizmeti olarak sunarsanız değişikliklerinizi yayınlamalısınız.
