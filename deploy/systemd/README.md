@@ -80,11 +80,15 @@ Both services listen on localhost by default (`ZEROSTACK_CONTROL_ADDR=127.0.0.1:
   120 seconds, the launcher takes it back and restores the database snapshot.
 - Origin switches to a healthy release in place, without restarting the unit. It keeps
   serving the old version when control is stopped or when a trial fails.
-- Manual rollback with the panel down (run as the `zerostack` user so it can write the data
-  directory):
+- Manual rollback with the panel down: stop both services first, run the rollback as the
+  `zerostack` user (so it can write the data directory), then start them again. The services
+  come back on the binary installed in the package/image when the previous release was that
+  binary; if the previous release was an installed release under `releases/`, the launcher
+  picks it up.
   ```sh
+  sudo systemctl stop zerostack-control.service zerostack-origin.service
   sudo -u zerostack /usr/local/bin/zerostack admin rollback --config /etc/zerostack/zerostack.env
-  sudo systemctl restart zerostack-control.service zerostack-origin.service
+  sudo systemctl start zerostack-control.service zerostack-origin.service
   ```
 - Check the units on a Linux machine with `systemd-analyze verify deploy/systemd/*.service`
   (`make systemd-check`).
