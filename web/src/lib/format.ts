@@ -41,3 +41,8 @@ export function addYearISO(ymd: string): string {
   const day = m === 2 && d === 29 && new Date(Date.UTC(y + 1, 1, 29)).getUTCMonth() !== 1 ? 28 : d
   return `${y + 1}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
+
+/** The moment a restore point was made; its ID is a UTC time (20261218T030000Z). */
+export function snapshotTime(id: string): string {
+  return id.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z')
+}

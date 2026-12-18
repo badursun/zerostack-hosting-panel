@@ -52,7 +52,7 @@ func restore(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	if !cfg.Backups() {
-		return fail(fmt.Errorf("ZEROSTACK_S3_ENDPOINT is not set"))
+		return fail(fmt.Errorf("ZEROSTACK_S3_ENDPOINT is not set (storage connected in the panel was stored in the lost database; set the same values here)"))
 	}
 	key, err := secrets.ParseKey(cfg.SecretKey.Reveal())
 	if err != nil {

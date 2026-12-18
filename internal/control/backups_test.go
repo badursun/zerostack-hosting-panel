@@ -83,8 +83,67 @@ func TestBackupAPI(t *testing.T) {
 
 	// Storage down: the page still answers.
 	s3.Fail = func(string, string) int { return http.StatusForbidden }
-	if rec := do("GET", "/api/backups", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"storage_error":"backup.storage"`) {
+	if rec := do("GET", "/api/backups", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"storage_error":"backup.storage_denied"`) {
 		t.Fatalf("storage down: %s", rec.Body.String())
+	}
+}
+
+func TestConnectStorageInPanel(t *testing.T) {
+	s3 := s3fake.New(t, time.Now)
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	const secret = "panel-canary-secret"
+	put := func(body string) *httptest.ResponseRecorder {
+		return e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin, body: body})
+	}
+	get := func() string { return e.do(req{method: "GET", path: "/api/backups", cookie: cookie}).Body.String() }
+	// R2 shows the address with the bucket at the end; both forms work.
+	good := `{"endpoint":"` + s3.URL + `/` + s3fake.Bucket + `","bucket":"","region":"","prefix":"","access_key":"key","secret_key":"` + secret + `"}`
+
+	s3.Fail = func(method, _ string) int {
+		if method == http.MethodPut {
+			return http.StatusForbidden // a read-only key is found out now, not at 3 a.m.
+		}
+		return 0
+	}
+	if rec := put(good); errCode(t, rec) != "backup.storage_denied" || !strings.Contains(get(), `"configured":false`) {
+		t.Fatalf("read-only key: %s", rec.Body.String())
+	}
+	s3.Fail = nil
+	for body, code := range map[string]string{
+		strings.Replace(good, s3.URL+"/"+s3fake.Bucket, "ftp://x", 1):     "backup.storage_invalid",
+		strings.Replace(good, `"prefix":""`, `"prefix":"../x"`, 1):        "backup.storage_invalid",
+		strings.Replace(good, `"access_key":"key"`, `"access_key":""`, 1): "backup.storage_invalid",
+	} {
+		if rec := put(body); errCode(t, rec) != code {
+			t.Errorf("%s: %s", body, rec.Body.String())
+		}
+	}
+	if rec := put(good); rec.Code != 200 {
+		t.Fatalf("connect: %s", rec.Body.String())
+	}
+	if len(s3.Objects) != 0 {
+		t.Fatalf("test object left behind: %v", s3.Keys(""))
+	}
+	body := get()
+	if !strings.Contains(body, `"bucket":"bkt"`) || !strings.Contains(body, `"source":"panel"`) || strings.Contains(body, secret) || strings.Contains(e.logs.String(), secret) {
+		t.Fatalf("storage view: %s", body)
+	}
+	// Without a new secret the stored one stays, but only for the same storage and key.
+	if rec := put(strings.Replace(strings.Replace(good, secret, "", 1), `"prefix":""`, `"prefix":"other"`, 1)); rec.Code != 200 {
+		t.Fatalf("change the folder: %s", rec.Body.String())
+	}
+	if rec := put(`{"endpoint":"https://elsewhere.example","bucket":"bkt","region":"","prefix":"","access_key":"key","secret_key":""}`); errCode(t, rec) != "backup.storage_invalid" {
+		t.Fatalf("stored secret offered to another host: %s", rec.Body.String())
+	}
+	// It survives a restart.
+	e.s.backups.Store(nil)
+	if err := e.s.loadBackupStorage(context.Background()); err != nil || e.s.backups.Load() == nil || e.s.backups.Load().Prefix != "other" {
+		t.Fatalf("after restart: %v", err)
+	}
+	e.do(req{method: "DELETE", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin})
+	if !strings.Contains(get(), `"configured":false`) {
+		t.Fatal("still connected")
 	}
 }
 

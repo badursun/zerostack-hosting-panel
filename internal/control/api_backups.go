@@ -5,24 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
-	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
-// BackupStore builds the storage client from the configuration.
-func BackupStore(cfg *config.Config) *backup.S3 {
-	return &backup.S3{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.S3Bucket, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey.Reveal()}
-}
-
 func (s *Server) backupRoutes() []route {
 	return []route{
 		{http.MethodGet, "/api/backups", true, s.listBackups},
+		{http.MethodPut, "/api/backups/storage", true, s.putBackupStorage},
+		{http.MethodDelete, "/api/backups/storage", true, s.deleteBackupStorage},
 		{http.MethodPost, "/api/backups/run", true, s.runBackup},
 		{http.MethodGet, "/api/backups/{snapshot}", true, s.getBackup},
 		{http.MethodPost, "/api/backups/{snapshot}/restore", true, s.restoreBackup},
@@ -31,13 +26,18 @@ func (s *Server) backupRoutes() []route {
 
 // pinned protects what a running backup reads from garbage collection.
 func (s *Server) pinned(site string) []int64 {
-	if s.backups == nil {
+	m := s.backups.Load()
+	if m == nil {
 		return nil
 	}
-	return s.backups.Pinned(site)
+	return m.Pinned(site)
 }
 
 func (s *Server) backupJob(ctx context.Context, payload json.RawMessage) error {
+	m := s.backups.Load()
+	if m == nil {
+		return nil
+	}
 	var p struct {
 		Trigger string `json:"trigger"`
 	}
@@ -45,7 +45,7 @@ func (s *Server) backupJob(ctx context.Context, payload json.RawMessage) error {
 	if p.Trigger != "manual" {
 		p.Trigger = "schedule"
 	}
-	return s.backups.Run(ctx, p.Trigger)
+	return m.Run(ctx, p.Trigger)
 }
 
 type backupRun struct {
@@ -61,30 +61,32 @@ type backupRun struct {
 	Errors        []backup.SiteError `json:"errors"`
 }
 
-// listBackups shows the setup, the last runs and the restore points. Storage being down is
+// listBackups shows the storage, the last runs and the restore points. Storage being down is
 // part of the answer, not an error: the runs are still worth seeing.
 func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"configured": s.backups != nil, "keep": backup.Keep, "runs": []backupRun{}, "snapshots": []string{}}
-	if s.backups == nil {
-		writeJSON(w, http.StatusOK, out)
+	st, source, err := s.backupStorage(r.Context())
+	if err != nil {
+		s.writeDomainError(w, r, err)
 		return
 	}
-	u, _ := url.Parse(s.cfg.S3Endpoint)
-	out["storage"] = u.Host + "/" + s.cfg.S3Bucket + "/" + s.cfg.S3Prefix
-	out["time"] = s.cfg.BackupTime
 	runs, err := s.backupRuns(r.Context())
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	out["runs"] = runs
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	if ids, err := s.backups.SnapshotIDs(ctx); err != nil {
-		s.log.Warn("backup storage not reachable", "error", err)
-		out["storage_error"] = "backup.storage"
-	} else if ids != nil {
-		out["snapshots"] = ids
+	m := s.backups.Load()
+	out := map[string]any{"configured": m != nil, "keep": backup.Keep, "runs": runs, "snapshots": []string{}, "time": s.cfg.BackupTime, "source": source}
+	if m != nil {
+		st.SecretKey = "" // write-only
+		out["storage"] = st
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		if ids, err := m.SnapshotIDs(ctx); err != nil {
+			s.log.Warn("backup storage not reachable", "error", err)
+			out["storage_error"] = storageCode(err)
+		} else if ids != nil {
+			out["snapshots"] = ids
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -113,7 +115,7 @@ func (s *Server) backupRuns(ctx context.Context) ([]backupRun, error) {
 var errNoBackups = &publish.Error{Code: "backup.not_configured"}
 
 func (s *Server) runBackup(w http.ResponseWriter, r *http.Request) {
-	if s.backups == nil {
+	if s.backups.Load() == nil {
 		s.writeDomainError(w, r, errNoBackups)
 		return
 	}
@@ -141,13 +143,14 @@ type siteInBackup struct {
 }
 
 func (s *Server) getBackup(w http.ResponseWriter, r *http.Request) {
-	if s.backups == nil {
+	m := s.backups.Load()
+	if m == nil {
 		s.writeDomainError(w, r, errNoBackups)
 		return
 	}
-	snap, err := s.backups.Snapshot(r.Context(), r.PathValue("snapshot"))
+	snap, err := m.Snapshot(r.Context(), r.PathValue("snapshot"))
 	if err != nil {
-		s.writeDomainError(w, r, err)
+		s.writeStorageError(w, r, err)
 		return
 	}
 	current, err := s.pub.List(r.Context())
@@ -192,15 +195,16 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "restore.confirmation", nil)
 		return
 	}
-	if s.backups == nil {
+	m := s.backups.Load()
+	if m == nil {
 		s.writeDomainError(w, r, errNoBackups)
 		return
 	}
 	id := r.PathValue("snapshot")
-	results, err := s.backups.Restore(r.Context(), id, in.Sites, in.Metadata)
+	results, err := m.Restore(r.Context(), id, in.Sites, in.Metadata)
 	if err != nil {
 		s.audited(r, "backup.restore", "", err, map[string]any{"snapshot": id})
-		s.writeDomainError(w, r, err)
+		s.writeStorageError(w, r, err)
 		return
 	}
 	type result struct {

@@ -1,5 +1,5 @@
-// Package s3fake is an in-memory S3 bucket for tests. The real protocol is covered by the MinIO
-// integration test of internal/backup.
+// Package s3fake is an in-memory S3 bucket for tests. The real protocol is covered by
+// TestRealStorage in internal/backup.
 package s3fake
 
 import (

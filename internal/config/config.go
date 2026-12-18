@@ -292,7 +292,17 @@ var (
 	prefixName = regexp.MustCompile(`^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
 )
 
-// Backups reports whether backup storage is configured.
+func validEndpoint(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+}
+
+// ValidStorage checks a storage address the way the ZEROSTACK_S3_* variables are checked.
+func ValidStorage(endpoint, bucket, prefix string) bool {
+	return validEndpoint(endpoint) && bucketName.MatchString(bucket) && prefixName.MatchString(prefix)
+}
+
+// Backups reports whether backup storage is configured in the environment.
 func (c *Config) Backups() bool { return c.S3Endpoint != "" }
 
 func (c *Config) validateBackup() []error {
@@ -306,8 +316,7 @@ func (c *Config) validateBackup() []error {
 		}
 		return errs
 	}
-	u, err := url.Parse(c.S3Endpoint)
-	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil || u.RawQuery != "" {
+	if !validEndpoint(c.S3Endpoint) {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_ENDPOINT must be a URL such as https://s3.example.com"))
 	}
 	if !bucketName.MatchString(c.S3Bucket) {

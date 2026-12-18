@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
@@ -48,8 +49,9 @@ type Server struct {
 	pub      *publish.Publisher
 	provider proxy.Provider
 	fetcher  *fetch.Fetcher
-	backups  *backup.Manager // nil: not configured
-	proxyMu  sync.Mutex      // serializes proxy changes
+	backups  atomic.Pointer[backup.Manager] // nil: storage not configured
+	key      []byte                         // ZEROSTACK_SECRET_KEY
+	proxyMu  sync.Mutex                     // serializes proxy changes
 	retries  retryGate
 	// proxySettle is how long Traefik needs to notice a removed route file.
 	proxySettle time.Duration
@@ -109,8 +111,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		s.pub.PanelOrigin += ":*"
 	}
 	s.fetcher = fetch.New(cfg.MaxUpload)
-	if cfg.Backups() {
-		s.backups = backup.New(BackupStore(cfg), cfg.S3Prefix, d, s.pub, filepath.Join(cfg.DataDir, "control", "tmp"), key, log)
+	s.key = key
+	if err := s.loadBackupStorage(ctx); err != nil {
+		d.Close()
+		return nil, err
 	}
 	s.registerJobs()
 	s.pub.OnChange = func(string) { s.requestReconcile() }
@@ -154,9 +158,7 @@ func (s *Server) registerJobs() {
 		}
 		return err
 	}})
-	if s.backups != nil {
-		s.jobs.Register(jobs.Kind{Name: "backup", MaxAttempts: 4, Lease: 10 * time.Minute, Handler: s.backupJob})
-	}
+	s.jobs.Register(jobs.Kind{Name: "backup", MaxAttempts: 4, Lease: 10 * time.Minute, Handler: s.backupJob})
 	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: func(ctx context.Context, _ json.RawMessage) error {
 		_, err := s.jobs.Prune(ctx, 30*24*time.Hour)
 		return err
@@ -224,13 +226,12 @@ func (s *Server) Run(ctx context.Context) error {
 		{Kind: "maintenance.audit", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 30}, Location: s.cfg.Location},
 		{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 	}
-	if s.backups != nil {
-		at, err := time.Parse("15:04", s.cfg.BackupTime)
-		if err != nil {
-			at = time.Date(0, 1, 1, 3, 0, 0, 0, time.UTC)
-		}
-		schedules = append(schedules, jobs.Schedule{Kind: "backup", Daily: &jobs.TimeOfDay{Hour: at.Hour(), Minute: at.Minute()}, Location: s.cfg.Location})
+	at, err := time.Parse("15:04", s.cfg.BackupTime)
+	if err != nil {
+		at = time.Date(0, 1, 1, 3, 0, 0, 0, time.UTC)
 	}
+	// Does nothing while no storage is connected.
+	schedules = append(schedules, jobs.Schedule{Kind: "backup", Daily: &jobs.TimeOfDay{Hour: at.Hour(), Minute: at.Minute()}, Location: s.cfg.Location})
 	s.jobs.RunSchedules(jobCtx, schedules)
 
 	srv := &http.Server{

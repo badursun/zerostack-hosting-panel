@@ -155,6 +155,15 @@ func statusError(op string, res *http.Response) error {
 	return &statusErr{op: op, status: res.StatusCode, code: e.Code}
 }
 
+// Refused reports whether storage answered but refused the credentials or the bucket.
+func Refused(err error) (denied, noBucket bool) {
+	var e *statusErr
+	if !errors.As(err, &e) {
+		return false, false
+	}
+	return e.status == http.StatusForbidden || e.status == http.StatusUnauthorized || e.status == http.StatusBadRequest, e.code == "NoSuchBucket"
+}
+
 type statusErr struct {
 	op, code string
 	status   int
@@ -279,6 +288,37 @@ func (c *S3) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	return err
+}
+
+// Probe proves that the keys may list, write, read and delete below key's folder. The small
+// test object is removed again.
+func (c *S3) Probe(ctx context.Context, key string) error {
+	f, err := os.CreateTemp("", "zerostack-probe-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	body := []byte("ZeroStack connection test\n")
+	_, err = f.Write(body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(body)
+	if err := c.PutFile(ctx, key, f.Name(), hex.EncodeToString(sum[:])); err != nil {
+		return err
+	}
+	objs, listErr := c.List(ctx, key)
+	if listErr == nil && len(objs) != 1 {
+		listErr = errors.New("storage: the test object is not listed")
+	}
+	got, _, getErr := c.GetFile(ctx, key, f.Name(), 1<<10)
+	if getErr == nil && got != hex.EncodeToString(sum[:]) {
+		getErr = errors.New("storage: the test object came back changed")
+	}
+	return errors.Join(listErr, getErr, c.Delete(ctx, key))
 }
 
 // List returns every object below prefix, in key order.

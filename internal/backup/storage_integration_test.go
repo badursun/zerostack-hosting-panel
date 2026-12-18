@@ -4,11 +4,7 @@ package backup
 
 import (
 	"errors"
-	"fmt"
-	"net"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -17,38 +13,27 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
-const minioImage = "minio/minio:RELEASE.2025-09-07T16-13-09Z"
-
-// TestMinIO runs a backup, retention and a restore against a real S3 implementation.
-func TestMinIO(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+// TestRealStorage runs a backup, retention and a restore against a real S3 service. It needs
+// an empty folder of a test bucket and cleans up after itself:
+//
+//	ZEROSTACK_TEST_S3_ENDPOINT, _REGION, _BUCKET, _ACCESS_KEY, _SECRET_KEY
+func TestRealStorage(t *testing.T) {
+	env := func(name string) string { return os.Getenv("ZEROSTACK_TEST_S3_" + name) }
+	if env("ENDPOINT") == "" {
+		t.Skip("ZEROSTACK_TEST_S3_ENDPOINT is not set")
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	ln.Close()
-	name := fmt.Sprintf("zerostack-itest-minio-%d", port)
-	// The bucket is a directory of the server's data path.
-	out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "-p", fmt.Sprintf("127.0.0.1:%d:9000", port),
-		"-e", "MINIO_ROOT_USER=itest-user", "-e", "MINIO_ROOT_PASSWORD=itest-password", "--entrypoint", "sh", minioImage,
-		"-c", "mkdir -p /data/backups && exec minio server /data").CombinedOutput()
-	if err != nil {
-		t.Fatalf("docker: %v %s", err, out)
+	store := &S3{Endpoint: env("ENDPOINT"), Region: env("REGION"), Bucket: env("BUCKET"), AccessKey: env("ACCESS_KEY"), SecretKey: env("SECRET_KEY")}
+	if objs, err := store.List(ctx, "zs/"); err != nil || len(objs) != 0 {
+		t.Fatalf("the folder zs/ must be empty: %d objects, %v", len(objs), err)
 	}
-	t.Cleanup(func() { exec.Command("docker", "stop", "-t", "1", name).Run() })
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
-	for start := time.Now(); ; time.Sleep(200 * time.Millisecond) {
-		if res, err := http.Get(endpoint + "/minio/health/ready"); err == nil {
-			res.Body.Close()
-			if res.StatusCode == http.StatusOK {
-				break
+	t.Cleanup(func() {
+		for _, prefix := range []string{"zs/", "enc/"} {
+			objs, _ := store.List(ctx, prefix)
+			for _, o := range objs {
+				store.Delete(ctx, o.Key)
 			}
 		}
-		if time.Since(start) > time.Minute {
-			t.Fatal("minio did not start")
-		}
-	}
-	store := &S3{Endpoint: endpoint, Region: "us-east-1", Bucket: "backups", AccessKey: "itest-user", SecretKey: "itest-password"}
+	})
 
 	// Keys that need encoding, paging and missing objects.
 	file := filepath.Join(t.TempDir(), "x")

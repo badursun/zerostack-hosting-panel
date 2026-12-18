@@ -110,3 +110,46 @@ export type SystemInfo = {
   domain_checks: boolean
   max_upload: number
 }
+
+export type BackupStorage = { endpoint: string; region: string; bucket: string; prefix: string; access_key: string }
+
+export type BackupRun = {
+  id: number
+  trigger: 'schedule' | 'manual'
+  state: 'running' | 'done' | 'failed' | 'interrupted'
+  started_at: number
+  finished_at?: number
+  sites: number
+  uploaded: number
+  uploaded_bytes: number
+  errors: { site: string; name: string; error: string }[]
+}
+
+export type BackupOverview = {
+  configured: boolean
+  source: '' | 'env' | 'panel'
+  storage?: BackupStorage
+  storage_error?: string
+  time: string
+  keep: number
+  runs: BackupRun[]
+  snapshots: string[]
+}
+
+export type BackupSite = {
+  id: string
+  name: string
+  state: Site['state']
+  expires_on: string
+  domains: { name: string; primary: boolean; redirect: boolean }[]
+  files: number
+  bytes: number
+  exists: boolean
+  same_content: boolean
+  current?: Site
+  conflicts: string[]
+}
+
+export type BackupSnapshot = { id: string; created_at: string; sites: BackupSite[] }
+
+export type RestoreResult = { site: string; name: string; ok: boolean; error?: string }
