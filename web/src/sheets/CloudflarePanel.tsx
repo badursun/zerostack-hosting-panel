@@ -10,6 +10,7 @@ import { BrandIcon } from '@/ui/brand-icon'
 import { ErrorAlert } from '@/ui/form'
 import { Status } from '@/ui/status'
 import { CloudflareCertificate } from './CloudflareCertificate'
+import { CloudflareProtectionTools } from './CloudflareProtection'
 import { useCloudflarePurge } from './useCloudflarePurge'
 
 function DomainStatus({ status }: { status: CloudflareDomainStatus }) {
@@ -60,6 +61,7 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
   const showControls = hasZones || status.auto_purge || !!status.last_purge
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      <CloudflareProtectionTools siteId={siteId} status={status} />
       {status.missing_permissions.length > 0 && (
         <p className="text-xs font-medium break-words text-[var(--status-warn-fg)]">
           {t('cloudflare.missingPermissions', {

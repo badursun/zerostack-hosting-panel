@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
-import type { CloudflarePurgeResult, CloudflareSiteStatus, Site } from '@/api/types'
+import type { CloudflareProtection, CloudflarePurgeResult, CloudflareSiteStatus, Site } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
 import { formatDateTime } from '@/lib/format'
 import { ToastProvider } from '@/ui/toast'
@@ -36,6 +36,42 @@ const site: Site = {
   updated_at: 2,
 }
 
+function protectionOf(patch: Partial<CloudflareProtection['attack']> = {}): CloudflareProtection {
+  return {
+    configured: true,
+    optional_missing_permissions: [],
+    attack: {
+      available: true,
+      reason: '',
+      missing_permission: '',
+      enabled: false,
+      partial: false,
+      effective: false,
+      enabled_at: 0,
+      zones: [],
+      unmatched_domains: [],
+      ...patch,
+    },
+    bot: {
+      available: true,
+      reason: '',
+      missing_permission: '',
+      zone_id: 'z1',
+      zone_name: 'example.com',
+      account_id: 'cf_1',
+      account_label: 'Production',
+      plan: 'free',
+      enabled: false,
+      enabled_externally: false,
+      managed_by_us: false,
+      enabled_at: 0,
+      zone_sites: [],
+      panel_affected: false,
+      panel_host: 'panel.example.com',
+    },
+  }
+}
+
 function statusOf(patch: Partial<CloudflareSiteStatus> = {}): CloudflareSiteStatus {
   return {
     configured: true,
@@ -61,6 +97,7 @@ function statusOf(patch: Partial<CloudflareSiteStatus> = {}): CloudflareSiteStat
 }
 
 let status: CloudflareSiteStatus
+let protection: CloudflareProtection
 let publicIps: string[]
 let purgeResult: CloudflarePurgeResult
 let purgeCalls: { method: string; path: string; body?: string }[]
@@ -74,6 +111,7 @@ beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
   resetLayerStack()
   status = statusOf()
+  protection = protectionOf()
   publicIps = ['192.0.2.10']
   purgeResult = {
     zones: [{ zone_id: 'z1', zone_name: 'example.com', hosts: ['a.example.com'], accepted: true }],
@@ -94,6 +132,9 @@ beforeEach(() => {
       if (method === 'GET' && url.pathname === '/api/sites/s_1/cloudflare') {
         await releaseStatus
         return new Response(JSON.stringify(status), { headers: { 'Content-Type': 'application/json' } })
+      }
+      if (method === 'GET' && url.pathname === '/api/sites/s_1/cloudflare/protection') {
+        return new Response(JSON.stringify(protection), { headers: { 'Content-Type': 'application/json' } })
       }
       if (method === 'GET' && url.pathname === '/api/cloudflare/accounts') {
         return new Response(JSON.stringify({ accounts }), { headers: { 'Content-Type': 'application/json' } })
@@ -255,4 +296,18 @@ it('says why DNS cannot be fixed when the server has no public IP', async () => 
   fireEvent.click(fix)
   expect(await screen.findByRole('alert')).toHaveTextContent('No public IP address is configured for this server')
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('shows a prominent attack indicator with how long it has been on', async () => {
+  protection = protectionOf({ enabled: true, effective: true, enabled_at: Date.now() - (2 * 60 + 5) * 60_000 - 5000 })
+  renderShortcuts()
+  const badge = await screen.findByText('Under attack · 2h 5m')
+  expect(badge).toHaveClass('[--dot:var(--status-bad)]')
+})
+
+it('shows a partial attack indicator in yellow', async () => {
+  protection = protectionOf({ enabled: true, partial: true, effective: true, enabled_at: Date.now() - 90_000 })
+  renderShortcuts()
+  const badge = await screen.findByText('Under attack (partly) · 1m')
+  expect(badge).toHaveClass('[--dot:var(--status-warn)]')
 })

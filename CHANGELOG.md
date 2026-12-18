@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows
   HTML, CSS and JavaScript, as a new release. What would change is shown first, and pictures and files can
   be left out. The progress runs line by line, and the result shows before and
   after, per page too. The originals stay.
+- Cloudflare attack and bot protection: in a site's Cloudflare sheet each has its own tool and sheet. Under attack mode covers only this site's addresses, explains when the proxy is off, and while on shows a prominent badge with its duration in the site summary. Bot protection is confirmed first with the sites of the whole domain it affects, a warning about the panel and webhooks, and every setting that changes or is left alone; turning off offers the same. A missing permission shows the tool as unavailable and leads to the token check.
 - What is replaced is shown the same way everywhere, line by line: now → after, old in red, new in green. DNS
   corrections, the record a domain needs and a changed main address use it.
 - The addresses of a site are a list with signs for DNS and SSL. Changing the main address starts from the one
