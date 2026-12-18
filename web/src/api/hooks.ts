@@ -16,6 +16,7 @@ import type {
   CloudflareZones,
   FileInfo,
   ImageProgress,
+  ImagesPlan,
   SitePerformance,
   GitAccount,
   GitRepo,
@@ -232,7 +233,8 @@ export const performanceApi = {
   optimize: (siteId: string) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/optimize`, {}),
   loadtest: (siteId: string, body: { preset: string; requests?: number; concurrency?: number; max_seconds?: number }) =>
     api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/loadtest`, body),
-  images: (siteId: string) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/images`, {}),
+  imagesPlan: (siteId: string) => api<ImagesPlan>('GET', `/api/sites/${enc(siteId)}/images/plan`),
+  images: (siteId: string, choice: { generation: number; keep_images: string[]; keep_files: string[] }) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/images`, choice),
   imagesStop: (siteId: string) => api<{ stopped: boolean }>('POST', `/api/sites/${enc(siteId)}/images/stop`, {}),
   imagesProgress: (siteId: string, after: number) => api<ImageProgress>('GET', `/api/sites/${enc(siteId)}/images/progress?after=${after}`),
 }

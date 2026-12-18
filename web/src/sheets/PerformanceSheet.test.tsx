@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
-import type { ImageStep, ImagesResult, PerformanceAnalysis, PerformanceOptimization, Site, SitePerformance } from '@/api/types'
+import type { ImagesPlan, ImageStep, ImagesResult, PerformanceAnalysis, PerformanceOptimization, Site, SitePerformance } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
 import { formatBytes } from '@/lib/format'
 import { PerformanceSheet } from './PerformanceSheet'
@@ -111,6 +111,21 @@ beforeEach(() => {
       calls.push({ method, path: url.pathname, body: init?.body ? String(init.body) : undefined })
       if (method === 'GET' && url.pathname === '/api/sites/s_1/performance') {
         return new Response(JSON.stringify(state), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.pathname === '/api/sites/s_1/images/plan') {
+        const plan: ImagesPlan = {
+          generation: 7,
+          images: [
+            { path: '/img/a.jpg', size: 2048, files: ['/index.html', '/app.js'] },
+            { path: '/img/b.png', size: 1024, files: ['/app.js'] },
+            { path: '/img/c.jpg', size: 1024, files: ['/pinned.js'], reason: 'pinned' },
+          ],
+          files: [
+            { path: '/app.js', images: ['/img/a.jpg', '/img/b.png'] },
+            { path: '/index.html', images: ['/img/a.jpg'] },
+          ],
+        }
+        return new Response(JSON.stringify(plan), { headers: { 'Content-Type': 'application/json' } })
       }
       if (url.pathname === '/api/sites/s_1/images') {
         state = perf({ images: null, pending: { analyze: false, optimize: false, loadtest: false, images: true } })
@@ -255,8 +270,14 @@ it('converts images with the progress line by line and shows what it brought', a
   ]
   renderSheet()
   const s = await tool(/^Images to WebP.*Next step/, 'Images to WebP')
-  expect(s.getByText('The original pictures stay, links to them keep working')).toBeInTheDocument()
-  fireEvent.click(s.getByRole('button', { name: 'Start converting' }))
+  // First what would change; leaving a file out also leaves out what only it names.
+  expect(await s.findByText('2 pictures become WebP · names change in 2 files')).toBeInTheDocument()
+  expect(calls.some((c) => c.method === 'POST')).toBe(false)
+  expect(s.getByRole('checkbox', { name: /c\.jpg/ })).toBeDisabled()
+  fireEvent.click(s.getByRole('checkbox', { name: /app\.js/ }))
+  expect(s.getByText('1 picture becomes WebP · names change in 1 file')).toBeInTheDocument()
+  fireEvent.click(s.getByRole('button', { name: 'Convert 1 picture' }))
+  await waitFor(() => expect(JSON.parse(calls.find((c) => c.method === 'POST')?.body ?? '{}')).toEqual({ generation: 7, keep_images: [], keep_files: ['/app.js'] }))
   const log = await s.findByRole('log', { name: 'Progress' })
   await waitFor(() => expect(log).toHaveTextContent('3 pictures found in 2 files'))
   expect(log).toHaveTextContent('/img/a.jpg → a.webp')

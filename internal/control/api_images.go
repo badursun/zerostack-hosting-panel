@@ -95,19 +95,46 @@ func (r *imageRuns) after(site string, n int) imageProgress {
 	return out
 }
 
+type imagesPayload struct {
+	SiteID string               `json:"site_id"`
+	Choice publish.ImagesChoice `json:"choice"`
+}
+
+// maxImageChoices bounds what is stored with the job.
+const maxImageChoices = 5000
+
+func (s *Server) planSiteImages(w http.ResponseWriter, r *http.Request) {
+	extendDeadlines(w)
+	plan, err := s.pub.PlanImages(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
+}
+
 func (s *Server) convertSiteImages(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.pub.Get(r.Context(), id); err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	_, err := s.jobs.Enqueue(r.Context(), JobImages, "images:"+id, perfPayload{SiteID: id}, time.Time{})
+	var choice publish.ImagesChoice
+	if !readJSONLimit(w, r, &choice, 2<<20) {
+		return
+	}
+	// Only what was shown is changed: the plan's generation is part of the answer.
+	if choice.Generation <= 0 || len(choice.KeepImages)+len(choice.KeepFiles) > maxImageChoices {
+		writeError(w, http.StatusUnprocessableEntity, "request.invalid_form", nil)
+		return
+	}
+	_, err := s.jobs.Enqueue(r.Context(), JobImages, "images:"+id, imagesPayload{SiteID: id, Choice: choice}, time.Time{})
 	if err != nil && !errors.Is(err, jobs.ErrDuplicate) {
 		s.audited(r, "site.images", id, err, nil)
 		s.writePerfError(w, r, err)
 		return
 	}
-	s.audited(r, "site.images", id, nil, nil)
+	s.audited(r, "site.images", id, nil, map[string]any{"kept_images": len(choice.KeepImages), "kept_files": len(choice.KeepFiles)})
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
 }
 
@@ -126,14 +153,14 @@ func (s *Server) siteImagesProgress(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) imagesJob(ctx context.Context, raw json.RawMessage) error {
-	var p perfPayload
+	var p imagesPayload
 	if err := json.Unmarshal(raw, &p); err != nil || p.SiteID == "" {
 		return nil
 	}
 	run, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s.images.start(p.SiteID, cancel)
-	res, err := s.pub.ConvertImages(run, p.SiteID, filepath.Join(s.cfg.DataDir, "control", "tmp"), func(st publish.ImageStep) { s.images.step(p.SiteID, st) })
+	res, err := s.pub.ConvertImages(run, p.SiteID, filepath.Join(s.cfg.DataDir, "control", "tmp"), p.Choice, func(st publish.ImageStep) { s.images.step(p.SiteID, st) })
 	if run.Err() != nil && ctx.Err() == nil { // by hand; nothing was published
 		s.images.end(p.SiteID, &publish.ImageStep{Kind: "stopped"})
 		return nil

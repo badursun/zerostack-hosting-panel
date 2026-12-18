@@ -442,6 +442,12 @@ export type ImageStep = {
   done: number
   total: number
 }
+/** What a conversion would touch. `reason` is why something cannot be changed. */
+export type ImagesPlan = {
+  generation: number
+  images: { path: string; size: number; files: string[]; reason?: string }[]
+  files: { path: string; images: string[]; reason?: string }[]
+}
 export type ImageProgress = { steps: ImageStep[]; next: number; running: boolean }
 export type ImagesResult = {
   generation: number

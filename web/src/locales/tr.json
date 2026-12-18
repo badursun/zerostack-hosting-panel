@@ -1337,11 +1337,10 @@
   "cloudflare.check.progress": "{done} / {total}",
   "images.title": "Görselleri WebP yap",
   "images.desc": "Görselleri küçültür, yeni adlarını sayfalara yazar",
-  "images.intro": "Sitenin kullandığı görsellerin daha küçük WebP kopyalarını hazırlar.",
-  "images.fact.names": "Yeni adlar HTML, CSS ve JavaScript içine yazılır",
-  "images.fact.originals": "Asıl görseller kalır, onlara verilen bağlantılar çalışır",
-  "images.fact.release": "Yeni sürüm olur; Sürümler’den geri alınır",
-  "images.start": "Dönüştürmeyi başlat",
+  "images.start": {
+    "one": "{count} görseli dönüştür",
+    "other": "{count} görseli dönüştür"
+  },
   "images.stop": "Durdur",
   "images.again": "Yeniden dönüştür",
   "images.step.run": "Dönüştürme",
@@ -1392,5 +1391,36 @@
   "performance.kind.media": "Video ve ses",
   "performance.kind.other": "Diğer",
   "performance.finding.unnamed": "Hiçbir yerde adı geçmeyen dosyalar",
-  "performance.fix.unnamed": "Kalıntı olabilirler, örneğin WebP’ye dönüştürmeden kalan görseller. Silmeden önce bakın: başka yerlerdeki bağlantılar ya da bir betik hâlâ kullanıyor olabilir."
+  "performance.fix.unnamed": "Kalıntı olabilirler, örneğin WebP’ye dönüştürmeden kalan görseller. Silmeden önce bakın: başka yerlerdeki bağlantılar ya da bir betik hâlâ kullanıyor olabilir.",
+  "images.step.choose": "Seçim",
+  "images.planning": "Nelerin değişeceğine bakılıyor…",
+  "images.planningHint": "Henüz hiçbir şey değişmiyor.",
+  "images.willHint": "Değişmesini istemediğinizin işaretini kaldırın. Asıl görseller kalır, hepsi Sürümler’den geri alınır.",
+  "images.planImages": "Dönüşecek görseller",
+  "images.planFiles": "Adları güncellenecek dosyalar",
+  "images.usedIn": {
+    "one": "{count} dosyada",
+    "other": "{count} dosyada"
+  },
+  "images.names": {
+    "one": "{count} görsel adı değişecek",
+    "other": "{count} görsel adı değişecek"
+  },
+  "images.startNone": "Dönüştür",
+  "images.noneLeft": "Sayfalarda JPEG ya da PNG görsel kalmamış. Dönüştürülecek bir şey yok.",
+  "images.reason.chosen": "Siz dışarıda bıraktınız",
+  "choice.search": "Ara: {title}",
+  "choice.placeholder": "Ada göre ara",
+  "choice.all": "Tümü",
+  "choice.count": "{chosen} / {total}",
+  "choice.details": "{name} ayrıntıları",
+  "choice.none": "Sonuç yok.",
+  "images.willImages": {
+    "one": "{count} görsel WebP olacak",
+    "other": "{count} görsel WebP olacak"
+  },
+  "images.willFiles": {
+    "one": "{count} dosyada adlar değişecek",
+    "other": "{count} dosyada adlar değişecek"
+  }
 }

@@ -17,7 +17,8 @@ All notable changes to this project are documented here. The format follows
 - The analysis has a map of the site's files: what it is made of, its heaviest pages and files no page names. It
   is made anew by itself after a publication.
 - Images to WebP: smaller copies of the JPEG and PNG pictures a site uses, with the new names written into its
-  HTML, CSS and JavaScript, as a new release. The progress runs line by line, and the result shows before and
+  HTML, CSS and JavaScript, as a new release. What would change is shown first, and pictures and files can
+  be left out. The progress runs line by line, and the result shows before and
   after, per page too. The originals stay.
 - What is replaced is shown the same way everywhere, line by line: now → after, old in red, new in green. DNS
   corrections, the record a domain needs and a changed main address use it.

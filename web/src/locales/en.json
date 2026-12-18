@@ -1342,11 +1342,10 @@
   "cloudflare.check.progress": "{done} of {total}",
   "images.title": "Images to WebP",
   "images.desc": "Makes pictures smaller and writes the new names into the pages",
-  "images.intro": "Makes smaller WebP copies of the pictures the site uses.",
-  "images.fact.names": "The new names are written into HTML, CSS and JavaScript",
-  "images.fact.originals": "The original pictures stay, links to them keep working",
-  "images.fact.release": "It becomes a new release; Releases takes it back",
-  "images.start": "Start converting",
+  "images.start": {
+    "one": "Convert {count} picture",
+    "other": "Convert {count} pictures"
+  },
   "images.stop": "Stop",
   "images.again": "Convert again",
   "images.step.run": "Converting",
@@ -1397,5 +1396,36 @@
   "performance.kind.media": "Video and sound",
   "performance.kind.other": "Other",
   "performance.finding.unnamed": "Files no page names",
-  "performance.fix.unnamed": "They may be left over, such as pictures from before the conversion to WebP. Look before you delete: links from elsewhere or a script may still use them."
+  "performance.fix.unnamed": "They may be left over, such as pictures from before the conversion to WebP. Look before you delete: links from elsewhere or a script may still use them.",
+  "images.step.choose": "Choose",
+  "images.planning": "Looking for what would change…",
+  "images.planningHint": "Nothing is changed yet.",
+  "images.willHint": "Untick what is to stay as it is. The original pictures stay, and Releases takes it all back.",
+  "images.planImages": "Pictures to convert",
+  "images.planFiles": "Files that get the new names",
+  "images.usedIn": {
+    "one": "in {count} file",
+    "other": "in {count} files"
+  },
+  "images.names": {
+    "one": "{count} picture name changes",
+    "other": "{count} picture names change"
+  },
+  "images.startNone": "Convert",
+  "images.noneLeft": "The pages use no JPEG or PNG pictures any more. There is nothing to convert.",
+  "images.reason.chosen": "You left it out",
+  "choice.search": "Search: {title}",
+  "choice.placeholder": "Search by name",
+  "choice.all": "All",
+  "choice.count": "{chosen} of {total}",
+  "choice.details": "Details of {name}",
+  "choice.none": "Nothing found.",
+  "images.willImages": {
+    "one": "{count} picture becomes WebP",
+    "other": "{count} pictures become WebP"
+  },
+  "images.willFiles": {
+    "one": "names change in {count} file",
+    "other": "names change in {count} files"
+  }
 }

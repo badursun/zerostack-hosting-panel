@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/jpeg"
+	"strings"
 	"testing"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
@@ -36,7 +37,14 @@ func TestConvertSiteImages(t *testing.T) {
 	if rec := runPerfPost(t, e, cookie, csrf, path+"/stop", "{}"); rec.Code != 200 || rec.Body.String() != "{\"stopped\":false}\n" {
 		t.Fatalf("stop: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := runPerfPost(t, e, cookie, csrf, path, "{}"); rec.Code != 202 {
+	if rec := runPerfPost(t, e, cookie, csrf, path, "{}"); rec.Code != 422 {
+		t.Fatalf("without a plan: %d", rec.Code)
+	}
+	plan := e.do(req{method: "GET", path: path + "/plan", cookie: cookie})
+	if plan.Code != 200 || !strings.Contains(plan.Body.String(), `"path":"/a.jpg"`) {
+		t.Fatalf("plan: %d %s", plan.Code, plan.Body.String())
+	}
+	if rec := runPerfPost(t, e, cookie, csrf, path, `{"generation":1}`); rec.Code != 202 {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
 	}
 	if v := getPerformance(t, e, cookie, site); !v.Pending[JobImages] || v.Images != nil {
