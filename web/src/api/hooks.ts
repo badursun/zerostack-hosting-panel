@@ -10,6 +10,7 @@ import type {
   CloudflareDnsApplyResult,
   CloudflareDnsPreview,
   CloudflarePurgeResult,
+  CloudflarePermission,
   CloudflareTokenCheck,
   CloudflareSiteStatus,
   CloudflareZones,
@@ -194,6 +195,7 @@ export const cloudflareApi = {
   add: (body: { token: string; label?: string }) => api<CloudflareAccount>('POST', '/api/cloudflare/accounts', body),
   remove: (id: string) => api<{ removed: boolean }>('DELETE', `/api/cloudflare/accounts/${enc(id)}`),
   check: (id: string) => api<CloudflareTokenCheck>('POST', `/api/cloudflare/accounts/${enc(id)}/check`, {}),
+  checkPermission: (id: string, permission: string, zone: { zone_id: string; zone: string }) => api<CloudflarePermission>('POST', `/api/cloudflare/accounts/${enc(id)}/check/${enc(permission)}`, zone),
   zones: () => api<CloudflareZones>('GET', '/api/cloudflare/zones'),
   /** What a site that does not exist yet would change in DNS. */
   dnsPreviewNew: (domain: string, proxied: boolean) => api<CloudflareDnsPreview>('GET', `/api/cloudflare/dns/preview?domain=${enc(domain)}&proxied=${proxied}`),
@@ -209,11 +211,6 @@ export const cloudflareApi = {
     api<CloudflareDnsPreview>('GET', `/api/sites/${enc(siteId)}/cloudflare/dns/preview?domain=${enc(domain)}`),
   dnsApply: (siteId: string, body: { domain: string; confirm: string; proxied?: boolean }) =>
     api<CloudflareDnsApplyResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/dns/apply`, body),
-}
-
-/** What the token of an account may do. Always asked anew, also on coming back to the window. */
-export function useCloudflareCheck(id: string) {
-  return useQuery({ queryKey: ['cloudflare-check', id], queryFn: () => cloudflareApi.check(id), staleTime: 0, gcTime: 0, retry: false })
 }
 
 export function useCloudflareAccounts() {

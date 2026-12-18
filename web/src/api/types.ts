@@ -241,10 +241,13 @@ export type CloudflareAccount = {
 }
 
 export type CloudflarePermissionStatus = 'ok' | 'missing' | 'readable' | 'unknown'
+export type CloudflarePermission = { name: string; status: CloudflarePermissionStatus; error?: string }
+/** The start of a check; the other permissions are tried one by one. */
 export type CloudflareTokenCheck = {
+  zone_id: string
   zone: string
   zones: number
-  permissions: { name: string; status: CloudflarePermissionStatus; error?: string }[]
+  zone_read: CloudflarePermission
 }
 
 /** A domain of a connected account that no site uses yet. */
