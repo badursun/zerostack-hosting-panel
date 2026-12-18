@@ -9,6 +9,10 @@ import type {
   CloudflareOriginCertificate,
   CloudflareDnsApplyResult,
   CloudflareDnsPreview,
+  CloudflareAttackStatus,
+  CloudflareBotApplyResult,
+  CloudflareBotPreview,
+  CloudflareProtection,
   CloudflarePurgeResult,
   CloudflareTokenCheck,
   CloudflareSiteStatus,
@@ -36,6 +40,7 @@ export const keys = {
   cloudflareAccounts: ['cloudflare', 'accounts'] as const,
   cloudflareZones: ['cloudflare', 'zones'] as const,
   cloudflareSite: (id: string) => ['cloudflare', 'site', id] as const,
+  cloudflareProtection: (id: string) => ['cloudflare', 'protection', id] as const,
   cloudflareDns: (id: string, domain: string, session: number) => ['cloudflare', 'dns', id, domain, session] as const,
   performance: (siteId: string) => ['performance', siteId] as const,
 }
@@ -209,6 +214,13 @@ export const cloudflareApi = {
     api<CloudflareDnsPreview>('GET', `/api/sites/${enc(siteId)}/cloudflare/dns/preview?domain=${enc(domain)}`),
   dnsApply: (siteId: string, body: { domain: string; confirm: string; proxied?: boolean }) =>
     api<CloudflareDnsApplyResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/dns/apply`, body),
+  protection: (siteId: string) => api<CloudflareProtection>('GET', `/api/sites/${enc(siteId)}/cloudflare/protection`),
+  setAttack: (siteId: string, enabled: boolean) =>
+    api<CloudflareAttackStatus>('PUT', `/api/sites/${enc(siteId)}/cloudflare/attack`, { enabled }),
+  botPreview: (siteId: string, enabled: boolean) =>
+    api<CloudflareBotPreview>('POST', `/api/sites/${enc(siteId)}/cloudflare/bot/preview`, { enabled }),
+  botApply: (siteId: string, body: { enabled: boolean; confirm: string }) =>
+    api<CloudflareBotApplyResult>('POST', `/api/sites/${enc(siteId)}/cloudflare/bot/apply`, body),
 }
 
 /** What the token of an account may do. Always asked anew, also on coming back to the window. */
@@ -225,6 +237,15 @@ export function useCloudflareSite(siteId: string | null) {
     queryKey: keys.cloudflareSite(siteId ?? ''),
     queryFn: () => cloudflareApi.site(siteId ?? ''),
     enabled: !!siteId,
+  })
+}
+
+export function useCloudflareProtection(siteId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: keys.cloudflareProtection(siteId ?? ''),
+    queryFn: () => cloudflareApi.protection(siteId ?? ''),
+    enabled: !!siteId && enabled,
+    staleTime: 0,
   })
 }
 

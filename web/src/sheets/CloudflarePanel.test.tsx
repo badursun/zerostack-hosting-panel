@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CloudflareSiteStatus } from '@/api/types'
+import { SheetStackProvider } from '@/components/sheets'
+import { resetLayerStack } from '@/components/sheets/layer-stack'
 import { I18nProvider } from '@/i18n/provider'
 import { ToastProvider } from '@/ui/toast'
 import { CloudflareSitePanel } from './CloudflarePanel'
@@ -10,6 +12,7 @@ let calls: { key: string; body?: string }[]
 
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
+  resetLayerStack()
   calls = []
   vi.stubGlobal(
     'fetch',
@@ -18,6 +21,17 @@ beforeEach(() => {
       const method = init?.method ?? 'GET'
       const raw = init?.body ? String(init.body) : undefined
       calls.push({ key: `${method} ${url.pathname}`, body: raw })
+      if (method === 'GET' && url.pathname === '/api/sites/s_1/cloudflare/protection') {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            optional_missing_permissions: [],
+            attack: { available: true, reason: '', missing_permission: '', enabled: false, partial: false, effective: false, enabled_at: 0, zones: [], unmatched_domains: [] },
+            bot: { available: true, reason: '', missing_permission: '', zone_id: 'z1', zone_name: 'example.com', account_id: 'cf_1', account_label: 'Production', plan: 'free', enabled: false, enabled_externally: false, managed_by_us: false, enabled_at: 0, zone_sites: [], panel_affected: false, panel_host: 'panel.example.com' },
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        )
+      }
       if (method === 'PUT' && url.pathname === '/api/sites/s_1/cloudflare') {
         const body = JSON.parse(raw ?? '{}') as { auto_purge: boolean }
         return new Response(JSON.stringify({ auto_purge: body.auto_purge }), { headers: { 'Content-Type': 'application/json' } })
@@ -80,7 +94,11 @@ function renderPanel(value: CloudflareSiteStatus) {
   render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ToastProvider><CloudflareSitePanel siteId="s_1" status={value} /></ToastProvider>
+        <ToastProvider>
+          <SheetStackProvider>
+            <CloudflareSitePanel siteId="s_1" status={value} />
+          </SheetStackProvider>
+        </ToastProvider>
       </QueryClientProvider>
     </I18nProvider>,
   )
@@ -88,6 +106,8 @@ function renderPanel(value: CloudflareSiteStatus) {
 
 it('shows matched zone status, warnings, permissions and last purge', async () => {
   renderPanel(status)
+  expect(await screen.findByRole('button', { name: /Under attack mode/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Bot protection/ })).toBeInTheDocument()
   expect(screen.getByText('Zone: example.com · Production')).toBeInTheDocument()
   expect(screen.getByText('Proxied through Cloudflare')).toBeInTheDocument()
   expect(screen.getByText('SSL: Flexible')).toBeInTheDocument()

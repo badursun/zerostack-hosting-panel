@@ -1,17 +1,18 @@
 import { useState } from 'react'
-import { ChevronRight, RefreshCw, Wrench } from 'lucide-react'
+import { ChevronRight, RefreshCw, ShieldAlert, Wrench } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
-import { useCloudflareAccounts, useCloudflareSite, useSystem } from '@/api/hooks'
+import { useCloudflareAccounts, useCloudflareProtection, useCloudflareSite, useSystem } from '@/api/hooks'
 import type { CloudflareDomainStatus, CloudflareSiteStatus, Site } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText, codeText, sslModeText } from '@/lib/cloudflare'
+import { formatElapsed } from '@/lib/cloudflare-protection'
 import { formatDateTime } from '@/lib/format'
 import { BrandIcon } from '@/ui/brand-icon'
 import { dnsKind } from '@/lib/domain-state'
 import { Indicator, type IndicatorKind } from '@/ui/indicator'
-import { domainDetail } from '@/ui/status'
+import { Status, domainDetail } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { CloudflareDnsFix } from './CloudflareDnsFix'
 import { CloudflareSitePanel } from './CloudflarePanel'
@@ -30,15 +31,20 @@ export function CloudflareShortcuts({ site }: { site: Site }) {
   const system = useSystem()
   const accounts = useCloudflareAccounts()
   const query = useCloudflareSite(site.id)
+  const [now] = useState(() => Date.now())
+  const primary = site.domains.find((d) => d.primary) ?? site.domains[0]
+  const status = query.data
+  const zone = status?.domains.find((d) => d.zone_found && d.domain.toLowerCase() === primary?.name.toLowerCase())
+  const protection = useCloudflareProtection(site.id, !!zone)
   const purge = useCloudflarePurge(site.id)
   const [allOpen, setAllOpen] = useState(false)
   const [fix, setFix] = useState({ open: false, session: 0 })
 
-  const primary = site.domains.find((d) => d.primary) ?? site.domains[0]
-  const status = query.data
   if (!primary || (status ? !status.configured : !accounts.data?.length)) return null
 
-  const zone = status?.domains.find((d) => d.zone_found && d.domain.toLowerCase() === primary.name.toLowerCase())
+  const attack = protection.data?.attack
+  const attackOn = !!attack?.available && attack.enabled
+  const attackDuration = attack && attack.enabled_at > 0 ? formatElapsed(t, attack.enabled_at, now) : ''
   const openAll = () => setAllOpen(true)
   const dns = dnsKind(primary)
 
@@ -77,7 +83,17 @@ export function CloudflareShortcuts({ site }: { site: Site }) {
       <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
         <BrandIcon name="cloudflare" className="size-10" />
         <div className="grid min-w-0 gap-1">
-          <h3 className="text-sm leading-5 font-medium">{t('settings.nav.cloudflare')}</h3>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="text-sm leading-5 font-medium">{t('settings.nav.cloudflare')}</h3>
+            {attackOn && attack && (
+              <Status kind={attack.partial || !attack.effective ? 'warn' : 'bad'} className="gap-1">
+                <ShieldAlert aria-hidden="true" className="size-3.5" />
+                {attackDuration
+                  ? t(attack.partial ? 'cloudflare.attack.shortcutPartial' : 'cloudflare.attack.shortcut', { duration: attackDuration })
+                  : t(attack.partial ? 'cloudflare.attack.state.partial' : 'cloudflare.attack.shortcutUnknown')}
+              </Status>
+            )}
+          </div>
           <div className="pointer-coarse:min-h-9 flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1">
             {query.isPending ? (
               <>

@@ -339,6 +339,102 @@ export type CloudflareDnsApplyResult = {
   applied: CloudflareDnsChange[]
 }
 
+export type CloudflareAttackDomainStatus = { domain: string; proxied: boolean | null }
+
+export type CloudflareAttackZoneStatus = {
+  zone_id: string
+  zone_name: string
+  account_id: string
+  account_label: string
+  domains: CloudflareAttackDomainStatus[]
+  enabled: boolean
+  effective: boolean
+  enabled_at: number
+  old_security_level: string
+  zone_security_level: string
+}
+
+export type CloudflareAttackStatus = {
+  available: boolean
+  reason: string
+  missing_permission: string
+  enabled: boolean
+  partial: boolean
+  effective: boolean
+  enabled_at: number
+  zones: CloudflareAttackZoneStatus[]
+  unmatched_domains: string[]
+}
+
+export type CloudflareBotZoneSite = { id: string; name: string; domains: string[] }
+
+export type CloudflareBotStatus = {
+  available: boolean
+  reason: string
+  missing_permission: string
+  zone_id: string
+  zone_name: string
+  account_id: string
+  account_label: string
+  plan: string
+  enabled: boolean
+  enabled_externally: boolean
+  managed_by_us: boolean
+  enabled_at: number
+  zone_sites: CloudflareBotZoneSite[]
+  panel_affected: boolean
+  panel_host: string
+}
+
+export type CloudflareBotFieldChange = { field: string; old: unknown; new: unknown }
+export type CloudflareBotSkippedField = { field: string; current: unknown; restore_to: unknown }
+
+export type CloudflareBotPreview = {
+  enabled: boolean
+  available: boolean
+  reason: string
+  missing_permission: string
+  zone_id: string
+  zone_name: string
+  account_id: string
+  account_label: string
+  plan: string
+  current_enabled: boolean
+  enabled_externally: boolean
+  managed_by_us: boolean
+  zone_sites: CloudflareBotZoneSite[]
+  panel_affected: boolean
+  panel_host: string
+  changes: CloudflareBotFieldChange[]
+  skipped: CloudflareBotSkippedField[]
+  confirm: string
+}
+
+export type CloudflareBotApplyResult = {
+  requested: boolean
+  enabled: boolean
+  changed: boolean
+  zone_id: string
+  zone_name: string
+  account_id: string
+  account_label: string
+  plan: string
+  zone_sites: CloudflareBotZoneSite[]
+  panel_affected: boolean
+  panel_host: string
+  managed_by_us: boolean
+  enabled_externally: boolean
+  changes: CloudflareBotFieldChange[]
+  skipped: CloudflareBotSkippedField[]
+}
+
+export type CloudflareProtection = {
+  configured: boolean
+  optional_missing_permissions: string[]
+  attack: CloudflareAttackStatus
+  bot: CloudflareBotStatus
+}
+
 export type PerformanceAnalysis = {
   files: number
   source_bytes: number
