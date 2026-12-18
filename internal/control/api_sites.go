@@ -534,7 +534,7 @@ func (s *Server) previewLink(w http.ResponseWriter, r *http.Request) {
 	exp := time.Now().Add(preview.TTL)
 	link := s.cfg.PreviewURL + preview.OpenPath + preview.Sign(key, site.ID, exp)
 	if r.Method == http.MethodGet { // the panel's own picture of the site, not worth an audit entry
-		link = s.cfg.PreviewURL + preview.ThumbPath + preview.Sign(key, site.ID, exp) + "/"
+		link = s.cfg.PreviewURL + preview.ThumbPath + preview.Sign(key, site.ID, exp) + "/?g=" + strconv.FormatInt(site.Generation, 10)
 	} else {
 		s.audited(r, "site.preview", site.ID, nil, nil)
 	}
