@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The header stays in place while a page scrolls; the settings menu fills the height and stays too.
+- E-mail services are one ordered list: add, move, switch off, test or remove each of them.
 - E-mail and renewal reminders (P6 backend): SMTP (STARTTLS required/implicit/localhost relay)
   and Resend providers with primary/fallback, idempotent 30/7/1-day and expired notices
   (catch-up skips stale thresholds, optional daily digest), safe retry/fallback rules that
