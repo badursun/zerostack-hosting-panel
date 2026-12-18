@@ -15,6 +15,7 @@ import { DatePicker } from '@/ui/date-picker'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
+import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
 import { DomainSetup } from './DomainSetup'
 import { NewSiteDns, type DnsApproval } from './NewSiteDns'
@@ -166,13 +167,13 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
         )}
       </div>
       {inAccount && (
-        <label className="pointer-coarse:min-h-11 flex cursor-pointer items-start gap-3 text-sm">
-          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={busy || !hasAddress} checked={hasAddress && updateDns} onChange={(e) => setUpdateDns(e.target.checked)} />
-          <span>
+        <Notice kind={hasAddress ? 'info' : 'bad'}>
+          <label className="pointer-coarse:min-h-11 flex cursor-pointer items-start gap-3 font-medium">
+            <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={busy || !hasAddress} checked={hasAddress && updateDns} onChange={(e) => setUpdateDns(e.target.checked)} />
             {t('new.updateDns')}
-            <span className="text-muted-foreground block text-xs">{t(hasAddress ? 'new.updateDnsHint' : 'domains.dnsNoIp')}</span>
-          </span>
-        </label>
+          </label>
+          <p className="text-xs">{t(hasAddress ? 'new.updateDnsHint' : 'domains.dnsNoIp')}</p>
+        </Notice>
       )}
       <div className="grid gap-1.5">
         <Label htmlFor="site-expires">{t('new.expires')}</Label>

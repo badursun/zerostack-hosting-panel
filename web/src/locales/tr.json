@@ -1266,5 +1266,7 @@
   "performance.loadtest.row.cold": "İlk geçiş (boş önbellek)",
   "performance.loadtest.row.warm": "Normal geçiş",
   "performance.loadtest.row.conditional": "Önbellek kontrolüyle tekrar",
-  "performance.analysis.failed": "Son analiz tamamlanamadı. Görünen sonuç ondan öncesine ait; yeniden deneyin."
+  "performance.analysis.failed": "Son analiz tamamlanamadı. Görünen sonuç ondan öncesine ait; yeniden deneyin.",
+  "crash.title": "Bu bölüm gösterilemedi.",
+  "crash.hint": "Hiçbir şey değişmedi, panelin geri kalanı çalışıyor. Yeniden deneyin; düzelmezse sayfayı yenileyin."
 }

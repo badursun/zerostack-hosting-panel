@@ -10,6 +10,7 @@ import { formatTimestampDate } from '@/lib/format'
 import { BrandIcon } from '@/ui/brand-icon'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert } from '@/ui/form'
+import { Notice } from '@/ui/notice'
 import { DomainBadge, domainDetail } from '@/ui/status'
 import { CloudflareDnsFix } from './CloudflareDnsFix'
 
@@ -132,7 +133,7 @@ export function DnsRecords({
     </>
   ) : null
   // Without the server's own address there is nothing to point the domain to.
-  if (ips.length === 0) return <p className="text-muted-foreground text-xs">{t('domains.dnsNoIp')}</p>
+  if (ips.length === 0) return <Notice kind="bad">{t('domains.dnsNoIp')}</Notice>
   return (
     <div className="grid gap-2">
       <p className="text-xs">{t('domains.dnsHow')}</p>

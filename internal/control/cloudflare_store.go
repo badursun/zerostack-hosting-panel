@@ -179,7 +179,8 @@ type cfAccountProblem struct {
 // in problems and the other accounts continue; missing permissions are collected so the
 // panel can show which token permission is missing.
 func (s *Server) collectCFZones(ctx context.Context, accounts []cfAccount) (zones []cfZoneRef, missing []string, problems []cfAccountProblem) {
-	problems = []cfAccountProblem{}
+	// Empty, not nil: both are sent to the panel, where a missing list is an error.
+	problems, missing = []cfAccountProblem{}, []string{}
 	seenMissing := map[string]bool{}
 	for _, acct := range accounts {
 		if acct.Token == "" {

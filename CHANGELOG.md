@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Domains and SSL was a blank page when the Cloudflare token lacked no permission. A part of the panel
+  that fails now shows a message and leaves the rest working.
+
 ### Added
 - GitHub, GitLab and Cloudflare are shown with their own icons.
 - A new site can update DNS at Cloudflare on the way: the records that change are shown for approval,

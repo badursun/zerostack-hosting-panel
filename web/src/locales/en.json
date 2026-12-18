@@ -1271,5 +1271,7 @@
   "performance.loadtest.row.cold": "First pass (empty cache)",
   "performance.loadtest.row.warm": "Normal pass",
   "performance.loadtest.row.conditional": "Repeat with cache check",
-  "performance.analysis.failed": "The last analysis did not finish. What is shown is from before it; try again."
+  "performance.analysis.failed": "The last analysis did not finish. What is shown is from before it; try again.",
+  "crash.title": "This part could not be shown.",
+  "crash.hint": "Nothing was changed by it, and the rest of the panel works. Try again; if it stays like this, reload the page."
 }

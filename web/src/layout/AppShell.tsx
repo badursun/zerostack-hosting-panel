@@ -9,6 +9,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { useI18n } from '@/i18n/provider'
+import { ErrorBoundary } from '@/ui/error-boundary'
 import { AuditPage } from '@/pages/AuditPage'
 import { MailLogPage } from '@/pages/MailLogPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -45,6 +46,7 @@ export function AppShell() {
           </Breadcrumb>
         </header>
         <div key={pathname.split('/')[1]} data-page-scroll="" className="flex-1 overscroll-contain md:min-h-0 md:overflow-y-auto">
+          <ErrorBoundary resetKey={pathname}>
           <Routes>
             <Route path="/" element={<Page><SitesPage /></Page>} />
             <Route path="/audit" element={<Page><AuditPage /></Page>} />
@@ -52,6 +54,7 @@ export function AppShell() {
             <Route path="/settings/:section?" element={<SettingsPage />} />
             <Route path="*" element={<Page><SitesPage /></Page>} />
           </Routes>
+          </ErrorBoundary>
         </div>
       </SidebarInset>
       <SiteSheets />
