@@ -1,5 +1,5 @@
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { SettingsCard } from '@/pages/SettingsCard'
 import { useI18n } from '@/i18n/provider'
 import type { MessageKey } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
@@ -16,19 +16,19 @@ function ThemePreview({ color, dark }: { color: Color; dark: boolean }) {
       className={cn('bg-background flex h-20 w-full overflow-hidden rounded-md border', dark && 'dark')}
     >
       <span className="bg-sidebar flex w-1/4 flex-col gap-1 border-e p-1.5">
-        <span className="bg-primary size-2.5 rounded-[3px]" />
-        <span className="bg-sidebar-accent mt-0.5 h-1.5 rounded-full" />
-        <span className="bg-muted-foreground/30 h-1 w-3/4 rounded-full" />
-        <span className="bg-muted-foreground/30 h-1 w-2/3 rounded-full" />
+        <span className="bg-primary size-2.5" />
+        <span className="bg-sidebar-accent mt-0.5 h-1.5" />
+        <span className="bg-muted-foreground/30 h-1 w-3/4" />
+        <span className="bg-muted-foreground/30 h-1 w-2/3" />
       </span>
       <span className="flex flex-1 flex-col gap-1.5 p-2">
         <span className="flex items-center justify-between">
-          <span className="bg-foreground h-1.5 w-1/3 rounded-full" />
-          <span className="bg-primary h-2.5 w-5 rounded-[3px]" />
+          <span className="bg-foreground h-1.5 w-1/3" />
+          <span className="bg-primary h-2.5 w-5" />
         </span>
-        <span className="bg-card flex flex-1 flex-col justify-center gap-1.5 rounded border px-1.5">
-          <span className="bg-muted-foreground/60 h-1 w-3/4 rounded-full" />
-          <span className="bg-muted-foreground/30 h-1 w-1/2 rounded-full" />
+        <span className="bg-card flex flex-1 flex-col justify-center gap-1.5 border px-1.5">
+          <span className="bg-muted-foreground/60 h-1 w-3/4" />
+          <span className="bg-muted-foreground/30 h-1 w-1/2" />
         </span>
       </span>
     </span>
@@ -63,12 +63,8 @@ export function AppearanceCard() {
     { mode: 'dark', icon: Moon, key: 'theme.mode.dark' },
   ]
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t('theme.title')}</CardTitle>
-        <CardDescription>{t('theme.hint')}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-5">
+    <SettingsCard title={t('theme.title')} description={t('theme.hint')}>
+      <div className="grid gap-5">
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{t('theme.mode')}</legend>
           <div role="radiogroup" className="flex flex-wrap gap-2">
@@ -132,7 +128,7 @@ export function AppearanceCard() {
             <Status kind="bad">{t('domain.status.proxyError')}</Status>
           </div>
         </fieldset>
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsCard>
   )
 }

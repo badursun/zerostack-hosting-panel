@@ -37,6 +37,7 @@ type Message struct {
 type Result struct {
 	Outcome           Outcome
 	ProviderFault     bool // Rejected because of account/config/quota: fallback is allowed
+	Conflict          bool // Resend answered 409: the idempotency key was already used
 	ProviderMessageID string
 	Error             string
 }

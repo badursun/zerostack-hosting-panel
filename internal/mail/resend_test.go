@@ -87,15 +87,17 @@ func TestResendClassification(t *testing.T) {
 
 func TestResendTimeoutAfterRequestWriteIsUnknown(t *testing.T) {
 	var hits atomic.Int32
+	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		// Read the request but answer too late: the request was written, the response is lost.
 		_, _ = io.Copy(io.Discard, r.Body)
-		time.Sleep(250 * time.Millisecond)
+		<-release
 	}))
 	defer srv.Close()
+	defer close(release)
 	p := resendProvider(t, srv.URL)
-	p.Timeout = 40 * time.Millisecond
+	p.Timeout = 200 * time.Millisecond
 	res, _ := p.Send(context.Background(), testMessage(), "k")
 	if res.Outcome != Unknown || !strings.Contains(res.Error, "no response after request was sent") {
 		t.Fatalf("got %+v", res)
@@ -135,5 +137,18 @@ func TestResendInvalidRecipientRefusedBeforeRequest(t *testing.T) {
 	res, _ := p.Send(context.Background(), m, "k")
 	if res.Outcome != Rejected || hits.Load() != 0 {
 		t.Fatalf("got %+v hits=%d", res, hits.Load())
+	}
+}
+
+func TestResendConflictIsFlaggedForTheService(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"idempotency key conflict"}`))
+	}))
+	defer srv.Close()
+	p := resendProvider(t, srv.URL)
+	res, _ := p.Send(context.Background(), testMessage(), "k")
+	if !res.Conflict || res.Outcome != Transient {
+		t.Fatalf("got %+v", res)
 	}
 }

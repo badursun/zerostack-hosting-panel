@@ -1,0 +1,228 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronRight, DatabaseBackup, History } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { api } from '@/api/client'
+import type { BackupOverview, BackupStorage } from '@/api/types'
+import { errorMessage } from '@/i18n/errors'
+import type { MessageKey } from '@/i18n/i18n'
+import { useI18n } from '@/i18n/provider'
+import { formatBytes, formatDateTime, snapshotTime } from '@/lib/format'
+import { RestoreSheet } from '@/sheets/RestoreSheet'
+import { ConfirmDialog } from '@/ui/confirm'
+import { ErrorAlert, Field, Row } from '@/ui/form'
+import { Status } from '@/ui/status'
+import { useToast } from '@/ui/toast'
+import { SettingsCard } from './SettingsCard'
+
+const key = ['backups'] as const
+
+/** Daily backups: where they go, what happened lately, and bringing sites back. */
+export function Backups() {
+  const { t } = useI18n()
+  const backups = useQuery({
+    queryKey: key,
+    queryFn: () => api<BackupOverview>('GET', '/api/backups'),
+    // Follow a running backup.
+    refetchInterval: (q) => (q.state.data?.runs[0]?.state === 'running' ? 2_000 : 30_000),
+  })
+  const b = backups.data
+  return (
+    <>
+      <ErrorAlert message={backups.isError ? errorMessage(t, backups.error) : ''} />
+      {b?.configured && <Runs backups={b} />}
+      {b?.configured && <RestorePoints backups={b} />}
+      {b && <Storage key={b.storage?.endpoint ?? ''} backups={b} />}
+    </>
+  )
+}
+
+function Runs({ backups: b }: { backups: BackupOverview }) {
+  const { t, lang } = useI18n()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [requested, setRequested] = useState(0)
+  const run = useMutation({
+    mutationFn: () => api('POST', '/api/backups/run', {}),
+    onSuccess: () => {
+      setRequested(b.runs[0]?.id ?? 0)
+      toast(t('backup.started'))
+      // The job starts within a moment; look again soon, then follow it.
+      setTimeout(() => void qc.invalidateQueries({ queryKey: key }), 1_500)
+    },
+    onError: (e) => toast(errorMessage(t, e), 'error'),
+  })
+  const last = b.runs[0]
+  const busy = run.isPending || last?.state === 'running' || (run.isSuccess && (last?.id ?? 0) === requested)
+  return (
+    <SettingsCard
+      title={t('backup.title')}
+      description={t('backup.hint', { time: b.time, count: b.keep })}
+      action={
+        <Button disabled={busy} onClick={() => run.mutate()}>
+          <DatabaseBackup aria-hidden="true" />
+          {busy ? t('backup.running') : t('backup.now')}
+        </Button>
+      }
+    >
+      {b.storage_error && <ErrorAlert message={t(`errors.${b.storage_error}` as MessageKey)} />}
+      {b.runs.length === 0 ? (
+        <p className="text-muted-foreground text-sm">{t('backup.none')}</p>
+      ) : (
+        <ul className="divide-y border-y">
+          {b.runs.slice(0, 5).map((r) => (
+            <li key={r.id} className="grid gap-1 py-2.5 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{formatDateTime(lang, r.started_at)}</span>
+                <Status kind={r.state === 'done' ? 'ok' : r.state === 'running' ? 'info' : 'bad'}>{t(`backup.state.${r.state}`)}</Status>
+              </div>
+              {r.state === 'done' && (
+                <span className="text-muted-foreground text-xs">
+                  {t('backup.summary', { sites: r.sites, uploaded: r.uploaded, size: formatBytes(lang, r.uploaded_bytes) })}
+                </span>
+              )}
+              {r.errors.map((e) => (
+                <span key={e.site} className="text-muted-foreground text-xs break-words">
+                  {e.name && `${e.name}: `}
+                  {t(`errors.${e.code}` as MessageKey)}
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingsCard>
+  )
+}
+
+function RestorePoints({ backups: b }: { backups: BackupOverview }) {
+  const { t, lang } = useI18n()
+  const [open, setOpen] = useState<string | null>(null)
+  return (
+    <SettingsCard title={t('backup.points')} description={t('backup.points.hint')}>
+      {b.snapshots.length === 0 && <p className="text-muted-foreground text-sm">{t('backup.points.none')}</p>}
+      {b.snapshots.length > 0 && (
+        <ul className="divide-y border-y">
+          {b.snapshots.map((id) => (
+            <li key={id}>
+              <button
+                type="button"
+                onClick={() => setOpen(id)}
+                className="hover:bg-accent/60 focus-visible:bg-accent pointer-coarse:min-h-11 flex w-full items-center gap-3 px-1 py-2.5 text-start text-sm outline-none"
+              >
+                <History aria-hidden="true" className="text-muted-foreground size-4" />
+                <span className="flex-1">{formatDateTime(lang, snapshotTime(id))}</span>
+                <span className="text-primary font-medium">{t('restore.open')}</span>
+                <ChevronRight aria-hidden="true" className="text-muted-foreground size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <RestoreSheet snapshot={open} onClose={() => setOpen(null)} />
+    </SettingsCard>
+  )
+}
+
+const empty: BackupStorage = { endpoint: '', region: '', bucket: '', prefix: '', access_key: '' }
+
+/** Connection to the S3-compatible storage, e.g. Cloudflare R2. The secret is write-only. */
+function Storage({ backups: b }: { backups: BackupOverview }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [form, setForm] = useState<BackupStorage>(b.storage ?? empty)
+  const [secret, setSecret] = useState('')
+  const [editing, setEditing] = useState(!b.configured)
+  const [removing, setRemoving] = useState(false)
+  const set = (patch: Partial<BackupStorage>) => setForm({ ...form, ...patch })
+  const save = useMutation({
+    mutationFn: () => api<BackupOverview>('PUT', '/api/backups/storage', { ...form, secret_key: secret }),
+    onSuccess: (data) => {
+      setSecret('')
+      setEditing(false)
+      qc.setQueryData(key, data)
+      toast(t('storage.connected'))
+    },
+  })
+  return (
+    <SettingsCard title={t('storage.title')} description={t('storage.hint')}>
+      {!editing && b.storage ? (
+        <div className="grid gap-3">
+          <Row label={t('storage.endpoint')}>
+            <span className="break-all">{b.storage.endpoint}</span>
+          </Row>
+          <Row label={t('storage.bucket')}>{b.storage.bucket}</Row>
+          <Row label={t('storage.prefix')}>{b.storage.prefix}</Row>
+          {b.source === 'panel' ? (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                {t('storage.change')}
+              </Button>
+              <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setRemoving(true)}>
+                {t('storage.remove')}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-xs">{t('errors.backup.storage_env')}</p>
+          )}
+          <p className="text-muted-foreground border-t pt-3 text-xs">{t('storage.recovery')}</p>
+        </div>
+      ) : (
+        <form
+          className="grid max-w-md gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate()
+          }}
+        >
+          <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+          <p className="bg-muted/50 border p-3 text-sm">{t('storage.r2Steps')}</p>
+          <Field id="s3-endpoint" type="url" label={t('storage.endpoint')} hint={t('storage.endpointHint')} required value={form.endpoint} onChange={(e) => set({ endpoint: e.target.value })} autoCapitalize="none" spellCheck={false} />
+          <Field id="s3-bucket" label={t('storage.bucket')} hint={t('storage.bucketHint')} value={form.bucket} onChange={(e) => set({ bucket: e.target.value })} autoCapitalize="none" spellCheck={false} />
+          <Field id="s3-access" label={t('storage.accessKey')} required autoComplete="off" value={form.access_key} onChange={(e) => set({ access_key: e.target.value })} autoCapitalize="none" spellCheck={false} />
+          <Field
+            id="s3-secret"
+            type="password"
+            label={t('storage.secretKey')}
+            hint={b.storage ? t('storage.secretKeep') : t('account.git.tokenHint')}
+            required={!b.storage}
+            autoComplete="off"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+          />
+          <details className="text-sm">
+            <summary className="text-muted-foreground pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">{t('storage.more')}</summary>
+            <div className="mt-3 grid gap-4">
+              <Field id="s3-prefix" label={t('storage.prefix')} hint={t('storage.prefixHint')} placeholder={'zerostack'} value={form.prefix} onChange={(e) => set({ prefix: e.target.value })} autoCapitalize="none" spellCheck={false} />
+              <Field id="s3-region" label={t('storage.region')} hint={t('storage.regionHint')} placeholder={'auto'} value={form.region} onChange={(e) => set({ region: e.target.value })} autoCapitalize="none" spellCheck={false} />
+            </div>
+          </details>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={save.isPending}>
+              {save.isPending ? t('storage.testing') : t('storage.connect')}
+            </Button>
+            {b.storage && (
+              <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+                {t('common.cancel')}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={t('storage.remove')}
+        confirmLabel={t('storage.remove')}
+        destructive
+        requireText={b.storage?.bucket}
+        description={<p>{t('storage.removeExplain')}</p>}
+        onConfirm={async () => {
+          await api('DELETE', '/api/backups/storage')
+          await qc.invalidateQueries({ queryKey: key })
+        }}
+      />
+    </SettingsCard>
+  )
+}

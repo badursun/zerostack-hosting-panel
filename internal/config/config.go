@@ -14,8 +14,11 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,6 +84,13 @@ type Config struct {
 	ProbeCAFile            string        `env:"ZEROSTACK_PROBE_CA_FILE" help:"Extra PEM root certificates trusted when checking TLS (for internal CAs)."`
 	BusinessTZ             string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
 	MailTime               string        `env:"ZEROSTACK_MAIL_TIME" default:"09:00" help:"Local time (business time zone) of the daily renewal reminder run, HH:MM."`
+	S3Endpoint             string        `env:"ZEROSTACK_S3_ENDPOINT" help:"S3-compatible storage for backups, e.g. https://<account>.r2.cloudflarestorage.com. Empty: backups are off."`
+	S3Region               string        `env:"ZEROSTACK_S3_REGION" default:"auto" help:"Storage region (\"auto\" for Cloudflare R2)."`
+	S3Bucket               string        `env:"ZEROSTACK_S3_BUCKET" help:"Private bucket for backups."`
+	S3Prefix               string        `env:"ZEROSTACK_S3_PREFIX" default:"zerostack" help:"Folder inside the bucket. One installation per folder."`
+	S3AccessKey            string        `env:"ZEROSTACK_S3_ACCESS_KEY" help:"Access key ID, limited to this bucket."`
+	S3SecretKey            Secret        `env:"ZEROSTACK_S3_SECRET_KEY" secret:"true" help:"Secret access key."`
+	BackupTime             string        `env:"ZEROSTACK_BACKUP_TIME" default:"03:00" help:"Time of the daily backup (HH:MM, business time zone)."`
 	LogFormat              string        `env:"ZEROSTACK_LOG_FORMAT" default:"json" help:"Log format: json or text."`
 	LogLevel               string        `env:"ZEROSTACK_LOG_LEVEL" default:"info" help:"Log level: debug, info, warn or error."`
 	ShutdownIn             time.Duration `env:"ZEROSTACK_SHUTDOWN_TIMEOUT" default:"20s" help:"Graceful shutdown timeout."`
@@ -261,6 +271,7 @@ func (c *Config) validate() []error {
 		}
 		c.PreviewURL = strings.TrimSuffix(c.PreviewURL, "/")
 	}
+	errs = append(errs, c.validateBackup()...)
 	switch c.Proxy {
 	case "none", "caddy", "traefik":
 	default:
@@ -279,6 +290,62 @@ func (c *Config) validate() []error {
 	}
 	if c.PanelHost != "" && strings.ContainsAny(c.PanelHost, ":/ ") {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_PANEL_HOST must be a bare host name such as panel.example.com"))
+	}
+	return errs
+}
+
+var (
+	bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	prefixName = regexp.MustCompile(`^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
+)
+
+// localHost reports whether a host is this machine, a private address or a name without a dot
+// (a container on the same network). Only there may backups travel without TLS.
+func localHost(host string) bool {
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.IsLoopback() || a.IsPrivate()
+	}
+	return !strings.Contains(host, ".")
+}
+
+func validEndpoint(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" && localHost(u.Hostname())
+}
+
+// ValidStorage checks a storage address the way the ZEROSTACK_S3_* variables are checked.
+func ValidStorage(endpoint, bucket, prefix string) bool {
+	return validEndpoint(endpoint) && bucketName.MatchString(bucket) && prefixName.MatchString(prefix)
+}
+
+// Backups reports whether backup storage is configured in the environment.
+func (c *Config) Backups() bool { return c.S3Endpoint != "" }
+
+func (c *Config) validateBackup() []error {
+	var errs []error
+	if _, err := time.Parse("15:04", c.BackupTime); err != nil && c.BackupTime != "" {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_BACKUP_TIME must be HH:MM, got %q", c.BackupTime))
+	}
+	if !c.Backups() {
+		if c.S3Bucket != "" || c.S3AccessKey != "" || c.S3SecretKey.Reveal() != "" {
+			errs = append(errs, fmt.Errorf("ZEROSTACK_S3_ENDPOINT is required when other ZEROSTACK_S3_* values are set"))
+		}
+		return errs
+	}
+	if !validEndpoint(c.S3Endpoint) {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_ENDPOINT must be a URL such as https://s3.example.com (http:// only on a private network)"))
+	}
+	if !bucketName.MatchString(c.S3Bucket) {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_BUCKET is missing or not a bucket name"))
+	}
+	if !prefixName.MatchString(c.S3Prefix) {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_PREFIX may contain letters, digits, - and _, separated by /"))
+	}
+	if c.S3AccessKey == "" || c.S3SecretKey.Reveal() == "" {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_S3_ACCESS_KEY and ZEROSTACK_S3_SECRET_KEY are required for backups"))
 	}
 	return errs
 }

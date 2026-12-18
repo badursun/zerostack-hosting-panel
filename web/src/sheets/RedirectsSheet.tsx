@@ -49,9 +49,9 @@ function RedirectForm({ site, initial, onClose }: { site: Site; initial: Redirec
       <ErrorAlert message={save.isError ? `${errorMessage(t, save.error)}${badIndex >= 0 ? ` (${t('redirects.row', { n: badIndex + 1 })})` : ''}` : ''} />
       <ul className="grid gap-2">
         {rows.map((r, i) => (
-          <li key={i} className={`grid gap-2 rounded-md border p-2 sm:grid-cols-[1fr_1fr_6rem_auto] ${i === badIndex ? 'border-destructive' : ''}`}>
-            <Input aria-label={t('redirects.from')} placeholder={t('redirects.fromExample')} value={r.from} onChange={(e) => set(i, { from: e.target.value })} />
-            <Input aria-label={t('redirects.to')} placeholder={t('redirects.toExample')} value={r.to} onChange={(e) => set(i, { to: e.target.value })} />
+          <li key={i} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-md border p-2 sm:grid-cols-[1fr_1fr_6rem_auto] ${i === badIndex ? 'border-destructive' : ''}`}>
+            <Input className="col-span-2 sm:col-span-1" aria-label={t('redirects.from')} placeholder={t('redirects.fromExample')} value={r.from} onChange={(e) => set(i, { from: e.target.value })} />
+            <Input className="col-span-2 sm:col-span-1" aria-label={t('redirects.to')} placeholder={t('redirects.toExample')} value={r.to} onChange={(e) => set(i, { to: e.target.value })} />
             <Select aria-label={t('redirects.code')} value={r.code} onChange={(e) => set(i, { code: Number(e.target.value) as 301 | 308 })}>
               <option value={301}>301</option>
               <option value={308}>308</option>

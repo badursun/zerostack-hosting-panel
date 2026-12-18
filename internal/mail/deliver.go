@@ -116,14 +116,26 @@ type nextAction struct {
 	delay      time.Duration
 }
 
+func hasUnknownOutcome(attempts []attemptRow) bool {
+	for _, a := range attempts {
+		if Outcome(a.Outcome.String) == Unknown {
+			return true
+		}
+	}
+	return false
+}
+
 // decideNext computes what follows an attempt outcome: finalize the message, retry the same
 // provider, or switch to the fallback provider. Unknown SMTP outcomes are never retried or
 // sent through the fallback; Resend Unknown is retried only within its 24-hour idempotency
-// window and only on the same provider with the same key.
+// window and only on the same provider with the same key. If any earlier attempt of this
+// message was Unknown, the fallback is never used and the final state is uncertain: the
+// message may already have been accepted by the primary provider.
 func decideNext(last attemptRow, attempts []attemptRow, st Settings, now time.Time) nextAction {
 	if last.Outcome.String == string(Accepted) {
 		return nextAction{final: "sent"}
 	}
+	hasUnknown := hasUnknownOutcome(attempts)
 	phaseIsFallback := last.FallbackOf.Valid
 	phaseAttempts := 0
 	firstPhaseStart := last.StartedAt
@@ -141,10 +153,16 @@ func decideNext(last attemptRow, attempts []attemptRow, st Settings, now time.Ti
 	switch Outcome(last.Outcome.String) {
 	case Rejected:
 		if !last.ProviderFault {
+			if hasUnknown {
+				return nextAction{final: "uncertain"}
+			}
 			return nextAction{final: "failed"}
 		}
-		if fallbackAvailable {
+		if fallbackAvailable && !hasUnknown {
 			return nextAction{provider: other, fallbackOf: sql.NullInt64{Int64: last.ID, Valid: true}}
+		}
+		if hasUnknown {
+			return nextAction{final: "uncertain"}
 		}
 		return nextAction{final: "failed"}
 
@@ -161,8 +179,11 @@ func decideNext(last attemptRow, attempts []attemptRow, st Settings, now time.Ti
 		if phaseAttempts <= len(retryDelays) {
 			return nextAction{provider: last.Provider, fallbackOf: last.FallbackOf, delay: retryDelays[phaseAttempts-1]}
 		}
-		if fallbackAvailable {
+		if fallbackAvailable && !hasUnknown {
 			return nextAction{provider: other, fallbackOf: sql.NullInt64{Int64: last.ID, Valid: true}}
+		}
+		if hasUnknown {
+			return nextAction{final: "uncertain"}
 		}
 		return nextAction{final: "failed"}
 	}
@@ -516,6 +537,7 @@ func (s *Service) Deliver(ctx context.Context, messageID int64, attemptNo int) e
 		Key: key, MessageID: s.messageID(key), From: s.senderFor(st, provider.Name()),
 		To: msg.Recipient, Subject: subject, Text: text, HTML: html, Helo: s.panelHost,
 	}
+	priorUnknown := hasUnknownOutcome(attempts)
 	sendCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	res, sendErr := provider.Send(sendCtx, message, key)
 	cancel()
@@ -524,6 +546,19 @@ func (s *Service) Deliver(ctx context.Context, messageID int64, attemptNo int) e
 	}
 	if res.Outcome == "" {
 		res.Outcome = Transient
+	}
+	conflictUncertain := false
+	if res.Conflict {
+		if priorUnknown {
+			// The earlier attempt with this idempotency key may already have been accepted
+			// and the payload changed since (days, site name, midnight). Neither resend nor
+			// fail blindly: the message is uncertain.
+			res.Outcome = Unknown
+			res.Error = "idempotency key conflict after an uncertain attempt (the message may have been delivered)"
+			conflictUncertain = true
+		} else {
+			res.Outcome = Transient // a concurrent request used the same key; retry later
+		}
 	}
 	providerFault := res.Outcome == Rejected && res.ProviderFault
 	errText := ""
@@ -542,6 +577,9 @@ func (s *Service) Deliver(ctx context.Context, messageID int64, attemptNo int) e
 		ProviderFault: providerFault, ProviderMessageID: res.ProviderMessageID, Error: errText, FallbackOf: fallbackOf,
 	}
 	attempts = append(attempts, att)
+	if conflictUncertain {
+		return s.finalize(bg, msg.ID, "uncertain", errText)
+	}
 	return s.advance(bg, &msg, att, attempts)
 }
 

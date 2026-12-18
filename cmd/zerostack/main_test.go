@@ -15,7 +15,7 @@ func TestCommands(t *testing.T) {
 		{[]string{"version"}, 0, "zerostack dev"},
 		{[]string{"help"}, 0, "Usage:"},
 		{nil, 2, "Usage:"},
-		{[]string{"restore"}, exitNotImplemented, "not implemented"},
+		{[]string{"restore"}, 2, "--snapshot"},
 		{[]string{"admin"}, 2, "reset-password"},
 		{[]string{"admin", "gen-key"}, 0, "="},
 		{[]string{"bogus"}, 2, "unknown command"},

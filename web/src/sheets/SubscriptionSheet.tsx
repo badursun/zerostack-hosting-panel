@@ -43,22 +43,22 @@ function Subscription({ site }: { site: Site }) {
 
       <div className="grid gap-4 rounded-xl border p-4">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-2xl font-semibold tracking-tight">
+          <div className="min-w-0 flex-1">
+            <p className="text-2xl font-semibold tracking-tight break-words">
               {site.days_left >= 0 ? t('subscription.daysLeft', { count: site.days_left }) : t('site.renewal.expired', { count: -site.days_left })}
             </p>
             <p className="text-muted-foreground text-sm">{t('subscription.until', { date: formatDate(lang, site.expires_on) })}</p>
           </div>
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
             <StateBadge state={site.state} />
             {site.renewal !== 'ok' && <RenewalBadge site={site} />}
           </div>
         </div>
         <div>
-          <div className="bg-muted h-2 overflow-hidden rounded-full" aria-hidden="true">
+          <div className="bg-muted h-2 overflow-hidden" aria-hidden="true">
             <div
               className={cn(
-                'h-full rounded-full',
+                'h-full',
                 site.renewal === 'expired' ? 'bg-[var(--status-bad)]' : site.renewal === 'due_soon' ? 'bg-[var(--status-warn)]' : 'bg-primary',
               )}
               style={{ width: `${used}%` }}
@@ -69,7 +69,7 @@ function Subscription({ site }: { site: Site }) {
             <span>{formatDate(lang, site.expires_on)}</span>
           </div>
         </div>
-        <Button className="w-fit" onClick={() => setDialog('extend')}>
+        <Button className="w-fit max-sm:w-full" onClick={() => setDialog('extend')}>
           <CalendarPlus aria-hidden="true" />
           {t('site.extend')}
         </Button>
@@ -82,7 +82,7 @@ function Subscription({ site }: { site: Site }) {
           title={active ? t('site.suspend') : t('site.resume')}
           text={active ? t('site.suspend.desc') : t('site.resume.desc')}
           button={
-            <Button variant="outline" size="sm" onClick={() => setDialog('state')}>
+            <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => setDialog('state')}>
               <Power aria-hidden="true" />
               {active ? t('site.suspend') : t('site.resume')}
             </Button>
@@ -92,7 +92,7 @@ function Subscription({ site }: { site: Site }) {
           title={t('site.delete')}
           text={t('site.delete.desc')}
           button={
-            <Button variant="outline" size="sm" className="text-destructive" onClick={() => setDialog('delete')}>
+            <Button variant="outline" size="sm" className="text-destructive max-sm:w-full" onClick={() => setDialog('delete')}>
               <Trash2 aria-hidden="true" />
               {t('site.delete')}
             </Button>

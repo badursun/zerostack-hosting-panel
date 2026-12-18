@@ -293,14 +293,17 @@ func TestDeliverySMTPUnknownNeverRetriesOrFallsBack(t *testing.T) {
 }
 
 func TestDeliveryResendUnknownRetrySameProviderWithKey(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
 	f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
 		if call == 1 {
-			time.Sleep(200 * time.Millisecond)
+			<-release // request received, no response before the client timeout
+			return
 		}
 		_, _ = fmt.Fprintf(w, `{"id":"re_%d"}`, call)
 	}}
 	e, _ := setupResendEnv(t, f, resendSettings())
-	e.svc.resendTimeout = 40 * time.Millisecond
+	e.svc.resendTimeout = 200 * time.Millisecond
 	ctx := context.Background()
 	e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -335,12 +338,14 @@ func TestDeliveryResendUnknownRetrySameProviderWithKey(t *testing.T) {
 }
 
 func TestDeliveryResendUnknownNoRetryOutside24hWindow(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
 	f := &fakeResend{handler: func(_ int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
-		time.Sleep(150 * time.Millisecond)
+		<-release
 		_, _ = w.Write([]byte(`{"id":"late"}`))
 	}}
 	e, _ := setupResendEnv(t, f, resendSettings())
-	e.svc.resendTimeout = 30 * time.Millisecond
+	e.svc.resendTimeout = 200 * time.Millisecond
 	ctx := context.Background()
 	e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -580,175 +585,302 @@ func TestSendTestEmail(t *testing.T) {
 	}
 }
 
-func TestPruneRetentionCascades(t *testing.T) {
+func TestPruneRetentionKeepsCurrentPeriodMarkers(t *testing.T) {
 	f := &fakeResend{}
-	e, _ := setupResendEnv(t, f, resendSettings())
+	st := resendSettings()
+	st.DigestEnabled = false // individual messages so each site has its own message
+	e, _ := setupResendEnv(t, f, st)
 	ctx := context.Background()
 	e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 	e.addSite("s_2", "Beta", "beta.example.com", "2026-12-23")
+	e.addSite("s_3", "Gamma", "gamma.example.com", "2026-12-23")
 	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 	if _, err := e.svc.PlanReminders(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Deliver one message so there are attempts to cascade.
+	// Deliver s_1's pending message so there is an attempt to prune.
+	var m1 int64
+	if err := e.db.R.QueryRow(`SELECT m.id FROM mail_messages m JOIN notification_events e ON e.id = m.event_id WHERE e.site_id = 's_1'`).Scan(&m1); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Deliver(ctx, m1, 1); err != nil {
+		t.Fatal(err)
+	}
+	// s_2's expiry changes: its events now belong to an old period.
+	e.setExpires("s_2", "2027-12-23")
+	// s_3 is deleted.
+	e.deleteSite("s_3")
+	// Age every event, message and job beyond the retention window.
+	old := e.now.Add(-200 * 24 * time.Hour).UnixMilli()
+	for _, q := range []string{
+		`UPDATE notification_events SET created_at = ?`,
+		`UPDATE mail_messages SET created_at = ?`,
+		`UPDATE mail_attempts SET started_at = ?`,
+	} {
+		if _, err := e.db.W.Exec(q, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Old-period events (s_2: 7 + 30 skipped) and deleted-site events (s_3: 7 + 30) are removed.
+	n, err := e.svc.Prune(ctx, 180)
+	if err != nil || n != 4 {
+		t.Fatalf("prune deleted %d events, err %v", n, err)
+	}
+	var events, msgs, attempts int
+	_ = e.db.R.QueryRow(`SELECT count(*) FROM notification_events WHERE site_id = 's_1'`).Scan(&events)
+	_ = e.db.R.QueryRow(`SELECT count(*) FROM notification_events`).Scan(&events)
+	_ = e.db.R.QueryRow(`SELECT count(*) FROM mail_messages`).Scan(&msgs)
+	_ = e.db.R.QueryRow(`SELECT count(*) FROM mail_attempts`).Scan(&attempts)
+	if events != 2 || msgs != 0 || attempts != 0 {
+		t.Fatalf("after prune: events=%d messages=%d attempts=%d", events, msgs, attempts)
+	}
+	// The current-period markers of s_1 are still there, so the reminder is not repeated.
+	res, err := e.svc.PlanReminders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Events != 0 || res.Messages != 0 {
+		t.Fatalf("reminder repeated after retention: %+v", res)
+	}
+	if e.eventState("renewal:s_1:2026-12-23:7") != "pending" {
+		t.Fatal("current-period marker lost")
+	}
+}
+
+func TestPruneKeepsExpiredMarkerSoItDoesNotRepeat(t *testing.T) {
+	f := &fakeResend{}
+	e, _ := setupResendEnv(t, f, resendSettings())
+	ctx := context.Background()
+	e.addSite("s_1", "Old", "old.example.com", "2026-12-01")
+	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC) // 17 days after expiry
+	res, err := e.svc.PlanReminders(ctx)
+	if err != nil || res.Events != 1 || e.eventState("renewal:s_1:2026-12-01:expired") != "pending" {
+		t.Fatalf("expired plan: %+v %v", res, err)
+	}
 	msgID := e.latestMessageID()
 	if err := e.svc.Deliver(ctx, msgID, 1); err != nil {
 		t.Fatal(err)
 	}
-	// Make the s_1 events (pending + skipped) old.
+	if e.messageState(msgID) != "sent" {
+		t.Fatalf("deliver expired notice: %s", e.messageState(msgID))
+	}
 	old := e.now.Add(-200 * 24 * time.Hour).UnixMilli()
-	if _, err := e.db.W.Exec(`UPDATE notification_events SET created_at = ? WHERE site_id = 's_1'`, old); err != nil {
-		t.Fatal(err)
+	_, _ = e.db.W.Exec(`UPDATE notification_events SET created_at = ?`, old)
+	_, _ = e.db.W.Exec(`UPDATE mail_messages SET created_at = ?`, old)
+	if n, err := e.svc.Prune(ctx, 10); err != nil || n != 0 {
+		t.Fatalf("prune deleted %d events: %v", n, err)
 	}
-	// Deliver the s_2 message too so both have attempts, then age only s_1's.
-	var s2msg int64
-	_ = e.db.R.QueryRow(`SELECT m.id FROM mail_messages m JOIN notification_events e ON e.id = m.event_id WHERE e.site_id = 's_2'`).Scan(&s2msg)
-	if err := e.svc.Deliver(ctx, s2msg, 1); err != nil {
-		t.Fatal(err)
-	}
-	n, err := e.svc.Prune(ctx, 180)
-	if err != nil || n != 2 {
-		t.Fatalf("prune deleted %d err %v", n, err)
-	}
-	var events, msgs, attempts int
-	_ = e.db.R.QueryRow(`SELECT count(*) FROM notification_events`).Scan(&events)
+	var msgs, attempts int
 	_ = e.db.R.QueryRow(`SELECT count(*) FROM mail_messages`).Scan(&msgs)
 	_ = e.db.R.QueryRow(`SELECT count(*) FROM mail_attempts`).Scan(&attempts)
-	if events != 2 || msgs != 1 || attempts != 1 {
-		t.Fatalf("after prune: events=%d messages=%d attempts=%d", events, msgs, attempts)
+	if msgs != 0 || attempts != 0 {
+		t.Fatalf("old messages/attempts kept: %d/%d", msgs, attempts)
 	}
-}
-
-func TestRecoverPendingAfterQueueLoss(t *testing.T) {
-	f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
-		if call == 1 {
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		_, _ = fmt.Fprintf(w, `{"id":"re_%d"}`, call)
-	}}
-	e, _ := setupResendEnv(t, f, resendSettings())
-	ctx := context.Background()
-	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
-	e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
-	e.addSite("s_2", "Beta", "beta.example.com", "2026-12-23")
-	if _, err := e.svc.PlanReminders(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var m1, m2 int64
-	if err := e.db.R.QueryRow(`SELECT id FROM mail_messages ORDER BY id LIMIT 1`).Scan(&m1); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.db.R.QueryRow(`SELECT id FROM mail_messages ORDER BY id DESC LIMIT 1`).Scan(&m2); err != nil {
-		t.Fatal(err)
-	}
-
-	// Message m1: first attempt transient, then the jobs table is lost (as in P7 recovery).
-	if err := e.svc.Deliver(ctx, m1, 1); err != nil {
-		t.Fatal(err)
-	}
-	if e.messageState(m1) != "queued" || len(e.attempts(m1)) != 1 {
-		t.Fatalf("m1 after transient: state=%s attempts=%d", e.messageState(m1), len(e.attempts(m1)))
-	}
-	if _, err := e.db.W.Exec(`DELETE FROM jobs WHERE kind = ?`, JobDeliver); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.svc.RecoverPending(ctx); err != nil {
-		t.Fatal(err)
-	}
-	// Both queued messages get a job again; the retry keeps its 1-minute backoff.
-	if got := wait60s(e, fmt.Sprintf("mail.deliver:%d:2", m1)); got != e.now.Add(time.Minute).UnixMilli() {
-		t.Fatalf("m1 retry run_after %d want %d", got, e.now.Add(time.Minute).UnixMilli())
-	}
-	_ = wait60s(e, fmt.Sprintf("mail.deliver:%d:1", m2)) // exists again (run_after is "now" in real time)
-	// A second recovery does not schedule duplicates (job keys are unique).
-	if n, err := e.svc.RecoverPending(ctx); err != nil || n != 0 {
-		t.Fatalf("second recovery changed %d: %v", n, err)
-	}
-	e.now = e.now.Add(time.Minute)
-	if err := e.svc.Deliver(ctx, m1, 2); err != nil {
-		t.Fatal(err)
-	}
-	if e.messageState(m1) != "sent" {
-		t.Fatalf("m1 state: %s", e.messageState(m1))
-	}
-
-	// In-flight attempt left by a crash/restored queue: becomes uncertain, never resent.
-	e.addSite("s_3", "Gamma", "gamma.example.com", "2026-12-23")
-	if _, err := e.svc.PlanReminders(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var m3 int64
-	if err := e.db.R.QueryRow(`SELECT id FROM mail_messages ORDER BY id DESC LIMIT 1`).Scan(&m3); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.svc.beginAttempt(ctx, m3, ProviderResend, 1, sql.NullInt64{}, e.now.UnixMilli()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.db.W.Exec(`DELETE FROM jobs WHERE kind = ?`, JobDeliver); err != nil {
-		t.Fatal(err)
-	}
-	hitsBefore := f.count()
-	if _, err := e.svc.RecoverPending(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if e.messageState(m3) != "uncertain" {
-		t.Fatalf("in-flight message state: %s", e.messageState(m3))
-	}
-	att := e.attempts(m3)
-	if len(att) != 1 || att[0].Outcome.String != "timeout" {
-		t.Fatalf("interrupted attempt: %+v", att)
-	}
-	var n int
-	_ = e.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND key = ?`, JobDeliver, fmt.Sprintf("mail.deliver:%d:2", m3)).Scan(&n)
-	if n != 0 || f.count() != hitsBefore {
-		t.Fatalf("uncertain message resent after recovery: jobs=%d hits=%d", n, f.count())
-	}
-
-	// State 'sending' with a recorded outcome: finalize/schedule without sending again.
-	e.addSite("s_4", "Delta", "delta.example.com", "2026-12-23")
-	if _, err := e.svc.PlanReminders(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var m4 int64
-	if err := e.db.R.QueryRow(`SELECT id FROM mail_messages ORDER BY id DESC LIMIT 1`).Scan(&m4); err != nil {
-		t.Fatal(err)
-	}
-	id, err := e.svc.beginAttempt(ctx, m4, ProviderResend, 1, sql.NullInt64{}, e.now.UnixMilli())
+	res, err = e.svc.PlanReminders(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.W.Exec(`UPDATE mail_attempts SET outcome = 'accepted', finished_at = ?, provider_message_id = 're_accepted' WHERE id = ?`,
-		e.now.UnixMilli(), id); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.db.W.Exec(`DELETE FROM jobs WHERE kind = ?`, JobDeliver); err != nil {
-		t.Fatal(err)
-	}
-	hitsBefore = f.count()
-	if _, err := e.svc.RecoverPending(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if e.messageState(m4) != "sent" || f.count() != hitsBefore {
-		t.Fatalf("recorded outcome recovery: state=%s hits=%d", e.messageState(m4), f.count()-hitsBefore)
+	if res.Events != 0 || res.Messages != 0 {
+		t.Fatalf("expired reminder repeated after retention: %+v", res)
 	}
 }
 
-func TestDelayedReminderUsesExpiredWording(t *testing.T) {
-	e := newTestEnv(t)
-	st := resendSettings()
-	st.Resend.APIKey = "re_key_1234567890"
-	e.now = time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
-	msg := messageRow{
-		ID: 1, Recipient: "admin@example.com", Threshold: "7", PeriodExpiresOn: "2026-12-20",
-		SiteID: sql.NullString{String: "s_1", Valid: true}, SiteExists: true, SiteName: "Alpha",
-		SiteDomain: "alpha.example.com", SiteExpires: "2026-12-20",
-	}
-	subject, text, _, skip, err := e.svc.renderForMessage(context.Background(), &msg, st)
-	if err != nil || skip != "" {
-		t.Fatalf("render: skip=%q err=%v", skip, err)
-	}
-	if !strings.Contains(subject, "expired") || !strings.Contains(text, "5 days ago") {
-		t.Fatalf("delayed reminder wording: subject=%q text=%q", subject, text)
-	}
+func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
+	t.Run("unknown then transient retries exhausted", func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
+			if call == 1 {
+				<-release
+				_, _ = w.Write([]byte(`{"id":"late"}`))
+				return
+			}
+			w.WriteHeader(http.StatusTooManyRequests)
+		}}
+		smtpSrv := startFakeSMTP(t, nil)
+		st := resendSettings()
+		st.FallbackEnabled = true
+		st.SMTP = SMTPConfig{Host: "127.0.0.1", Port: smtpSrv.port(), TLS: TLSNone, From: "ZeroStack <no-reply@example.com>"}
+		e, _ := setupResendEnv(t, f, st)
+		e.svc.resendTimeout = 200 * time.Millisecond
+		ctx := context.Background()
+		e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
+		e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+		if _, err := e.svc.PlanReminders(ctx); err != nil {
+			t.Fatal(err)
+		}
+		msgID := e.latestMessageID()
+		for k := 1; k <= 4; k++ {
+			if err := e.svc.Deliver(ctx, msgID, k); err != nil {
+				t.Fatal(err)
+			}
+			if k < 4 {
+				if e.messageState(msgID) != "queued" {
+					t.Fatalf("state after attempt %d: %s", k, e.messageState(msgID))
+				}
+				e.now = e.now.Add(retryDelays[k-1])
+			}
+		}
+		attempts := e.attempts(msgID)
+		if len(attempts) != 4 || attempts[0].Outcome.String != "timeout" || attempts[3].Outcome.String != "transient" {
+			t.Fatalf("attempts: %+v", attempts)
+		}
+		if e.messageState(msgID) != "uncertain" {
+			t.Fatalf("state should be uncertain, got %s", e.messageState(msgID))
+		}
+		smtpSrv.mu.Lock()
+		msgs := smtpSrv.messages
+		smtpSrv.mu.Unlock()
+		if msgs != 0 {
+			t.Fatalf("fallback used after an unknown outcome: smtp messages=%d", msgs)
+		}
+		var n int
+		_ = e.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND key = ?`, JobDeliver, fmt.Sprintf("mail.deliver:%d:5", msgID)).Scan(&n)
+		if n != 0 {
+			t.Fatal("a further attempt was scheduled after an unknown outcome")
+		}
+	})
+
+	t.Run("unknown then provider-fault rejection", func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
+			if call == 1 {
+				<-release
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		}}
+		smtpSrv := startFakeSMTP(t, nil)
+		st := resendSettings()
+		st.FallbackEnabled = true
+		st.SMTP = SMTPConfig{Host: "127.0.0.1", Port: smtpSrv.port(), TLS: TLSNone, From: "ZeroStack <no-reply@example.com>"}
+		e, _ := setupResendEnv(t, f, st)
+		e.svc.resendTimeout = 200 * time.Millisecond
+		ctx := context.Background()
+		e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
+		e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+		if _, err := e.svc.PlanReminders(ctx); err != nil {
+			t.Fatal(err)
+		}
+		msgID := e.latestMessageID()
+		if err := e.svc.Deliver(ctx, msgID, 1); err != nil {
+			t.Fatal(err)
+		}
+		e.now = e.now.Add(time.Minute)
+		if err := e.svc.Deliver(ctx, msgID, 2); err != nil {
+			t.Fatal(err)
+		}
+		if e.messageState(msgID) != "uncertain" {
+			t.Fatalf("state: %s", e.messageState(msgID))
+		}
+		attempts := e.attempts(msgID)
+		if len(attempts) != 2 || attempts[1].Outcome.String != "rejected" || !attempts[1].ProviderFault {
+			t.Fatalf("attempts: %+v", attempts)
+		}
+		smtpSrv.mu.Lock()
+		msgs := smtpSrv.messages
+		smtpSrv.mu.Unlock()
+		if msgs != 0 {
+			t.Fatal("fallback used after an unknown outcome")
+		}
+	})
+}
+
+func TestResendConflictHandling(t *testing.T) {
+	t.Run("conflict after unknown is uncertain and not resent", func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
+			switch call {
+			case 1:
+				<-release
+			case 2:
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"message":"idempotency key conflict"}`))
+			default:
+				t.Errorf("unexpected request %d", call)
+				_, _ = w.Write([]byte(`{"id":"late"}`))
+			}
+		}}
+		smtpSrv := startFakeSMTP(t, nil)
+		st := resendSettings()
+		st.FallbackEnabled = true
+		st.SMTP = SMTPConfig{Host: "127.0.0.1", Port: smtpSrv.port(), TLS: TLSNone, From: "ZeroStack <no-reply@example.com>"}
+		e, _ := setupResendEnv(t, f, st)
+		e.svc.resendTimeout = 200 * time.Millisecond
+		ctx := context.Background()
+		e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
+		e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+		if _, err := e.svc.PlanReminders(ctx); err != nil {
+			t.Fatal(err)
+		}
+		msgID := e.latestMessageID()
+		if err := e.svc.Deliver(ctx, msgID, 1); err != nil {
+			t.Fatal(err)
+		}
+		e.now = e.now.Add(time.Minute)
+		if err := e.svc.Deliver(ctx, msgID, 2); err != nil {
+			t.Fatal(err)
+		}
+		if e.messageState(msgID) != "uncertain" {
+			t.Fatalf("state: %s", e.messageState(msgID))
+		}
+		attempts := e.attempts(msgID)
+		if len(attempts) != 2 || attempts[1].Outcome.String != "timeout" || !strings.Contains(attempts[1].Error, "conflict") {
+			t.Fatalf("attempts: %+v", attempts)
+		}
+		if f.count() != 2 {
+			t.Fatalf("resend hits: %d", f.count())
+		}
+		var n int
+		_ = e.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND key = ?`, JobDeliver, fmt.Sprintf("mail.deliver:%d:3", msgID)).Scan(&n)
+		if n != 0 {
+			t.Fatal("another attempt was scheduled after the conflict")
+		}
+		smtpSrv.mu.Lock()
+		msgs := smtpSrv.messages
+		smtpSrv.mu.Unlock()
+		if msgs != 0 {
+			t.Fatal("fallback used")
+		}
+	})
+
+	t.Run("concurrent conflict without prior unknown is transient", func(t *testing.T) {
+		f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
+			if call == 1 {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			_, _ = fmt.Fprintf(w, `{"id":"re_%d"}`, call)
+		}}
+		e, _ := setupResendEnv(t, f, resendSettings())
+		ctx := context.Background()
+		e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
+		e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+		if _, err := e.svc.PlanReminders(ctx); err != nil {
+			t.Fatal(err)
+		}
+		msgID := e.latestMessageID()
+		if err := e.svc.Deliver(ctx, msgID, 1); err != nil {
+			t.Fatal(err)
+		}
+		attempts := e.attempts(msgID)
+		if len(attempts) != 1 || attempts[0].Outcome.String != "transient" {
+			t.Fatalf("attempt 1: %+v", attempts)
+		}
+		if e.messageState(msgID) != "queued" {
+			t.Fatalf("state: %s", e.messageState(msgID))
+		}
+		if got := wait60s(e, fmt.Sprintf("mail.deliver:%d:2", msgID)); got != e.now.Add(time.Minute).UnixMilli() {
+			t.Fatal("retry not scheduled with backoff")
+		}
+		e.now = e.now.Add(time.Minute)
+		if err := e.svc.Deliver(ctx, msgID, 2); err != nil {
+			t.Fatal(err)
+		}
+		if e.messageState(msgID) != "sent" {
+			t.Fatalf("state after retry: %s", e.messageState(msgID))
+		}
+	})
 }

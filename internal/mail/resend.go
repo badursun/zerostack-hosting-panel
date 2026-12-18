@@ -117,6 +117,10 @@ func (p *ResendProvider) Send(ctx context.Context, m Message, idempotencyKey str
 		return Result{Outcome: Accepted, ProviderMessageID: parsed.ID}, nil
 	case res.StatusCode == http.StatusTooManyRequests:
 		return fail(Transient, false), nil
+	case res.StatusCode == http.StatusConflict:
+		r := fail(Transient, false)
+		r.Conflict = true
+		return r, nil
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusPaymentRequired || res.StatusCode == http.StatusForbidden:
 		return fail(Rejected, true), nil
 	case res.StatusCode >= 400 && res.StatusCode < 500:

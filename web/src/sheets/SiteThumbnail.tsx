@@ -60,7 +60,7 @@ export function SiteThumbnail({ site, onOpen }: { site: Site; onOpen: () => void
           )}
         />
       )}
-      <span className="absolute inset-0 grid place-items-center bg-black/0 opacity-0 transition group-hover:bg-black/40 group-hover:opacity-100 group-focus-visible:bg-black/40 group-focus-visible:opacity-100">
+      <span className="absolute inset-0 grid place-items-center bg-black/0 opacity-0 transition group-hover:bg-black/40 group-hover:opacity-100 group-focus-visible:bg-black/40 group-focus-visible:opacity-100 pointer-coarse:bg-black/20 pointer-coarse:opacity-100">
         <span className="flex items-center gap-1.5 rounded-md bg-black/70 px-2.5 py-1.5 text-xs font-medium text-white">
           <Eye aria-hidden="true" className="size-4" />
           {t('site.preview')}

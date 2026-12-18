@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { GitBranch, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { DatabaseBackup, GitBranch, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api/client'
@@ -11,6 +11,7 @@ import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isLanguage, LANGUAGES, type MessageKey } from '@/i18n/i18n'
+import { Backups } from './Backups'
 import { GitAccounts } from './GitAccounts'
 import { SettingsCard } from './SettingsCard'
 import { ErrorAlert, Field, Row, Select } from '@/ui/form'
@@ -24,6 +25,7 @@ const sections = {
   general: { label: 'settings.nav.general', icon: SlidersHorizontal, body: () => <General /> },
   security: { label: 'settings.nav.security', icon: ShieldCheck, body: () => <Security /> },
   git: { label: 'settings.nav.git', icon: GitBranch, body: () => <GitAccounts /> },
+  backups: { label: 'settings.nav.backups', icon: DatabaseBackup, body: () => <Backups /> },
   server: { label: 'settings.nav.server', icon: Server, body: () => <ServerInfo /> },
 } as const satisfies Record<string, { label: MessageKey; icon: typeof Palette; body: () => React.ReactNode }>
 type SectionName = keyof typeof sections
@@ -36,8 +38,8 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title={t('settings.title')} description={t('settings.subtitle')} />
-      <div className="grid items-start gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-        <nav aria-label={t('settings.title')} className="-mx-1 flex gap-1 overflow-x-auto p-1 md:sticky md:top-6 md:flex-col">
+      <div className="grid items-start md:grid-cols-[13rem_minmax(0,1fr)]">
+        <nav aria-label={t('settings.title')} className="flex flex-wrap gap-1 pb-3 md:sticky md:top-6 md:flex-col md:pb-0 md:pe-4">
           {(Object.keys(sections) as SectionName[]).map((name) => {
             const { label, icon: Icon } = sections[name]
             return (
@@ -46,7 +48,7 @@ export function SettingsPage() {
                 to={`/settings/${name}`}
                 aria-current={name === current ? 'page' : undefined}
                 className={cn(
-                  'focus-visible:ring-ring/50 flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm outline-none focus-visible:ring-[3px]',
+                  'focus-visible:ring-ring/50 pointer-coarse:min-h-11 flex shrink-0 items-center gap-2 px-3 py-2 text-sm outline-none focus-visible:ring-[3px]',
                   name === current ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                 )}
               >
@@ -56,7 +58,7 @@ export function SettingsPage() {
             )
           })}
         </nav>
-        <div className="grid max-w-3xl min-w-0 gap-4">{sections[current].body()}</div>
+        <div className="grid max-w-4xl min-w-0 gap-6 border-t pt-5 md:border-s md:border-t-0 md:ps-8 md:pt-0">{sections[current].body()}</div>
       </div>
     </>
   )

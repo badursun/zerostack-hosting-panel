@@ -78,6 +78,17 @@ func (s *Service) UpdateSettings(ctx context.Context, in Settings) (Settings, er
 	}
 	in.SMTP.PasswordSet, in.SMTP.PasswordHint = cur.SMTP.PasswordSet, cur.SMTP.PasswordHint
 	in.Resend.APIKeySet, in.Resend.APIKeyHint = cur.Resend.APIKeySet, cur.Resend.APIKeyHint
+	// A stored SMTP password only belongs to the server/user/TLS it was entered for. If the
+	// target changes while the password field is left empty, ask for the password again
+	// (the same rule the backup storage settings use).
+	normIn := Normalize(in)
+	sameTarget := strings.EqualFold(normIn.SMTP.Host, cur.SMTP.Host) &&
+		normIn.SMTP.Port == cur.SMTP.Port &&
+		normIn.SMTP.Username == cur.SMTP.Username &&
+		normIn.SMTP.TLS == cur.SMTP.TLS
+	if !sameTarget && normIn.SMTP.Username != "" && normIn.SMTP.Password == "" {
+		in.SMTP.PasswordSet, in.SMTP.PasswordHint = false, ""
+	}
 	norm, err := Validate(in, s.cats)
 	if err != nil {
 		return Settings{}, err

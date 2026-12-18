@@ -159,3 +159,79 @@ func TestSanitizeError(t *testing.T) {
 		t.Fatalf("cap broken: %d", len(SanitizeError(long)))
 	}
 }
+
+func TestSettingsCredentialTargetChangeRequiresPassword(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	base := Settings{
+		Primary: ProviderSMTP, Recipients: []string{"admin@example.com"}, RetentionDays: 180, Language: "en",
+		SMTP: SMTPConfig{Host: "127.0.0.1", Port: 2525, TLS: TLSStartTLS, Username: "user", From: "no-reply@example.com", Password: "first-password-1111"},
+	}
+	if _, err := e.svc.UpdateSettings(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	// Same target with an empty password keeps the stored secret.
+	same := base
+	same.SMTP.Password = ""
+	if saved, err := e.svc.UpdateSettings(ctx, same); err != nil || !saved.SMTP.PasswordSet {
+		t.Fatalf("same target keep: %+v %v", saved.SMTP, err)
+	}
+	// Changing host, port, username or TLS requires the password again.
+	mutations := map[string]func(*SMTPConfig){
+		"host":     func(c *SMTPConfig) { c.Host = "127.0.0.2" },
+		"port":     func(c *SMTPConfig) { c.Port = 2526 },
+		"username": func(c *SMTPConfig) { c.Username = "other" },
+		"tls":      func(c *SMTPConfig) { c.TLS = TLSImplicit },
+	}
+	for name, mutate := range mutations {
+		t.Run(name, func(t *testing.T) {
+			st := base
+			st.SMTP.Password = ""
+			mutate(&st.SMTP)
+			_, err := e.svc.UpdateSettings(ctx, st)
+			wantCode(t, err, "mail.smtp_password_required")
+		})
+	}
+	// With a new password the target change is accepted and stored.
+	moved := base
+	moved.SMTP.Host = "127.0.0.2"
+	moved.SMTP.Password = "second-password-2222"
+	if _, err := e.svc.UpdateSettings(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.svc.store.smtpPassword(ctx, SMTPConfig{})
+	if err != nil || got != "second-password-2222" {
+		t.Fatalf("stored password: %q %v", got, err)
+	}
+}
+
+func TestSettingsSaveWritesSecretBeforeSettings(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	st := Settings{
+		Primary: ProviderSMTP, Recipients: []string{"admin@example.com"}, RetentionDays: 180, Language: "en",
+		SMTP: SMTPConfig{Host: "127.0.0.1", Port: 2525, TLS: TLSStartTLS, Username: "user", From: "no-reply@example.com", Password: "first-password-1111"},
+	}
+	if _, err := e.svc.UpdateSettings(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.W.Exec(`CREATE TRIGGER fail_host_update BEFORE UPDATE ON settings
+		WHEN NEW.key = 'mail.smtp.host' BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
+		t.Fatal(err)
+	}
+	changed := st
+	changed.SMTP.Host = "127.0.0.2"
+	changed.SMTP.Password = "second-password-2222"
+	if _, err := e.svc.UpdateSettings(ctx, changed); err == nil {
+		t.Fatal("settings update unexpectedly succeeded")
+	}
+	// The secret was written first; the old host is still stored and never paired with the new password.
+	got, err := e.svc.store.smtpPassword(ctx, SMTPConfig{})
+	if err != nil || got != "second-password-2222" {
+		t.Fatalf("secret order: %q %v", got, err)
+	}
+	loaded, err := e.svc.LoadSettings(ctx)
+	if err != nil || loaded.SMTP.Host != "127.0.0.1" {
+		t.Fatalf("settings changed despite failure: %+v %v", loaded.SMTP, err)
+	}
+}

@@ -413,20 +413,9 @@ func (st *Store) Save(ctx context.Context, s Settings) error {
 		{keySMTPFrom, s.SMTP.From},
 		{keyResendFrom, s.Resend.From},
 	}
-	err = st.db.Tx(ctx, func(tx *sql.Tx) error {
-		for _, e := range kv {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-				ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, e.k, e.v, now); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	// Secrets are encrypted with their setting name as associated data; write them after
-	// the transaction because the box has its own writer connection.
+	// Write secrets first: if the settings row cannot be saved, the old target never pairs
+	// with a new password (and a new target never runs with the old password). The box has
+	// its own writer connection, so it cannot share this transaction.
 	if s.SMTP.Password != "" {
 		if err := st.secrets.Set(ctx, secretSMTPPassword, s.SMTP.Password); err != nil {
 			return err
@@ -437,7 +426,15 @@ func (st *Store) Save(ctx context.Context, s Settings) error {
 			return err
 		}
 	}
-	return nil
+	return st.db.Tx(ctx, func(tx *sql.Tx) error {
+		for _, e := range kv {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+				ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, e.k, e.v, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // PublicPagesLanguage returns the stored public pages language ("" when unset).

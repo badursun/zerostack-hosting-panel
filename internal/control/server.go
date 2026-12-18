@@ -13,10 +13,12 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
+	"github.com/badursun/zerostack-hosting-panel/internal/backup"
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
@@ -49,7 +51,9 @@ type Server struct {
 	pub      *publish.Publisher
 	provider proxy.Provider
 	fetcher  *fetch.Fetcher
-	proxyMu  sync.Mutex // serializes proxy changes
+	backups  atomic.Pointer[backup.Manager] // nil: storage not configured
+	key      []byte                         // ZEROSTACK_SECRET_KEY
+	proxyMu  sync.Mutex                     // serializes proxy changes
 	retries  retryGate
 	// proxySettle is how long Traefik needs to notice a removed route file.
 	proxySettle time.Duration
@@ -118,6 +122,11 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		s.pub.PanelOrigin += ":*"
 	}
 	s.fetcher = fetch.New(cfg.MaxUpload)
+	s.key = key
+	if err := s.loadBackupStorage(ctx); err != nil {
+		d.Close()
+		return nil, err
+	}
 	s.registerJobs()
 	s.pub.OnChange = func(string) { s.requestReconcile() }
 	if err := s.pub.Recover(ctx); err != nil {
@@ -136,6 +145,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
 	s.routes = append(s.routes, s.mailRoutes()...)
+	s.routes = append(s.routes, s.backupRoutes()...)
 	return s, nil
 }
 
@@ -154,12 +164,13 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: "git.deploy", MaxAttempts: 3, Lease: 15 * time.Minute, Handler: s.gitDeployJob})
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		st, err := s.pub.GC(ctx, 10*time.Minute, nil)
+		st, err := s.pub.GC(ctx, 10*time.Minute, s.pinned)
 		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {
 			s.log.Info("content garbage collected", "indexes", st.Indexes, "objects", st.Objects, "derived", st.Derived, "sites", st.Sites)
 		}
 		return err
 	}})
+	s.jobs.Register(jobs.Kind{Name: "backup", MaxAttempts: 4, Lease: 10 * time.Minute, Handler: s.backupJob})
 	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: func(ctx context.Context, _ json.RawMessage) error {
 		_, err := s.jobs.Prune(ctx, 30*24*time.Hour)
 		return err
@@ -237,6 +248,12 @@ func (s *Server) Run(ctx context.Context) error {
 		{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
 		{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
 	}
+	at, err := time.Parse("15:04", s.cfg.BackupTime)
+	if err != nil {
+		at = time.Date(0, 1, 1, 3, 0, 0, 0, time.UTC)
+	}
+	// Does nothing while no storage is connected.
+	schedules = append(schedules, jobs.Schedule{Kind: "backup", Daily: &jobs.TimeOfDay{Hour: at.Hour(), Minute: at.Minute()}, Location: s.cfg.Location})
 	s.jobs.RunSchedules(jobCtx, schedules)
 
 	srv := &http.Server{

@@ -315,15 +315,32 @@ func (s *Service) enqueueAttempt(ctx context.Context, messageID int64, attemptNo
 	return true, nil
 }
 
-// Prune deletes notification events (and cascaded messages/attempts) older than days.
+// Prune applies the log retention. Event markers for the current expiry period of a live
+// site are kept forever (only their old finished messages and attempts are deleted), so a
+// reminder can never be created and sent a second time after retention. Events of old
+// periods, deleted sites and digests are removed with their messages and attempts.
 func (s *Service) Prune(ctx context.Context, days int) (int64, error) {
 	if days < 1 {
 		days = DefaultRetentionDays
 	}
 	cutoff := s.clock().Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()
-	res, err := s.db.W.ExecContext(ctx, `DELETE FROM notification_events WHERE created_at < ?`, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	var deleted int64
+	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mail_messages
+			WHERE created_at < ? AND state IN ('sent', 'failed', 'uncertain')
+			  AND event_id IN (SELECT e.id FROM notification_events e JOIN sites s ON s.id = e.site_id
+			      WHERE s.deleted_at IS NULL AND e.period_expires_on = s.expires_on)`, cutoff); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM notification_events
+			WHERE created_at < ?
+			  AND id NOT IN (SELECT e.id FROM notification_events e JOIN sites s ON s.id = e.site_id
+			      WHERE s.deleted_at IS NULL AND e.period_expires_on = s.expires_on)`, cutoff)
+		if err != nil {
+			return err
+		}
+		deleted, _ = res.RowsAffected()
+		return nil
+	})
+	return deleted, err
 }

@@ -200,6 +200,11 @@ func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, e
 	if p.cfg.Username != "" && (p.cfg.TLS == TLSNone || p.cfg.Password == "") {
 		return Result{Outcome: Rejected, ProviderFault: true, Error: "SMTP authentication requires TLS and a password"}, nil
 	}
+	// Build the message before talking to the server so a build failure never reaches DATA.
+	raw, err := buildSMTPMessage(m, headerFrom, toAddr, p.clock())
+	if err != nil {
+		return transientErr("build message", err), nil
+	}
 
 	addr := net.JoinHostPort(p.cfg.Host, strconv.Itoa(p.cfg.Port))
 	var conn net.Conn
@@ -341,13 +346,6 @@ func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, e
 		return replyError("DATA", code, lines, fault), nil
 	}
 
-	raw, err := buildSMTPMessage(m, headerFrom, toAddr, p.clock())
-	if err != nil {
-		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-		_, _ = c.w.WriteString(".\r\n")
-		_ = c.w.Flush()
-		return transientErr("build message", err), nil
-	}
 	// From here on the message body is handed to the server: any write or read failure
 	// means the server may have accepted it (Unknown / timeout outcome).
 	_ = conn.SetDeadline(p.deadline(ctx))
