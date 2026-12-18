@@ -68,6 +68,7 @@ function localisedValue(t: Translate, key: string, value: unknown): string {
   if (key === 'reason' && value === 'rate_limited') return t('audit.reason.rate_limited')
   if (typeof value === 'boolean') return value ? t('audit.value.yes') : t('audit.value.no')
   if (value === null || value === undefined) return ''
+  if (Array.isArray(value)) return value.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join(', ')
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
 }
