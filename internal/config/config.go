@@ -58,6 +58,7 @@ type Config struct {
 	ControlAddr            string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
 	OriginAddr             string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
 	OriginAdminAddr        string        `env:"ZEROSTACK_ORIGIN_ADMIN_ADDR" default:"127.0.0.1:8091" help:"Origin health/metrics listener (keep it private)."`
+	OriginAdminURL         string        `env:"ZEROSTACK_ORIGIN_ADMIN_URL" help:"Base URL of origin's internal health/metrics listener as reachable from control (e.g. http://zerostack-origin:8091). Empty: http://<ZEROSTACK_ORIGIN_ADMIN_ADDR>."`
 	OriginReload           time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
 	OriginAccessLogSample  float64       `env:"ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE" default:"0" help:"Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged."`
 	SecretKey              Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`

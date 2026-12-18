@@ -86,9 +86,14 @@ func (p *Publisher) creating(id string) bool {
 }
 
 func (p *Publisher) gcSite(ctx context.Context, id string, current int64, cutoff time.Time, pinned func(string) []int64) (GCStats, error) {
-	var st GCStats
 	unlock := p.lock(id)
 	defer unlock()
+	return p.gcSiteLocked(ctx, id, current, cutoff, pinned)
+}
+
+// gcSiteLocked is gcSite for callers that already hold the site's write lock.
+func (p *Publisher) gcSiteLocked(ctx context.Context, id string, current int64, cutoff time.Time, pinned func(string) []int64) (GCStats, error) {
+	var st GCStats
 	root := filepath.Join(p.contentDir, "sites", id)
 	keepGens := map[int64]bool{current: true}
 	// The release catalog keeps the newest releases for rollback (ADR-0009).
