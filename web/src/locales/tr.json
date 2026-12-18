@@ -341,5 +341,33 @@
   "theme.status": "Durum renkleri",
   "theme.status.standard": "Standart",
   "theme.status.cvd": "Renk körlüğüne uygun",
-  "theme.more": "Diğer görünüm ayarları"
+  "theme.more": "Diğer görünüm ayarları",
+  "site.releases": "Sürümler",
+  "site.releases.desc": "Her yayın; tek tıkla geri dön",
+  "releases.retained": {
+    "one": "En yeni {count} sürüm saklanır",
+    "other": "En yeni {count} sürüm saklanır"
+  },
+  "releases.current": "Yayında",
+  "releases.rollback": "Geri dön",
+  "releases.rollbackTitle": "#{n} sürümüne geri dön",
+  "releases.rollbackExplain": "#{n} sürümünün ({date}) dosyaları, klasörleri ve yönlendirmeleri hemen yeni bir sürüm olarak yayına girer. Aynı şekilde geri alabilirsiniz.",
+  "releases.rolledBack": "#{n} sürümü yeniden yayında.",
+  "releases.files": {
+    "one": "{count} dosya",
+    "other": "{count} dosya"
+  },
+  "releases.empty": "Henüz sürüm yok.",
+  "release.reason.create": "Site oluşturuldu",
+  "release.reason.replace": "İçerik değiştirildi (ZIP)",
+  "release.reason.edit": "Dosya düzenlendi",
+  "release.reason.upload": "Dosya yüklendi",
+  "release.reason.mkdir": "Klasör oluşturuldu",
+  "release.reason.rename": "Yeniden adlandırıldı",
+  "release.reason.delete": "Silindi",
+  "release.reason.redirects": "Yönlendirmeler değişti",
+  "release.reason.rollback": "Geri dönüldü",
+  "errors.release.not_found": "Bu sürüm artık saklanmıyor.",
+  "errors.release.current": "Bu sürüm zaten yayında.",
+  "errors.release.incomplete": "Bu sürümün dosyaları eksik; geri yüklenemez."
 }

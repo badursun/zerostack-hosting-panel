@@ -64,6 +64,20 @@ test('full site workflow', async ({ page }, info) => {
   await expect(redirects).toBeHidden()
   await expectOrigin(domain, '/hakkimizda.asp', (r) => r.status === 301 && r.headers.location === '/')
 
+  // Release catalog: roll back to the first release (typed confirmation), then the edit is gone.
+  await site.getByRole('button', { name: /^Releases/ }).click()
+  const releases = page.getByRole('dialog', { name: 'Releases' })
+  await expect(releases.getByText('Live')).toBeVisible()
+  await releases.getByRole('listitem').filter({ hasText: '#1' }).getByRole('button', { name: 'Roll back' }).click()
+  const rollback = page.getByRole('alertdialog', { name: 'Roll back to release #1' })
+  await rollback.getByLabel(/^Type .* to confirm/).fill(domain)
+  await rollback.getByRole('button', { name: 'Roll back' }).click()
+  await expect(page.getByText('Release #1 is live again.')).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0) // closing animation finished
+  await expectOrigin(domain, '/', (r) => r.body.includes(`<h1>${name}</h1>`) && !r.body.includes('Edited in the browser'))
+  await page.keyboard.press('Escape')
+  await expect(releases).toBeHidden()
+
   // Extend by one year: the new date is shown before anything changes.
   await site.getByRole('button', { name: /^Extend by 1 year/ }).click()
   const extend = page.getByRole('alertdialog', { name: 'Extend by 1 year' })

@@ -91,6 +91,14 @@ func (p *Publisher) gcSite(ctx context.Context, id string, current int64, cutoff
 	defer unlock()
 	root := filepath.Join(p.contentDir, "sites", id)
 	keepGens := map[int64]bool{current: true}
+	// The release catalog keeps the newest releases for rollback (ADR-0009).
+	retained, err := p.retainedGenerations(ctx, id)
+	if err != nil {
+		return st, err
+	}
+	for _, g := range retained {
+		keepGens[g] = true
+	}
 	if pinned != nil {
 		for _, g := range pinned(id) {
 			keepGens[g] = true

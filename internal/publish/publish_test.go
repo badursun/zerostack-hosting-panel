@@ -381,7 +381,9 @@ func TestGCKeepsCurrentAndRecentGenerations(t *testing.T) {
 	})
 	f.now = time.Now()
 	st, err := f.p.GC(ctx, 10*time.Minute, nil)
-	if err != nil || st.Indexes != 1 || st.Objects != 1 {
+	// Both generations are within the release catalog (ADR-0009): nothing is collected.
+	// Collection beyond the catalog is covered by TestOnlyTheNewestReleasesAreKept.
+	if err != nil || st.Indexes != 0 || st.Objects != 0 {
 		t.Fatalf("gc: %+v %v", st, err)
 	}
 	if rec := f.get("alpha.example.com", "/"); rec.Body.String() != "<h1>v2</h1>" {
@@ -397,13 +399,13 @@ func TestReplaceAndRecovery(t *testing.T) {
 	ctx := context.Background()
 	s := f.create("Alpha", "alpha.example.com")
 	// A broken archive leaves the site untouched.
-	if _, err := f.p.ReplaceContent(ctx, s.ID, f.zip(map[string]string{"nope.html": "x"})); code(err) != "archive.no_index" {
+	if _, err := f.p.ReplaceContent(ctx, s.ID, f.zip(map[string]string{"nope.html": "x"}), "site.zip"); code(err) != "archive.no_index" {
 		t.Fatal(err)
 	}
 	if f.get("alpha.example.com", "/").Body.String() != "<h1>Alpha</h1>" {
 		t.Fatal("failed replace changed the site")
 	}
-	rep, err := f.p.ReplaceContent(ctx, s.ID, f.zip(map[string]string{"site/index.html": "<h1>New</h1>"}))
+	rep, err := f.p.ReplaceContent(ctx, s.ID, f.zip(map[string]string{"site/index.html": "<h1>New</h1>"}), "site.zip")
 	if err != nil || rep.Root != "site" {
 		t.Fatal(rep, err)
 	}

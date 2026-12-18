@@ -37,6 +37,8 @@ func (s *Server) siteRoutes() []route {
 		{http.MethodPost, "/api/sites/{id}/files/mkdir", true, s.makeDir},
 		{http.MethodPost, "/api/sites/{id}/files/rename", true, s.renameFile},
 		{http.MethodDelete, "/api/sites/{id}/files", true, s.removeFile},
+		{http.MethodGet, "/api/sites/{id}/releases", true, s.listReleases},
+		{http.MethodPost, "/api/sites/{id}/releases/{gen}/rollback", true, s.rollback},
 	}
 }
 
@@ -48,7 +50,7 @@ func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 	case errors.As(err, &pe):
 		status := http.StatusUnprocessableEntity
 		switch {
-		case pe.Code == "site.not_found" || pe.Code == "files.not_found":
+		case pe.Code == "site.not_found" || pe.Code == "files.not_found" || pe.Code == "release.not_found":
 			status = http.StatusNotFound
 		case pe.Code == "files.conflict" || pe.Code == "files.exists" || pe.Code == "domain.taken" || pe.Code == "site.conflict":
 			status = http.StatusConflict
@@ -154,6 +156,10 @@ func (s *Server) readZipForm(w http.ResponseWriter, r *http.Request) (map[string
 			if zipPath, err = s.saveUpload(part); err != nil {
 				return nil, "", err
 			}
+			fields["_file"] = filepath.Base(part.FileName())
+			continue
+		}
+		if name == "_file" {
 			continue
 		}
 		b, _ := io.ReadAll(io.LimitReader(part, 4096))
@@ -183,7 +189,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: fields["name"], Domain: fields["domain"],
-		OpensOn: fields["opens_on"], ExpiresOn: fields["expires_on"], ZipPath: zipPath})
+		OpensOn: fields["opens_on"], ExpiresOn: fields["expires_on"], ZipPath: zipPath, Source: fields["_file"]})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -277,7 +283,7 @@ func (s *Server) replaceContent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "site.replace_confirmation", nil)
 		return
 	}
-	rep, err := s.pub.ReplaceContent(r.Context(), r.PathValue("id"), zipPath)
+	rep, err := s.pub.ReplaceContent(r.Context(), r.PathValue("id"), zipPath, fields["_file"])
 	s.audited(r, "site.replace_content", r.PathValue("id"), err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -479,4 +485,28 @@ func (s *Server) removeFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": path})
+}
+
+func (s *Server) listReleases(w http.ResponseWriter, r *http.Request) {
+	list, err := s.pub.Releases(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"releases": list, "retain": publish.RetainReleases})
+}
+
+func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
+	gen, err := strconv.ParseInt(r.PathValue("gen"), 10, 64)
+	if err != nil || gen <= 0 {
+		writeError(w, http.StatusNotFound, "release.not_found", nil)
+		return
+	}
+	newGen, err := s.pub.Rollback(r.Context(), r.PathValue("id"), gen)
+	s.audited(r, "site.rollback", r.PathValue("id"), err, map[string]any{"to_release": gen})
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"generation": newGen})
 }

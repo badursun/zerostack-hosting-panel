@@ -113,7 +113,7 @@ func (p *Publisher) ReadText(ctx context.Context, id, path string) (string, File
 }
 
 // edit applies fn to a copy of the current files and publishes the result.
-func (p *Publisher) edit(ctx context.Context, id, reason string, fn func(files map[string]*content.Entry, dirs *[]string) error) error {
+func (p *Publisher) edit(ctx context.Context, id, reason, source string, fn func(files map[string]*content.Entry, dirs *[]string) error) error {
 	unlock := p.lock(id)
 	defer unlock()
 	ix, gen, err := p.CurrentIndex(ctx, id)
@@ -134,7 +134,7 @@ func (p *Publisher) edit(ctx context.Context, id, reason string, fn func(files m
 	if err := p.derive(ctx, id, files); err != nil {
 		return err
 	}
-	_, err = p.commit(ctx, id, gen, change{files: files, dirs: dirs, reason: reason})
+	_, err = p.commit(ctx, id, gen, change{files: files, dirs: dirs, reason: reason, source: source})
 	return err
 }
 
@@ -155,7 +155,7 @@ func (p *Publisher) WriteFile(ctx context.Context, id, path, ifMatch string, dat
 		return FileInfo{}, err
 	}
 	var out FileInfo
-	err = p.edit(ctx, id, "edit", func(files map[string]*content.Entry, _ *[]string) error {
+	err = p.edit(ctx, id, "edit", path, func(files map[string]*content.Entry, _ *[]string) error {
 		cur := files[path]
 		switch {
 		case cur == nil && ifMatch != "":
@@ -192,7 +192,7 @@ func (p *Publisher) UploadFiles(ctx context.Context, id, dir string, uploads []U
 		dir = d + "/"
 	}
 	var out []FileInfo
-	err := p.edit(ctx, id, "upload", func(files map[string]*content.Entry, _ *[]string) error {
+	err := p.edit(ctx, id, "upload", dir, func(files map[string]*content.Entry, _ *[]string) error {
 		for _, u := range uploads {
 			if u.Name == "" || strings.ContainsAny(u.Name, "/\\") {
 				return refuse("files.invalid_path", nil)
@@ -222,7 +222,7 @@ func (p *Publisher) MakeDir(ctx context.Context, id, dir string) error {
 	if err != nil {
 		return err
 	}
-	return p.edit(ctx, id, "mkdir", func(files map[string]*content.Entry, dirs *[]string) error {
+	return p.edit(ctx, id, "mkdir", d, func(files map[string]*content.Entry, dirs *[]string) error {
 		if files[d] != nil || slices.Contains(*dirs, d) || hasPrefix(files, d+"/") {
 			return refuse("files.exists", nil)
 		}
@@ -245,7 +245,7 @@ func (p *Publisher) Rename(ctx context.Context, id, from, to string) error {
 	if from == to {
 		return nil
 	}
-	return p.edit(ctx, id, "rename", func(files map[string]*content.Entry, dirs *[]string) error {
+	return p.edit(ctx, id, "rename", from+" → "+to, func(files map[string]*content.Entry, dirs *[]string) error {
 		if e := files[from]; e != nil {
 			dst, err := cleanFilePath(to)
 			if err != nil {
@@ -301,7 +301,7 @@ func (p *Publisher) Rename(ctx context.Context, id, from, to string) error {
 
 // Remove deletes a file or a folder with everything below it.
 func (p *Publisher) Remove(ctx context.Context, id, path string) error {
-	return p.edit(ctx, id, "delete", func(files map[string]*content.Entry, dirs *[]string) error {
+	return p.edit(ctx, id, "delete", path, func(files map[string]*content.Entry, dirs *[]string) error {
 		if files[path] != nil {
 			delete(files, path)
 			return nil

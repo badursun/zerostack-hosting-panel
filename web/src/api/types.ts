@@ -64,3 +64,15 @@ export type SessionView = {
   user_agent: string
   current: boolean
 }
+
+export type Release = {
+  generation: number
+  reason: string
+  source: string
+  files: number
+  bytes: number
+  fingerprint: string
+  created_at: string
+  current: boolean
+  available: boolean
+}

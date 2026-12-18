@@ -196,6 +196,7 @@ type change struct {
 	dirs      []string
 	redirects *[]content.Redirect // nil: keep the stored rules
 	reason    string
+	source    string // what the release came from: a file name, a path, "#12" for a rollback
 	tx        func(*sql.Tx) error
 }
 
@@ -215,9 +216,18 @@ func (p *Publisher) commit(ctx context.Context, site string, prevGen int64, c ch
 	ix := &content.Index{Version: content.IndexVersion, Site: site, Generation: gen, CreatedAt: p.now().UTC(),
 		Files: files, Redirects: redirects, Dirs: pruneDirs(dirs, files)}
 	now := p.now().UnixMilli()
-	if _, err := p.db.W.ExecContext(ctx, `INSERT INTO publications (site_id, generation, reason, state, created_at)
-		VALUES (?, ?, ?, 'staging', ?) ON CONFLICT (site_id, generation) DO UPDATE SET state = 'staging', reason = excluded.reason`,
-		site, gen, reason, now); err != nil {
+	var bytes int64
+	for _, e := range files {
+		bytes += e.Size
+	}
+	source := c.source
+	if len(source) > 300 {
+		source = source[:300]
+	}
+	if _, err := p.db.W.ExecContext(ctx, `INSERT INTO publications (site_id, generation, reason, state, created_at, files, bytes, fingerprint, source)
+		VALUES (?, ?, ?, 'staging', ?, ?, ?, ?, ?) ON CONFLICT (site_id, generation) DO UPDATE SET state = 'staging', reason = excluded.reason,
+		created_at = excluded.created_at, files = excluded.files, bytes = excluded.bytes, fingerprint = excluded.fingerprint, source = excluded.source`,
+		site, gen, reason, now, len(files), bytes, Fingerprint(files), source); err != nil {
 		return 0, err
 	}
 	if err := p.clearStaleIndex(ctx, site, prevGen, gen); err != nil {
