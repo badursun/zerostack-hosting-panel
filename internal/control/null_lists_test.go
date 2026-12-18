@@ -287,7 +287,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/accounts": true, "/api/cloudflare/zones": true, "/api/cloudflare/dns/preview": true,
 		"/api/sites/{id}/cloudflare": true, "/api/sites/{id}/cloudflare/protection": true, "/api/sites/{id}/cloudflare/dns/preview": true,
 		"/api/sites/{id}/performance": true, "/api/sites/{id}/images/progress": true, "/api/sites/{id}/images/plan": true,
-		"/api/update": true,
+		"/api/update": true, "/api/onboarding/checks": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",

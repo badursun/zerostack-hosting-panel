@@ -6,6 +6,8 @@ export type SessionInfo = {
   setup_required?: boolean
   username?: string
   csrf_token?: string
+  /** The first steps after the installation are open. */
+  onboarding?: boolean
 }
 
 type SessionValue = {
@@ -14,6 +16,8 @@ type SessionValue = {
   reload: () => Promise<void>
   login: (username: string, password: string) => Promise<void>
   setup: (token: string, username: string, password: string) => Promise<void>
+  /** Opens the first steps again, or ends them. */
+  setOnboarding: (open: boolean) => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -60,6 +64,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       login: async (username, password) => apply(await api('POST', '/api/session', { username, password })),
       setup: async (token, username, password) =>
         apply(await api('POST', '/api/setup', { token, username, password })),
+      setOnboarding: async (open) => {
+        await api('PUT', '/api/onboarding', { open })
+        setSession((s) => (s ? { ...s, onboarding: open } : s))
+      },
       logout: async () => {
         await api('DELETE', '/api/session').catch(() => undefined)
         apply({ authenticated: false })

@@ -111,6 +111,14 @@ export type SystemInfo = {
   max_upload: number
 }
 
+/** One thing the server should have; `state` says which text is shown. */
+export type ServerCheck = {
+  id: string
+  status: 'ok' | 'warn' | 'bad'
+  state: string
+  params: Record<string, string | number>
+}
+
 export type BackupStorage = { endpoint: string; region: string; bucket: string; prefix: string; access_key: string }
 
 export type BackupRun = {
