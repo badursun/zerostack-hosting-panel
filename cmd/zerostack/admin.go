@@ -161,21 +161,28 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	rec, ok, err := launcher.LoadRollback(cfg.DataDir)
-	if err != nil {
-		return fail("%v", err)
-	}
 	if st.Trial != nil {
 		return fail("release %s is still on trial; restart ZeroStack so the launcher can take it back", st.Trial.Version)
 	}
 	if st.Healthy == nil {
 		return fail("no installed release is healthy; the embedded binary is already running")
 	}
-	if !ok || rec.ToVersion != st.Healthy.Version {
-		return fail("no rollback record for installed release %s", st.Healthy.Version)
-	}
 	ctx := context.Background()
 	dbPath := filepath.Join(cfg.DataDir, "control", launcher.Database)
+	raw, found, err := db.ReadSetting(ctx, dbPath, launcher.RollbackSettingKey)
+	if err != nil {
+		return fail("cannot read the rollback record: %v", err)
+	}
+	if !found {
+		return fail("no rollback record for installed release %s", st.Healthy.Version)
+	}
+	rec, err := launcher.ParseRollback(raw)
+	if err != nil {
+		return fail("%v", err)
+	}
+	if rec.ToVersion != st.Healthy.Version {
+		return fail("no rollback record for installed release %s", st.Healthy.Version)
+	}
 	schema, schemaErr := db.SchemaVersionOf(ctx, dbPath)
 	needRestore := schemaErr != nil || schema > rec.FromSchemaVersion
 	if needRestore && !*restoreDB {
@@ -210,7 +217,13 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 	if err := next.Save(cfg.DataDir); err != nil {
 		return fail("save release state: %v", err)
 	}
-	_ = os.Remove(launcher.RollbackPath(cfg.DataDir))
+	if !doRestore {
+		// Without a snapshot restore the database is kept, so the record of this update must
+		// be removed by hand (a restored snapshot already holds the state from before it).
+		if err := db.DeleteSetting(ctx, dbPath, launcher.RollbackSettingKey); err != nil {
+			return fail("remove rollback record: %v", err)
+		}
+	}
 	fmt.Fprintf(stdout, "rolled back from %s", st.Healthy.Version)
 	if next.Healthy != nil {
 		fmt.Fprintf(stdout, " to %s", next.Healthy.Version)

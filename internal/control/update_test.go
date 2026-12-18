@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
+	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/launcher"
 	"github.com/badursun/zerostack-hosting-panel/internal/logging"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
@@ -425,11 +426,22 @@ func TestUpdateApplyRejections(t *testing.T) {
 		t.Fatalf("disk: %d %s", rec.Code, rec.Body.String())
 	}
 	e.s.updateFreeDisk = func(string) (int64, error) { return 1 << 40, nil }
+	// A backup scheduled for the future does not block an update.
+	future := time.Now().Add(6 * time.Hour)
+	if _, err := e.s.jobs.Enqueue(context.Background(), "backup", "scheduled-future", struct{}{}, future); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.postJSON(cookie, csrf, "/api/update/apply", `{"version":"v0.2.0","password":"`+password+`"}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("future scheduled backup blocked apply: %d %s", rec.Code, rec.Body.String())
+	}
+	e.s.db.W.Exec(`DELETE FROM jobs WHERE kind = 'update'`)
+	e.s.db.W.Exec(`DELETE FROM jobs WHERE kind = 'backup' AND key = 'scheduled-future'`)
 	// Backup running.
 	if _, err := e.s.jobs.Enqueue(context.Background(), "backup", "", struct{}{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	rec := e.postJSON(cookie, csrf, "/api/update/apply", `{"version":"v0.2.0","password":"`+password+`"}`)
+	rec = e.postJSON(cookie, csrf, "/api/update/apply", `{"version":"v0.2.0","password":"`+password+`"}`)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "update.conflict" {
 		t.Fatalf("backup: %d %s", rec.Code, rec.Body.String())
 	}
@@ -500,6 +512,11 @@ func TestUpdateApplyJobInstallsTrial(t *testing.T) {
 		old := time.Now().Add(time.Duration(-10+i) * time.Hour)
 		_ = os.Chtimes(p, old, old)
 	}
+	// A record of an earlier update exists; the snapshot must keep it for a failed trial.
+	oldRec, _ := json.Marshal(launcher.RollbackRecord{FromVersion: "v0.0.1", FromSchemaVersion: 1, ToVersion: "v0.1.0", Snapshot: "old.db"})
+	if _, err := e.s.db.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1)`, launcher.RollbackSettingKey, string(oldRec)); err != nil {
+		t.Fatal(err)
+	}
 	rec := e.postJSON(cookie, csrf, "/api/update/apply", `{"version":"v0.2.0","password":"`+password+`"}`)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", rec.Code, rec.Body.String())
@@ -527,6 +544,13 @@ func TestUpdateApplyJobInstallsTrial(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(controlDir, st.Trial.Snapshot)); err != nil {
 		t.Fatalf("snapshot missing: %v", err)
 	}
+	snapRaw, ok, err := db.ReadSetting(context.Background(), filepath.Join(controlDir, st.Trial.Snapshot), launcher.RollbackSettingKey)
+	if err != nil || !ok {
+		t.Fatalf("snapshot rollback record: ok=%v err=%v", ok, err)
+	}
+	if snapRec, err := launcher.ParseRollback(snapRaw); err != nil || snapRec.ToVersion != "v0.1.0" || snapRec.FromVersion != "v0.0.1" {
+		t.Fatalf("snapshot rollback record: %+v %v", snapRec, err)
+	}
 	// Old snapshots pruned to the last two (the new one and the newest old one).
 	entries, _ := os.ReadDir(controlDir)
 	var snaps []string
@@ -538,7 +562,7 @@ func TestUpdateApplyJobInstallsTrial(t *testing.T) {
 	if len(snaps) != 2 {
 		t.Fatalf("snapshots: %v", snaps)
 	}
-	rb, ok, err := launcher.LoadRollback(e.s.cfg.DataDir)
+	rb, ok, err := e.s.loadRollback(context.Background())
 	if err != nil || !ok || rb.FromVersion != "v0.1.0" || rb.ToVersion != "v0.2.0" || rb.Snapshot != st.Trial.Snapshot {
 		t.Fatalf("rollback record: %+v ok=%v err=%v", rb, ok, err)
 	}
