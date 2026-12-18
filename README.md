@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
+    <img src="assets/brand/logo-light.svg" alt="ZeroStack" width="420">
+  </picture>
+</p>
+
 <h1 align="center">ZeroStack Hosting Panel</h1>
 
 <p align="center">

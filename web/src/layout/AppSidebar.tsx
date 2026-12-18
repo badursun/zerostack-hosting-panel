@@ -35,7 +35,7 @@ import { isLanguage, LANGUAGES } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
 import { useTheme } from '@/theme/provider'
 import type { Mode } from '@/theme/theme'
-import { Logo } from './Logo'
+import { Logo, Wordmark } from './Logo'
 
 export function AppSidebar() {
   const { t } = useI18n()
@@ -66,8 +66,8 @@ export function AppSidebar() {
             <SidebarMenuButton size="lg" asChild>
               <Link to="/">
                 <Logo />
-                <div className="grid flex-1 text-start text-sm leading-tight">
-                  <span className="truncate font-semibold">{t('app.name')}</span>
+                <div className="grid flex-1 gap-1 text-start text-sm leading-tight">
+                  <Wordmark name={t('app.name')} className="h-3.5" />
                   <span className="text-muted-foreground truncate text-xs">{t('app.tagline')}</span>
                 </div>
               </Link>
