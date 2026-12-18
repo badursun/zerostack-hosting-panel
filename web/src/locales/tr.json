@@ -1032,5 +1032,20 @@
   "errors.cloudflare.origin_cert_invalid": "Cloudflare, istenen alan adlarıyla eşleşmeyen bir sertifika döndürdü.",
   "errors.cloudflare.origin_cert_not_found": "Bu site için sunucu sertifikası bulunamadı.",
   "picker.previousYear": "Önceki yıl",
-  "picker.nextYear": "Sonraki yıl"
+  "picker.nextYear": "Sonraki yıl",
+  "domains.step.address": "Adres",
+  "domains.step.dns": "DNS ve denetim",
+  "domains.addNext": "Ekle ve devam et",
+  "domains.added": "{domain} eklendi.",
+  "domains.dnsDone": "DNS kaydı zaten buraya yönleniyor. Yapılacak başka bir şey yok.",
+  "domains.later": "Burayı kapatabilirsiniz: adres düzenli olarak denetlenir, SSL sertifikası ardından gelir.",
+  "domains.invalid": "Geçerli bir adres girin, örneğin example.com.",
+  "domains.exists": "{domain} zaten bu siteye ait.",
+  "domains.after": "Değişiklikten sonra",
+  "domains.stops": "Çalışmayı bırakır",
+  "cloudflare.found": {
+    "other": "{total} adresten {count} tanesi hesabınızda"
+  },
+  "cloudflare.foundNone": "Bu sitenin hiçbir adresi hesabınızda değil",
+  "cloudflare.attention": "İlgi gerekiyor"
 }

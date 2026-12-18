@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, ExternalLink, Lock, LockOpen, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Star, Trash2 } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight, Cloud, ExternalLink, Lock, LockOpen, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCw, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -9,20 +9,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { keys, siteApi, useCloudflareSite, useSystem } from '@/api/hooks'
-import type { Domain, Site } from '@/api/types'
+import type { CloudflareSiteStatus, Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
 import { formatDateTime, formatTimestampDate } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { Select } from '@/ui/select'
-import { DomainBadge, domainDetail } from '@/ui/status'
+import { DomainBadge, domainDetail, Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
 import { CloudflareSitePanel } from './CloudflarePanel'
@@ -50,7 +50,9 @@ function Domains({ site }: { site: Site }) {
   const refresh = useRefreshSite(site.id)
   const system = useSystem()
   const cloudflare = useCloudflareSite(site.id)
+  const [adding, setAdding] = useState(false)
   const [changing, setChanging] = useState(false)
+  const [cloud, setCloud] = useState(false)
   const [removing, setRemoving] = useState<Domain | null>(null)
   const [promoting, setPromoting] = useState<Domain | null>(null)
 
@@ -92,10 +94,16 @@ function Domains({ site }: { site: Site }) {
       <Section
         title={t('domains.list')}
         action={
-          <Button variant="outline" size="sm" disabled={check.isPending} onClick={() => check.mutate()}>
-            <RefreshCw aria-hidden="true" className={check.isPending ? 'animate-spin' : ''} />
-            {t('domains.checkNow')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={check.isPending} onClick={() => check.mutate()}>
+              <RefreshCw aria-hidden="true" className={check.isPending ? 'animate-spin' : ''} />
+              {t('domains.checkNow')}
+            </Button>
+            <Button size="sm" onClick={() => setAdding(true)}>
+              <Plus aria-hidden="true" />
+              {t('domains.add')}
+            </Button>
+          </div>
         }
       >
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
@@ -173,9 +181,34 @@ function Domains({ site }: { site: Site }) {
         {system.data && !managed && <p className="text-muted-foreground text-xs">{t('domains.noProxy')}</p>}
       </Section>
 
-      <AddDomain site={site} onAdd={(row) => apply([...rowsOf(site), row])} />
+      {cloudflare.isError && (
+        <Section title={t('settings.nav.cloudflare')}>
+          <ErrorAlert message={cloudflareErrorText(t, cloudflare.error)} />
+          <Button variant="outline" size="sm" className="w-fit" onClick={() => void cloudflare.refetch()}>
+            {t('common.retry')}
+          </Button>
+        </Section>
+      )}
+      {cloudflare.data?.configured && <CloudflareRow status={cloudflare.data} onOpen={() => setCloud(true)} />}
 
-      <ChangeDialog site={site} open={changing} onOpenChange={setChanging} onApply={apply} />
+      <StackableSheet open={adding} onOpenChange={setAdding} title={t('domains.add')} size="md">
+        {adding && (
+          <AddDomain
+            site={site}
+            ips={system.data?.public_ips ?? []}
+            checking={check.isPending}
+            onCheck={() => check.mutate()}
+            onAdd={(row) => apply([...rowsOf(site), row])}
+            onClose={() => setAdding(false)}
+          />
+        )}
+      </StackableSheet>
+      <StackableSheet open={changing} onOpenChange={setChanging} title={t('domains.change')} size="md">
+        {changing && <ChangeDomain site={site} onApply={apply} onClose={() => setChanging(false)} />}
+      </StackableSheet>
+      <StackableSheet open={cloud} onOpenChange={setCloud} title={t('settings.nav.cloudflare')} size="md">
+        {cloud && cloudflare.data && <CloudflareSitePanel siteId={site.id} status={cloudflare.data} />}
+      </StackableSheet>
       <ConfirmDialog
         open={!!promoting}
         onOpenChange={(o) => !o && setPromoting(null)}
@@ -196,15 +229,6 @@ function Domains({ site }: { site: Site }) {
         description={<p>{t('domains.removeExplain', { domain: removing?.display ?? '' })}</p>}
         onConfirm={() => apply(rowsOf(site).filter((r) => r.name !== removing?.name))}
       />
-      {cloudflare.isError && (
-        <Section title={t('settings.nav.cloudflare')}>
-          <ErrorAlert message={cloudflareErrorText(t, cloudflare.error)} />
-          <Button variant="outline" size="sm" className="w-fit" onClick={() => void cloudflare.refetch()}>
-            {t('common.retry')}
-          </Button>
-        </Section>
-      )}
-      {cloudflare.data?.configured && <CloudflareSitePanel siteId={site.id} status={cloudflare.data} />}
     </div>
   )
 }
@@ -258,125 +282,258 @@ function DnsRecords({ domain, ips }: { domain: Pick<Domain, 'name' | 'display'>;
   )
 }
 
-function AddDomain({ site, onAdd }: { site: Site; onAdd: (row: Row) => Promise<void> }) {
+/** One line about Cloudflare; the details and actions are in their own sheet. */
+function CloudflareRow({ status, onOpen }: { status: CloudflareSiteStatus; onOpen: () => void }) {
+  const { t } = useI18n()
+  const found = status.domains.filter((d) => d.zone_found).length
+  const attention =
+    status.missing_permissions.length > 0 || status.account_problems.length > 0 || status.last_purge?.status === 'failed' || status.domains.some((d) => d.warnings.length > 0)
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-h-14 w-full items-center gap-3 border px-4 py-3 text-start outline-none focus-visible:ring-[3px]"
+    >
+      <Cloud aria-hidden="true" className="text-muted-foreground size-5 shrink-0" />
+      <span className="grid min-w-0 flex-1">
+        <span className="text-sm font-medium">{t('settings.nav.cloudflare')}</span>
+        <span className="text-muted-foreground text-xs">{found ? t('cloudflare.found', { count: found, total: status.domains.length }) : t('cloudflare.foundNone')}</span>
+      </span>
+      {attention && <Status kind="warn">{t('cloudflare.attention')}</Status>}
+      <ChevronRight aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+    </button>
+  )
+}
+
+const label = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?$/u
+const validName = (name: string) => name.length <= 253 && name.split('.').length > 1 && name.split('.').every((l) => label.test(l))
+/** What is left of a pasted address: "https://Example.com/page" → "example.com". */
+const bareName = (text: string) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z]+:\/\//, '')
+    .replace(/[/?#:].*$/, '')
+    .replace(/\.$/, '')
+
+/** Step 1: the address and what it does. Step 2: the DNS record it needs and whether it works. */
+function AddDomain({
+  site,
+  ips,
+  checking,
+  onCheck,
+  onAdd,
+  onClose,
+}: {
+  site: Site
+  ips: string[]
+  checking: boolean
+  onCheck: () => void
+  onAdd: (row: Row) => Promise<void>
+  onClose: () => void
+}) {
   const { t } = useI18n()
   const primary = site.domains.find((d) => d.primary)
   const base = (primary?.name ?? '').replace(/^www\./, '')
   const [kind, setKind] = useState<'sub' | 'other'>('sub')
   const [value, setValue] = useState('')
   const [redirect, setRedirect] = useState(false)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      const v = value.trim()
-      await onAdd({ name: kind === 'sub' ? `${v}.${base}` : v, primary: false, redirect })
-      setValue('')
-    } catch (err) {
-      setError(errorMessage(t, err))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Section title={t('domains.add')}>
-      <form className="grid grid-cols-[minmax(0,1fr)] gap-4 rounded-xl border p-4" onSubmit={(e) => void submit(e)}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="grid content-start gap-1.5">
-            <Label htmlFor="domain-kind">{t('domains.kind')}</Label>
-            <Select
-              className="w-full min-w-0"
-              id="domain-kind"
-              value={kind}
-              onChange={(next) => setKind(next as 'sub' | 'other')}
-              options={[
-                { value: 'sub', label: t('domains.kind.sub') },
-                { value: 'other', label: t('domains.kind.other') },
-              ]}
-            />
-          </div>
-          <div className="grid content-start gap-1.5">
-            <Label htmlFor="domain-name">{kind === 'sub' ? t('domains.kind.sub') : t('new.domain')}</Label>
-            <Input
-              id="domain-name"
-              required
-              value={value}
-              placeholder={kind === 'sub' ? 'www' : 'example.com'}
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={(e) => setValue(e.target.value)}
-            />
-            {kind === 'sub' && (
-              <p className="text-muted-foreground text-xs break-all">
-                {value.trim() || 'www'}.{base}
-              </p>
+  const [tried, setTried] = useState(false)
+  const [known] = useState(() => site.domains.map((d) => d.name))
+  const typed = bareName(value)
+  const name = kind === 'other' || typed === base || typed.endsWith(`.${base}`) ? typed : `${typed}.${base}`
+  const wrong = !typed || !validName(name) ? t('domains.invalid') : site.domains.some((d) => d.name === name || d.display === name) ? t('domains.exists', { domain: name }) : ''
+  const add = useMutation({
+    mutationFn: () => onAdd({ name, primary: false, redirect }),
+    onSuccess: () => onCheck(),
+  })
+  // The server may store another spelling of the name (punycode), so look for what is new.
+  const added = add.isSuccess ? site.domains.find((d) => !known.includes(d.name)) : undefined
+
+  if (add.isSuccess)
+    return (
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+        <Steps step={2} />
+        {added && (
+          <>
+            <div className="grid gap-1.5">
+              <p className="text-sm font-medium break-all">{t('domains.added', { domain: added.display })}</p>
+              <span>
+                <DomainBadge domain={added} />
+              </span>
+            </div>
+            {added.dns_state === 'ok' || added.dns_state === 'proxied' ? (
+              <p className="text-muted-foreground text-sm">{t('domains.dnsDone')}</p>
+            ) : (
+              <DnsRecords domain={added} ips={ips} />
             )}
-          </div>
+          </>
+        )}
+        <p className="text-muted-foreground text-xs">{t('domains.later')}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={onClose}>{t('common.done')}</Button>
+          <Button variant="outline" disabled={checking} onClick={onCheck}>
+            <RefreshCw aria-hidden="true" className={checking ? 'animate-spin' : ''} />
+            {t('domains.checkNow')}
+          </Button>
         </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="domain-role">{t('domains.role')}</Label>
-          <Select
-            className="w-full min-w-0"
-            id="domain-role"
-            value={redirect ? 'redirect' : 'same'}
-            onChange={(next) => setRedirect(next === 'redirect')}
-            options={[
-              { value: 'same', label: t('domains.role.same') },
-              { value: 'redirect', label: t('domains.role.redirect') },
-            ]}
-          />
-          <p className="text-muted-foreground text-xs">{t('domains.addHint')}</p>
-        </div>
-        <ErrorAlert message={error} />
-        <Button type="submit" className="w-fit" disabled={busy || !value.trim()}>
-          <Plus aria-hidden="true" />
-          {t('common.add')}
+      </div>
+    )
+  return (
+    <form
+      noValidate
+      className="grid grid-cols-[minmax(0,1fr)] gap-5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setTried(true)
+        if (!wrong) add.mutate()
+      }}
+    >
+      <Steps step={1} />
+      <div className="grid gap-1.5">
+        <Label htmlFor="domain-kind">{t('domains.kind')}</Label>
+        <Select
+          className="w-full min-w-0"
+          id="domain-kind"
+          value={kind}
+          onChange={(next) => setKind(next as 'sub' | 'other')}
+          options={[
+            { value: 'sub', label: t('domains.kind.sub') },
+            { value: 'other', label: t('domains.kind.other') },
+          ]}
+        />
+      </div>
+      <Field
+        id="domain-name"
+        label={kind === 'sub' ? t('domains.kind.sub') : t('new.domain')}
+        placeholder={kind === 'sub' ? 'www' : 'example.com'}
+        hint={kind === 'sub' ? (typed ? name : `www.${base}`) : undefined}
+        error={tried ? wrong : ''}
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value)
+          setTried(false)
+          add.reset()
+        }}
+        onBlur={() => typed && setTried(true)}
+      />
+      <div className="grid gap-1.5">
+        <Label htmlFor="domain-role">{t('domains.role')}</Label>
+        <Select
+          className="w-full min-w-0"
+          id="domain-role"
+          value={redirect ? 'redirect' : 'same'}
+          onChange={(next) => setRedirect(next === 'redirect')}
+          options={[
+            { value: 'same', label: t('domains.role.same') },
+            { value: 'redirect', label: t('domains.role.redirect') },
+          ]}
+        />
+        <p className="text-muted-foreground text-xs">{t('domains.addHint')}</p>
+      </div>
+      <ErrorAlert message={add.isError ? errorMessage(t, add.error) : ''} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={add.isPending}>
+          {t('domains.addNext')}
+          <ArrowRight aria-hidden="true" />
         </Button>
-      </form>
-    </Section>
+        <Button type="button" variant="ghost" disabled={add.isPending} onClick={onClose}>
+          {t('common.cancel')}
+        </Button>
+      </div>
+    </form>
   )
 }
 
-/** Moves the site to another main address; the old one can keep redirecting to it. */
-function ChangeDialog({ site, open, onOpenChange, onApply }: { site: Site; open: boolean; onOpenChange: (o: boolean) => void; onApply: (rows: Row[]) => Promise<void> }) {
+function Steps({ step }: { step: 1 | 2 }) {
+  const { t } = useI18n()
+  return (
+    <ol className="flex flex-wrap gap-x-5 gap-y-1 border-b pb-4 text-xs">
+      {([1, 2] as const).map((n) => (
+        <li key={n} aria-current={n === step ? 'step' : undefined} className={cn('flex items-center gap-2', n === step ? 'font-medium' : 'text-muted-foreground')}>
+          <span aria-hidden="true" className={cn('flex size-6 items-center justify-center', n === step ? 'bg-primary text-primary-foreground' : 'bg-muted')}>
+            {n < step ? <Check className="size-3.5" /> : n}
+          </span>
+          {t(n === 1 ? 'domains.step.address' : 'domains.step.dns')}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Moves the site to another main address; shows what becomes of both before anything changes. */
+function ChangeDomain({ site, onApply, onClose }: { site: Site; onApply: (rows: Row[]) => Promise<void>; onClose: () => void }) {
   const { t } = useI18n()
   const old = site.domains.find((d) => d.primary)
-  const [name, setName] = useState('')
+  const [value, setValue] = useState('')
   const [keep, setKeep] = useState(true)
+  const [tried, setTried] = useState(false)
+  const name = bareName(value)
+  const wrong = !validName(name) ? t('domains.invalid') : name === old?.name || name === old?.display ? t('domains.exists', { domain: name }) : ''
+  const change = useMutation({
+    mutationFn: () => {
+      const others = rowsOf(site).filter((r) => !r.primary && r.name !== name)
+      const previous = keep && old ? [{ name: old.name, primary: false, redirect: true }] : []
+      return onApply([{ name, primary: true, redirect: false }, ...previous, ...others])
+    },
+    onSuccess: onClose,
+  })
   return (
-    <ConfirmDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t('domains.change')}
-      confirmLabel={t('domains.change')}
-      description={<p>{t('domains.changeExplain', { domain: old?.display ?? '' })}</p>}
-      onConfirm={async () => {
-        const next = name.trim().toLowerCase()
-        const others = rowsOf(site).filter((r) => !r.primary && r.name !== next)
-        const previous = keep && old && old.name !== next ? [{ name: old.name, primary: false, redirect: true }] : []
-        await onApply([{ name: next, primary: true, redirect: false }, ...previous, ...others])
-        setName('')
+    <form
+      noValidate
+      className="grid grid-cols-[minmax(0,1fr)] gap-5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setTried(true)
+        if (!wrong) change.mutate()
       }}
     >
-      <div className="grid gap-3">
-        <Field
-          id="new-primary"
-          label={t('domains.newPrimary')}
-          hint={t('new.domainHint')}
-          required
-          autoCapitalize="none"
-          spellCheck={false}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <label className="flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
-          <input type="checkbox" className="accent-primary mt-0.5 size-5 shrink-0 pointer-coarse:mt-0" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
-          {t('domains.keepOld', { domain: old?.display ?? '' })}
-        </label>
+      <p className="text-muted-foreground text-sm">{t('domains.changeExplain', { domain: old?.display ?? '' })}</p>
+      <Field
+        id="new-primary"
+        label={t('domains.newPrimary')}
+        hint={t('new.domainHint')}
+        error={tried ? wrong : ''}
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value)
+          setTried(false)
+          change.reset()
+        }}
+        onBlur={() => name && setTried(true)}
+      />
+      <label className="flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
+        <input type="checkbox" className="accent-primary mt-0.5 size-5 shrink-0 pointer-coarse:mt-0" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+        {t('domains.keepOld', { domain: old?.display ?? '' })}
+      </label>
+      {!wrong && (
+        <dl aria-label={t('domains.after')} className="grid gap-3 border p-3 text-sm">
+          {[
+            [name, t('domains.role.primary')],
+            [old?.display ?? '', keep ? t('domains.role.redirect') : t('domains.stops')],
+          ].map(([address, role]) => (
+            <div key={address} className="grid gap-0.5">
+              <dt className="font-medium break-all">{address}</dt>
+              <dd className="text-muted-foreground text-xs">{role}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <ErrorAlert message={change.isError ? errorMessage(t, change.error) : ''} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={change.isPending}>
+          {t('domains.change')}
+        </Button>
+        <Button type="button" variant="ghost" disabled={change.isPending} onClick={onClose}>
+          {t('common.cancel')}
+        </Button>
       </div>
-    </ConfirmDialog>
+    </form>
   )
 }
