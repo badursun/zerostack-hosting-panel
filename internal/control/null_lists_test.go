@@ -74,6 +74,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/git/accounts",
 		"/api/mail/settings",
 		"/api/mail/log",
+		"/api/update",
 	} {
 		rec := bare.do(req{method: "GET", path: path, cookie: bareCookie})
 		assertNoUnexpectedNulls(t, "bare install", path, rec)
@@ -122,6 +123,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/backups/runs",
 		"/api/cloudflare/accounts",
 		"/api/cloudflare/zones",
+		"/api/update",
 	} {
 		check("empty", path)
 	}
@@ -282,6 +284,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/accounts": true, "/api/cloudflare/zones": true, "/api/cloudflare/dns/preview": true,
 		"/api/sites/{id}/cloudflare": true, "/api/sites/{id}/cloudflare/protection": true, "/api/sites/{id}/cloudflare/dns/preview": true,
 		"/api/sites/{id}/performance": true,
+		"/api/update":                 true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",

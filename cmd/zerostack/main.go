@@ -28,8 +28,9 @@ const usage = `ZeroStack Hosting Panel
 Usage:
   zerostack control [--config FILE] [--print-config]   run the panel and API
   zerostack origin  [--config FILE] [--print-config]   run the static origin
-  zerostack admin   create|reset-password|gen-key|key-id administrative commands
+  zerostack admin   create|reset-password|gen-key|key-id|rollback administrative commands
   zerostack restore ...                                disaster recovery from a backup
+  zerostack selfcheck --data-dir DIR --db-copy         check a new version before installing it
   zerostack healthcheck control|origin                 container health probe
   zerostack version                                    print version information
 
@@ -58,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return admin(rest, os.Stdin, stdout, stderr)
 	case "restore":
 		return restore(rest, stdout, stderr)
+	case "selfcheck":
+		return selfcheck(rest, stdout, stderr)
 	case "healthcheck":
 		return healthcheck(rest, stdout, stderr)
 	default:
@@ -163,9 +166,29 @@ func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 		srv.Takeovers = takeovers(ctx, options, log)
 		runErr = srv.Run(ctx)
 	}
-	if runErr != nil && !errors.Is(runErr, context.Canceled) && !errors.Is(runErr, http.ErrServerClosed) {
-		log.Error("stopped", "mode", mode, "error", runErr)
-		return 1
+	if errors.Is(runErr, control.ErrRestartForUpdate) {
+		log.Info("restarting for update", "mode", mode, "version", buildinfo.Version)
+	}
+	if code := serveExitCode(runErr); code != 0 {
+		if code != restartExitCode {
+			log.Error("stopped", "mode", mode, "error", runErr)
+		}
+		return code
 	}
 	return 0
+}
+
+// restartExitCode asks the container/systemd restart policy to start the launcher again;
+// RestartForceExitStatus=75 in the unit. The launcher then starts the release on trial.
+const restartExitCode = 75
+
+func serveExitCode(err error) int {
+	switch {
+	case errors.Is(err, control.ErrRestartForUpdate):
+		return restartExitCode
+	case err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, http.ErrServerClosed):
+		return 1
+	default:
+		return 0
+	}
 }

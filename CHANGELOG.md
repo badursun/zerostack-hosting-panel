@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
   walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
 ### Added
+- In-app updates (P9 backend): daily and on-demand check of a signed `release.json` (plain GET, no
+  identifiers; `ZEROSTACK_UPDATE_MODE=in-app|image|off`, `ZEROSTACK_UPDATE_URL`, pre-release
+  setting), cached result in the database, exclusive update job with password re-entry, disk
+  check, download into `releases/` with host allow-list on every redirect and SHA-256 check,
+  pre-flight `zerostack selfcheck` on a database copy plus `origin --selftest`, pre-update
+  snapshot, trial state in `releases/state.json`, graceful restart with exit code 75, a 120 s
+  health gate that marks a trial release healthy and delays write jobs until then, and
+  `zerostack admin rollback [--restore-database]` for a manual rollback without the panel.
 - What is replaced is shown the same way everywhere, line by line: now → after, old in red, new in green. DNS
   corrections, the record a domain needs and a changed main address use it.
 - The addresses of a site are a list with signs for DNS and SSL. Changing the main address starts from the one
