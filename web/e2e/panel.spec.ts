@@ -12,6 +12,7 @@ async function expectNoSideScroll(sheet: Locator) {
 }
 
 test('full site workflow', async ({ page }, info) => {
+  test.setTimeout(150_000) // the longest flow; WebKit on CI needs more than the default minute
   const problems = watchConsole(page)
   const domain = `${info.project.name}-${Date.now()}.example.com`
   const name = `Site ${info.project.name}`
