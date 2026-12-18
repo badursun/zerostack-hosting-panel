@@ -144,7 +144,7 @@ function EditorBody({
     <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 sm:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <span className="truncate font-mono text-sm">{file.path}</span>
-        {dirty && <span className="bg-primary size-2 shrink-0 rounded-full" aria-label={t('editor.unsaved')} title={t('editor.unsaved')} />}
+        {dirty && <span className="bg-primary size-2 shrink-0" aria-label={t('editor.unsaved')} title={t('editor.unsaved')} />}
       </div>
       {file.editable && (
         <Button
@@ -259,7 +259,7 @@ function Preview({ site, file, sizeText }: { site: Site; file: FileInfo; sizeTex
   }, [blob.data])
   return (
     <div className="grid h-full place-items-center gap-4 overflow-auto p-6 text-center">
-      {image && blob.data && <img src={blob.data} alt={file.path} className="max-h-[70dvh] max-w-full rounded border object-contain" />}
+      {image && blob.data && <img src={blob.data} alt={file.path} className="max-h-[70dvh] max-w-full border object-contain" />}
       <div className="grid gap-2 text-sm">
         <p className="text-muted-foreground">
           {file.type} · {sizeText}

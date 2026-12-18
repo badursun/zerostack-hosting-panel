@@ -81,7 +81,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
           <AlertDialogHeader>
             <div className="flex items-start gap-3">
               {destructive && (
-                <span className="bg-destructive/10 text-destructive flex size-9 shrink-0 items-center justify-center rounded-full">
+                <span className="bg-destructive/10 text-destructive flex size-9 shrink-0 items-center justify-center">
                   <AlertTriangle aria-hidden="true" className="size-4.5" />
                 </span>
               )}
