@@ -221,6 +221,33 @@ test('full site workflow', async ({ page }, info) => {
   else expect(problems.filter((p) => !p.startsWith('Refused to apply a stylesheet'))).toEqual([])
 })
 
+test('touch inputs stay 16px and pages do not overscroll', async ({ page }) => {
+  await page.goto('/')
+  const viewport = await page.locator('meta[name=viewport]').getAttribute('content')
+  expect(viewport).toContain('width=device-width')
+  expect(viewport).toContain('initial-scale=1')
+  expect(viewport).toContain('viewport-fit=cover')
+  expect(viewport).toContain('interactive-widget=resizes-content')
+  expect(viewport).not.toMatch(/user-scalable\s*=\s*no/i)
+  expect(viewport).not.toMatch(/maximum-scale/i)
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches)
+  expect(
+    await page.evaluate(() => [
+      getComputedStyle(document.documentElement).overscrollBehaviorY,
+      getComputedStyle(document.body).overscrollBehaviorY,
+    ]),
+  ).toEqual(['none', 'none'])
+  const loginFont = await page.getByLabel('Username').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  if (coarse) expect(loginFont).toBeGreaterThanOrEqual(16)
+  await signIn(page)
+  await page.getByRole('button', { name: 'New site' }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'New site' })
+  const nameFont = await sheet.getByLabel('Site name').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  if (coarse) expect(nameFont).toBeGreaterThanOrEqual(16)
+  expect(await sheet.locator('[data-sheet-content]').evaluate((el) => getComputedStyle(el).overscrollBehaviorY)).toBe('contain')
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden')
+})
+
 test('conflict between two editor tabs', async ({ browser, page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough')
   const domain = `conflict-${Date.now()}.example.com`

@@ -58,7 +58,7 @@ export function RepoPicker({ value, onChange }: { value: RepoChoice; onChange: (
             <Input id="git-search" type="search" className="ps-8" placeholder={t('repo.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           <ErrorAlert message={repos.isError ? errorMessage(t, repos.error) : ''} />
-          <div role="radiogroup" aria-label={t('git.repo')} className="max-h-56 divide-y overflow-y-auto rounded-lg border">
+          <div role="radiogroup" aria-label={t('git.repo')} className="max-h-56 divide-y overflow-y-auto overscroll-contain rounded-lg border">
             {repos.isPending && <p className="text-muted-foreground p-3 text-sm">{t('sheet.loading')}</p>}
             {repos.isSuccess && list.length === 0 && <p className="text-muted-foreground p-3 text-sm">{t('repo.none')}</p>}
             {list.map((r) => (
