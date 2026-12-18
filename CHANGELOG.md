@@ -9,8 +9,15 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Domains and SSL was a blank page when the Cloudflare token lacked no permission. A part of the panel
   that fails now shows a message and leaves the rest working.
+- Restore points for a site without redirects stored null instead of empty lists for its domains and
+  redirects; the panel now receives empty arrays, and older snapshots are read the same way. A Go test
+  walks every panel GET answer in empty and populated states and fails on unexpected nulls.
 
 ### Added
+- What is replaced is shown the same way everywhere, line by line: now → after, old in red, new in green. DNS
+  corrections, the record a domain needs and a changed main address use it.
+- The addresses of a site are a list with signs for DNS and SSL. Changing the main address starts from the one
+  there is and is confirmed with what happens to it.
 - GitHub, GitLab and Cloudflare are shown with their own icons.
 - A site shows one compact Cloudflare row: DNS, proxy, SSL and cache as small signs, Fix DNS and Clear
   cache beside them, the rest one click away. Its place is held while Cloudflare is asked.

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
@@ -86,20 +86,20 @@ function renderFix() {
   )
 }
 
+const lines = (table: HTMLElement) => within(table).getAllByRole('cell').map((c) => [c.dataset.kind, c.textContent])
+
 it('shows the before/after comparison and applies the confirmed plan', async () => {
   applyQueue.push({ status: 200, body: appliedOf(), hold: true })
   renderFix()
   const sheet = await screen.findByRole('dialog', { name: 'Fix DNS in Cloudflare' })
-  expect(await screen.findByText('In Cloudflare now')).toBeInTheDocument()
+  // One line: the CNAME makes way for the A record.
+  const table = await screen.findByRole('table', { name: 'What will change' })
   expect(sheet).toHaveTextContent('Zone: example.com · Production')
-  expect(sheet).toHaveTextContent('After the change')
-  expect(screen.getByText('old.example.net')).toBeInTheDocument()
-  expect(screen.getByText('192.0.2.10')).toBeInTheDocument()
-  expect(screen.getByText('TTL: automatic')).toBeInTheDocument()
-  expect(screen.getByText('Proxied')).toBeInTheDocument()
-  expect(screen.getByText('Delete CNAME a.example.com: old.example.net')).toBeInTheDocument()
-  expect(screen.getByText('Create A a.example.com: 192.0.2.10')).toBeInTheDocument()
-  expect(screen.getByText(/Records are applied directly in Cloudflare/)).toBeInTheDocument()
+  expect(lines(table)).toEqual([
+    ['old', 'CNAMEold.example.netTTL: 300Proxied'],
+    ['new', 'A192.0.2.10DNS only'],
+  ])
+  expect(screen.getByText(/Takes effect at Cloudflare at once/)).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }))
   expect(await screen.findByText('Updating DNS records in Cloudflare…')).toBeInTheDocument()
@@ -123,7 +123,6 @@ it('shows no changes and offers no apply when records already match', async () =
   })
   renderFix()
   expect(await screen.findByText('Cloudflare DNS records already match this server.')).toBeInTheDocument()
-  expect(screen.getByText('Current records')).toBeInTheDocument()
   expect(screen.getByText('192.0.2.10')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
@@ -169,7 +168,7 @@ it('shows preview errors with permission labels and retries', async () => {
   renderFix()
   expect(await screen.findByText('The Cloudflare token is missing a permission: DNS: Read.')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('In Cloudflare now')).toBeInTheDocument()
+  expect(await screen.findByRole('table', { name: 'What will change' })).toBeInTheDocument()
 })
 
 it('shows parameterised apply errors and returns to the preview on retry', async () => {
@@ -179,7 +178,7 @@ it('shows parameterised apply errors and returns to the preview on retry', async
   fireEvent.click(screen.getByRole('button', { name: 'Apply changes' }))
   expect(await screen.findByText('Cloudflare asked to wait; try again in 15 seconds.')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('In Cloudflare now')).toBeInTheDocument()
+  expect(await screen.findByRole('table', { name: 'What will change' })).toBeInTheDocument()
 })
 
 it('shows that a corrected record keeps its TTL and proxy setting', async () => {
@@ -189,7 +188,8 @@ it('shows that a corrected record keeps its TTL and proxy setting', async () => 
     body: { ...previewOf('t'), current: [old], changes: [{ op: 'update', record_id: 'r2', type: 'A', name: old.name, old, new: { ...old, content: NEW.content } }] },
   })
   renderFix()
-  expect(await screen.findByText('After the change')).toBeInTheDocument()
-  expect(screen.getAllByText('TTL: 300')).toHaveLength(2)
-  expect(screen.getAllByText('Proxied')).toHaveLength(2)
+  expect(lines(await screen.findByRole('table'))).toEqual([
+    ['old', 'A198.51.100.7TTL: 300Proxied'],
+    ['new', 'A192.0.2.10TTL: 300Proxied'],
+  ])
 })
