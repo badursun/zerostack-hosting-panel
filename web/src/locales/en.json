@@ -961,7 +961,6 @@
   "cloudflare.lastPurge": "Last purge: {time}",
   "cloudflare.purgeStatus.accepted": "Accepted",
   "cloudflare.purgeStatus.failed": "Failed",
-  "cloudflare.purgedZone": "{zone}: purged {hosts}",
   "cloudflare.purgeZoneFailed": "{zone}: failed — {error}",
   "cloudflare.purgeFailed": "Purge failed: {error}",
   "cloudflare.unmatched": "No Cloudflare zone matched: {hosts}",
@@ -1015,10 +1014,9 @@
   },
   "cloudflare.foundNone": "No address of this site is in your account",
   "cloudflare.attention": "Needs attention",
-  "cloudflare.shortcut.all": "All",
+  "cloudflare.shortcut.all": "Cloudflare details",
   "cloudflare.shortcut.dnsFix": "Fix DNS",
   "cloudflare.shortcut.purge": "Clear cache",
-  "cloudflare.shortcut.dnsNeedsFix": "DNS does not point to this server yet.",
   "cloudflare.shortcut.noPublicIps": "No public IP address is configured for this server, so DNS cannot be fixed here.",
   "cloudflare.shortcut.neverPurged": "Not cleared yet.",
   "cloudflare.permission.ssl_edit": "SSL and Certificates: Edit",
@@ -1279,5 +1277,12 @@
   "performance.loadtest.row.conditional": "Repeat with cache check",
   "performance.analysis.failed": "The last analysis did not finish. What is shown is from before it; try again.",
   "crash.title": "This part could not be shown.",
-  "crash.hint": "Nothing was changed by it, and the rest of the panel works. Try again; if it stays like this, reload the page."
+  "crash.hint": "Nothing was changed by it, and the rest of the panel works. Try again; if it stays like this, reload the page.",
+  "common.dismiss": "Dismiss",
+  "cloudflare.purgedHosts": "Cache cleared: {hosts}",
+  "cloudflare.shortcut.cache": "Cache",
+  "cloudflare.shortcut.dnsOk": "DNS points to this server.",
+  "cloudflare.shortcut.dnsUnknown": "DNS has not been checked yet.",
+  "cloudflare.shortcut.loading": "Asking Cloudflare…",
+  "cloudflare.shortcut.notFound": "The address of this site is not in your Cloudflare account."
 }

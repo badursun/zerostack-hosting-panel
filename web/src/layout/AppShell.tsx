@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/breadcrumb'
 import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { useCloudflareAccounts } from '@/api/hooks'
 import { useI18n } from '@/i18n/provider'
 import { ErrorBoundary } from '@/ui/error-boundary'
 import { AuditPage } from '@/pages/AuditPage'
@@ -25,6 +26,8 @@ function Page({ children }: { children: React.ReactNode }) {
 export function AppShell() {
   const { t } = useI18n()
   const { pathname } = useLocation()
+  // Known before a site is opened, so that its Cloudflare row is there from the start.
+  useCloudflareAccounts()
   const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/mail-log') ? t('nav.mailLog') : pathname.startsWith('/settings') ? t('nav.settings') : t('nav.sites')
   return (
     <SidebarProvider>

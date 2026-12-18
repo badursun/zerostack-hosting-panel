@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CloudflareSiteStatus } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
+import { ToastProvider } from '@/ui/toast'
 import { CloudflareSitePanel } from './CloudflarePanel'
 
 let calls: { key: string; body?: string }[]
@@ -79,7 +80,7 @@ function renderPanel(value: CloudflareSiteStatus) {
   render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CloudflareSitePanel siteId="s_1" status={value} />
+        <ToastProvider><CloudflareSitePanel siteId="s_1" status={value} /></ToastProvider>
       </QueryClientProvider>
     </I18nProvider>,
   )
@@ -114,11 +115,12 @@ it('saves auto purge and shows purge results per zone', async () => {
     expect(JSON.parse(put!.body!)).toEqual({ auto_purge: true })
   })
   fireEvent.click(screen.getByRole('button', { name: 'Purge cache now' }))
-  expect(await screen.findByText('example.com: purged a.example.com')).toBeInTheDocument()
-  expect(screen.getByText('No Cloudflare zone matched: other.test')).toBeInTheDocument()
-  expect(screen.getByText('Purge failed: Cloudflare returned an error.')).toBeInTheDocument()
-  expect(screen.getByText('Old: Cloudflare returned an error.')).toBeInTheDocument()
-  expect(screen.getByText('Limited: Cloudflare asked to wait; try again shortly.')).toBeInTheDocument()
+  expect(await screen.findByText('Cache cleared: a.example.com')).toBeInTheDocument()
+  const problems = screen.getByRole('alert')
+  expect(problems).toHaveTextContent('No Cloudflare zone matched: other.test')
+  expect(problems).toHaveTextContent('Purge failed: Cloudflare returned an error.')
+  expect(problems).toHaveTextContent('Old: Cloudflare returned an error.')
+  expect(problems).toHaveTextContent('Limited: Cloudflare asked to wait; try again shortly.')
   expect(calls.some((c) => c.key === 'POST /api/sites/s_1/cloudflare/purge')).toBe(true)
 })
 

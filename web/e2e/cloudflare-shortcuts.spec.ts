@@ -16,7 +16,13 @@ test('cloudflare shortcuts in the site summary', async ({ page }, info) => {
       body: JSON.stringify({ proxy: 'none', public_ips: ['192.0.2.10'] }),
     })
   })
+  await page.route('**/api/cloudflare/accounts', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ accounts: [{ id: 'cf_1', label: 'Production', created_at: Date.now() }] }) })
+  })
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
   await page.route('**/api/sites/*/cloudflare', async (route) => {
+    await held
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -84,19 +90,27 @@ test('cloudflare shortcuts in the site summary', async ({ page }, info) => {
 
   const section = site.getByRole('region', { name: 'Cloudflare' })
   await expect(section).toBeVisible()
-  await expect(section).toContainText('Proxied through Cloudflare')
-  await expect(section).toContainText('SSL: Full (strict)')
-  await expect(section).toContainText('Not cleared yet.')
-  await expect(section).toContainText('DNS does not point to this server yet.')
+  await expect(section).toHaveAttribute('aria-busy', 'true')
+  const before = (await section.boundingBox())!
+  await page.screenshot({ path: info.outputPath('00-loading.png') })
+  answer()
+  await expect(section.getByRole('button', { name: /^Proxy: Proxied through Cloudflare/ })).toBeVisible()
+  await expect(section.getByRole('button', { name: /Full \(strict\)/ })).toBeVisible()
+  await expect(section.getByRole('button', { name: /^Cache: Not cleared yet/ })).toBeVisible()
+  await expect(section.getByRole('button', { name: /^DNS:/ })).toBeVisible()
+  // Nothing below it moves when the answer comes.
+  expect(Math.abs((await section.boundingBox())!.height - before.height)).toBeLessThanOrEqual(2)
   const fix = section.getByRole('button', { name: 'Fix DNS' })
   await expect(fix).toBeEnabled()
-  await expect(fix).toHaveAttribute('data-variant', 'default')
   await page.screenshot({ path: info.outputPath('01-shortcuts-summary.png') })
 
   await section.getByRole('button', { name: 'Clear cache' }).click()
-  await expect(section.getByText(`example.com: purged ${domain}`)).toBeVisible()
+  const toast = page.getByRole('status').filter({ hasText: `Cache cleared: ${domain}` })
+  await expect(toast).toBeVisible()
+  await page.screenshot({ path: info.outputPath('02-cleared.png') })
+  await expect(toast).toBeHidden({ timeout: 6000 })
 
-  await section.getByRole('button', { name: 'All' }).click()
+  await section.getByRole('button', { name: 'Cloudflare details' }).click()
   const cloud = page.getByRole('dialog', { name: 'Cloudflare', exact: true })
   await expect(cloud.getByText('Zone: example.com · Production')).toBeVisible()
   await page.keyboard.press('Escape')

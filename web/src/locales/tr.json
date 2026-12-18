@@ -959,7 +959,6 @@
   "cloudflare.lastPurge": "Son temizleme: {time}",
   "cloudflare.purgeStatus.accepted": "Kabul edildi",
   "cloudflare.purgeStatus.failed": "Başarısız",
-  "cloudflare.purgedZone": "{zone}: {hosts} temizlendi",
   "cloudflare.purgeZoneFailed": "{zone}: başarısız — {error}",
   "cloudflare.purgeFailed": "Temizleme başarısız: {error}",
   "cloudflare.unmatched": "Cloudflare bölgesi bulunamadı: {hosts}",
@@ -1012,10 +1011,9 @@
   },
   "cloudflare.foundNone": "Bu sitenin hiçbir adresi hesabınızda değil",
   "cloudflare.attention": "İlgi gerekiyor",
-  "cloudflare.shortcut.all": "Tümü",
+  "cloudflare.shortcut.all": "Cloudflare ayrıntıları",
   "cloudflare.shortcut.dnsFix": "DNS'i düzelt",
   "cloudflare.shortcut.purge": "Önbelleği temizle",
-  "cloudflare.shortcut.dnsNeedsFix": "DNS henüz bu sunucuyu göstermiyor.",
   "cloudflare.shortcut.noPublicIps": "Bu sunucu için genel IP adresi tanımlı olmadığından DNS buradan düzeltilemiyor.",
   "cloudflare.shortcut.neverPurged": "Henüz temizlenmedi.",
   "cloudflare.permission.ssl_edit": "SSL and Certificates: Edit",
@@ -1274,5 +1272,12 @@
   "performance.loadtest.row.conditional": "Önbellek kontrolüyle tekrar",
   "performance.analysis.failed": "Son analiz tamamlanamadı. Görünen sonuç ondan öncesine ait; yeniden deneyin.",
   "crash.title": "Bu bölüm gösterilemedi.",
-  "crash.hint": "Hiçbir şey değişmedi, panelin geri kalanı çalışıyor. Yeniden deneyin; düzelmezse sayfayı yenileyin."
+  "crash.hint": "Hiçbir şey değişmedi, panelin geri kalanı çalışıyor. Yeniden deneyin; düzelmezse sayfayı yenileyin.",
+  "common.dismiss": "Kapat",
+  "cloudflare.purgedHosts": "Önbellek temizlendi: {hosts}",
+  "cloudflare.shortcut.cache": "Önbellek",
+  "cloudflare.shortcut.dnsOk": "DNS bu sunucuyu gösteriyor.",
+  "cloudflare.shortcut.dnsUnknown": "DNS henüz kontrol edilemedi.",
+  "cloudflare.shortcut.loading": "Cloudflare'e soruluyor…",
+  "cloudflare.shortcut.notFound": "Bu sitenin adresi Cloudflare hesabınızda yok."
 }
