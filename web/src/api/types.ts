@@ -579,3 +579,34 @@ export type SitePerformance = {
   /** The last run gave up: an older result is not its answer. */
   failed?: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean }
 }
+
+export type UpdateRelease = {
+  version: string
+  changelog: string
+  published_at: string
+  asset_size: number
+  min_updatable_from: string
+  schema_version: number
+}
+
+export type UpdateRollback = { available: boolean; version: string; snapshot: string }
+
+export type UpdateJob = { id: number; state: 'queued' | 'running' | 'done' | 'failed' | string; version: string; error: string }
+
+export type UpdateInfo = {
+  mode: 'in-app' | 'image' | 'off' | string
+  version: string
+  platform: string
+  supported: boolean
+  reason: string
+  can_apply: boolean
+  prereleases: boolean
+  checked_at: number
+  check_error: string
+  available: boolean
+  available_reason: string
+  release: UpdateRelease
+  blocked: string[]
+  rollback: UpdateRollback
+  job: UpdateJob
+}

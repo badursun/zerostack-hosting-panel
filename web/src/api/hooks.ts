@@ -31,6 +31,7 @@ import type {
   SessionView,
   Site,
   SystemInfo,
+  UpdateInfo,
 } from './types'
 
 export const keys = {
@@ -46,6 +47,7 @@ export const keys = {
   cloudflareProtection: (id: string) => ['cloudflare', 'protection', id] as const,
   cloudflareDns: (id: string, domain: string, session: number) => ['cloudflare', 'dns', id, domain, session] as const,
   performance: (siteId: string) => ['performance', siteId] as const,
+  update: ['update'] as const,
 }
 
 export function useSites() {
@@ -277,5 +279,25 @@ export function useSessions() {
   return useQuery({
     queryKey: ['sessions'],
     queryFn: () => api<{ sessions: SessionView[] }>('GET', '/api/account/sessions').then((r) => r.sessions ?? []),
+  })
+}
+
+export const updateApi = {
+  get: () => api<UpdateInfo>('GET', '/api/update'),
+  check: () => api<UpdateInfo>('POST', '/api/update/check', {}),
+  apply: (password: string, version: string) =>
+    api<{ job_id: number; version: string }>('POST', '/api/update/apply', { password, version }),
+  saveSettings: (prereleases: boolean) => api<UpdateInfo>('PUT', '/api/update/settings', { prereleases }),
+}
+
+export function useUpdateInfo() {
+  return useQuery({
+    queryKey: keys.update,
+    queryFn: updateApi.get,
+    staleTime: 60_000,
+    refetchInterval: (query) => {
+      const state = query.state.data?.job.state
+      return state === 'queued' || state === 'running' ? 2_000 : false
+    },
   })
 }

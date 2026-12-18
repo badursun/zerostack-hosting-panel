@@ -1,0 +1,155 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { UpdateInfo } from '@/api/types'
+import { SheetStackProvider } from '@/components/sheets'
+import { resetLayerStack } from '@/components/sheets/layer-stack'
+import { I18nProvider } from '@/i18n/provider'
+import { formatDateTime } from '@/lib/format'
+import { ToastProvider } from '@/ui/toast'
+import { AVAILABLE, updateInfo, updateRelease } from '@/test/update-fixtures'
+import { UPDATE_IMAGE_COMMAND } from '@/lib/update'
+import { UpdatePage } from './UpdatePage'
+
+let info: UpdateInfo
+let checkResult: UpdateInfo
+let preResult: UpdateInfo
+let calls: { method: string; path: string; body: unknown }[]
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+beforeEach(() => {
+  localStorage.setItem('zerostack.language', 'en')
+  resetLayerStack()
+  info = updateInfo()
+  checkResult = AVAILABLE
+  preResult = updateInfo({ prereleases: true })
+  calls = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://localhost')
+      const method = init?.method ?? 'GET'
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined
+      calls.push({ method, path: url.pathname, body })
+      if (method === 'GET' && url.pathname === '/api/update') return json(info)
+      if (method === 'POST' && url.pathname === '/api/update/check') return json(checkResult)
+      if (method === 'PUT' && url.pathname === '/api/update/settings') {
+        preResult = { ...preResult, prereleases: (body as { prereleases: boolean }).prereleases }
+        return json(preResult)
+      }
+      return new Response('{}', { status: 404 })
+    }),
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+function renderPage() {
+  return render(
+    <I18nProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ToastProvider>
+          <SheetStackProvider>
+            <UpdatePage />
+          </SheetStackProvider>
+        </ToastProvider>
+      </QueryClientProvider>
+    </I18nProvider>,
+  )
+}
+
+it('shows version, last check and a signed release with safe notes; opens the plan sheet', async () => {
+  info = updateInfo({
+    available: true,
+    available_reason: '',
+    release: updateRelease({
+      changelog: ['## Release notes', '', 'Fixed **things** and [notes](https://example.com/notes).', '', '<script>alert(1)</script>'].join('\n'),
+    }),
+  })
+  const { container } = renderPage()
+  expect(await screen.findByText('v0.1.0')).toBeInTheDocument()
+  expect(screen.getByText(formatDateTime('en', info.checked_at))).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'New version v0.2.0' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'notes' })).toHaveAttribute('href', 'https://example.com/notes')
+  expect(screen.getByText('<script>alert(1)</script>')).toBeInTheDocument()
+  expect(container.querySelector('script')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: /Update to v0\.2\.0/ }))
+  const sheet = await screen.findByRole('dialog', { name: 'Update to v0.2.0' })
+  expect(within(sheet).getByText('Update to v0.2.0?')).toBeInTheDocument()
+  expect(within(sheet).getByText('Version v0.1.0 → v0.2.0')).toBeInTheDocument()
+  expect(within(sheet).getByText('The database is backed up first.')).toBeInTheDocument()
+  expect(within(sheet).getByText('The panel closes briefly.')).toBeInTheDocument()
+  expect(within(sheet).getByText('Sites stay online.')).toBeInTheDocument()
+  expect(within(sheet).getByText('If it fails, the old version is restored.')).toBeInTheDocument()
+  expect(within(sheet).getByRole('button', { name: 'Continue' })).toBeInTheDocument()
+})
+
+it('checks now and saves the pre-release setting with feedback', async () => {
+  info = updateInfo({ checked_at: 0, available: false, available_reason: '' })
+  checkResult = updateInfo({ available: true, available_reason: '' })
+  renderPage()
+  expect(await screen.findByText('No update check has run yet.')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Check now' }))
+  expect(await screen.findByRole('heading', { name: 'New version v0.2.0' })).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Update available: v0.2.0.')
+  expect(calls.some((c) => c.method === 'POST' && c.path === '/api/update/check')).toBe(true)
+
+  const pre = screen.getByRole('checkbox', { name: /Include pre-releases/ })
+  expect(pre).not.toBeChecked()
+  fireEvent.click(pre)
+  await waitFor(() => expect(pre).toBeChecked())
+  expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/update/settings')?.body).toEqual({ prereleases: true })
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+})
+
+it('image mode shows only the image update command', async () => {
+  info = updateInfo({ mode: 'image', can_apply: false, available: true, available_reason: '' })
+  renderPage()
+  expect(await screen.findByText('Command on the server')).toBeInTheDocument()
+  expect(screen.getByText(UPDATE_IMAGE_COMMAND)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Update to v0\.2\.0/ })).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
+})
+
+it('explains why updates are off without offering a check or install', async () => {
+  info = updateInfo({ mode: 'off', supported: false, reason: 'update.disabled', can_apply: false, available: false, available_reason: '' })
+  renderPage()
+  expect(await screen.findByText('Updates are turned off on this installation.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})
+
+it('shows a failed check and no update', async () => {
+  info = updateInfo({
+    available: false,
+    available_reason: '',
+    check_error: 'update.signature_invalid',
+    release: updateRelease(),
+  })
+  renderPage()
+  expect(await screen.findByText('The update description is not signed by a trusted key.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})
+
+it('shows why a release is not offered and the last failed job', async () => {
+  info = updateInfo({
+    available: false,
+    available_reason: 'update.blocked',
+    release: updateRelease(),
+    job: { id: 4, state: 'failed', version: 'v0.2.0', error: 'update.selfcheck_failed' },
+  })
+  renderPage()
+  expect(
+    await screen.findByText('Version v0.2.0 did not start before and is not offered again. Wait for a newer release.'),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText('The last update to v0.2.0 failed: The new version did not pass its checks. Nothing was changed.'),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})

@@ -17,6 +17,7 @@ import { SettingsPage } from '@/pages/SettingsPage'
 import { SitesPage } from '@/pages/SitesPage'
 import { SiteSheets } from '@/sheets/SiteSheets'
 import { AppSidebar } from './AppSidebar'
+import { UpdateIndicator } from './UpdateIndicator'
 
 /** The usual margins; pages with their own side menu set theirs themselves. */
 function Page({ children }: { children: React.ReactNode }) {
@@ -47,6 +48,7 @@ export function AppShell() {
               </BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
+          <UpdateIndicator />
         </header>
         <div key={pathname.split('/')[1]} data-page-scroll="" className="flex-1 overscroll-contain md:min-h-0 md:overflow-y-auto">
           <ErrorBoundary resetKey={pathname}>
