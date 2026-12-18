@@ -305,8 +305,8 @@ func (s *Server) cfPurgeDelay() time.Duration {
 	return reload + time.Second
 }
 
-// cfPurgeDebounceMax is the longest a queued purge job may be postponed by further rapid
-// publications: the first request's job always runs at most this long after it was created.
+// cfPurgeDebounceMax is how long after its creation a queued purge job may still be postponed by
+// further publications; later ones get a job of their own.
 const cfPurgeDebounceMax = 30 * time.Second
 
 // requestCloudflarePurge is called from the publisher's OnChange hook after a manifest
@@ -341,16 +341,16 @@ func (s *Server) requestCloudflarePurge(siteID string) {
 		s.log.Error("cannot check cloudflare purge job", "site", siteID, "error", err)
 		return
 	}
-	if found {
-		maxAt := time.UnixMilli(createdAt).Add(cfPurgeDebounceMax)
-		if runAfter.After(maxAt) {
-			runAfter = maxAt
-		}
-		if _, err := s.db.W.ExecContext(ctx, `UPDATE jobs SET run_after = ? WHERE id = ? AND state = 'queued'`,
-			runAfter.UnixMilli(), id); err != nil {
+	// A job that already waited long enough keeps its time; this change then gets a job of its
+	// own, because a purge before origin has the new files would let the old ones be cached again.
+	if found && !runAfter.After(time.UnixMilli(createdAt).Add(cfPurgeDebounceMax)) {
+		res, err := s.db.W.ExecContext(ctx, `UPDATE jobs SET run_after = ? WHERE id = ? AND state = 'queued'`, runAfter.UnixMilli(), id)
+		if err != nil {
 			s.log.Error("cannot debounce cloudflare purge", "site", siteID, "error", err)
+		} else if n, _ := res.RowsAffected(); n == 1 {
+			return
 		}
-		return
+		// It started in the meantime: queue another one behind it.
 	}
 	key := fmt.Sprintf("cloudflare.purge:%s:%d", siteID, time.Now().UnixNano())
 	if _, err := s.jobs.Enqueue(ctx, CFJobPurge, key, cfPurgePayload{SiteID: siteID}, runAfter); err != nil && !errors.Is(err, jobs.ErrDuplicate) {

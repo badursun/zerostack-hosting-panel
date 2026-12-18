@@ -1096,18 +1096,26 @@ func TestCloudflarePurgeDebounceCap30s(t *testing.T) {
 	if err := e.s.db.R.QueryRow(`SELECT id, created_at FROM jobs WHERE kind = ? AND state = 'queued'`, CFJobPurge).Scan(&id, &createdAt); err != nil {
 		t.Fatal(err)
 	}
-	// Pretend the first request happened 40 seconds ago; the next publication must not push
-	// the queued job past createdAt + 30s.
-	oldCreated := time.Now().Add(-40 * time.Second).UnixMilli()
-	if _, err := e.s.db.W.Exec(`UPDATE jobs SET created_at = ? WHERE id = ?`, oldCreated, id); err != nil {
+	// The first request was 40 seconds ago: its job is not postponed any more, and the new
+	// publication gets its own job, which waits until origin has the new files.
+	var before int64
+	if err := e.s.db.W.QueryRow(`UPDATE jobs SET created_at = ? WHERE id = ? RETURNING run_after`,
+		time.Now().Add(-40*time.Second).UnixMilli(), id).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
+	deployed := time.Now()
 	deployZip(t, e, siteID, "v2")
-	var runAfter int64
+	var runAfter, next int64
 	if err := e.s.db.R.QueryRow(`SELECT run_after FROM jobs WHERE id = ?`, id).Scan(&runAfter); err != nil {
 		t.Fatal(err)
 	}
-	if runAfter > oldCreated+cfPurgeDebounceMax.Milliseconds() || runAfter >= time.Now().Add(900).UnixMilli() {
-		t.Fatalf("debounce not capped: run_after=%d created=%d max=%d", runAfter, oldCreated, oldCreated+cfPurgeDebounceMax.Milliseconds())
+	if runAfter != before {
+		t.Fatalf("old job postponed: %d -> %d", before, runAfter)
+	}
+	if err := e.s.db.R.QueryRow(`SELECT run_after FROM jobs WHERE kind = ? AND state = 'queued' AND id != ?`, CFJobPurge, id).Scan(&next); err != nil {
+		t.Fatalf("no job for the new publication: %v", err)
+	}
+	if next < deployed.Add(e.s.cfPurgeDelay()).UnixMilli() {
+		t.Fatalf("the new job runs before origin has the files: %d", next)
 	}
 }
