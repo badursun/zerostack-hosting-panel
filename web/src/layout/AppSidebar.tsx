@@ -135,12 +135,9 @@ function NavUser() {
                   {t('account.security')}
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Languages />
-                  {t('language.label')}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
+              {isMobile ? (
+                <>
+                  <DropdownMenuLabel className="text-muted-foreground pt-2 text-xs font-normal">{t('language.label')}</DropdownMenuLabel>
                   <DropdownMenuRadioGroup value={lang} onValueChange={(v) => isLanguage(v) && setLanguage(v)}>
                     {LANGUAGES.map((code) => (
                       <DropdownMenuRadioItem key={code} value={code}>
@@ -148,14 +145,8 @@ function NavUser() {
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Palette />
-                  {t('theme.title')}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">{t('theme.title')}</DropdownMenuLabel>
                   <DropdownMenuRadioGroup value={theme.mode} onValueChange={(v) => setTheme({ mode: v as Mode })}>
                     <DropdownMenuRadioItem value="system">
                       <Monitor />
@@ -170,12 +161,55 @@ function NavUser() {
                       {t('theme.mode.dark')}
                     </DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
-                  <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
                     <Link to="/settings/appearance">{t('theme.more')}</Link>
                   </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
+                </>
+              ) : (
+                <>
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Languages />
+                      {t('language.label')}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup value={lang} onValueChange={(v) => isLanguage(v) && setLanguage(v)}>
+                        {LANGUAGES.map((code) => (
+                          <DropdownMenuRadioItem key={code} value={code}>
+                            {t(`language.${code}`)}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Palette />
+                      {t('theme.title')}
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuRadioGroup value={theme.mode} onValueChange={(v) => setTheme({ mode: v as Mode })}>
+                        <DropdownMenuRadioItem value="system">
+                          <Monitor />
+                          {t('theme.mode.system')}
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="light">
+                          <Sun />
+                          {t('theme.mode.light')}
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="dark">
+                          <Moon />
+                          {t('theme.mode.dark')}
+                        </DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem asChild>
+                        <Link to="/settings/appearance">{t('theme.more')}</Link>
+                      </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                </>
+              )}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => void logout()}>
