@@ -9,6 +9,8 @@ import (
 	"io"
 
 	"golang.org/x/crypto/chacha20poly1305"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
 
 // Encrypted stream: magic, a random 19-byte nonce prefix, then sealed 64 KiB chunks. Each
@@ -116,4 +118,16 @@ func decrypt(w io.Writer, r io.Reader, key []byte) error {
 			return nil
 		}
 	}
+}
+
+// EncryptStream seals everything written to w with the backup key derived from master.
+// It is used by the audit archive so archives share the backup key and stream format.
+func EncryptStream(w io.Writer, master []byte) (io.WriteCloser, error) {
+	return encrypt(w, secrets.Derive(master, "backup"))
+}
+
+// DecryptStream copies the plaintext of r (encrypted with the backup key derived from
+// master) to w. On error what was written must be discarded.
+func DecryptStream(w io.Writer, r io.Reader, master []byte) error {
+	return decrypt(w, r, secrets.Derive(master, "backup"))
 }

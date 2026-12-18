@@ -66,7 +66,7 @@ type Config struct {
 	SessionMax             time.Duration `env:"ZEROSTACK_SESSION_MAX" default:"12h" help:"Panel session absolute lifetime."`
 	HSTS                   bool          `env:"ZEROSTACK_HSTS" default:"true" help:"Send Strict-Transport-Security on panel responses."`
 	DevMode                bool          `env:"ZEROSTACK_DEV" default:"false" help:"Development only: accept http:// origins for a localhost panel host. Refused for any other host."`
-	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" default:"8760h" help:"How long audit log entries are kept."`
+	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" help:"Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365)."`
 	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
 	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
 	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (default p.<panel host>; \"off\" disables). Needs a DNS record."`
@@ -282,6 +282,9 @@ func (c *Config) validate() []error {
 	}
 	if c.OriginReload < 100*time.Millisecond {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_ORIGIN_RELOAD must be at least 100ms"))
+	}
+	if c.AuditRetention < 0 {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_AUDIT_RETENTION must be a positive duration"))
 	}
 	if c.MailTime != "" {
 		if _, _, ok := parseClock(c.MailTime); !ok {

@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Audit log backend: server-side filters (date range, action group or exact code, result, site,
+  user/IP search), keyset id pagination without totals, composite indexes (migration 0010),
+  panel retention 30/90/180/365 days with env override, impact preview, chunked deletion and
+  monthly encrypted JSONL.gz archives in the backup storage verified by download+SHA-256
+  before any row is deleted (archives listed and downloadable, not part of the 3 restore
+  points). Without storage the admin chooses keep (default) or delete; archive downloads are
+  audited.
 - E-mail and renewal reminders (P6 backend): SMTP (STARTTLS required/implicit/localhost relay)
   and Resend providers with primary/fallback, idempotent 30/7/1-day and expired notices
   (catch-up skips stale thresholds, optional daily digest), safe retry/fallback rules that
