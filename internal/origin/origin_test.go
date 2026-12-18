@@ -323,7 +323,7 @@ func TestContentStoreTampering(t *testing.T) {
 	}
 }
 
-func TestPlantedSymlinkAndHardlinkInsideObjectsRefused(t *testing.T) {
+func TestPlantedSymlinkInsideObjectsRefused(t *testing.T) {
 	// Symlink to a same-size regular file inside objects/: os.Root would follow it, so
 	// the reader must refuse the link itself.
 	t.Run("symlink inside", func(t *testing.T) {
@@ -347,32 +347,6 @@ func TestPlantedSymlinkAndHardlinkInsideObjectsRefused(t *testing.T) {
 		rec := f.do("GET", testsite.AlphaHost, "/tiny.txt")
 		if rec.Code != 503 || strings.Contains(rec.Body.String(), "EVIL") {
 			t.Fatalf("planted symlink served: %d %q", rec.Code, rec.Body.String())
-		}
-	})
-
-	// Hardlink to a same-size file outside the store: regular-file/size checks pass, so
-	// the link count must refuse it.
-	t.Run("hardlink", func(t *testing.T) {
-		f := newFixture(t, testsite.Options{})
-		ix, err := f.srv.h.files.LoadIndex(testsite.Alpha, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		e := ix.Files["/index.html"]
-		obj := filepath.Join(f.store.Dir, filepath.FromSlash(content.ObjectPath(testsite.Alpha, e.SHA256)))
-		outside := filepath.Join(f.dir, "linked.bin")
-		if err := os.WriteFile(outside, bytes.Repeat([]byte("E"), int(e.Size)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Remove(obj); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Link(outside, obj); err != nil {
-			t.Skipf("hardlinks not supported: %v", err)
-		}
-		rec := f.do("GET", testsite.AlphaHost, "/index.html")
-		if rec.Code != 503 || strings.Contains(rec.Body.String(), "EEEE") {
-			t.Fatalf("planted hardlink served: %d", rec.Code)
 		}
 	})
 }

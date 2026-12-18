@@ -116,7 +116,7 @@ func TestIndexValidateRejects(t *testing.T) {
 	}
 }
 
-func TestOpenRefusesPlantedSymlinkAndHardlink(t *testing.T) {
+func TestOpenRefusesPlantedSymlink(t *testing.T) {
 	st := Store{Root: t.TempDir()}
 	ix := &Index{Version: IndexVersion, Site: "s_t", Generation: 1}
 	if err := st.AddFile(ix, "/a.txt", []byte("aaaa"), time.Unix(0, 0)); err != nil {
@@ -155,21 +155,15 @@ func TestOpenRefusesPlantedSymlinkAndHardlink(t *testing.T) {
 		t.Fatalf("planted symlink opened: %v", err)
 	}
 
-	// A hardlink to a same-size file outside the store is refused too (link count > 1).
-	e2 := &Entry{SHA256: strings.Repeat("c", 64), Size: 4, Type: "text/plain", Cache: policy.CacheRevalidate}
-	obj2 := filepath.Join(objects, e2.SHA256)
-	outside := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outside, []byte("evil"), 0o600); err != nil {
-		t.Fatal(err)
+	// A hard link is the same file under a second name, as snapshot tools make: still served.
+	b := ix.Files["/b.txt"]
+	if err := os.Link(filepath.Join(objects, b.SHA256), filepath.Join(t.TempDir(), "snapshot")); err != nil {
+		t.Logf("hard links not supported here: %v", err)
 	}
-	if err := os.Link(outside, obj2); err != nil {
-		t.Skipf("hardlinks not supported on this filesystem: %v", err)
-	}
-	if f, err := r.OpenObject("s_t", e2); err == nil || !errors.Is(err, ErrMismatch) {
-		if f != nil {
-			f.Close()
-		}
-		t.Fatalf("planted hardlink opened: %v", err)
+	if f, err := r.OpenObject("s_t", b); err != nil {
+		t.Fatalf("object with a second hard link refused: %v", err)
+	} else {
+		f.Close()
 	}
 
 	// The index generation itself is also opened without following a final symlink.

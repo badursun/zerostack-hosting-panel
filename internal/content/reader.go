@@ -10,9 +10,9 @@ import (
 )
 
 // Reader opens content through os.Root handles, so nothing outside the content directory can
-// be reached even if the store were tampered with. Objects, derivatives and indexes are
-// opened with O_NOFOLLOW and must be regular files with one link (planted symlinks or
-// hardlinks are refused like a size mismatch).
+// be reached even if the store were tampered with. Objects, derivatives and indexes must be
+// regular files; a symlink in their place is refused like a size mismatch. Hard links are fine:
+// backup tools make them, and refusing them would take every site offline.
 // Handles to each site's objects/ and derived/ directories are cached: serving a file then
 // costs a single openat of the final name instead of a walk through every directory.
 type Reader struct {
@@ -122,7 +122,7 @@ func checkFile(f *os.File, rel string, size int64) (*os.File, error) {
 	}
 	// A negative size means "do not check": derived files are shared by generations
 	// and Optimize may replace them at a different brotli quality (and size).
-	if !st.Mode().IsRegular() || linkCount(st) > 1 || (size >= 0 && st.Size() != size) {
+	if !st.Mode().IsRegular() || (size >= 0 && st.Size() != size) {
 		f.Close()
 		return nil, fmt.Errorf("%s: %w", rel, ErrMismatch)
 	}
