@@ -1,8 +1,8 @@
-import { ChevronRight, Gauge } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Gauge } from 'lucide-react'
 import { usePerformance } from '@/api/hooks'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
+import { ToolRow } from '@/ui/tool'
 
 /** One quiet line about the site's last analysis and optimize outcome, opening the sheet. */
 export function PerformanceSummary({ siteId, onOpen }: { siteId: string; onOpen: () => void }) {
@@ -24,21 +24,5 @@ export function PerformanceSummary({ siteId, onOpen }: { siteId: string; onOpen:
     text = parts.join(' · ')
   } else if (perf.isPending) text = t('performance.summary.loading')
   else text = t('performance.summary.notAnalyzed')
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-sm">
-      <span className="flex min-w-0 items-center gap-3">
-        <span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-lg">
-          <Gauge aria-hidden="true" className="size-5" />
-        </span>
-        <span className="grid min-w-0 gap-0.5">
-          <span className="font-medium">{t('performance.title')}</span>
-          <span className="text-muted-foreground text-xs break-words">{text}</span>
-        </span>
-      </span>
-      <Button type="button" variant="outline" size="sm" className="w-fit max-sm:w-full" onClick={onOpen}>
-        {t('performance.open')}
-        <ChevronRight aria-hidden="true" />
-      </Button>
-    </div>
-  )
+  return <ToolRow icon={Gauge} tint="blue" title={t('performance.title')} description={text} onClick={onOpen} />
 }

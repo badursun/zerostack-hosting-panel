@@ -15,7 +15,26 @@ export type FindingId =
   | 'aspLinks'
 
 export type FindingItem = { key: string; title: string; detail?: string }
-export type Finding = { id: FindingId; title: string; fix: string; items: FindingItem[] }
+/** How much it matters: broken for visitors, slows the site down, or only good to know. */
+export type FindingLevel = 'bad' | 'warn' | 'info'
+/** `place` is the sheet where it is put right, if there is one. */
+export type Finding = { id: FindingId; level: FindingLevel; place?: 'files' | 'redirects'; title: string; fix: string; items: FindingItem[] }
+
+const kinds: Record<FindingId, { level: FindingLevel; place?: 'files' | 'redirects' }> = {
+  missingReferences: { level: 'bad', place: 'files' },
+  mixedContent: { level: 'bad', place: 'files' },
+  aspLinks: { level: 'bad', place: 'redirects' },
+  largeFiles: { level: 'warn', place: 'files' },
+  largeImages: { level: 'warn', place: 'files' },
+  oversizedImages: { level: 'warn', place: 'files' },
+  missingCharset: { level: 'warn', place: 'files' },
+  compressible: { level: 'info' },
+  unfingerprinted: { level: 'info' },
+  absoluteLinks: { level: 'info' },
+}
+
+/** The kinds of findings to do something about. */
+export const problemCount = (findings: Finding[]) => findings.filter((f) => f.level !== 'info').length
 
 function reasonText(t: Translate, reason: string): string {
   const key = `performance.reason.${reason}` as MessageKey
@@ -27,7 +46,7 @@ function reasonText(t: Translate, reason: string): string {
 export function analysisFindings(t: Translate, lang: Language, a: PerformanceAnalysis): Finding[] {
   const out: Finding[] = []
   const push = (id: FindingId, titleKey: MessageKey, fixKey: MessageKey, items: FindingItem[]) => {
-    if (items.length > 0) out.push({ id, title: t(titleKey), fix: t(fixKey), items })
+    if (items.length > 0) out.push({ id, ...kinds[id], title: t(titleKey), fix: t(fixKey), items })
   }
   const bytes = (size: number) => formatBytes(lang, size)
   push(
