@@ -437,6 +437,13 @@ func (st *Store) Save(ctx context.Context, s Settings) error {
 	})
 }
 
+func (st *Store) forgetSecret(ctx context.Context, provider string) error {
+	if provider == ProviderSMTP {
+		return st.secrets.Delete(ctx, secretSMTPPassword)
+	}
+	return st.secrets.Delete(ctx, secretResendAPIKey)
+}
+
 // PublicPagesLanguage returns the stored public pages language ("" when unset).
 func (st *Store) PublicPagesLanguage(ctx context.Context) (string, error) {
 	var v string

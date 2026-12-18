@@ -1,12 +1,5 @@
-<!doctype html>
-<html lang="en">
-<body style="margin:0;padding:24px;background:#f6f6f6;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b;">
-  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:8px;padding:24px;">
-    <p style="margin:0 0 16px;">Hello,</p>
-    <p style="margin:0 0 16px;">The website <strong>{{.Site}}</strong> ({{.Domain}}) expires {{if eq .DaysLeft 0}}today{{else}}tomorrow{{end}} (<strong>{{.Expires}}</strong>).</p>
-    <p style="margin:0 0 16px;">You can extend it by one year from the panel:</p>
-    <p style="margin:0 0 16px;"><a href="{{.PanelURL}}" style="color:#18181b;">{{.PanelURL}}</a></p>
-    <p style="margin:0;color:#71717a;">— ZeroStack</p>
-  </div>
-</body>
-</html>
+{{define "tone"}}#dc2626{{end}}
+{{define "title"}}Expires {{if eq .DaysLeft 0}}today{{else}}tomorrow{{end}}{{end}}
+{{define "message"}}Hosting for <strong>{{.Site}}</strong> ends {{if eq .DaysLeft 0}}today{{else}}tomorrow{{end}}. You can extend it by one year in the panel.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

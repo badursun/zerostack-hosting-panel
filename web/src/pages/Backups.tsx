@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, DatabaseBackup, History } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/api/client'
 import type { BackupOverview, BackupStorage } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
@@ -27,9 +28,30 @@ export function Backups() {
     refetchInterval: (q) => (q.state.data?.runs[0]?.state === 'running' ? 2_000 : 30_000),
   })
   const b = backups.data
+  if (backups.isPending) {
+    return (
+      <SettingsCard title={t('backup.title')}>
+        <div className="grid gap-3">
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      </SettingsCard>
+    )
+  }
+  if (backups.isError) {
+    return (
+      <div className="grid gap-3">
+        <ErrorAlert message={errorMessage(t, backups.error)} />
+        <Button variant="outline" size="sm" className="w-fit" onClick={() => void backups.refetch()}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    )
+  }
   return (
     <>
-      <ErrorAlert message={backups.isError ? errorMessage(t, backups.error) : ''} />
       {b?.configured && <Runs backups={b} />}
       {b?.configured && <RestorePoints backups={b} />}
       {b && <Storage key={b.storage?.endpoint ?? ''} backups={b} />}
@@ -41,19 +63,22 @@ function Runs({ backups: b }: { backups: BackupOverview }) {
   const { t, lang } = useI18n()
   const toast = useToast()
   const qc = useQueryClient()
-  const [requested, setRequested] = useState(0)
+  const [waiting, setWaiting] = useState(false)
+  const [all, setAll] = useState(false)
   const run = useMutation({
     mutationFn: () => api('POST', '/api/backups/run', {}),
     onSuccess: () => {
-      setRequested(b.runs[0]?.id ?? 0)
+      setWaiting(true)
       toast(t('backup.started'))
       // The job starts within a moment; look again soon, then follow it.
-      setTimeout(() => void qc.invalidateQueries({ queryKey: key }), 1_500)
+      setTimeout(() => {
+        void qc.invalidateQueries({ queryKey: key }).finally(() => setWaiting(false))
+      }, 1_500)
     },
-    onError: (e) => toast(errorMessage(t, e), 'error'),
   })
   const last = b.runs[0]
-  const busy = run.isPending || last?.state === 'running' || (run.isSuccess && (last?.id ?? 0) === requested)
+  const busy = run.isPending || waiting || last?.state === 'running'
+  const shown = all ? b.runs : b.runs.slice(0, 5)
   return (
     <SettingsCard
       title={t('backup.title')}
@@ -66,30 +91,59 @@ function Runs({ backups: b }: { backups: BackupOverview }) {
       }
     >
       {b.storage_error && <ErrorAlert message={t(`errors.${b.storage_error}` as MessageKey)} />}
+      {run.isError && <ErrorAlert message={errorMessage(t, run.error)} />}
       {b.runs.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t('backup.none')}</p>
       ) : (
-        <ul className="divide-y border-y">
-          {b.runs.slice(0, 5).map((r) => (
-            <li key={r.id} className="grid gap-1 py-2.5 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>{formatDateTime(lang, r.started_at)}</span>
-                <Status kind={r.state === 'done' ? 'ok' : r.state === 'running' ? 'info' : 'bad'}>{t(`backup.state.${r.state}`)}</Status>
-              </div>
-              {r.state === 'done' && (
-                <span className="text-muted-foreground text-xs">
-                  {t('backup.summary', { sites: r.sites, uploaded: r.uploaded, size: formatBytes(lang, r.uploaded_bytes) })}
-                </span>
-              )}
-              {r.errors.map((e) => (
-                <span key={e.site} className="text-muted-foreground text-xs break-words">
-                  {e.name && `${e.name}: `}
-                  {t(`errors.${e.code}` as MessageKey)}
-                </span>
-              ))}
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="divide-y border-y">
+            {shown.map((r) => (
+              <li key={r.id} className="grid gap-1 py-2.5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{formatDateTime(lang, r.started_at)}</span>
+                  <Status kind={r.state === 'done' ? 'ok' : r.state === 'running' ? 'info' : 'bad'}>{t(`backup.state.${r.state}`)}</Status>
+                </div>
+                {r.state === 'done' && (
+                  <span className="text-muted-foreground text-xs">
+                    {t('backup.summary', {
+                      count: r.sites,
+                      sites: r.sites,
+                      uploaded: r.uploaded,
+                      size: formatBytes(lang, r.uploaded_bytes),
+                    })}
+                  </span>
+                )}
+                {r.errors.length > 0 && (
+                  <div className="grid gap-1">
+                    {r.errors.map((e, i) => (
+                      <div key={`${e.site}-${i}`} className="grid gap-0.5 text-xs">
+                        <span className="text-destructive break-words">
+                          {e.name && <span className="font-medium">{e.name}: </span>}
+                          {t(`errors.${e.code}` as MessageKey)}
+                        </span>
+                        {e.detail && (
+                          <details className="text-muted-foreground">
+                            <summary className="hover:underline pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">
+                              {t('backup.details')}
+                            </summary>
+                            <span className="mt-1 block font-mono text-[11px] break-all">{e.detail}</span>
+                          </details>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {b.runs.length > 5 && (
+            <div>
+              <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll(!all)}>
+                {all ? t('backup.showLess') : t('backup.showAll', { count: b.runs.length })}
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </SettingsCard>
   )
@@ -110,8 +164,8 @@ function RestorePoints({ backups: b }: { backups: BackupOverview }) {
                 onClick={() => setOpen(id)}
                 className="hover:bg-accent/60 focus-visible:bg-accent pointer-coarse:min-h-11 flex w-full items-center gap-3 px-1 py-2.5 text-start text-sm outline-none"
               >
-                <History aria-hidden="true" className="text-muted-foreground size-4" />
-                <span className="flex-1">{formatDateTime(lang, snapshotTime(id))}</span>
+                <History aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{formatDateTime(lang, snapshotTime(id))}</span>
                 <span className="text-primary font-medium">{t('restore.open')}</span>
                 <ChevronRight aria-hidden="true" className="text-muted-foreground size-4" />
               </button>
@@ -156,7 +210,15 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
           <Row label={t('storage.prefix')}>{b.storage.prefix}</Row>
           {b.source === 'panel' ? (
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setForm(b.storage ?? empty)
+                  setSecret('')
+                  setEditing(true)
+                }}
+              >
                 {t('storage.change')}
               </Button>
               <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setRemoving(true)}>
@@ -178,15 +240,16 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
         >
           <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
           <p className="bg-muted/50 border p-3 text-sm">{t('storage.r2Steps')}</p>
-          <Field id="s3-endpoint" type="url" label={t('storage.endpoint')} hint={t('storage.endpointHint')} required value={form.endpoint} onChange={(e) => set({ endpoint: e.target.value })} autoCapitalize="none" spellCheck={false} />
-          <Field id="s3-bucket" label={t('storage.bucket')} hint={t('storage.bucketHint')} value={form.bucket} onChange={(e) => set({ bucket: e.target.value })} autoCapitalize="none" spellCheck={false} />
-          <Field id="s3-access" label={t('storage.accessKey')} required autoComplete="off" value={form.access_key} onChange={(e) => set({ access_key: e.target.value })} autoCapitalize="none" spellCheck={false} />
+          <Field id="s3-endpoint" type="url" label={t('storage.endpoint')} hint={t('storage.endpointHint')} required disabled={save.isPending} value={form.endpoint} onChange={(e) => set({ endpoint: e.target.value })} autoCapitalize="none" spellCheck={false} />
+          <Field id="s3-bucket" label={t('storage.bucket')} hint={t('storage.bucketHint')} disabled={save.isPending} value={form.bucket} onChange={(e) => set({ bucket: e.target.value })} autoCapitalize="none" spellCheck={false} />
+          <Field id="s3-access" label={t('storage.accessKey')} required disabled={save.isPending} autoComplete="off" value={form.access_key} onChange={(e) => set({ access_key: e.target.value })} autoCapitalize="none" spellCheck={false} />
           <Field
             id="s3-secret"
             type="password"
             label={t('storage.secretKey')}
-            hint={b.storage ? t('storage.secretKeep') : t('account.git.tokenHint')}
+            hint={b.storage ? t('storage.secretKeep') : t('storage.secretHint')}
             required={!b.storage}
+            disabled={save.isPending}
             autoComplete="off"
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
@@ -194,8 +257,8 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
           <details className="text-sm">
             <summary className="text-muted-foreground pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">{t('storage.more')}</summary>
             <div className="mt-3 grid gap-4">
-              <Field id="s3-prefix" label={t('storage.prefix')} hint={t('storage.prefixHint')} placeholder={'zerostack'} value={form.prefix} onChange={(e) => set({ prefix: e.target.value })} autoCapitalize="none" spellCheck={false} />
-              <Field id="s3-region" label={t('storage.region')} hint={t('storage.regionHint')} placeholder={'auto'} value={form.region} onChange={(e) => set({ region: e.target.value })} autoCapitalize="none" spellCheck={false} />
+              <Field id="s3-prefix" label={t('storage.prefix')} hint={t('storage.prefixHint')} placeholder={'zerostack'} disabled={save.isPending} value={form.prefix} onChange={(e) => set({ prefix: e.target.value })} autoCapitalize="none" spellCheck={false} />
+              <Field id="s3-region" label={t('storage.region')} hint={t('storage.regionHint')} placeholder={'auto'} disabled={save.isPending} value={form.region} onChange={(e) => set({ region: e.target.value })} autoCapitalize="none" spellCheck={false} />
             </div>
           </details>
           <div className="flex flex-wrap gap-2">
@@ -203,7 +266,7 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
               {save.isPending ? t('storage.testing') : t('storage.connect')}
             </Button>
             {b.storage && (
-              <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+              <Button type="button" variant="ghost" disabled={save.isPending} onClick={() => setEditing(false)}>
                 {t('common.cancel')}
               </Button>
             )}

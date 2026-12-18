@@ -19,5 +19,10 @@
   "date.month.9": "September",
   "date.month.10": "October",
   "date.month.11": "November",
-  "date.month.12": "December"
+  "date.month.12": "December",
+  "mail.button": "Open the panel",
+  "mail.footer": "You receive this e-mail because your address is set for reminders in the ZeroStack panel.",
+  "mail.label.site": "Site",
+  "mail.label.domain": "Address",
+  "mail.label.expires": "End date"
 }

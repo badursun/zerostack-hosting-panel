@@ -14,6 +14,7 @@ func (s *Server) mailRoutes() []route {
 	return []route{
 		{http.MethodGet, "/api/mail/settings", true, s.getMailSettings},
 		{http.MethodPut, "/api/mail/settings", true, s.putMailSettings},
+		{http.MethodDelete, "/api/mail/services/{service}", true, s.removeMailService},
 		{http.MethodPost, "/api/mail/test", true, s.sendTestMail},
 		{http.MethodGet, "/api/mail/log", true, s.mailLog},
 		{http.MethodGet, "/api/sites/{id}/notifications", true, s.siteNotifications},
@@ -51,6 +52,7 @@ func (l *windowLimiter) allow() (bool, time.Duration) {
 }
 
 type mailSMTPView struct {
+	Configured   bool   `json:"configured"`
 	Host         string `json:"host"`
 	Port         int    `json:"port"`
 	Username     string `json:"username"`
@@ -61,6 +63,7 @@ type mailSMTPView struct {
 }
 
 type mailResendView struct {
+	Configured bool   `json:"configured"`
 	From       string `json:"from"`
 	APIKeySet  bool   `json:"api_key_set"`
 	APIKeyHint string `json:"api_key_hint"`
@@ -88,10 +91,11 @@ func (s *Server) mailView(st mail.Settings) mailSettingsView {
 		Recipients: recipients, RetentionDays: st.RetentionDays, Language: st.Language,
 		AvailableLanguages: s.mailer.AvailableLanguages(),
 		SMTP: mailSMTPView{
-			Host: st.SMTP.Host, Port: st.SMTP.Port, Username: st.SMTP.Username, TLS: st.SMTP.TLS, From: st.SMTP.From,
+			Configured: st.SMTP.Configured(),
+			Host:       st.SMTP.Host, Port: st.SMTP.Port, Username: st.SMTP.Username, TLS: st.SMTP.TLS, From: st.SMTP.From,
 			PasswordSet: st.SMTP.PasswordSet, PasswordHint: st.SMTP.PasswordHint,
 		},
-		Resend: mailResendView{From: st.Resend.From, APIKeySet: st.Resend.APIKeySet, APIKeyHint: st.Resend.APIKeyHint},
+		Resend: mailResendView{Configured: st.Resend.Configured(), From: st.Resend.From, APIKeySet: st.Resend.APIKeySet, APIKeyHint: st.Resend.APIKeyHint},
 	}
 }
 
@@ -153,9 +157,21 @@ func (s *Server) putMailSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.mailView(saved))
 }
 
+func (s *Server) removeMailService(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("service")
+	saved, err := s.mailer.RemoveProvider(r.Context(), name)
+	s.audited(r, "settings.update", "", err, map[string]any{"mail": true, "removed": name, "primary": saved.Primary})
+	if err != nil {
+		s.writeMailError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.mailView(saved))
+}
+
 func (s *Server) sendTestMail(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
 	var in struct {
+		Service   string `json:"service"`
 		Recipient string `json:"recipient"`
 	}
 	if !readJSON(w, r, &in) {
@@ -166,7 +182,7 @@ func (s *Server) sendTestMail(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"retry_after_seconds": int(wait.Seconds()) + 1})
 		return
 	}
-	res, err := s.mailer.SendTest(r.Context(), in.Recipient)
+	res, err := s.mailer.SendTest(r.Context(), in.Service, in.Recipient)
 	details := map[string]any{"provider": res.Provider, "outcome": res.Outcome}
 	s.audited(r, "mail.test", "", err, details)
 	if err != nil {
