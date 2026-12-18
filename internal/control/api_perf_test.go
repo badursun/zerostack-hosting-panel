@@ -620,3 +620,32 @@ func TestPerfLoadtestInterruptedRecoveredOnStartup(t *testing.T) {
 		t.Fatalf("queue after recovery: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestPerfShowsThatTheLastRunGaveUp(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	site := e.createSite(cookie, csrf, "Perf", "perf.example.com")
+	add := func(state string) {
+		if _, err := e.s.db.W.Exec(`INSERT INTO jobs (kind, payload, state, max_attempts, run_after, created_at) VALUES (?, ?, ?, 3, 0, 0)`,
+			JobOptimize, `{"site_id":"`+site+`"}`, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, pending, failed bool) {
+		t.Helper()
+		rec := e.do(req{method: "GET", path: "/api/sites/" + site + "/performance", cookie: cookie})
+		var v performanceView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || v.Pending[JobOptimize] != pending || v.Failed[JobOptimize] != failed || v.Failed[JobAnalyze] {
+			t.Fatalf("%s: %s", when, rec.Body.String())
+		}
+	}
+	check("never run", false, false)
+	add("failed")
+	check("gave up", false, true)
+	add("queued")
+	check("running again", true, false)
+	if _, err := e.s.db.W.Exec(`UPDATE jobs SET state = 'done' WHERE kind = ? AND state = 'queued'`, JobOptimize); err != nil {
+		t.Fatal(err)
+	}
+	check("worked", false, false)
+}
