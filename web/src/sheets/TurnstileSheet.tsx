@@ -377,7 +377,7 @@ function TurnstileBody({
       </p>
       {!forms.enabled && <FormsOffNotice onEnableForms={onEnableForms} />}
       <ProblemNotice problem={status.problem} />
-      {(status.orphan_warning || plan?.orphan_warning) && (
+      {(plan ? plan.orphan_warning : status.orphan_warning) && (
         <Notice kind="warn">
           <p>{t('forms.turnstile.orphanWarning')}</p>
         </Notice>

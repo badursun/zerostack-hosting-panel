@@ -335,6 +335,17 @@ it('warns when an earlier attempt may have left a widget in Cloudflare', async (
   expect(await sheet.findByText(/may have been left behind in Cloudflare/)).toBeInTheDocument()
 })
 
+it('drops the orphan warning when a preview shows the widget was never created', async () => {
+  status = baseStatus({ orphan_warning: true })
+  previewAnswer = () => json({ ...planBody, orphan_warning: false })
+  show()
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  expect(await sheet.findByText(/may have been left behind in Cloudflare/)).toBeInTheDocument()
+  fireEvent.click(sheet.getByRole('button', { name: 'Preview setup' }))
+  await sheet.findByRole('button', { name: 'Use this widget' })
+  expect(sheet.queryByText(/may have been left behind in Cloudflare/)).not.toBeInTheDocument()
+})
+
 it('turns Turnstile off after asking and keeps the keys', async () => {
   status = baseStatus({ enabled: true, site_key: '0xOLD', secret_set: true })
   const onClose = show(makeForms({ turnstile_site_key: '0xOLD', turnstile_secret_set: true }))
