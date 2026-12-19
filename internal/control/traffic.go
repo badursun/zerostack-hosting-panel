@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	originserver "github.com/badursun/zerostack-hosting-panel/internal/origin"
@@ -15,6 +17,7 @@ import (
 const (
 	trafficEvery  = time.Minute
 	loadEvery     = 5 * time.Minute
+	sizeEvery     = 6 * time.Hour
 	keepHours     = 7 * 24
 	keepDays      = 400
 	keepLoad      = 24 * time.Hour
@@ -29,7 +32,7 @@ func (s *Server) countTraffic(ctx context.Context) {
 	tick := time.NewTicker(trafficEvery)
 	defer tick.Stop()
 	failing := false
-	var lastLoad time.Time
+	var lastLoad, lastSize time.Time
 	for {
 		now := time.Now()
 		err := s.collectTraffic(ctx, now)
@@ -48,12 +51,36 @@ func (s *Server) countTraffic(ctx context.Context) {
 			}
 			lastLoad = now
 		}
+		if now.Sub(lastSize) >= sizeEvery {
+			if n, err := dirBytes(ctx, filepath.Join(s.cfg.DataDir, "content", "sites")); err == nil {
+				s.sitesBytes.Store(n)
+			}
+			lastSize = now
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
 	}
+}
+
+// dirBytes adds up the files below dir. Files that go away meanwhile do not matter.
+func dirBytes(ctx context.Context, dir string) (int64, error) {
+	var sum int64
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			sum += info.Size()
+		}
+		return nil
+	})
+	return sum, err
 }
 
 func (s *Server) collectTraffic(ctx context.Context, now time.Time) error {

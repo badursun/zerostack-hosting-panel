@@ -2041,5 +2041,7 @@
   "dashboard.event.forms_failed": {
     "one": "{count} form mesajı iletilemedi",
     "other": "{count} form mesajı iletilemedi"
-  }
+  },
+  "dashboard.server.sites": "Bütün sitelerin dosyaları {size} yer tutuyor.",
+  "dashboard.event.update_failed": "Son güncelleme başarısız oldu"
 }

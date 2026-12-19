@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -110,6 +112,26 @@ func TestDashboard(t *testing.T) {
 	}
 	if len(out.Events) != 1 || out.Events[0].Kind != "backup_failed" || len(out.Server.Points) == 0 {
 		t.Errorf("events %+v, load %d", out.Events, len(out.Server.Points))
+	}
+	// A failed update is shown until one works; a wrong password is none.
+	for _, step := range []struct {
+		result, details string
+		events          int
+	}{{"failed", `{"reason":"invalid_password"}`, 1}, {"failed", `{"error":"update.download"}`, 2}, {"ok", `{}`, 1}} {
+		if _, err := e.s.db.W.Exec(`INSERT INTO audit_log (at, actor, ip, action, result, details) VALUES (?, 'admin', '', 'update.apply', ?, ?)`,
+			time.Now().UnixMilli(), step.result, step.details); err != nil {
+			t.Fatal(err)
+		}
+		if events, err := e.s.dashboardEvents(context.Background(), map[string]string{}); err != nil || len(events) != step.events {
+			t.Errorf("after %+v: %+v %v", step, events, err)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), make([]byte, 1234), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := dirBytes(context.Background(), dir); err != nil || n != 1234 {
+		t.Errorf("size %d %v", n, err)
 	}
 	if rec := e.do(req{method: "GET", path: "/api/dashboard"}); rec.Code != 401 {
 		t.Errorf("without signing in: %d", rec.Code)

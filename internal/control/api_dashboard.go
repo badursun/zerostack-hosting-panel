@@ -2,11 +2,15 @@ package control
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 )
 
 const (
@@ -56,7 +60,7 @@ type endingSite struct {
 	OwnerTold bool   `json:"owner_told"`
 }
 
-// dashboardEvent is something that needs a look. Kind: backup_failed, deploy_failed, forms_failed.
+// dashboardEvent is something that needs a look. Kind: backup_failed, update_failed, deploy_failed, forms_failed.
 type dashboardEvent struct {
 	Kind   string `json:"kind"`
 	At     int64  `json:"at,omitempty"`
@@ -137,7 +141,7 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sites": counts, "renewals": renewals, "ending": ending, "events": events,
 		"traffic": map[string]any{"day": hours, "week": week, "month": month},
-		"server":  map[string]any{"points": load, "jobs": waiting},
+		"server":  map[string]any{"points": load, "jobs": waiting, "sites_bytes": s.sitesBytes.Load()},
 	})
 }
 
@@ -261,6 +265,17 @@ func (s *Server) dashboardEvents(ctx context.Context, names map[string]string) (
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	// The newest update, unless it was only a wrong password. Looked for in a month of the audit log.
+	var result string
+	var at int64
+	err = s.db.R.QueryRowContext(ctx, `SELECT result, at FROM audit_log WHERE at >= ? AND action = 'update.apply'
+		AND details NOT LIKE '%"invalid_password"%' ORDER BY at DESC, id DESC LIMIT 1`, time.Now().AddDate(0, -1, 0).UnixMilli()).Scan(&result, &at)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if result == audit.Failed {
+		out = append(out, dashboardEvent{Kind: "update_failed", At: at})
 	}
 	rows, err = s.db.R.QueryContext(ctx, `SELECT site_id, updated_at FROM site_sources WHERE last_error != ''`)
 	if err != nil {

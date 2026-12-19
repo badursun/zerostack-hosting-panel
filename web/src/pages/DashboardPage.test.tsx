@@ -2,12 +2,14 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Dashboard, TrafficView } from '@/api/types'
+import type { Dashboard, Site, TrafficView } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
+import { ToastProvider } from '@/ui/toast'
 import { niceMax } from '@/ui/charts'
 import { DashboardPage } from './DashboardPage'
 
 let answer: Dashboard
+const site = { id: 's_1', name: 'Alpha', state: 'active', expires_on: '2026-12-01', domains: [] } as unknown as Site
 const view = (points: number, requests: number): TrafficView => ({
   requests: points * requests, bytes: 2048, errors: requests, failures: 0,
   points: Array.from({ length: points }, (_, i) => ({ at: i * 3600_000, requests, bytes: 1024 })),
@@ -24,7 +26,7 @@ beforeEach(() => {
     ending: [{ id: 's_1', name: 'Alpha', domain: 'alpha.example.com', expires_on: '2026-12-01', days_left: -3, owner_told: true }],
     events: [{ kind: 'forms_failed', site_id: 's_1', name: 'Alpha', count: 2 }],
   }
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(path === '/api/dashboard' ? answer : { accounts: [] }), { headers: { 'Content-Type': 'application/json' } })))
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(path === '/api/dashboard' ? answer : path.startsWith('/api/sites/s_1/extend') ? { extension: { from: '2026-12-01', to: '2027-12-01' } } : path === '/api/sites' ? { sites: [site] } : { accounts: [] }), { headers: { 'Content-Type': 'application/json' } })))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -33,7 +35,9 @@ function show() {
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter>
-          <DashboardPage />
+          <ToastProvider>
+            <DashboardPage />
+          </ToastProvider>
         </MemoryRouter>
       </QueryClientProvider>
     </I18nProvider>,
@@ -49,6 +53,10 @@ it('shows the numbers, leads to the filtered list and changes the period', async
   expect(screen.getByText('95%')).toBeInTheDocument()
   expect(screen.getByText('Owner was told')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /2 form messages not delivered/ })).toBeInTheDocument()
+  // Extending asks first and says the new date.
+  fireEvent.click(await screen.findByRole('button', { name: 'Extend by 1 year: Alpha' }))
+  expect(await screen.findByText(/Dec 1, 2027/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   fireEvent.click(screen.getByRole('button', { name: '7 days' }))
   expect(within(screen.getByRole('table', { name: 'Traffic' })).getAllByRole('row')).toHaveLength(8)
   fireEvent.click(screen.getByRole('button', { name: '30 days' }))

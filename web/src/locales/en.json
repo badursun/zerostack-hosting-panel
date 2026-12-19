@@ -2046,5 +2046,7 @@
   "dashboard.event.forms_failed": {
     "one": "{count} form message not delivered",
     "other": "{count} form messages not delivered"
-  }
+  },
+  "dashboard.server.sites": "The files of all sites take up {size}.",
+  "dashboard.event.update_failed": "The last update failed"
 }
