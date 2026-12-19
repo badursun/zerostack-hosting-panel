@@ -239,6 +239,17 @@ function Meter({ label, points, share, amount }: { label: string; points: LoadPo
   const value = share(p)
   const kind = value === null || value < 80 ? null : value < 92 ? 'warn' : 'bad'
   const parts = amount?.(p)
+  const values = points.map(share)
+  const numbers = values.filter((v): v is number => v !== null)
+  const summary =
+    numbers.length === 0
+      ? t('dashboard.server.shareEmpty', { label })
+      : t('dashboard.server.shareSummary', {
+          label,
+          min: percent(lang, Math.min(...numbers) / 100, 1),
+          max: percent(lang, Math.max(...numbers) / 100, 1),
+          last: percent(lang, numbers.at(-1)! / 100, 1),
+        })
   return (
     <div className="grid gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
@@ -250,7 +261,7 @@ function Meter({ label, points, share, amount }: { label: string; points: LoadPo
           {kind && !pointed ? <Status kind={kind}>{percent(lang, value! / 100)}</Status> : <span className="font-semibold tabular-nums">{value === null ? '–' : percent(lang, value / 100)}</span>}
         </span>
       </div>
-      <ShareLine values={points.map(share)} onPoint={setAt} />
+      <ShareLine values={values} onPoint={setAt} summary={summary} />
     </div>
   )
 }

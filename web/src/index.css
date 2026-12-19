@@ -16,12 +16,12 @@
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.546 0.215 262.9);
+  --primary: oklch(0.515 0.215 262.9);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(calc(0.967 - 0.012 * var(--c)) calc(0.003 + 0.018 * var(--c)) var(--h));
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
-  --muted-foreground: oklch(calc(0.545 - 0.04 * var(--c)) calc(0.016 + 0.02 * var(--c)) var(--h));
+  --muted-foreground: oklch(calc(0.522 - 0.04 * var(--c)) calc(0.016 + 0.02 * var(--c)) var(--h));
   --accent: oklch(calc(0.955 - 0.015 * var(--c)) calc(0.006 + 0.024 * var(--c)) var(--h));
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.577 0.245 27.3);
@@ -29,7 +29,7 @@
   --input: var(--border);
   --ring: var(--primary);
   --sidebar: oklch(calc(1 - 0.045 * var(--c)) calc(0.03 * var(--c)) var(--h));
-  --sidebar-foreground: oklch(0.37 calc(0.013 + 0.03 * var(--c)) var(--h));
+  --sidebar-foreground: oklch(0.326 calc(0.013 + 0.03 * var(--c)) var(--h));
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: oklch(calc(0.967 - 0.055 * var(--c)) calc(0.003 + 0.045 * var(--c)) var(--h));
@@ -50,7 +50,9 @@
   --foreground: oklch(0.96 calc(0.002 + 0.008 * var(--c)) var(--h));
   --card: oklch(0.2 calc(0.006 + 0.017 * var(--c)) var(--h));
   --popover: var(--card);
-  --primary: oklch(0.623 0.214 259.8);
+  --primary: oklch(0.719 0.214 259.8);
+  /* Dark text on the brighter dark-mode primary, as on the coloured themes below (AA >= 4.5). */
+  --primary-foreground: oklch(0.18 0.04 260);
   --secondary: oklch(0.27 calc(0.006 + 0.034 * var(--c)) var(--h));
   --muted-foreground: oklch(0.72 calc(0.015 + 0.02 * var(--c)) var(--h));
   --accent: var(--secondary);
@@ -66,11 +68,11 @@
 }
 
 /* Themes (light, then the dark primary; dark text where the dark primary is bright). */
-[data-theme="ocean"] { --h: 220; --c: 1; --primary: oklch(0.5 0.1 225); }
-[data-theme="lavender"] { --h: 295; --c: 1; --primary: oklch(0.52 0.22 293); }
-[data-theme="forest"] { --h: 155; --c: 1; --primary: oklch(0.48 0.115 153); }
-[data-theme="sunset"] { --h: 48; --c: 1; --primary: oklch(0.54 0.175 40); }
-[data-theme="rose"] { --h: 5; --c: 1; --primary: oklch(0.52 0.21 12); }
+[data-theme="ocean"] { --h: 220; --c: 1; --primary: oklch(0.464 0.1 225); }
+[data-theme="lavender"] { --h: 295; --c: 1; --primary: oklch(0.493 0.22 293); }
+[data-theme="forest"] { --h: 155; --c: 1; --primary: oklch(0.463 0.115 153); }
+[data-theme="sunset"] { --h: 48; --c: 1; --primary: oklch(0.484 0.175 40); }
+[data-theme="rose"] { --h: 5; --c: 1; --primary: oklch(0.47 0.21 12); }
 [data-theme="sand"] { --h: 85; --c: 1; --primary: oklch(0.44 0.07 65); }
 [data-theme="graphite"] { --h: 260; --c: 0.35; --primary: oklch(0.3 0.03 260); }
 .dark[data-theme="ocean"] { --primary: oklch(0.76 0.12 215); --primary-foreground: oklch(0.18 0.04 220); }
@@ -212,4 +214,21 @@
 }
 .progress::-moz-progress-bar {
   background: var(--primary);
+}
+
+/* Reduced motion, in one place: transitions snap (0s, so no element gets a hidden transition on
+   every property change) and animations finish at once (a hair of time, not none, so code
+   waiting for animationend — Radix exits, sheet close, focus return — still settles). Infinite
+   decorative animations run once and stop. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
 }

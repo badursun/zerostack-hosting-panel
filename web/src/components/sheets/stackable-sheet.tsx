@@ -19,6 +19,37 @@ import { exitMs, leave, slideFrom, slidFor } from './sheet-motion'
 import { late, Placeholders } from './sheet-placeholders'
 import { sheetLayers, StackContext } from './sheet-stack'
 
+function canFocus(el: HTMLElement | null): el is HTMLElement {
+  if (!el?.isConnected) return false
+  if (el.closest('[inert], [hidden], [aria-hidden="true"]')) return false
+  if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') return false
+  return true
+}
+
+function restoreFocus(closing: HTMLElement | null, target: HTMLElement | null) {
+  const active = document.activeElement
+  const own = !active || active === document.body || !!(closing && closing.contains(active))
+  const onPanel = active instanceof HTMLElement && active.matches('[data-sheet]')
+  // A focus the user moved elsewhere meanwhile is kept.
+  if (!own && !onPanel) return
+  if (canFocus(target)) {
+    target.focus({ preventScroll: true })
+    if (document.activeElement === target) return
+  }
+  // The opener was removed (for example a deleted row): fall back to the sheet below, then
+  // the page's main landmark.
+  const below = document.querySelector<HTMLElement>('[data-sheet][data-top="true"]')
+  if (below && below !== closing && canFocus(below)) {
+    below.focus({ preventScroll: true })
+    if (document.activeElement === below) return
+  }
+  const main = document.querySelector<HTMLElement>('main, [role="main"]')
+  if (main && canFocus(main)) {
+    if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1')
+    main.focus({ preventScroll: true })
+  }
+}
+
 export type SheetSize = 'sm' | 'md' | 'lg' | 'xl'
 const sizes = { sm: '24rem', md: '32rem', lg: '48rem', xl: '64rem' } as const
 
@@ -77,6 +108,7 @@ export function StackableSheet({
   const id = stackId ?? ownId
   const panel = useRef<HTMLDivElement>(null)
   const returnTo = useRef<HTMLElement | null>(null)
+  const opened = useRef(false)
   const origin = takeOver?.returnTo
   const replaces = takeOver?.id
   const [present, setPresent] = useState(open)
@@ -124,22 +156,21 @@ export function StackableSheet({
   }, [shown])
   useLayoutEffect(() => {
     if (open) {
+      opened.current = true
       returnTo.current = origin ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
       const frame = requestAnimationFrame(() => setShown(true))
       return () => cancelAnimationFrame(frame)
     }
+    // Never opened (or already gone): nothing to slide out or give focus back to.
+    if (!present) return
     const timer = setTimeout(() => {
       setShown(false)
       setPresent(false)
-      if (
-        !document.activeElement ||
-        document.activeElement === document.body ||
-        panel.current?.contains(document.activeElement)
-      )
-        returnTo.current?.focus({ preventScroll: true })
+      opened.current = false
+      restoreFocus(panel.current, returnTo.current)
     }, exitMs)
     return () => clearTimeout(timer)
-  }, [open, origin])
+  }, [open, origin, present])
 
   // Taken off the page while it was still in sight (its address was left): it finishes
   // sliding out. One whose place was taken has nothing to finish.
@@ -152,18 +183,17 @@ export function StackableSheet({
     }
   }, [host, present, keepMounted])
 
-  // Taken off the page early: the focus still goes back to what opened it.
+  // Taken off the page early: the focus still goes back to what opened it. Sheets that were
+  // never opened (nested sheets in a closed form, say) have nothing to give back.
   useEffect(
     () => () => {
+      if (!opened.current) return
       const target = returnTo.current
       // First let the layer below leave its inert state; keep a focus moved elsewhere.
       queueMicrotask(() => {
-        if (
-          target?.isConnected &&
-          (document.activeElement === document.body || document.activeElement === target.closest('[data-sheet]'))
-        ) {
-          target.focus({ preventScroll: true })
-        }
+        const active = document.activeElement
+        const lost = !active || active === document.body || active instanceof HTMLElement && active.matches('[data-sheet][aria-hidden="true"]')
+        if (lost) restoreFocus(null, target)
       })
     },
     [],
@@ -187,8 +217,11 @@ export function StackableSheet({
   const visible = open && shown
 
   useEffect(() => {
-    // A field the content focused itself keeps the focus.
-    if (visible && top && !panel.current?.contains(document.activeElement)) {
+    // A field the content focused itself keeps the focus. While a nested sheet is closing,
+    // that sheet gives the focus back to what opened it; don't take it in the meantime.
+    const active = document.activeElement
+    const closingChild = active instanceof HTMLElement && active.closest('[data-sheet][aria-hidden="true"]')
+    if (visible && top && !panel.current?.contains(active) && !closingChild) {
       panel.current?.focus({ preventScroll: true })
     }
   }, [host, visible, top])
@@ -284,7 +317,7 @@ export function StackableSheet({
           onClick={() => backTo(depth)}
           title={title}
           aria-label={t('sheet.backTo', { title })}
-          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 bg-muted animate-in fade-in-0 absolute inset-y-0 start-0 z-10 flex w-10 items-start justify-center rounded-s-[inherit] border-e pt-5 duration-200 outline-none focus-visible:ring-2 focus-visible:ring-inset"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 bg-muted animate-in fade-in-0 absolute inset-y-0 start-0 z-10 flex w-10 items-start justify-center rounded-s-[inherit] border-e pt-5 duration-200 outline-none focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:w-11"
         >
           <span className="max-h-full truncate text-xs font-semibold tracking-wide [writing-mode:vertical-rl]">
             {title}

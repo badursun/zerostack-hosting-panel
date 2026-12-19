@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { DatabaseBackup, Mail } from 'lucide-react'
 import { Link } from 'react-router'
 import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
@@ -24,6 +24,7 @@ export function SidebarTraffic() {
   const { t, lang } = useI18n()
   const { setOpenMobile } = useSidebar()
   const { data } = useDashboard()
+  const descriptionId = useId()
   const [at, setAt] = useState<{ day: number; hour: number } | null>(null)
   if (data?.sites.total === 0) return null
   const heat = data?.heat ?? blank
@@ -34,11 +35,13 @@ export function SidebarTraffic() {
   const total = week ? number.format(week.requests) : ''
   // Millions in full would leave no room for what they are.
   const short = week && week.requests >= 1e6 ? new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 2 }).format(week.requests) : total
+  const dayLabel = new Intl.DateTimeFormat(lang, { weekday: 'short' })
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <Link
         to="/"
         aria-label={t('sidebar.summary', { count: total })}
+        aria-describedby={week ? descriptionId : undefined}
         aria-busy={!data}
         onClick={() => setOpenMobile(false)}
         className="bg-sidebar-accent/40 hover:bg-sidebar-accent/70 focus-visible:ring-sidebar-ring grid gap-2.5 border p-3 outline-none focus-visible:ring-2"
@@ -76,6 +79,31 @@ export function SidebarTraffic() {
           {t('sidebar.high')}
         </span>
       </Link>
+      {week && (
+        <p id={descriptionId} className="sr-only">
+          {heat
+            .map((hours, day) => {
+              let sum = 0
+              let peak = -1
+              let peakHour = 0
+              hours.forEach((n, hour) => {
+                if (n < 0) return
+                sum += n
+                if (n > peak) {
+                  peak = n
+                  peakHour = hour
+                }
+              })
+              const date = new Date(week.points[day]?.at ?? week.points[0]?.at ?? 0)
+              return t('sidebar.daySummary', {
+                day: dayLabel.format(date),
+                count: number.format(sum),
+                hour: `${String(peakHour).padStart(2, '0')}:00`,
+              })
+            })
+            .join(' ')}
+        </p>
+      )}
     </SidebarGroup>
   )
 }
@@ -169,7 +197,7 @@ export function SitesBadge({ count }: { count: number }) {
   return (
     <span className="flex items-center gap-1.5">
       {summary && summary.attention > 0 && (
-        <span title={t('sidebar.attention', { count: summary.attention })}>
+        <span role="img" aria-label={t('sidebar.attention', { count: summary.attention })} title={t('sidebar.attention', { count: summary.attention })}>
           <HealthSign status={summary.red > 0 ? 'red' : 'yellow'} />
         </span>
       )}
