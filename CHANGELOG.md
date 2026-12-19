@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
+  the load test stayed empty.
 - The installer refuses a second ZeroStack on a server, whatever folder or project name it is given, and says where
   the first one is. Two on the same web server would remove each other's routes.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is

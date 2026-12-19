@@ -19,11 +19,13 @@ services:
     networks:
       proxy:
         aliases: [zerostack-control]
+      private:
     environment:
       ZEROSTACK_PROXY: caddy
       ZEROSTACK_CADDY_ADMIN: ${ZEROSTACK_CADDY_ADMIN:-http://caddy:2019}
       ZEROSTACK_CADDY_SERVER: ${ZEROSTACK_CADDY_SERVER:-srv0}
       ZEROSTACK_ORIGIN_UPSTREAM: http://zerostack-origin:8081
+      ZEROSTACK_ORIGIN_ADMIN_URL: http://origin-admin:8091
       ZEROSTACK_FORMS_UPSTREAM: http://zerostack-control:8082
       ZEROSTACK_PROBE_ADDR: ${ZEROSTACK_PROBE_ADDR:-caddy:443}
     volumes:
@@ -46,6 +48,12 @@ services:
     networks:
       proxy:
         aliases: [zerostack-origin]
+      private:
+        aliases: [origin-admin]
+    environment:
+      # The counters of origin. The name is only known in the private network, so origin listens there and not
+      # in the network that it shares with the web server and others.
+      ZEROSTACK_ORIGIN_ADMIN_ADDR: origin-admin:8091
     volumes:
       # nocopy: only control fills the new volumes, or both at once get in each other's way.
       - content:/var/lib/zerostack/content:ro,nocopy
@@ -70,3 +78,5 @@ networks:
   proxy:
     name: ${ZEROSTACK_PROXY_NETWORK:-proxy}
     external: true
+  private:
+    internal: true
