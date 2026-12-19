@@ -8,13 +8,14 @@ import {
   Eye,
   Globe,
   History,
+  Mail,
   Pencil,
   Repeat2,
   Upload,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { siteApi } from '@/api/hooks'
+import { siteApi, useSiteForms } from '@/api/hooks'
 import { errorMessage } from '@/i18n/errors'
 import { useToast } from '@/ui/toast'
 import type { Site } from '@/api/types'
@@ -25,6 +26,7 @@ import { useSheetNav } from '@/ui/nav'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Field } from '@/ui/form'
 import { useRefreshSite } from './common'
+import { formsStateText } from './FormsSheet'
 import { PerformanceSummary } from './PerformanceSummary'
 import { CloudflareShortcuts } from './CloudflareShortcuts'
 import { SiteThumbnail } from './SiteThumbnail'
@@ -83,6 +85,7 @@ export function SiteOverview({ site }: { site: Site }) {
   const { open } = useSheetNav()
   const toast = useToast()
   const [renaming, setRenaming] = useState(false)
+  const forms = useSiteForms(site.id).data
   const primary = site.domains.find((d) => d.primary)
   const go = (panel: string, extra: Record<string, string> = {}) => open({ panel, ...extra })
   // Open the tab synchronously (popup blockers), then send it to the signed preview link.
@@ -154,6 +157,13 @@ export function SiteOverview({ site }: { site: Site }) {
           title={t('subscription.title')}
           description={t('subscription.until', { date: formatDate(lang, site.expires_on) })}
           onClick={() => go('subscription')}
+        />
+        <Tile
+          icon={Mail}
+          color="violet"
+          title={t('forms.title')}
+          description={forms ? formsStateText(t, forms) : t('forms.messages.desc')}
+          onClick={() => go('forms')}
         />
       </Group>
 

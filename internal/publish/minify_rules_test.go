@@ -91,3 +91,24 @@ func TestMinifyStaysSafe(t *testing.T) {
 		t.Fatalf("after WebP: %s", got)
 	}
 }
+
+// Scripts written without semicolons: a line end is only dropped where that changes nothing.
+func TestMinifyKeepsTheMeaningOfLineEnds(t *testing.T) {
+	for src, want := range map[string]string{
+		"var a = 1\nvar b = 2\n":                      "var a=1,b=2;\n",
+		"var c = a\n+ b\n":                            "var c=a+b;\n",
+		"let y = x\n++x\n":                            "let y=x;++x;\n",
+		"function f() {\n  return\n  { v: 1 }\n}\n":   "function f(){}\n",
+		"var g = f\n(function () { run() })\n":        "var g=f(function(){run()});\n",
+		"if (a) b()\nelse c()\nd()\n":                 "a?b():c(),d();\n",
+		"var s = `one\n  two`\n":                      "var s=`one\n  two`;\n",
+		"for (;;) {\n  if (a) break\n  else b()\n}\n": "for(;!a;)b();\n",
+	} {
+		if got, err := minifyCode(kindJS, []byte(src)); err != nil || string(got) != want {
+			t.Errorf("%q: %q %v, want %q", src, got, err, want)
+		}
+	}
+	if _, reason, _, _ := evaluateMinify(kindJS, "", []byte("var a = 1\nvar b = ;\n"), OptimizeBrotliQuality); reason != MinifySyntax {
+		t.Errorf("a script that does not parse: %q", reason)
+	}
+}
