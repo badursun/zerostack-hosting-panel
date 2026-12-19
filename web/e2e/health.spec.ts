@@ -31,10 +31,9 @@ test('site health strip, filter, check now and daily mail setting', async ({ pag
       await confirm.getByLabel(/^Type .* to confirm/).fill(domain)
       await confirm.getByRole('button', { name: 'Suspend site' }).click()
       await expect(confirm).toBeHidden()
-      await page.keyboard.press('Escape')
     }
-    await page.keyboard.press('Escape')
-    await expect(site).toBeHidden()
+    await page.goto('/sites')
+    await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible()
   }
 
   await createSite(activeName, activeDomain, false)
@@ -76,14 +75,15 @@ test('site health strip, filter, check now and daily mail setting', async ({ pag
   await page.goto('/settings/mail')
   const toggle = page.getByRole('checkbox', { name: /Daily site health e-mail/ })
   await expect(toggle).not.toBeChecked()
-  await toggle.check()
+  await toggle.click()
   await expect
     .poll(async () => {
       const r = await page.evaluate(async () => (await (await fetch('/api/mail/settings')).json()) as { health_daily_enabled?: boolean })
       return r.health_daily_enabled
     })
     .toBe(true)
-  await toggle.uncheck()
+  await expect(toggle).toBeChecked()
+  await toggle.click()
   await expect
     .poll(async () => {
       const r = await page.evaluate(async () => (await (await fetch('/api/mail/settings')).json()) as { health_daily_enabled?: boolean })
