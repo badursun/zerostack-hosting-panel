@@ -663,4 +663,36 @@ export type FoundForm = {
   before: string
   after: string
 }
+export type SiteForms = {
+  enabled: boolean
+  settings: {
+    recipients: string[]
+    subject: string
+    thanks_path: string
+    retention_days: number
+    mails_per_hour: number
+    turnstile_site_key: string
+    turnstile_secret_set: boolean
+  }
+  state: 'off' | 'ready' | 'no_mail' | 'no_recipient' | 'no_route'
+  counts: { waiting: number; failed: number; quarantine: number; sent_30d: number; trapped_30d: number }
+  owner_email: string
+  /** Where messages go now. */
+  recipients_effective: string[]
+}
+export type FormMessageState = 'waiting' | 'sending' | 'sent' | 'failed' | 'quarantine'
+export type FormMessage = {
+  id: number
+  state: FormMessageState
+  reason?: string
+  page?: string
+  size: number
+  received_at: number
+  attempts: number
+  next_at?: number
+  sent_at?: number
+  last_error?: string
+}
+export type FormMessageDetail = FormMessage & { fields: { name: string; value: string }[] }
+export type FormMessagePage = { messages: FormMessage[]; next_cursor: string }
 export type FormsPlan = { generation: number; forms: FoundForm[] }
