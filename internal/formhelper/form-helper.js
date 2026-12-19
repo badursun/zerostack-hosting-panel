@@ -61,24 +61,42 @@
   }
 
   function setStatus(form, message) {
-    statusElement(form).textContent = message
+    var el = statusElement(form)
+    el.hidden = false
+    el.textContent = message
   }
 
-  function setBusy(form, state, busy) {
+  // The buttons that could be pressed when the visitor sent the form. It is noted before the site's own
+  // script runs: many switch their button off themselves and wait for a new page to bring it back.
+  function noteButtons(event) {
+    var form = event.target
+    if (!form || form.nodeName !== 'FORM' || !form.hasAttribute('data-zerostack-form')) return
+    var state = stateFor(form)
+    if (state.b) return
+    state.d = Array.prototype.filter.call(
+      form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"], input[type="image"]'),
+      function (button) { return !button.disabled }
+    )
+  }
+
+  function setBusy(state, busy) {
     state.b = busy
-    if (busy) {
-      state.d = []
-      var controls = form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]')
-      for (var i = 0; i < controls.length; i++) {
-        if (!controls[i].disabled) {
-          controls[i].disabled = true
-          state.d.push(controls[i])
-        }
-      }
-    } else {
-      for (var j = 0; j < state.d.length; j++) state.d[j].disabled = false
-      state.d = []
-    }
+    for (var i = 0; i < state.d.length; i++) state.d[i].disabled = busy
+  }
+
+  // People do not see this field; programs that fill in everything do.
+  function addTrap(form) {
+    if (form.querySelector('input[name="_zs_trap"]')) return
+    var box = document.createElement('div')
+    box.hidden = true
+    box.setAttribute('aria-hidden', 'true')
+    var input = document.createElement('input')
+    input.type = 'text'
+    input.name = '_zs_trap'
+    input.tabIndex = -1
+    input.autocomplete = 'off'
+    box.appendChild(input)
+    form.appendChild(box)
   }
 
   function stateFor(form) {
@@ -204,7 +222,7 @@
   }
 
   function send(form, state, tsToken) {
-    setHidden(form, '_zs_trap', '')
+    addTrap(form)
     setHidden(form, '_zs_page', location.pathname)
     setHidden(form, '_zs_token', state.t)
     if (tsToken) setHidden(form, 'cf-turnstile-response', tsToken)
@@ -238,10 +256,10 @@
     var successText = form.getAttribute('data-success') || words.sent
     var errorText = form.getAttribute('data-error') || words.failed
     var redirect = form.getAttribute('data-redirect') || ''
-    setBusy(form, state, true)
+    setBusy(state, true)
 
     function finish() {
-      setBusy(form, state, false)
+      setBusy(state, false)
     }
 
     function showFailure(code) {
@@ -278,6 +296,8 @@
         resetTurnstile(state)
         setStatus(form, successText)
         form.dispatchEvent(new CustomEvent('zerostack:sent', { bubbles: true, detail: { response: result.body } }))
+        // An empty form shows that it is done, and a second click does not send the same again.
+        form.reset()
         if (redirect) {
           leaving = true
           window.location.assign(redirect)
@@ -295,6 +315,7 @@
 
   function prepare(form) {
     var state = stateFor(form)
+    addTrap(form)
     prefetch(state).then(function () {
       return state.k ? renderTurnstile(form, state, state.k) : null
     }).catch(function () { /* the submit asks again and shows the error there */ })
@@ -305,6 +326,7 @@
     for (var i = 0; i < forms.length; i++) prepare(forms[i])
   }
 
+  document.addEventListener('submit', noteButtons, true)
   document.addEventListener('submit', onSubmit, false)
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
   else start()

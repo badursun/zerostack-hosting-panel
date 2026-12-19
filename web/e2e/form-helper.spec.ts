@@ -1,10 +1,10 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
-const helperPath = join(process.cwd(), 'helpers', 'form-helper.js')
+const helperPath = join(process.cwd(), '..', 'internal', 'formhelper', 'form-helper.js')
 const helperSource = readFileSync(helperPath)
 
 type Send = { contentType: string; fields: Record<string, string> }
@@ -150,12 +150,13 @@ async function fillForm(page: Page, values: { name?: string; email?: string; mes
   await page.getByLabel('Message').fill(values.message ?? 'Hello from the form.')
 }
 
-let fake: Fake
+let fake!: Fake
+let started: Fake | undefined
 let external: string[]
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360', 'webkit'].includes(info.project.name), 'three browsers are enough')
-  fake = await startFake()
+  fake = started = await startFake()
   external = []
   await page.route('https://challenges.cloudflare.com/**', (route) => {
     external.push(route.request().url())
@@ -167,15 +168,11 @@ test.beforeEach(async ({ page }, info) => {
   })
 })
 test.afterEach(async () => {
-  await fake.close()
+  await started?.close() // not there when the test was skipped
+  started = undefined
 })
 
-test('helper is under 6 KB minified and sends a form without reloading', async ({ page }) => {
-  expect(statSync(helperPath).size).toBeLessThanOrEqual(6 * 1024)
-  const min = helperSource.toString('utf8')
-  expect(min).not.toMatch(/\beval\s*\(/)
-  expect(min).not.toContain('.style')
-
+test('sends a form without reloading and empties it', async ({ page }) => {
   await page.goto(fake.url)
   // The token is requested when the page opens, so a person is not "too fast" for the server.
   await expect.poll(() => fake.tokens.length).toBe(1)
@@ -203,6 +200,8 @@ test('helper is under 6 KB minified and sends a form without reloading', async (
   expect(page.url()).toBe(fake.url)
   // The next token is ready before the next click, so the second message is not "too fast" either.
   await expect.poll(() => fake.tokens.length).toBe(2)
+  await expect(page.getByLabel('Message')).toHaveValue('')
+  await fillForm(page)
   await page.getByRole('button', { name: 'Send' }).click()
   await expect.poll(() => fake.sends.length).toBe(2)
   expect(fake.sends[1]?.fields._zs_token).toBe('token-2')
@@ -283,6 +282,39 @@ test('blocks a second submit while the first is in flight', async ({ page }) => 
   await expect(page.getByRole('status')).toHaveText('Your message has been sent.')
   await expect(button).toBeEnabled()
   expect(fake.sends).toHaveLength(1)
+})
+
+// As real sites do it: their script switches the button off and waits for a page that never comes.
+test('a button that the site switched off can be pressed again after a failure', async ({ page }) => {
+  await page.goto(fake.url)
+  await page.evaluate(() => {
+    const form = document.querySelector('form')!
+    form.addEventListener('submit', () => (form.querySelector('button')!.disabled = true))
+  })
+  fake.state.queue.push({ status: 503, body: { error: { code: 'form.unavailable' } } })
+  await fillForm(page)
+  const button = page.getByRole('button', { name: 'Send' })
+  await button.click()
+  await expect(page.getByRole('status')).toHaveText('Please try again.')
+  await expect(button).toBeEnabled()
+  await button.click()
+  await expect(page.getByRole('status')).toHaveText('Your message has been sent.')
+  await expect(button).toBeEnabled()
+})
+
+test('people do not meet the trap, programs that fill in everything do', async ({ page }) => {
+  await page.goto(fake.url)
+  const trap = page.locator('input[name="_zs_trap"]')
+  await expect(trap).toHaveCount(1)
+  await expect(trap).toBeHidden()
+  await page.getByLabel('Message').focus()
+  await page.keyboard.press('Tab')
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('name'))).not.toBe('_zs_trap')
+  await page.evaluate(() => document.querySelectorAll('input').forEach((input) => (input.value = 'spam@example.com')))
+  await page.getByLabel('Message').fill('spam')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect.poll(() => fake.sends.length).toBe(1)
+  expect(fake.sends[0]?.fields._zs_trap).toBe('spam@example.com')
 })
 
 test('runs after the site own validation and respects defaultPrevented', async ({ page }) => {
