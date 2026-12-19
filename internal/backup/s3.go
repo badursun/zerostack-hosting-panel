@@ -3,6 +3,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -291,34 +292,71 @@ func (c *S3) Delete(ctx context.Context, key string) error {
 }
 
 // Probe proves that the keys may list, write, read and delete below key's folder. The small
-// test object is removed again.
+// test object is removed again. It keeps the object in memory: the control container may run
+// with a read-only root file system and only its data directory writable.
 func (c *S3) Probe(ctx context.Context, key string) error {
-	f, err := os.CreateTemp("", "zerostack-probe-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
 	body := []byte("ZeroStack connection test\n")
-	_, err = f.Write(body)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
 	sum := sha256.Sum256(body)
-	if err := c.PutFile(ctx, key, f.Name(), hex.EncodeToString(sum[:])); err != nil {
+	sumHex := hex.EncodeToString(sum[:])
+	if err := c.putBytes(ctx, key, body, sumHex); err != nil {
 		return err
 	}
 	objs, listErr := c.List(ctx, key)
 	if listErr == nil && len(objs) != 1 {
 		listErr = errors.New("storage: the test object is not listed")
 	}
-	got, _, getErr := c.GetFile(ctx, key, f.Name(), 1<<10)
-	if getErr == nil && got != hex.EncodeToString(sum[:]) {
+	got, _, _, getErr := c.getBytes(ctx, key, 1<<10)
+	if getErr == nil && got != sumHex {
 		getErr = errors.New("storage: the test object came back changed")
 	}
 	return errors.Join(listErr, getErr, c.Delete(ctx, key))
+}
+
+func (c *S3) putBytes(ctx context.Context, key string, body []byte, sum string) error {
+	size := int64(len(body))
+	return retry(ctx, func() error {
+		ctx, cancel := context.WithTimeout(ctx, transferTime(size))
+		defer cancel()
+		res, err := c.request(ctx, http.MethodPut, key, nil, bytes.NewReader(body), size, sum)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return statusError("put", res)
+		}
+		return nil
+	})
+}
+
+func (c *S3) getBytes(ctx context.Context, key string, limit int64) (sum string, size int64, data []byte, err error) {
+	err = retry(ctx, func() error {
+		ctx, cancel := context.WithTimeout(ctx, transferTime(limit))
+		defer cancel()
+		res, err := c.request(ctx, http.MethodGet, key, nil, nil, 0, emptySHA)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return statusError("get", res)
+		}
+		var buf bytes.Buffer
+		h := sha256.New()
+		n, err := io.Copy(io.MultiWriter(&buf, h), io.LimitReader(res.Body, limit+1))
+		if err == nil && res.ContentLength >= 0 && n <= limit && n != res.ContentLength {
+			err = io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return err
+		}
+		if n > limit {
+			return fmt.Errorf("%s is larger than expected", key)
+		}
+		sum, size, data = hex.EncodeToString(h.Sum(nil)), n, buf.Bytes()
+		return nil
+	})
+	return sum, size, data, err
 }
 
 // List returns every object below prefix, in key order.
