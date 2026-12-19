@@ -33,6 +33,7 @@ import (
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 )
 
@@ -278,6 +279,9 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	defer cancel()
 	repo, err := git.PlainCloneContext(ctx, dir, false, opts)
 	if err != nil {
+		if diskfull.IsFull(err) {
+			return Result{}, err
+		}
 		var he *Error
 		switch {
 		case errors.As(err, &he):
@@ -296,7 +300,7 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 		case strings.Contains(err.Error(), "couldn't find remote ref"):
 			return Result{}, ErrNotFound
 		}
-		return Result{}, fmt.Errorf("%w: %v", ErrClone, err)
+		return Result{}, fmt.Errorf("%w: %w", ErrClone, err)
 	}
 	head, err := repo.Head()
 	if err != nil {

@@ -110,6 +110,9 @@ func TestRejectedArchives(t *testing.T) {
 		"empty":         {[]entry{{"dir/", nil, fs.ModeDir}}, "archive.empty"},
 		"bomb":          {[]entry{{"index.html", page, 0}, {"big.txt", zeros, 0}}, "archive.ratio"},
 		"bad encoding":  {[]entry{{"index.html", page, 0}, {"\xff\xfe.html", page, 0}}, "archive.name_encoding"},
+		"question mark": {[]entry{{"index.html", page, 0}, {"a?b.html", page, 0}}, "archive.invalid_name"},
+		"hash":          {[]entry{{"index.html", page, 0}, {"a#b.html", page, 0}}, "archive.invalid_name"},
+		"dir question":  {[]entry{{"index.html", page, 0}, {"a?b/c.html", page, 0}}, "archive.invalid_name"},
 		"control char":  {[]entry{{"index.html", page, 0}, {"a\nb.html", page, 0}}, "archive.traversal"},
 	}
 	for name, c := range cases {
@@ -119,6 +122,17 @@ func TestRejectedArchives(t *testing.T) {
 				t.Fatalf("got %q, want %q", code(err), c.want)
 			}
 		})
+	}
+}
+
+func TestInvalidNameReportsEntry(t *testing.T) {
+	_, err := Inspect(writeZip(t, entry{"index.html", page, 0}, entry{"photos/a?b.html", page, 0}), DefaultLimits)
+	var ae *Error
+	if !errors.As(err, &ae) || ae.Code != "archive.invalid_name" || ae.Entry != "photos/a?b.html" {
+		t.Fatalf("want archive.invalid_name naming the entry, got %#v (%v)", ae, err)
+	}
+	if !strings.Contains(err.Error(), "photos/a?b.html") {
+		t.Fatalf("error does not name the file: %v", err)
 	}
 }
 

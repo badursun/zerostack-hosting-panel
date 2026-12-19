@@ -536,3 +536,36 @@ func TestBlockedFileTypesNeverPublished(t *testing.T) {
 		t.Fatalf("a.txt was changed by the refused renames: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+func TestArchiveInvalidNameLeavesNoSiteOrChange(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	bad := f.zip(map[string]string{"index.html": "<h1>new</h1>", "photos/a?b.html": "x"})
+	for _, name := range []string{"photos/a?b.html", "photos/a#b.html"} {
+		bad = f.zip(map[string]string{"index.html": "<h1>new</h1>", name: "x"})
+		_, _, err := f.p.Create(ctx, CreateInput{Name: "Bad", Domain: "bad.example.com", ExpiresOn: "2030-01-01", ZipPath: bad})
+		var ae *archive.Error
+		if !errors.As(err, &ae) || ae.Code != "archive.invalid_name" || ae.Entry != name {
+			t.Fatalf("create with %q: %v", name, err)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(f.dir, "content", "sites"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("rejected archive left a site folder: %v", entries)
+	}
+	if list, _ := f.p.List(ctx); len(list) != 0 {
+		t.Fatalf("rejected archive left sites: %+v", list)
+	}
+	// Replacing an existing site is refused before anything is published.
+	s := f.create("Good", "good.example.com")
+	if _, err := f.p.ReplaceContent(ctx, s.ID, bad, "bad.zip"); code(err) != "archive.invalid_name" {
+		t.Fatalf("replace with invalid name: %v", err)
+	}
+	f.orig.Reload(true)
+	if rec := f.get("good.example.com", "/"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Good") {
+		t.Fatalf("existing site changed: %d %q", rec.Code, rec.Body.String())
+	}
+}

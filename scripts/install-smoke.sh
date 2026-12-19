@@ -1014,6 +1014,35 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 PYTHON
 }
 
+check_traefik_owner_helpers() { # owner notes, saved state and restore format
+  sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
+  (cd "$TMP" && python3 - <<'PYTHON'
+import os, stat, tempfile
+import installer
+d = tempfile.mkdtemp()
+os.chmod(d, 0o755)
+st = os.stat(d)
+owner_st = os.stat_result((0o755, 0, 0, 1, 1234, 5678, 0, 0, 0, 0))
+notes = installer.write_access_notes(d, owner_st)
+if not any("loses write access" in n for n in notes):
+    raise AssertionError(("owner lockout note missing", notes))
+group_st = os.stat_result((0o775, 0, 0, 1, 1234, 5678, 0, 0, 0, 0))
+notes = installer.write_access_notes(d, group_st)
+if not any("group 5678" in n and "keep write access" in n for n in notes):
+    raise AssertionError(("group-kept note missing", notes))
+owner_file = os.path.join(d, "traefik-dir-owner")
+installer.write_traefik_owner_file(owner_file, d, st)
+s = open(owner_file).read()
+for want in ("path=", f"uid={st.st_uid}", f"gid={st.st_gid}", f"mode={stat.S_IMODE(st.st_mode):04o}"):
+    if want not in s:
+        raise AssertionError((want, s))
+if stat.S_IMODE(os.stat(owner_file).st_mode) != 0o600:
+    raise AssertionError("owner state file is readable by others")
+PYTHON
+  ) || die "Traefik dynamic directory owner helpers"
+  ok "Traefik owner change shows who may lose write access and saves the original owner, group and mode"
+}
+
 check_preview_names() { # the suggestion never is a name that can belong to somebody else
   sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
   (cd "$TMP" && python3 - <<'PYTHON'
@@ -1308,12 +1337,13 @@ run_existing_traefik() {
 
   out="$TMP/existing-traefik-permission.log"
   if run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] accepted a dynamic directory not writable by UID 65532"; fi
-  grep -q "chown 65532:65532" "$out" || die "[existing-traefik] permission guidance missing: $(cat "$out")"
+  grep -q "chown 65532" "$out" || die "[existing-traefik] permission guidance missing: $(cat "$out")"
   [ ! -e "$CUR_DIR" ] || die "[existing-traefik] permission failure created the install directory"
   [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] permission failure changed the dynamic directory"
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] permission failure restarted the proxy"
   run_existing_installer --check >"$out" 2>&1 || { cat "$out" >&2; die "[existing-traefik] --check without permission failed"; }
-  grep -q "Will do:" "$out" && grep -q "chown 65532:65532" "$out" || die "[existing-traefik] the plan lacks the needed chown"
+  grep -q "Will do:" "$out" && grep -q "chown 65532" "$out" || die "[existing-traefik] the plan lacks the needed chown"
+  grep -q "mode 0755" "$out" && grep -q "Original owner, group and mode" "$out" || die "[existing-traefik] the plan does not show the original owner, group and mode: $(cat "$out")"
   if run_installer_at_terminal n >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] installed after a no"; fi
   grep -q "you did not confirm" "$out" || { cat "$out" >&2; die "[existing-traefik] a no at the terminal was not understood"; }
   [ ! -e "$CUR_DIR" ] && [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] a no at the terminal changed something"
@@ -1676,6 +1706,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
+check_traefik_owner_helpers
 check_version_and_ref
 check_port_helpers
 check_one_installation

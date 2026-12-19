@@ -40,7 +40,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	}
 	has, err := s.auth.HasAdmin(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, sessionInfo{SetupRequired: !has})
@@ -54,7 +54,7 @@ type credentials struct {
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username string) {
 	id, err := s.auth.NewSession(r.Context(), s.clientIP(r), r.UserAgent())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	s.setSessionCookie(w, id)
@@ -133,7 +133,7 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.auth.CreateAdmin(r.Context(), req.Username, req.Password); err != nil {
-		writeError(w, http.StatusConflict, "setup.already_done", nil)
+		s.writeAdminCreateError(w, r, err)
 		return
 	}
 	if req.Language != "" {
@@ -156,6 +156,14 @@ type passwordChange struct {
 	New     string `json:"new_password"`
 }
 
+func (s *Server) writeAdminCreateError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, auth.ErrAdminExists) {
+		writeError(w, http.StatusConflict, "setup.already_done", nil)
+		return
+	}
+	s.writeInternal(w, r, err)
+}
+
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	var req passwordChange
 	if !readJSON(w, r, &req) {
@@ -163,7 +171,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := s.auth.GetAdmin(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	ip := s.clientIP(r)
@@ -183,7 +191,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "auth.weak_password", map[string]any{"min": auth.MinPasswordLength, "max": auth.MaxPasswordLength})
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	s.record(r, "auth.password_change", "", audit.OK, nil)
@@ -202,7 +210,7 @@ type sessionView struct {
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	list, err := s.auth.Sessions(r.Context(), sessionID(r))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	out := make([]sessionView, 0, len(list))
@@ -215,7 +223,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 func (s *Server) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	n, err := s.auth.EndOtherSessions(r.Context(), sessionID(r))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	s.record(r, "auth.sessions_revoked", "", audit.OK, map[string]any{"count": n})

@@ -189,7 +189,7 @@ func statusForUpdateError(code string) int {
 func (s *Server) getUpdate(w http.ResponseWriter, r *http.Request) {
 	v, err := s.updateView(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -217,13 +217,13 @@ func (s *Server) checkUpdateNow(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.log.Error("update check failed", "error", err)
 			s.record(r, "update.check", "", audit.Failed, nil)
-			writeError(w, http.StatusInternalServerError, "internal", nil)
+			s.writeInternal(w, r, err)
 		}
 		return
 	}
 	v, err := s.updateView(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	s.record(r, "update.check", "", audit.OK, nil)
@@ -250,7 +250,7 @@ func (s *Server) putUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	s.record(r, "update.settings", "", audit.OK, map[string]any{"prereleases": *in.Prereleases})
 	v, err := s.updateView(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
@@ -287,7 +287,7 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := s.auth.GetAdmin(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	if err := s.auth.Authenticate(r.Context(), a.Username, in.Password); err != nil {
@@ -366,7 +366,7 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 	avail, err := s.updateFreeDisk(s.cfg.DataDir)
 	if err != nil {
 		s.log.Error("free disk check failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	if avail < need {

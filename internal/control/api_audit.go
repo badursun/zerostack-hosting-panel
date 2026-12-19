@@ -119,7 +119,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 	entries, next, err := s.audit.List(r.Context(), f)
 	if err != nil {
 		s.log.Error("audit list failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 		return
 	}
 	nextCursor := ""

@@ -170,6 +170,14 @@ does not look like ZeroStack's is skipped and named. If control answers on its h
 without deleting and tells you to stop it; if it cannot check (for example in a one-off container) it says so—make
 sure `control` is stopped first. Running the command again after an interruption is safe.
 
+If `deploy/install.sh` changed the owner of the dynamic directory to UID 65532, it saved the original owner, group and
+mode in `/opt/zerostack/traefik-dir-owner` (it keeps the original group when it changes the owner). Restore them after
+`docker compose down`:
+```sh
+sudo sh -c 'if [ -f /opt/zerostack/traefik-dir-owner ]; then . /opt/zerostack/traefik-dir-owner && chown "$uid:$gid" "$path" && chmod "$mode" "$path"; fi'
+```
+Adjust the path if you installed to another folder with `--dir`.
+
 ### Next to an existing Caddy
 
 ```sh

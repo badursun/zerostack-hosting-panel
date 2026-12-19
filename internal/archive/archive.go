@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
 )
 
@@ -124,6 +125,11 @@ func inspect(zipFiles []*zip.File, lim Limits) (*Plan, error) {
 			if seg == ".." {
 				return nil, fail("archive.traversal", name)
 			}
+		}
+		// The same rule the content index and origin use: '?' and '#' (and anything else that
+		// cannot be a canonical URL path) has no place in a published file name.
+		if !content.ValidURLPath(clean) {
+			return nil, fail("archive.invalid_name", name)
 		}
 		mode := zf.Mode()
 		if mode&fs.ModeSymlink != 0 {

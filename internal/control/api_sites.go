@@ -16,6 +16,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
@@ -27,7 +28,7 @@ func (s *Server) siteRoutes() []route {
 		{http.MethodPost, "/api/sites", true, s.createSite},
 		{http.MethodGet, "/api/sites/{id}", true, s.getSite},
 		{http.MethodPatch, "/api/sites/{id}", true, s.updateSite},
-		{http.MethodDelete, "/api/sites/{id}", true, s.deleteSite},
+		{http.MethodDelete, "/api/sites/{id}", true, s.withRecoverySpace(s.deleteSite)},
 		{http.MethodPost, "/api/sites/{id}/extend", true, s.extendSite},
 		{http.MethodPost, "/api/sites/{id}/state", true, s.setSiteState},
 		{http.MethodGet, "/api/sites/{id}/holding", true, s.getSiteHolding},
@@ -54,6 +55,9 @@ func (s *Server) siteRoutes() []route {
 
 // writeDomainError maps publish and archive refusals to responses.
 func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
+	if s.writeDiskFull(w, r, err) {
+		return
+	}
 	var pe *publish.Error
 	var ae *archive.Error
 	var he *holding.Error
@@ -78,8 +82,7 @@ func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 	case errors.Is(err, context.Canceled):
 		writeError(w, http.StatusRequestTimeout, "request.cancelled", nil)
 	default:
-		s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal", nil)
+		s.writeInternal(w, r, err)
 	}
 }
 
@@ -101,7 +104,11 @@ func (s *Server) audited(r *http.Request, action, site string, err error, detail
 		case errors.As(err, &cfe):
 			details["error"] = cfe.Code
 		default:
-			details["error"] = "internal"
+			if diskfull.IsFull(err) {
+				details["error"] = "disk_full"
+			} else {
+				details["error"] = "internal"
+			}
 		}
 	}
 	s.record(r, action, site, result, details)
@@ -198,6 +205,8 @@ func (s *Server) listSites(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
+	finishProgress, onProgress := s.beginUploadProgress(r)
+	defer finishProgress()
 	fields, zipPath, err := s.readZipForm(w, r)
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -207,7 +216,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	ownerNotice := fields["owner_notice"] == "1" || fields["owner_notice"] == "true"
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: fields["name"], Domain: fields["domain"],
 		OpensOn: fields["opens_on"], ExpiresOn: fields["expires_on"], ZipPath: zipPath, Source: fields["_file"],
-		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice})
+		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice, OnProgress: onProgress})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -319,6 +328,8 @@ func (s *Server) setSiteState(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) replaceContent(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
+	finishProgress, onProgress := s.beginUploadProgress(r)
+	defer finishProgress()
 	fields, zipPath, err := s.readZipForm(w, r)
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -329,7 +340,7 @@ func (s *Server) replaceContent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "site.replace_confirmation", nil)
 		return
 	}
-	rep, err := s.pub.ReplaceContent(r.Context(), r.PathValue("id"), zipPath, fields["_file"])
+	rep, err := s.pub.ReplaceContentProgress(r.Context(), r.PathValue("id"), zipPath, fields["_file"], onProgress)
 	s.audited(r, "site.replace_content", r.PathValue("id"), err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -459,13 +470,21 @@ func (s *Server) uploadFiles(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "files.too_many", nil)
 			return
 		}
-		tmp, err := os.CreateTemp(filepath.Join(s.cfg.DataDir, "control", "tmp"), "file-*")
+		tmpDir := filepath.Join(s.cfg.DataDir, "control", "tmp")
+		if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		tmp, err := os.CreateTemp(tmpDir, "file-*")
 		if err != nil {
 			s.writeDomainError(w, r, err)
 			return
 		}
 		temps = append(temps, tmp)
 		if _, err := io.Copy(tmp, part); err != nil {
+			if s.writeDiskFull(w, r, err) {
+				return
+			}
 			writeError(w, http.StatusRequestEntityTooLarge, "upload.too_large", map[string]any{"max": s.cfg.MaxUpload})
 			return
 		}

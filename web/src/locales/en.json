@@ -353,6 +353,7 @@
     "other": "{count} sessions ended."
   },
   "errors.internal": "Something went wrong on the server.",
+  "errors.disk_full": "The server has no free disk space. Free some space on the server (for example delete files you no longer need or old backups; deleting a suspended site frees its files within a few minutes), then try again.",
   "errors.request.content_type": "The request had an unexpected format.",
   "errors.request.too_large": "The request is too large.",
   "errors.request.invalid_json": "The request could not be read.",
@@ -411,6 +412,7 @@
   "errors.archive.empty": "The ZIP contains no files.",
   "errors.archive.no_index": "The ZIP has no index.html at the top or in its single folder.",
   "errors.archive.name_encoding": "The ZIP has file names that are not UTF-8. Re-create it with a current archiver.",
+  "errors.archive.invalid_name": "A file name in the ZIP cannot be used in a web address (for example it contains ? or #): {entry}",
   "errors.archive.size_mismatch": "A file in the ZIP is larger than its header says: {entry}",
   "errors.archive.corrupt": "The ZIP is damaged: {entry}",
   "redirects.fromExample": "/about.asp",

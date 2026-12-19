@@ -59,6 +59,9 @@ type perfPayload struct {
 }
 
 func (s *Server) writePerfError(w http.ResponseWriter, r *http.Request, err error) {
+	if s.writeDiskFull(w, r, err) {
+		return
+	}
 	var pe *publish.Error
 	if errors.As(err, &pe) {
 		status := http.StatusUnprocessableEntity
