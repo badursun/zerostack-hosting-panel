@@ -10,12 +10,12 @@ import (
 
 // mimeTypes is the explicit extension table. Serving never sniffs content.
 var mimeTypes = map[string]string{
-	".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8",
-	".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-	".mjs": "text/javascript; charset=utf-8", ".json": "application/json",
+	".html": "text/html", ".htm": "text/html",
+	".css": "text/css", ".js": "text/javascript",
+	".mjs": "text/javascript", ".json": "application/json",
 	".map": "application/json", ".webmanifest": "application/manifest+json",
-	".xml": "application/xml", ".txt": "text/plain; charset=utf-8", ".csv": "text/csv; charset=utf-8",
-	".md": "text/markdown; charset=utf-8", ".svg": "image/svg+xml",
+	".xml": "application/xml", ".txt": "text/plain", ".csv": "text/csv",
+	".md": "text/markdown", ".svg": "image/svg+xml",
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
 	".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon", ".bmp": "image/bmp",
 	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
@@ -25,9 +25,25 @@ var mimeTypes = map[string]string{
 	".wasm": "application/wasm",
 }
 
-// MIMEType returns the content type for a file path, or "" if the extension is not known.
+// MIMEType returns the base media type for a file path, without a charset parameter, or ""
+// if the extension is not known. The stored content type adds the detected charset.
 func MIMEType(p string) string {
 	return mimeTypes[strings.ToLower(path.Ext(p))]
+}
+
+// IsTextType reports whether a media type (with or without parameters) is text whose encoding
+// is detected and named in the Content-Type header.
+func IsTextType(contentType string) bool {
+	base, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(contentType)), ";")
+	base = strings.TrimSpace(base)
+	if strings.HasPrefix(base, "text/") {
+		return true
+	}
+	switch base {
+	case "application/json", "application/xml", "application/manifest+json", "image/svg+xml":
+		return true
+	}
+	return false
 }
 
 var compressible = map[string]bool{

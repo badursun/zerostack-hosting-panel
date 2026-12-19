@@ -26,7 +26,7 @@ func TestCacheClass(t *testing.T) {
 }
 
 func TestMIMEAndCompressible(t *testing.T) {
-	if MIMEType("/A/INDEX.HTML") != "text/html; charset=utf-8" {
+	if MIMEType("/A/INDEX.HTML") != "text/html" {
 		t.Fatal("html type")
 	}
 	if MIMEType("/x.asp") != "" {

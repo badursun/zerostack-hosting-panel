@@ -225,7 +225,7 @@ func (p *Publisher) ingestBackup(ctx context.Context, in RestoreInput) (map[stri
 			return nil, rep, bad("size")
 		}
 		files[path] = &content.Entry{SHA256: hash, Size: size, MTime: f.Modified.UTC().Truncate(time.Second),
-			Type: policy.MIMEType(path), Cache: policy.CacheClass(path)}
+			Type: p.typeOfObject(in.ID, path, hash), Cache: policy.CacheClass(path)}
 		rep.Files++
 		rep.Bytes += size
 	}
