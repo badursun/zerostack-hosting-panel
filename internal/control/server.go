@@ -81,6 +81,8 @@ type Server struct {
 	images       imageRuns
 	minify       minifyRuns
 	routes       []route
+	// now is the current time; tests replace it with a fixed clock. nil means time.Now.
+	now func() time.Time
 
 	// In-app updates (P9). The fields are settable in tests.
 	updateMu          sync.Mutex // serializes checks and update applies
@@ -110,6 +112,14 @@ type route struct {
 	method, path string
 	auth         bool
 	handler      http.HandlerFunc
+}
+
+// nowTime is the server clock; tests may pin it through the now field.
+func (s *Server) nowTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // New opens the database and prepares the server.
@@ -163,6 +173,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		healthCheckTimeout: 20 * time.Second,
 		healthCheckSpacing: 200 * time.Millisecond,
 		restart:            make(chan struct{}),
+		now:                time.Now,
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
 	s.jobs.LockDir = filepath.Join(cfg.DataDir, "control", "run")
@@ -179,12 +190,14 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.cats = cats
 	s.mailer = mail.NewService(d, s.secrets, s.jobs, cats, cfg.PanelHost, s.panelBase(), cfg.Location, log)
+	s.mailer.SetClock(s.nowTime)
 	s.mailTest = windowLimiter{limit: 5, window: time.Minute, now: time.Now}
 	s.cf = cloudflare.NewClient(cloudflare.DefaultBaseURL, nil)
 	if s.pub, err = publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log); err != nil {
 		d.Close()
 		return nil, err
 	}
+	s.pub.SetClock(s.nowTime)
 	formsStore, formsOpenErr := forms.Open(ctx, FormsDBPath(cfg.DataDir))
 	formsOpts := forms.Options{
 		Store: formsStore, Main: d, MasterKey: key, Cats: cats, Log: log,

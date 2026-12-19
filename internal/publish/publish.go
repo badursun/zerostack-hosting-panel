@@ -83,6 +83,15 @@ func New(d *db.DB, dataDir, panelHost string, loc *time.Location, log *slog.Logg
 // Store exposes the content store (read access for the API).
 func (p *Publisher) Store() content.Store { return p.store }
 
+// SetClock sets the publisher's time source; nil restores time.Now. Tests use it to pin the
+// current day instead of depending on the wall clock.
+func (p *Publisher) SetClock(now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
+	p.now = now
+}
+
 func (p *Publisher) lock(site string) func() {
 	m, _ := p.locks.LoadOrStore(site, &sync.Mutex{})
 	mu := m.(*sync.Mutex)

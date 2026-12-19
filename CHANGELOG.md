@@ -28,7 +28,7 @@ All notable changes to this project are documented here. The format follows
 - A control restart during a backup no longer leaves the job shown as running for ten minutes: each runner stores a
   start nonce with its claimed jobs and holds a lock file; startup immediately requeues jobs whose previous owner is
   gone, skips jobs whose owner is still alive during an update overlap, and a graceful shutdown requeues its own
-  running jobs. The same job never runs twice.
+  running jobs. An interrupted or orphaned job is queued again; the same job never runs in two live runners at once.
 - Publishing an archive with thousands of files writes and fsyncs the files in a bounded worker pool and fsyncs the
   objects and derivatives directories once at the end instead of once per file, without lowering durability: the
   new generation is committed only after every file is durable, and an aborted ingest keeps the previous release.

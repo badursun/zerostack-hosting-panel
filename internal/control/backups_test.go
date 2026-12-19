@@ -166,8 +166,9 @@ func TestBackupsNotConfigured(t *testing.T) {
 
 func TestBackupRunHistory(t *testing.T) {
 	e := newEnv(t)
+	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	e.s.now = func() time.Time { return now }
 	cookie, _ := e.login()
-	now := time.Now()
 	for i := range 5 {
 		state, at := "done", now.Add(time.Duration(i)*time.Minute)
 		switch i {
