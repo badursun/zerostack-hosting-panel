@@ -88,12 +88,6 @@ func newFx(t *testing.T) *fx {
 
 func testLogger(t *testing.T) *slog.Logger { return newTestLogger(t) }
 
-func (f *fx) setNow(t time.Time) {
-	f.mu.Lock()
-	f.now = t
-	f.mu.Unlock()
-}
-
 func (f *fx) advance(d time.Duration) {
 	f.mu.Lock()
 	f.now = f.now.Add(d)
@@ -449,7 +443,7 @@ func TestDuplicateAndSiteDailyQuarantine(t *testing.T) {
 func TestRequestAndMessageRateLimits(t *testing.T) {
 	f := newFx(t)
 	body := formBody("message", "bot", "_zs_trap", "filled")
-	// Address burst: 20 allowed, 21st 429 with Retry-After.
+	// Address burst: the one after it gets 429 with Retry-After.
 	for i := 0; i < maxAddressBurst; i++ {
 		rec := f.do(http.MethodPost, "/_zerostack/form", body, nil)
 		if rec.Code != 200 {
@@ -458,14 +452,14 @@ func TestRequestAndMessageRateLimits(t *testing.T) {
 	}
 	rec := f.do(http.MethodPost, "/_zerostack/form", body, nil)
 	if rec.Code != 429 || rec.Header().Get("Retry-After") == "" || errCodeOf(rec) != "form.busy" {
-		t.Fatalf("21st: %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
+		t.Fatalf("after the burst: %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
 	}
-	f.advance(10 * time.Second)
+	f.advance(addressRefill)
 	if rec = f.do(http.MethodPost, "/_zerostack/form", body, nil); rec.Code != 200 {
 		t.Fatalf("after refill: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Site burst: 60 allowed across addresses, 61st from a new address gets 429.
+	// Site burst across addresses: the one after it, from a new address, gets 429.
 	f2 := newFx(t)
 	for i := 0; i < maxSiteBurst; i++ {
 		remote := "203.0.113." + itoa(i%200+1) + ":" + itoa(1000+i)
@@ -476,7 +470,7 @@ func TestRequestAndMessageRateLimits(t *testing.T) {
 	}
 	rec = f2.do(http.MethodPost, "/_zerostack/form", body, func(r *http.Request) { r.RemoteAddr = "198.51.100.5:1" })
 	if rec.Code != 429 || rec.Header().Get("Retry-After") == "" {
-		t.Fatalf("site 61st: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("after the site burst: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -673,17 +667,17 @@ func TestVisitorIP(t *testing.T) {
 		}
 		return r
 	}
-	if got := f.svc.visitorIP(req("203.0.113.7:1", "198.51.100.1", "203.0.113.200")).String(); got != "203.0.113.7" {
+	if got := f.svc.visitorIP(req("203.0.113.7:1", "198.51.100.1", "198.51.100.4")).String(); got != "203.0.113.7" {
 		t.Fatalf("untrusted headers used: %s", got)
 	}
-	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "203.0.113.200")).String(); got != "198.51.100.1" {
+	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "198.51.100.4")).String(); got != "198.51.100.1" {
 		t.Fatalf("trusted proxy XFF: %s", got)
 	}
-	if got := f.svc.visitorIP(req("10.1.2.3:1", "173.245.48.10", "203.0.113.200")).String(); got != "203.0.113.200" { // scan-private:allow (Cloudflare published range)
+	if got := f.svc.visitorIP(req("10.1.2.3:1", "173.245.48.10", "198.51.100.4")).String(); got != "198.51.100.4" { // scan-private:allow (Cloudflare range)
 		t.Fatalf("Cloudflare header: %s", got)
 	}
 	// Spoofed CF-Connecting-IP without Cloudflare before it is ignored.
-	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "203.0.113.200")).String(); got != "198.51.100.1" {
+	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "198.51.100.4")).String(); got != "198.51.100.1" {
 		t.Fatalf("spoofed Cloudflare header: %s", got)
 	}
 	if got := f.svc.visitorIP(req("[2001:db8:abcd:1234::1]:1", "", "")).String(); got != "2001:db8:abcd:1234::" {

@@ -240,7 +240,7 @@
       return response.json().catch(function () { return null }).then(function (body) {
         if (response.ok && body && body.status === 'sent') return { ok: true, body: body }
         var code = body && body.error && typeof body.error.code === 'string' ? body.error.code : 'form.unavailable'
-        return { ok: false, code: code, nt: body && typeof body.token === 'string' ? body.token : '' }
+        return { ok: false, code: code, wait: Number(response.headers.get('Retry-After')) || 1, nt: body && typeof body.token === 'string' ? body.token : '' }
       })
     })
   }
@@ -268,8 +268,9 @@
       form.dispatchEvent(new CustomEvent('zerostack:failed', { bubbles: true, detail: { code: code || 'form.unavailable' } }))
     }
 
-    function attempt(retried) {
-      return ensureToken(state).then(function () {
+    function attempt(retried, waited) {
+      // Without a token the message is held back for a look, which is better than lost.
+      return ensureToken(state).catch(function () { state.t = '' }).then(function () {
         return state.k ? getTurnstileToken(form, state, state.k) : ''
       }).then(function (tsToken) {
         return send(form, state, tsToken)
@@ -284,14 +285,20 @@
             state.t = ''
           }
           resetTurnstile(state)
-          return attempt(true)
+          return attempt(true, waited)
+        }
+        // Many send at this moment: wait once, if it is short.
+        if (!result.ok && result.code === 'form.busy' && !waited && result.wait <= 5) {
+          state.u = !state.t
+          return new Promise(function (resolve) { setTimeout(resolve, result.wait * 1000) })
+            .then(function () { return attempt(retried, true) })
         }
         return result
       })
     }
 
     var leaving = false
-    attempt(false).then(function (result) {
+    attempt(false, false).then(function (result) {
       if (result.ok) {
         resetTurnstile(state)
         setStatus(form, successText)

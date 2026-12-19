@@ -39,10 +39,10 @@ const (
 	bodySlotsAddr         = 3
 	maxRequestsAll        = 32
 	maxRequestsPerSite    = 4
-	maxAddressBurst       = 20
-	addressRefill         = 10 * time.Second
-	maxSiteBurst          = 60
-	siteRefill            = time.Second
+	maxAddressBurst       = 6
+	addressRefill         = time.Minute
+	maxSiteBurst          = 120
+	siteRefill            = 50 * time.Millisecond
 	maxStaticBurst        = 30
 	staticRefill          = 2 * time.Second
 	maxMessageBurst       = 3
@@ -553,10 +553,6 @@ func (s *Service) hashText(text string) string {
 	mac := hmacNew(s.textKey)
 	mac.Write([]byte(text))
 	return hexEncode(mac.Sum(nil))
-}
-
-func (s *Service) ipHashFor(ctx context.Context, ip netip.Addr) (string, error) {
-	return s.ipHash(ctx, ip, s.now())
 }
 
 // fieldText returns the concatenated values used for duplicate detection and link counting.
