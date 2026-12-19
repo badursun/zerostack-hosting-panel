@@ -152,3 +152,31 @@ it('keeps a space while a search is typed', () => {
   expect(readAuditFilters(params).q).toBe('a ')
   expect(writeAuditFilters(new URLSearchParams(), { ...emptyAuditFilters, q: '  ' }).has('q')).toBe(false)
 })
+
+it('names each site state change and separates the action from its target', async () => {
+  const stateEntry = (id: number, state: string) => ({
+    id,
+    at: `2026-12-18T10:0${id}:00Z`,
+    actor: 'admin',
+    ip: '10.0.0.1',
+    action: 'site.state',
+    target: 's_1',
+    result: 'ok',
+    details: { state },
+  })
+  routes = {
+    '/api/sites': () => ({ sites: [{ id: 's_1', name: 'Alpha' }] }),
+    '/api/audit*': () => ({
+      entries: [stateEntry(4, 'active'), stateEntry(3, 'maintenance'), stateEntry(2, 'active'), stateEntry(1, 'suspended')],
+      next_cursor: null,
+    }),
+  }
+  renderPage()
+  expect(await screen.findByText('Site suspended')).toBeInTheDocument()
+  expect(screen.getByText('Site resumed')).toBeInTheDocument()
+  expect(screen.getByText('Maintenance started')).toBeInTheDocument()
+  expect(screen.getByText('Maintenance ended')).toBeInTheDocument()
+  expect(screen.getAllByText('Alpha')).toHaveLength(4)
+  const row = screen.getByText('Site suspended').closest('li')!
+  expect(row.textContent).toContain('Site suspended · Alpha')
+})

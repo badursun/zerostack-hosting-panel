@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Analysis no longer reports the panel's own form paths (`/_zerostack/form`, its helper script and token path) as
+  missing links on a site's pages. When forms are off, it says that the form cannot be sent and where to turn them on;
+  invented panel paths and real missing files are still listed.
+- A wrong current password on the password form is a field error and keeps the session open; other sessions are
+  still signed out only after a successful change. Changing the password or signing out other sessions refreshes the
+  active sessions list at once.
+- Audit log rows show the action and its target apart, including for copying and screen readers. Site state changes
+  say what happened (suspended, resumed, maintenance started or ended) instead of a generic state change.
 - If Cloudflare created a Turnstile widget but its answer was lost or saving it failed, a retry made a second
   “ZeroStack” widget and left the first one orphaned. The intended widget name and a random marker for this
   installation are saved before creating; a retry adopts only one exact match, gets its secret with GET (rotating

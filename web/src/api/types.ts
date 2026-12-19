@@ -483,6 +483,8 @@ export type PerformanceAnalysis = {
   large_images: { path: string; size: number; type?: string }[]
   oversized_images: { path: string; size: number; width: number; height: number }[]
   missing_references: { from: string; target: string; path: string }[]
+  /** Known form paths used by a page while forms are off for the site. Absent in older results. */
+  forms_disabled?: { from: string; target: string; path: string }[]
   /** The file exists in another spelling of upper and lower case; visitors are redirected. Absent in older results. */
   case_links?: { from: string; target: string; actual: string }[]
   /** Text files in another encoding than UTF-8, and pages that say UTF-8 but are not. Absent in older results. */
