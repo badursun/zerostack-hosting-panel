@@ -172,6 +172,7 @@ type Service struct {
 
 	deliverWake   chan struct{}
 	deliverMu     sync.Mutex
+	stopped       bool // under deliverMu
 	siteMailMu    sync.Mutex
 	siteMailState map[string]*siteMailBucket
 

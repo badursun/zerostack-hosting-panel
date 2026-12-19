@@ -79,6 +79,10 @@ func (s *fakeSMTP) handle(conn net.Conn) {
 		case strings.HasPrefix(u, "RCPT TO:"):
 			addr := strings.TrimSpace(strings.TrimPrefix(u, "RCPT TO:"))
 			addr = strings.TrimSuffix(strings.TrimPrefix(addr, "<"), ">")
+			if strings.HasPrefix(addr, "GONE") {
+				wr("550 no such user")
+				continue
+			}
 			rcpts = append(rcpts, strings.ToLower(addr))
 			wr("250 ok")
 		case u == "DATA":

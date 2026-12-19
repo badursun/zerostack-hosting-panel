@@ -5,8 +5,8 @@ değişikliği gösterir ve yayınlar. Elle yapmak isterseniz iki ekleme yeter.
 
 ## 1. Açın
 
-Panelde sitenin *Formlar ve e-posta* bölümünden formları açın. Mesajlar site sahibine gider; en fazla beş adres daha
-eklenebilir. Panelde bir e-posta servisi kurulu olmalı (*Ayarlar > E-posta*).
+Panelde sitenin *Formlar ve e-posta* bölümünden formları açın. Mesajlar site sahibine ya da onun yerine
+yazacağınız en fazla beş adrese gider. Panelde bir e-posta servisi kurulu olmalı (*Ayarlar > E-posta*).
 
 ## 2. Sayfaya iki ekleme
 

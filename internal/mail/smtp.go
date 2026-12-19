@@ -346,13 +346,20 @@ func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, e
 	if code != 250 {
 		return replyError("MAIL FROM", code, lines, true), nil
 	}
+	// One address that is gone must not keep the mail from the others; only when the server says
+	// "later" for one is the whole mail tried again later.
+	var refused []string
 	for _, toAddr := range rcptAddrs {
 		code, lines, err = c.cmd(ctx, p, "RCPT TO:<"+toAddr+">")
 		if err != nil {
 			return transientErr("RCPT TO", err), nil
 		}
 		if code != 250 && code != 251 {
-			return replyError("RCPT TO", code, lines, false), nil
+			res := replyError("RCPT TO", code, lines, false)
+			if res.Outcome != Rejected || len(refused)+1 == len(rcptAddrs) {
+				return res, nil
+			}
+			refused = append(refused, toAddr+": "+res.Error)
 		}
 	}
 	code, lines, err = c.cmd(ctx, p, "DATA")
@@ -384,7 +391,7 @@ func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, e
 			_ = c.w.Flush()
 			_, _, _ = c.read(context.Background(), p) // best effort
 		}
-		return Result{Outcome: Accepted}, nil
+		return Result{Outcome: Accepted, Error: strings.Join(refused, "; ")}, nil
 	case code >= 400:
 		return replyError("message", code, lines, false), nil
 	default:

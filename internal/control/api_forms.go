@@ -393,8 +393,18 @@ func (s *Server) testFormMessage(w http.ResponseWriter, r *http.Request) {
 		s.writeFormsError(w, r, err)
 		return
 	}
-	if _, derr := s.forms.DeliverDue(r.Context()); derr != nil {
-		s.log.Warn("forms test delivery pass failed", "site", siteID, "error", derr)
+	// Waits for the mail, but not for a slow service or the messages of other sites: then it is "waiting".
+	delivered := make(chan struct{})
+	go func() {
+		defer close(delivered)
+		if _, derr := s.forms.DeliverDue(context.WithoutCancel(r.Context())); derr != nil {
+			s.log.Warn("forms test delivery pass failed", "site", siteID, "error", derr)
+		}
+	}()
+	select {
+	case <-delivered:
+	case <-time.After(15 * time.Second):
+	case <-r.Context().Done():
 	}
 	// Report the state of the test message as the panel toast needs it.
 	status := "waiting"

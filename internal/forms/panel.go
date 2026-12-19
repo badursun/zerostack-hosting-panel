@@ -278,10 +278,15 @@ func (s *Service) ResendMessage(ctx context.Context, siteID string, id int64) (M
 	if state != StateFailed && state != StateQuarantine {
 		return MessageView{}, refusal("forms.invalid_state", map[string]any{"state": state})
 	}
-	_, err = s.store.W.ExecContext(ctx, `UPDATE form_messages SET state = 'waiting', reason = '', attempts = 0,
-		next_at = ?, sent_at = NULL, last_error = '' WHERE id = ? AND site_id = ?`, s.now().UnixMilli(), id, siteID)
+	// The state is asked for again: with two clicks the first may already be on its way.
+	res, err := s.store.W.ExecContext(ctx, `UPDATE form_messages SET state = 'waiting', reason = '', attempts = 0,
+		next_at = ?, sent_at = NULL, last_error = '' WHERE id = ? AND site_id = ? AND state IN ('failed', 'quarantine')`,
+		s.now().UnixMilli(), id, siteID)
 	if err != nil {
 		return MessageView{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return MessageView{}, refusal("forms.invalid_state", map[string]any{"state": StateWaiting})
 	}
 	s.wakeDelivery()
 	v, err := scanMessageView(s.store.R.QueryRowContext(ctx, `SELECT id, state, reason, page, size, received_at, attempts, next_at, sent_at, last_error

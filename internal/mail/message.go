@@ -41,7 +41,7 @@ type Result struct {
 	ProviderFault     bool // Rejected because of account/config/quota: fallback is allowed
 	Conflict          bool // Resend answered 409: the idempotency key was already used
 	ProviderMessageID string
-	Error             string
+	Error             string // with Accepted: the addresses that were refused
 }
 
 // Provider sends one message. idempotencyKey is stable across retries of the same message.

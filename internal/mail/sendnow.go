@@ -78,7 +78,7 @@ func (s *Service) SendNow(ctx context.Context, m Message) (SendNowResult, error)
 			res.Outcome = Transient
 		}
 		errText := ""
-		if res.Outcome != Accepted {
+		if res.Error != "" {
 			errText = SanitizeError(res.Error, s.secretValues(ctx, st)...)
 		}
 		out := SendNowResult{

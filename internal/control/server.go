@@ -335,9 +335,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 func (s *Server) Run(ctx context.Context) error {
 	formsCtx, stopForms := context.WithCancel(ctx)
 	defer stopForms()
-	if s.forms != nil {
-		go s.forms.Run(formsCtx)
-	}
+	go s.forms.Run(formsCtx)
 	// A release on trial must pass its health gate before any write job (backup, schedule,
 	// mail) starts: if the trial is taken back the database returns to the snapshot, and mail
 	// or backup work done during the trial would happen twice.
@@ -477,6 +475,14 @@ loop:
 		}
 	}
 	stopJobs()
+	stopForms()
+	// A mail on its way gets the time that is left; its result could not be stored later.
+	formsStopped := make(chan struct{})
+	go func() { s.forms.Stop(); close(formsStopped) }()
+	select {
+	case <-formsStopped:
+	case <-shutdownCtx.Done():
+	}
 	if jobsStarted {
 		<-jobsDone
 	}

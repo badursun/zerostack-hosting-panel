@@ -2,7 +2,9 @@ package forms
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"strings"
@@ -156,10 +158,29 @@ func (s *Service) reminderMailCounts(ctx context.Context, now time.Time) (hour, 
 }
 
 func formMailAllowed(st mail.Settings, formHour, formDay, remHour, remDay int) bool {
-	capHour := st.FormMailsPerHour - (st.FormMailsPerHour*reservedPercent+99)/100
-	capDay := st.FormMailsPerDay - (st.FormMailsPerDay*reservedPercent+99)/100
+	// Rounded down: with a limit of one mail that one is still for a message.
+	capHour := st.FormMailsPerHour - st.FormMailsPerHour*reservedPercent/100
+	capDay := st.FormMailsPerDay - st.FormMailsPerDay*reservedPercent/100
 	return formHour < capHour && remHour+formHour < st.FormMailsPerHour &&
 		formDay < capDay && remDay+formDay < st.FormMailsPerDay
+}
+
+// Stop waits for a mail that is on its way and sends nothing after it.
+func (s *Service) Stop() {
+	s.deliverMu.Lock()
+	s.stopped = true
+	s.deliverMu.Unlock()
+}
+
+// batchKey names one mail. The same messages with the same text always get the same name, so a service
+// that knows it does not send it twice; anything else is another mail.
+func batchKey(site string, batch []Message, recipients []string, subject, text string) string {
+	h := sha256.New()
+	for _, m := range batch {
+		fmt.Fprintf(h, "%d,", m.ID)
+	}
+	fmt.Fprintf(h, "\x00%s\x00%s\x00%s", strings.Join(recipients, ","), subject, text)
+	return "forms." + site + "." + hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // DeliverDue sends due waiting messages, batching them per site into one mail (up to 20
@@ -173,23 +194,12 @@ func (s *Service) DeliverDue(ctx context.Context) (int, error) {
 	}
 	s.deliverMu.Lock()
 	defer s.deliverMu.Unlock()
-	st, err := s.mailer.LoadSettings(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if st.Primary == "" || !st.IsConfigured(st.Primary) {
+	if s.stopped {
 		return 0, nil
 	}
 	now := s.now()
-	formHour, formDay, err := s.formMailCounts(ctx, now)
-	if err != nil {
-		return 0, err
-	}
-	remHour, remDay := s.reminderMailCounts(ctx, now)
-	sentMessages := 0
-
-	rows, err := s.store.R.QueryContext(ctx, `SELECT DISTINCT site_id FROM form_messages
-		WHERE state = 'waiting' AND next_at <= ? ORDER BY site_id`, now.UnixMilli())
+	rows, err := s.store.R.QueryContext(ctx, `SELECT site_id FROM form_messages
+		WHERE state = 'waiting' AND next_at <= ? GROUP BY site_id ORDER BY min(received_at), site_id`, now.UnixMilli())
 	if err != nil {
 		return 0, err
 	}
@@ -206,6 +216,22 @@ func (s *Service) DeliverDue(ctx context.Context) (int, error) {
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	if len(siteIDs) == 0 {
+		return 0, nil
+	}
+	st, err := s.mailer.LoadSettings(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if st.Primary == "" || !st.IsConfigured(st.Primary) {
+		return 0, nil
+	}
+	formHour, formDay, err := s.formMailCounts(ctx, now)
+	if err != nil {
+		return 0, err
+	}
+	remHour, remDay := s.reminderMailCounts(ctx, now)
+	sentMessages := 0
 
 siteLoop:
 	for _, siteID := range siteIDs {
@@ -234,6 +260,8 @@ siteLoop:
 			if !s.takeSiteMailToken(siteID, site.Settings.MailsPerHour, s.now()) {
 				break
 			}
+			// From here to the stored result nothing may be cut off: a mail that was accepted would look lost.
+			ctx := context.WithoutCancel(ctx)
 			if err := s.markSending(ctx, batch); err != nil {
 				return sentMessages, err
 			}
@@ -250,9 +278,8 @@ siteLoop:
 				}
 				break
 			}
-			batchKey := fmt.Sprintf("forms.%s.%d", site.ID, batch[0].ID)
 			msg := mail.Message{
-				Key: batchKey, FromName: site.Name, To: recipients[0], ToAll: recipients,
+				Key: batchKey(site.ID, batch, recipients, subject, text), FromName: site.Name, To: recipients[0], ToAll: recipients,
 				Subject: subject, Text: text, HTML: htmlBody,
 			}
 			res, sendErr := s.mailer.SendNow(ctx, msg)
@@ -270,7 +297,7 @@ siteLoop:
 			}
 			switch res.Outcome {
 			case mail.Accepted:
-				if err := s.updateBatch(ctx, site, batch, "sent", nowAfter.UnixMilli(), "", site.Settings.RetentionDays == 0); err != nil {
+				if err := s.updateBatch(ctx, site, batch, "sent", nowAfter.UnixMilli(), res.Error, site.Settings.RetentionDays == 0); err != nil {
 					return sentMessages, err
 				}
 				sentMessages += len(batch)
@@ -307,10 +334,12 @@ func (s *Service) publicLang() string {
 	return i18n.Source
 }
 
+// dueBatch returns the messages of the next mail. Messages that failed together are tried again together
+// and without newer ones, so that the mail is the same one.
 func (s *Service) dueBatch(ctx context.Context, siteID string, nowMs int64) ([]Message, error) {
 	rows, err := s.store.R.QueryContext(ctx, `SELECT id, site_id, received_at, state, reason, page, fields_enc, size, ip_hash, attempts, next_at, sent_at, last_error, text_hash
 		FROM form_messages WHERE site_id = ? AND state = 'waiting' AND next_at <= ?
-		ORDER BY received_at, id LIMIT 100`, siteID, nowMs)
+		ORDER BY received_at, id LIMIT 200`, siteID, nowMs)
 	if err != nil {
 		return nil, err
 	}
@@ -322,6 +351,9 @@ func (s *Service) dueBatch(ctx context.Context, siteID string, nowMs int64) ([]M
 		if err := rows.Scan(&m.ID, &m.SiteID, &m.ReceivedAt, &m.State, &m.Reason, &m.Page, &m.FieldsEnc, &m.Size,
 			&m.IPHash, &m.Attempts, &m.NextAt, &m.SentAt, &m.LastError, &m.TextHash); err != nil {
 			return nil, err
+		}
+		if len(out) > 0 && (m.Attempts != out[0].Attempts || (m.Attempts > 0 && m.NextAt != out[0].NextAt)) {
+			continue
 		}
 		if len(out) >= batchMaxMessages {
 			break
@@ -358,14 +390,14 @@ func (s *Service) updateBatch(ctx context.Context, site SiteInfo, batch []Messag
 			case "sent":
 				if wipe {
 					_, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'sent', sent_at = ?, next_at = 0,
-						last_error = '', fields_enc = x'', size = 0, text_hash = '' WHERE id = ? AND state = 'sending'`,
-						sentAt, m.ID)
+						last_error = ?, fields_enc = x'', size = 0, text_hash = '' WHERE id = ? AND state = 'sending'`,
+						sentAt, lastErr, m.ID)
 					if err != nil {
 						return err
 					}
 				} else {
 					if _, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'sent', sent_at = ?, next_at = 0,
-						last_error = '' WHERE id = ? AND state = 'sending'`, sentAt, m.ID); err != nil {
+						last_error = ? WHERE id = ? AND state = 'sending'`, sentAt, lastErr, m.ID); err != nil {
 						return err
 					}
 				}

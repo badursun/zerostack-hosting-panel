@@ -5,8 +5,8 @@ the change and publishes it. By hand it takes two additions.
 
 ## 1. Switch it on
 
-In the panel, *Forms and e-mail* of the site: switch forms on. Messages go to the owner of the site; up to five more addresses
-can be added. The panel needs an e-mail service (*Settings > E-mail*).
+In the panel, *Forms and e-mail* of the site: switch forms on. Messages go to the owner of the site, or to up to five
+addresses that you enter instead. The panel needs an e-mail service (*Settings > E-mail*).
 
 ## 2. Two additions to the page
 
