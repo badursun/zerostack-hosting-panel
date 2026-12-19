@@ -32,8 +32,9 @@
 
 ZeroStack is a **self-hosted static website hosting** platform and **static site hosting panel** for Linux. It is an **open-source hosting control panel** that stays a **lightweight hosting panel**: publish a ZIP of HTML, CSS and JavaScript, connect a domain, and serve it through the Caddy or Traefik server you already run. It is a focused **cPanel alternative for static websites** — no PHP, no Node runtime, no database server, just a small Go control service, a read-only static origin and a SQLite file.
 
-It solves three everyday problems for people who host static sites on their own server:
+It solves four everyday problems for people who host static sites on their own server:
 
+- **Contact forms on static sites** — a static page cannot send e-mail, so the form is the first thing that breaks when a site moves. ZeroStack delivers the messages itself: no PHP script, no third-party form service.
 - **Moving legacy sites off Windows/IIS** — export Classic ASP pages to static HTML, keep old `.asp` URLs working with per-site redirects, and retire the old server.
 - **Hosting many small sites without a full hosting stack** — agencies, freelancers and teams get one place for publishing, file edits, renewals, suspend/resume and backups without maintaining PHP, MySQL, mail and FTP services.
 - **Keeping static hosting simple and self-hosted** — **Caddy and Traefik hosting** stays with your existing proxy; ZeroStack routes only the domains you give it, never other routes, and reports the real DNS/TLS state in the panel.
@@ -91,12 +92,13 @@ The first release is still in development. The planned scope includes:
 - **Publish from a ZIP, URL or Git** — by hand or on every push; validated archives (Zip Slip, zip bombs, unsafe files), staged atomic releases, a browser file manager and code editor.
 - **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
 - **Caddy and Traefik hosting integration** — routes domains through the Caddy Admin API or Traefik file provider without touching other applications' routes; DNS/TLS state is shown in the panel.
-- **Legacy URL redirects** — per-site 301/308 rules such as `/about.asp` → `/about.html`.
+- **Contact forms that send e-mail** *(in development)* — add one script line and one attribute, or let the panel find the broken forms of a site and connect them. Messages go to the owner of the site through your SMTP or Resend account; what cannot be delivered is kept and sent again. Signed one-time tokens, a trap field, limits per visitor and site, quarantine instead of silent loss, and optional Cloudflare Turnstile.
+- **Made for old sites** — per-site 301/308 rules such as `/about.asp` → `/about.html`, links that differ only in upper and lower case as Windows servers accept them, and pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other encodings with the right letters.
 - **Suspend and resume** — a real `503 Service Unavailable` page; files are kept.
-- **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", and 30/7/1-day reminders through SMTP and/or Resend with fallback; sites are never suspended automatically.
+- **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", and 30/7/1-day reminders through SMTP and/or Resend with fallback, for you and, if you want, for the owner of the site; sites are never suspended automatically.
 - **Backups to S3-compatible storage** — Cloudflare R2, MinIO or AWS S3; incremental per-site archives, restore points, per-site restore and a disaster-recovery command.
 - **Previews** — look at a site through a signed link before its DNS points to the server.
-- **Faster pages** — finds broken links and heavy files, converts images to WebP after showing the plan, and has a load test.
+- **Faster pages** — finds broken links and heavy files, converts images to WebP and serves smaller HTML, CSS and JavaScript after showing the plan, and has a load test.
 - **Cloudflare (optional)** — DNS records with a before/after view, origin certificates, cache and protection.
 - **In-app updates** — signed releases with their changes in the panel; a version that does not work is taken back by itself.
 - **Multi-language** — English and Turkish first for the panel, e-mails and public pages.
@@ -118,6 +120,8 @@ The first release is still in development. The planned scope includes:
 | P9 | Build pipeline and in-app updates | 🚧 In progress |
 | P10 | Hardening, documentation and `v0.1.0` release | ⬜ Planned |
 | P11 | Cloudflare integration | 🚧 In progress |
+| P12 | Contact forms by e-mail, notices to site owners | 🚧 In progress |
+| P13 | Help for moving old sites, health of all sites, dashboard | 🚧 In progress |
 
 ## Install
 
@@ -139,6 +143,10 @@ Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deplo
 ### Is ZeroStack ready for production?
 
 No. ZeroStack is pre-alpha and under active development, and `v0.1.0` has not been released. The screenshots and feature list describe the current development build and planned v0.1 scope. Star or watch the repository to follow progress.
+
+### Do contact forms work on a static site?
+
+That is what ZeroStack's form delivery is for, and it is in development for `v0.1.0`. The page stays plain HTML; the form posts to your own server, which checks the message and e-mails it to the owner of the site. Nothing runs inside the site and no outside form service sees the messages.
 
 ### Is ZeroStack a cPanel alternative?
 

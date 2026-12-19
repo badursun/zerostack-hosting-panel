@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/mail/settings",
 		"/api/mail/log",
 		"/api/update",
+		"/api/forms/summary",
 	} {
 		rec := bare.do(req{method: "GET", path: path, cookie: bareCookie})
 		assertNoUnexpectedNulls(t, "bare install", path, rec)
@@ -126,6 +128,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/accounts",
 		"/api/cloudflare/zones",
 		"/api/update",
+		"/api/forms/summary",
 	} {
 		check("empty", path)
 	}
@@ -151,6 +154,16 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("empty", "/api/sites/"+siteID+"/images/plan")
 	check("empty", "/api/sites/"+siteID+"/minify/progress")
 	check("empty", "/api/sites/"+siteID+"/minify/plan")
+	check("empty", "/api/sites/"+siteID+"/forms")
+	check("empty", "/api/sites/"+siteID+"/forms/messages")
+	testMsg, err := e.s.forms.CreateTestMessage(ctx, siteID)
+	if err != nil {
+		t.Fatalf("create test form message: %v", err)
+	}
+	check("with a form message", "/api/sites/"+siteID+"/forms")
+	check("with a form message", "/api/sites/"+siteID+"/forms/messages")
+	check("with a form message", "/api/sites/"+siteID+"/forms/messages/"+strconv.FormatInt(testMsg.ID, 10))
+	check("with a form message", "/api/forms/summary")
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + siteID + "/redirects", cookie: cookie, csrf: csrf, origin: origin,
 		body: `{"redirects":[{"from":"/old","to":"/","code":301}]}`}); rec.Code != 200 {
 		t.Fatalf("redirects: %d %s", rec.Code, rec.Body.String())
@@ -294,6 +307,8 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true,
 		"/api/sites/{id}/holding": true,
 		"/api/update":             true, "/api/onboarding/checks": true,
+		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
+		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",

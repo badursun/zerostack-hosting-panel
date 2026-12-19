@@ -232,6 +232,9 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 	}
 	site, err := s.pub.UpdateDetails(r.Context(), r.PathValue("id"), in)
 	s.audited(r, "site.update", r.PathValue("id"), err, nil)
+	if s.forms != nil {
+		s.forms.InvalidateSite(r.PathValue("id"))
+	}
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return

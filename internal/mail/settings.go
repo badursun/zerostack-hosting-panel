@@ -30,6 +30,8 @@ const (
 	keySMTPTLS         = "mail.smtp.tls"
 	keySMTPFrom        = "mail.smtp.from"
 	keyResendFrom      = "mail.resend.from"
+	keyFormMailsHour   = "mail.form_mails_per_hour"
+	keyFormMailsDay    = "mail.form_mails_per_day"
 
 	secretSMTPPassword = "mail.smtp.password"
 	secretResendAPIKey = "mail.resend.api_key"
@@ -47,6 +49,9 @@ const (
 	DefaultRetentionDays = 180
 	DefaultLanguage      = "auto"
 	MaxRecipients        = 20
+
+	DefaultFormMailsPerHour = 60
+	DefaultFormMailsPerDay  = 500
 )
 
 // SMTPConfig is the SMTP provider configuration. Password is only present while a new
@@ -73,14 +78,16 @@ type ResendConfig struct {
 
 // Settings is the complete mail configuration (P6).
 type Settings struct {
-	Primary         string       `json:"primary"` // "" | smtp | resend
-	FallbackEnabled bool         `json:"fallback_enabled"`
-	DigestEnabled   bool         `json:"digest_enabled"`
-	Recipients      []string     `json:"recipients"`
-	RetentionDays   int          `json:"retention_days"`
-	Language        string       `json:"language"` // auto | catalog language
-	SMTP            SMTPConfig   `json:"smtp"`
-	Resend          ResendConfig `json:"resend"`
+	Primary          string       `json:"primary"` // "" | smtp | resend
+	FallbackEnabled  bool         `json:"fallback_enabled"`
+	DigestEnabled    bool         `json:"digest_enabled"`
+	Recipients       []string     `json:"recipients"`
+	RetentionDays    int          `json:"retention_days"`
+	Language         string       `json:"language"` // auto | catalog language
+	FormMailsPerHour int          `json:"form_mails_per_hour"`
+	FormMailsPerDay  int          `json:"form_mails_per_day"`
+	SMTP             SMTPConfig   `json:"smtp"`
+	Resend           ResendConfig `json:"resend"`
 }
 
 // Configured reports whether the SMTP provider has everything needed to send.
@@ -187,6 +194,12 @@ func Normalize(in Settings) Settings {
 	if in.RetentionDays == 0 {
 		in.RetentionDays = DefaultRetentionDays
 	}
+	if in.FormMailsPerHour == 0 {
+		in.FormMailsPerHour = DefaultFormMailsPerHour
+	}
+	if in.FormMailsPerDay == 0 {
+		in.FormMailsPerDay = DefaultFormMailsPerDay
+	}
 	in.SMTP.Host = strings.TrimSpace(in.SMTP.Host)
 	in.SMTP.Username = strings.TrimSpace(in.SMTP.Username)
 	in.SMTP.TLS = strings.ToLower(strings.TrimSpace(in.SMTP.TLS))
@@ -285,6 +298,9 @@ func Validate(in Settings, cats i18n.Catalogs) (Settings, error) {
 	if norm.Language != "auto" && !slices.Contains(cats.Languages(), norm.Language) {
 		return norm, refusal("mail.language_invalid", nil)
 	}
+	if norm.FormMailsPerHour < 1 || norm.FormMailsPerHour > 100000 || norm.FormMailsPerDay < 1 || norm.FormMailsPerDay > 100000 {
+		return norm, refusal("mail.form_mail_limit_invalid", nil)
+	}
 	return norm, nil
 }
 
@@ -315,11 +331,13 @@ func NewStore(d *db.DB, box *secrets.Box) *Store {
 // Load returns the stored settings with secret presence and hints, never secret values.
 func (st *Store) Load(ctx context.Context) (Settings, error) {
 	s := Settings{
-		Recipients:    []string{},
-		RetentionDays: DefaultRetentionDays,
-		Language:      DefaultLanguage,
-		DigestEnabled: true,
-		SMTP:          SMTPConfig{TLS: TLSStartTLS, Port: 587},
+		Recipients:       []string{},
+		RetentionDays:    DefaultRetentionDays,
+		Language:         DefaultLanguage,
+		DigestEnabled:    true,
+		FormMailsPerHour: DefaultFormMailsPerHour,
+		FormMailsPerDay:  DefaultFormMailsPerDay,
+		SMTP:             SMTPConfig{TLS: TLSStartTLS, Port: 587},
 	}
 	rows, err := st.db.R.QueryContext(ctx, `SELECT key, value FROM settings WHERE key LIKE 'mail.%'`)
 	if err != nil {
@@ -362,6 +380,20 @@ func (st *Store) Load(ctx context.Context) (Settings, error) {
 		s.RetentionDays = n
 	}
 	s.Language = get(keyLanguage, DefaultLanguage)
+	if raw := vals[keyFormMailsHour]; raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return s, err
+		}
+		s.FormMailsPerHour = n
+	}
+	if raw := vals[keyFormMailsDay]; raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return s, err
+		}
+		s.FormMailsPerDay = n
+	}
 	s.SMTP.Host = get(keySMTPHost, "")
 	if raw := vals[keySMTPPort]; raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -406,6 +438,8 @@ func (st *Store) Save(ctx context.Context, s Settings) error {
 		{keyRecipients, string(recipients)},
 		{keyRetentionDays, strconv.Itoa(s.RetentionDays)},
 		{keyLanguage, s.Language},
+		{keyFormMailsHour, strconv.Itoa(s.FormMailsPerHour)},
+		{keyFormMailsDay, strconv.Itoa(s.FormMailsPerDay)},
 		{keySMTPHost, s.SMTP.Host},
 		{keySMTPPort, strconv.Itoa(s.SMTP.Port)},
 		{keySMTPUsername, s.SMTP.Username},

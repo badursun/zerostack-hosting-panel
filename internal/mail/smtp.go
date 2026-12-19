@@ -183,12 +183,28 @@ func authMechanism(caps []string) string {
 
 // Send hands one message to the SMTP server.
 func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, error) {
-	fromAddr, headerFrom, err := parseFrom(p.cfg.From)
+	fromRaw := m.From
+	if fromRaw == "" {
+		fromRaw = p.cfg.From
+	}
+	fromAddr, headerFrom, err := parseFrom(fromRaw)
 	if err != nil {
 		return Result{Outcome: Rejected, ProviderFault: true, Error: "invalid sender address"}, nil
 	}
-	toAddr, err := parseBareAddress(m.To)
-	if err != nil {
+	toList := m.ToAll
+	if len(toList) == 0 {
+		toList = []string{m.To}
+	}
+	var rcptAddrs, rcptHeaders []string
+	for _, raw := range toList {
+		addr, err := parseBareAddress(raw)
+		if err != nil {
+			return Result{Outcome: Rejected, Error: "invalid recipient address"}, nil
+		}
+		rcptAddrs = append(rcptAddrs, addr)
+		rcptHeaders = append(rcptHeaders, addr)
+	}
+	if len(rcptAddrs) == 0 {
 		return Result{Outcome: Rejected, Error: "invalid recipient address"}, nil
 	}
 	if p.cfg.TLS == TLSNone && !localRelayHost(p.cfg.Host) {
@@ -201,7 +217,7 @@ func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, e
 		return Result{Outcome: Rejected, ProviderFault: true, Error: "SMTP authentication requires TLS and a password"}, nil
 	}
 	// Build the message before talking to the server so a build failure never reaches DATA.
-	raw, err := buildSMTPMessage(m, headerFrom, toAddr, p.clock())
+	raw, err := buildSMTPMessage(m, headerFrom, strings.Join(rcptHeaders, ", "), p.clock())
 	if err != nil {
 		return transientErr("build message", err), nil
 	}
@@ -330,12 +346,21 @@ func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, e
 	if code != 250 {
 		return replyError("MAIL FROM", code, lines, true), nil
 	}
-	code, lines, err = c.cmd(ctx, p, "RCPT TO:<"+toAddr+">")
-	if err != nil {
-		return transientErr("RCPT TO", err), nil
-	}
-	if code != 250 && code != 251 {
-		return replyError("RCPT TO", code, lines, false), nil
+	// One address that is gone must not keep the mail from the others; only when the server says
+	// "later" for one is the whole mail tried again later.
+	var refused []string
+	for _, toAddr := range rcptAddrs {
+		code, lines, err = c.cmd(ctx, p, "RCPT TO:<"+toAddr+">")
+		if err != nil {
+			return transientErr("RCPT TO", err), nil
+		}
+		if code != 250 && code != 251 {
+			res := replyError("RCPT TO", code, lines, false)
+			if res.Outcome != Rejected || len(refused)+1 == len(rcptAddrs) {
+				return res, nil
+			}
+			refused = append(refused, toAddr+": "+res.Error)
+		}
 	}
 	code, lines, err = c.cmd(ctx, p, "DATA")
 	if err != nil {
@@ -366,7 +391,7 @@ func (p *SMTPProvider) Send(ctx context.Context, m Message, _ string) (Result, e
 			_ = c.w.Flush()
 			_, _, _ = c.read(context.Background(), p) // best effort
 		}
-		return Result{Outcome: Accepted}, nil
+		return Result{Outcome: Accepted, Error: strings.Join(refused, "; ")}, nil
 	case code >= 400:
 		return replyError("message", code, lines, false), nil
 	default:

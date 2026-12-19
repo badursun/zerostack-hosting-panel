@@ -32,8 +32,9 @@
 
 ZeroStack, Linux için kendi sunucunuzda çalıştırabileceğiniz bir **statik web sitesi barındırma platformu** ve **statik site barındırma panelidir**. Açık kaynaklı bir **barındırma kontrol paneli** olarak hafif kalır: HTML, CSS ve JavaScript'ten oluşan bir ZIP yükleyin, bir alan adı bağlayın ve sitenizi hâlihazırda kullandığınız Caddy veya Traefik sunucusu üzerinden yayınlayın. **Statik web siteleri için odaklı bir cPanel alternatifidir** — PHP yok, Node çalışma zamanı yok, veritabanı sunucusu yok; yalnızca küçük bir Go kontrol servisi, salt okunur bir statik origin ve bir SQLite dosyası vardır.
 
-Kendi sunucusunda statik site barındıran kişiler için üç günlük sorunu çözer:
+Kendi sunucusunda statik site barındıran kişilerin dört günlük sorununu çözer:
 
+- **Statik sitelerde iletişim formu** — Statik bir sayfa e-posta gönderemez; site taşınınca ilk bozulan şey formdur. ZeroStack mesajları kendisi iletir: PHP betiği de, üçüncü taraf form servisi de gerekmez.
 - **Eski siteleri Windows/IIS'ten taşımak** — Classic ASP sayfalarını statik HTML'e aktarın, eski `.asp` adreslerini site başına yönlendirmelerle çalışır tutun ve eski sunucuyu kapatın.
 - **Tam bir barındırma yığını olmadan çok sayıda küçük siteyi yönetmek** — ajanslar, serbest çalışanlar ve ekipler; PHP, MySQL, posta ve FTP servislerini sürdürmek zorunda kalmadan yayınlama, dosya düzenleme, yenileme, askıya alma/geri açma ve yedeklemeyi tek yerden yapar.
 - **Statik barındırmayı basit ve kendi sunucunuzda tutmak** — **Caddy ve Traefik barındırma** mevcut proxy'nizde kalır; ZeroStack yalnızca verdiğiniz alan adlarını yönlendirir, başka yolları asla değiştirmez ve panelde gerçek DNS/TLS durumunu gösterir.
@@ -91,12 +92,13 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 - **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), aşamalı atomik yayınlar, tarayıcıda dosya yöneticisi ve kod düzenleyici.
 - **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
 - **Caddy ve Traefik barındırma entegrasyonu** — alan adlarını Caddy Admin API'si veya Traefik dosya sağlayıcısıyla, diğer uygulamaların yollarına dokunmadan yönlendirir; DNS/TLS durumu panelde gösterilir.
-- **Eski URL yönlendirmeleri** — `/about.asp` → `/about.html` gibi site başına 301/308 kuralları.
+- **E-posta gönderen iletişim formları** *(geliştiriliyor)* — bir satır betik ve bir öznitelik ekleyin ya da panel sitedeki bozuk formları bulup bağlasın. Mesajlar sizin SMTP veya Resend hesabınızla site sahibine gider; iletilemeyen saklanır ve yeniden gönderilir. İmzalı tek kullanımlık jeton, tuzak alan, ziyaretçi ve site başına sınırlar, sessizce silmek yerine karantina ve isteğe bağlı Cloudflare Turnstile.
+- **Eski siteler için** — `/about.asp` → `/about.html` gibi site başına 301/308 kuralları, Windows sunucularında olduğu gibi yalnızca büyük/küçük harfi farklı bağlantılar ve windows-125x, ISO-8859-x, Shift_JIS, GBK gibi kodlamalardaki sayfalarda doğru harfler.
 - **Askıya alma ve geri açma** — gerçek `503 Service Unavailable` sayfası; dosyalar korunur.
-- **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
+- **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden size ve isterseniz site sahibine giden, yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
 - **S3 uyumlu depolamaya yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve felaket kurtarma komutu.
 - **Önizleme** — DNS'i sunucuya yönlenmeden siteye imzalı bir bağlantıyla bakın.
-- **Daha hızlı sayfalar** — kırık bağlantıları ve ağır dosyaları bulur, planı gösterdikten sonra görselleri WebP'ye çevirir, yük testi yapar.
+- **Daha hızlı sayfalar** — kırık bağlantıları ve ağır dosyaları bulur, planı gösterdikten sonra görselleri WebP'ye çevirir, HTML, CSS ve JavaScript'in daha küçük halini sunar, yük testi yapar.
 - **Cloudflare (isteğe bağlı)** — önce/sonra görünümlü DNS kayıtları, origin sertifikaları, önbellek ve koruma.
 - **Panelden güncelleme** — imzalı sürümler ve değişiklikleri panelde; çalışmayan sürüm kendiliğinden geri alınır.
 - **Çok dilli** — önce panel, e-postalar ve herkese açık sayfalar için İngilizce ve Türkçe.
@@ -118,6 +120,8 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 | P9 | Derleme hattı ve panel içi güncellemeler | 🚧 Devam ediyor |
 | P10 | Sıkılaştırma, dokümantasyon ve `v0.1.0` sürümü | ⬜ Planlandı |
 | P11 | Cloudflare entegrasyonu | 🚧 Devam ediyor |
+| P12 | E-postayla iletişim formları, site sahibine bildirim | 🚧 Devam ediyor |
+| P13 | Eski siteleri taşımaya yardım, bütün sitelerin durumu, dashboard | 🚧 Devam ediyor |
 
 ## Kurulum
 
@@ -139,6 +143,10 @@ Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletme
 ### ZeroStack üretim için hazır mı?
 
 Hayır. ZeroStack pre-alpha aşamasındadır ve aktif olarak geliştirilmektedir; `v0.1.0` henüz yayınlanmadı. Ekran görüntüleri ve özellik listesi mevcut geliştirme sürümünü ve planlanan v0.1 kapsamını anlatır. Gelişmeleri takip etmek için depoyu yıldızlayın veya izleyin.
+
+### Statik sitede iletişim formu çalışır mı?
+
+ZeroStack'in form iletimi tam bunun için; `v0.1.0` için geliştiriliyor. Sayfa düz HTML kalır, form sizin sunucunuza gönderilir, sunucu mesajı denetleyip site sahibine e-postayla iletir. Sitenin içinde hiçbir şey çalışmaz, mesajları dışarıdan bir form servisi görmez.
 
 ### ZeroStack bir cPanel alternatifi mi?
 

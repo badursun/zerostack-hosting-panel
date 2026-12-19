@@ -25,6 +25,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
+	"github.com/badursun/zerostack-hosting-panel/internal/forms"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/mail"
@@ -62,6 +63,9 @@ type Server struct {
 	proxySettle  time.Duration
 	checker      *proxy.Checker
 	mailer       *mail.Service
+	forms        *forms.Service
+	formsTestMu  sync.Mutex
+	formsTest    map[string]*windowLimiter
 	mailTest     windowLimiter
 	cf           *cloudflare.Client
 	cfPurgeMu    sync.Mutex // serializes cloudflare purge job scheduling
@@ -153,6 +157,23 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	formsStore, formsOpenErr := forms.Open(ctx, FormsDBPath(cfg.DataDir))
+	formsOpts := forms.Options{
+		Store: formsStore, Main: d, MasterKey: key, Cats: cats, Log: log,
+		Loc: cfg.Location, Proxies: proxies, ContentDir: filepath.Join(cfg.DataDir, "content"),
+		Secrets: s.secrets, Mailer: s.mailer, OnTrial: s.onTrial,
+		Unavailable: formsOpenErr,
+	}
+	if formsOpenErr != nil {
+		log.Warn("forms database unavailable; forms will answer 503", "error", formsOpenErr)
+	}
+	if s.forms, err = forms.NewService(formsOpts); err != nil {
+		if formsStore != nil {
+			formsStore.Close()
+		}
+		d.Close()
+		return nil, err
+	}
 	if s.provider, err = newProvider(cfg); err != nil {
 		d.Close()
 		return nil, err
@@ -178,6 +199,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.registerJobs()
 	s.pub.OnChange = func(siteID string) {
+		if s.forms != nil {
+			s.forms.InvalidateAll()
+		}
 		s.requestReconcile()
 		s.requestCloudflarePurge(siteID)
 		s.requestCloudflareAttackSync(siteID)
@@ -208,11 +232,20 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.perfRoutes()...)
 	s.routes = append(s.routes, s.updateRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
+	s.routes = append(s.routes, s.formsRoutes()...)
 	return s, nil
 }
 
 // Close releases the database.
-func (s *Server) Close() error { return s.db.Close() }
+func (s *Server) Close() error {
+	if s.forms != nil && s.forms.Store() != nil {
+		return errors.Join(s.forms.Store().Close(), s.db.Close())
+	}
+	return s.db.Close()
+}
+
+// FormsDBPath returns the contacts forms database path for a data directory.
+func FormsDBPath(dataDir string) string { return filepath.Join(dataDir, "control", "forms.db") }
 
 func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: "maintenance.sessions", Handler: func(ctx context.Context, _ json.RawMessage) error {
@@ -247,6 +280,8 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobMinify, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.minifyJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
 	s.jobs.Register(jobs.Kind{Name: JobEncodingBackfill, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.encodingBackfillJob})
+	s.jobs.Register(jobs.Kind{Name: JobFormsPrune, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.formsPruneJob})
+	s.jobs.Register(jobs.Kind{Name: JobFormsReport, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.formsReportJob})
 	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
 	s.jobs.Register(jobs.Kind{Name: updateCheckJobKind, MaxAttempts: 2, Lease: 5 * time.Minute, Handler: s.updateCheckJob})
 }
@@ -298,6 +333,9 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 // Run serves until ctx is cancelled, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
+	formsCtx, stopForms := context.WithCancel(ctx)
+	defer stopForms()
+	go s.forms.Run(formsCtx)
 	// A release on trial must pass its health gate before any write job (backup, schedule,
 	// mail) starts: if the trial is taken back the database returns to the snapshot, and mail
 	// or backup work done during the trial would happen twice.
@@ -338,6 +376,8 @@ func (s *Server) Run(ctx context.Context) error {
 			{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 			{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
 			{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
+			{Kind: JobFormsPrune, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 55}, Location: s.cfg.Location},
+			{Kind: JobFormsReport, Every: time.Hour},
 		}
 		if s.updateMode() != "off" {
 			schedules = append(schedules, jobs.Schedule{Kind: updateCheckJobKind, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 35}, Location: s.cfg.Location})
@@ -378,6 +418,29 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Info("control listening", "addr", s.cfg.ControlAddr, "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
 		errc <- srv.ListenAndServe()
 	}()
+	var formsSrv *http.Server
+	if s.cfg.FormsAddr != "" {
+		formsSrv = &http.Server{
+			Addr:              s.cfg.FormsAddr,
+			Handler:           s.forms.Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       10 * time.Second,
+			WriteTimeout:      20 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			MaxHeaderBytes:    16 << 10,
+			ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
+			BaseContext:       func(net.Listener) context.Context { return ctx },
+		}
+		go func() {
+			s.log.Info("forms listening", "addr", s.cfg.FormsAddr)
+			if err := formsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				// A busy port must not keep the panel from starting; forms answer 503 instead
+				// of the panel being unreachable.
+				s.log.Error("forms listener failed; forms unavailable", "addr", s.cfg.FormsAddr, "error", err)
+				s.forms.SetUnavailable(err)
+			}
+		}()
+	}
 
 	var runErr error
 loop:
@@ -406,7 +469,20 @@ loop:
 	if err := srv.Shutdown(shutdownCtx); err != nil && runErr == nil && !errors.Is(runErr, ErrRestartForUpdate) {
 		runErr = err
 	}
+	if formsSrv != nil {
+		if err := formsSrv.Shutdown(shutdownCtx); err != nil && runErr == nil && !errors.Is(runErr, ErrRestartForUpdate) {
+			runErr = err
+		}
+	}
 	stopJobs()
+	stopForms()
+	// A mail on its way gets the time that is left; its result could not be stored later.
+	formsStopped := make(chan struct{})
+	go func() { s.forms.Stop(); close(formsStopped) }()
+	select {
+	case <-formsStopped:
+	case <-shutdownCtx.Done():
+	}
 	if jobsStarted {
 		<-jobsDone
 	}
