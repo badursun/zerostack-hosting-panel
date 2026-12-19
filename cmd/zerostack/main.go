@@ -28,7 +28,7 @@ const usage = `ZeroStack Hosting Panel
 Usage:
   zerostack control [--config FILE] [--print-config]   run the panel and API
   zerostack origin  [--config FILE] [--print-config]   run the static origin
-  zerostack admin   create|reset-password|gen-key|key-id|rollback administrative commands
+  zerostack admin   create|reset-password|gen-key|key-id|rollback|remove-routes administrative commands
   zerostack restore ...                                disaster recovery from a backup
   zerostack selfcheck --data-dir DIR --db-copy         check a new version before installing it
   zerostack healthcheck control|origin                 container health probe
