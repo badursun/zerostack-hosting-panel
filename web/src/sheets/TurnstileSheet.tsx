@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, Cloud, ExternalLink, Globe, Power, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
 import { formsApi, formsTurnstileApi, keys } from '@/api/hooks'
 import type { FormsTurnstilePlan, Site, SiteForms, SiteFormsTurnstile } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText, codeText } from '@/lib/cloudflare'
+import { BeforeAfter } from '@/ui/before-after'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Field } from '@/ui/form'
+import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { useToast } from '@/ui/toast'
 import { ToolRunning } from '@/ui/tool'
@@ -40,33 +42,83 @@ function ProblemNotice({ problem }: { problem: string }) {
   )
 }
 
+function FormsOffNotice({ onEnableForms }: { onEnableForms: () => void }) {
+  const { t } = useI18n()
+  return (
+    <Notice kind="warn">
+      <p>{t('forms.turnstile.formsOff')}</p>
+      <Button type="button" variant="outline" size="sm" className="w-fit" onClick={onEnableForms}>
+        <Power aria-hidden="true" />
+        {t('forms.turnstile.formsOffAction')}
+      </Button>
+    </Notice>
+  )
+}
+
+function WidgetValue({ name }: { name: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <ShieldCheck aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
+      <span className="min-w-0 break-words">{name}</span>
+    </span>
+  )
+}
+
+function DomainValue({ domain }: { domain: string }) {
+  return (
+    <span className="flex min-w-0 items-start gap-1.5">
+      <Globe aria-hidden="true" className="text-muted-foreground mt-0.5 size-3.5 shrink-0" />
+      <span className="min-w-0 break-all">{domain}</span>
+    </span>
+  )
+}
+
+function planRows(plan: FormsTurnstilePlan) {
+  const oldSet = new Set(plan.old_domains)
+  const newSet = new Set(plan.new_domains)
+  const rows: { key: string; from: React.ReactNode | null; to: React.ReactNode | null; same?: boolean }[] = plan.new_widget
+    ? [{ key: 'widget', from: null, to: <WidgetValue name={plan.widget_name} /> }]
+    : []
+  for (const domain of plan.old_domains) {
+    if (newSet.has(domain)) {
+      rows.push({
+        key: `same:${domain}`,
+        from: <DomainValue domain={domain} />,
+        to: <DomainValue domain={domain} />,
+        same: true,
+      })
+    } else {
+      rows.push({ key: `removed:${domain}`, from: <DomainValue domain={domain} />, to: null })
+    }
+  }
+  for (const domain of plan.new_domains) {
+    if (!oldSet.has(domain)) {
+      rows.push({ key: `added:${domain}`, from: null, to: <DomainValue domain={domain} /> })
+    }
+  }
+  return rows
+}
+
 function PlanCard({ plan, onApply, busy }: { plan: FormsTurnstilePlan; onApply: () => void; busy: boolean }) {
   const { t } = useI18n()
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4 text-sm" aria-label={t('forms.turnstile.plan.title')}>
-      <p className="font-medium">{t('forms.turnstile.plan.title')}</p>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-        <dt className="text-muted-foreground">{t('forms.turnstile.plan.account')}</dt>
-        <dd className="break-words">{plan.account_label || plan.account_id}</dd>
-        <dt className="text-muted-foreground">{t('forms.turnstile.plan.widget')}</dt>
-        <dd className="break-words">
-          {plan.widget_name}
-          {plan.new_widget ? ` · ${t('forms.turnstile.plan.action.create_widget', { widget: plan.widget_name })}` : ''}
-        </dd>
-      </dl>
-      {!plan.new_widget && (
-        <p className="text-muted-foreground text-xs">{t(`forms.turnstile.plan.action.${plan.action}`, { widget: plan.widget_name })}</p>
-      )}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-        <p className="text-muted-foreground text-xs">{t('forms.turnstile.plan.oldDomains')}</p>
-        <p className="break-words">{domainsText(t, plan.old_domains)}</p>
-        <p className="text-muted-foreground text-xs">{t('forms.turnstile.plan.newDomains')}</p>
-        <p className="break-words font-medium">{domainsText(t, plan.new_domains)}</p>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Cloud aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+          <span className="min-w-0 font-medium break-all">{plan.account_label || plan.account_id}</span>
+        </span>
+        {!plan.new_widget && (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <ShieldCheck aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+            <span className="min-w-0 break-words">{plan.widget_name}</span>
+          </span>
+        )}
       </div>
-      {plan.added_domains.length > 0 && <p className="text-xs">{t('forms.turnstile.plan.adding', { domains: plan.added_domains.join(', ') })}</p>}
-      {plan.removed_domains.length > 0 && <p className="text-xs">{t('forms.turnstile.plan.removing', { domains: plan.removed_domains.join(', ') })}</p>}
+      <BeforeAfter label={t('forms.turnstile.plan.title')} before={t('change.now')} after={t('change.after')} rows={planRows(plan)} />
       <div>
         <Button type="button" disabled={busy} onClick={onApply}>
+          <ShieldCheck aria-hidden="true" />
           {t('forms.turnstile.cloudflare.apply')}
         </Button>
       </div>
@@ -74,10 +126,60 @@ function PlanCard({ plan, onApply, busy }: { plan: FormsTurnstilePlan; onApply: 
   )
 }
 
+/** Holds the plan's place while Cloudflare is asked, so the content below stays put. */
+function PlanLoading() {
+  const { t } = useI18n()
+  const rows = [0, 1].map((row) => ({
+    key: `row-${row}`,
+    from: <Skeleton className="h-5 w-28" />,
+    to: <Skeleton className="h-5 w-32" />,
+    same: true,
+  }))
+  return (
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4 text-sm" aria-label={t('forms.turnstile.plan.title')} aria-busy="true">
+      <span role="status" className="sr-only">
+        {t('forms.turnstile.cloudflare.checking')}
+      </span>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Skeleton className="size-4 rounded-full" />
+        <Skeleton className="h-4 w-36" />
+      </div>
+      <BeforeAfter label={t('forms.turnstile.plan.title')} before={t('change.now')} after={t('change.after')} rows={rows} />
+      <Skeleton className="h-9 w-32" />
+    </section>
+  )
+}
+
+function appliedLabel(t: ReturnType<typeof useI18n>['t'], plan: FormsTurnstilePlan | null): string {
+  if (plan?.new_widget) return t('forms.turnstile.cloudflare.applyingCreate')
+  if (plan?.action === 'update_widget') return t('forms.turnstile.cloudflare.applyingUpdate')
+  return t('forms.turnstile.cloudflare.applying')
+}
+
+type Applied = { widget: string; account: string; domains: string[] }
+
 /** Turnstile setup: one click through a connected Cloudflare account, or two keys by hand. */
-export function TurnstileSheet({ site, forms, open, onClose }: { site: Site; forms: SiteForms; open: boolean; onClose: () => void }) {
+export function TurnstileSheet({
+  site,
+  forms,
+  open,
+  onClose,
+  onEnableForms,
+}: {
+  site: Site
+  forms: SiteForms
+  open: boolean
+  onClose: () => void
+  onEnableForms: () => void
+}) {
   const { t } = useI18n()
   const qc = useQueryClient()
+  const [wasOpen, setWasOpen] = useState(open)
+  const [session, setSession] = useState(0)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setSession((n) => n + 1)
+  }
   const query = useQuery({
     queryKey: [...keys.forms(site.id), 'turnstile'],
     queryFn: () => formsTurnstileApi.status(site.id),
@@ -105,7 +207,7 @@ export function TurnstileSheet({ site, forms, open, onClose }: { site: Site; for
             </Button>
           </div>
         )}
-        {query.data && <TurnstileBody site={site} forms={forms} status={query.data} refresh={refresh} onClose={onClose} />}
+        {query.data && <TurnstileBody key={session} site={site} forms={forms} status={query.data} refresh={refresh} onClose={onClose} onEnableForms={onEnableForms} />}
       </div>
     </StackableSheet>
   )
@@ -117,39 +219,39 @@ function TurnstileBody({
   status,
   refresh,
   onClose,
+  onEnableForms,
 }: {
   site: Site
   forms: SiteForms
   status: SiteFormsTurnstile
   refresh: () => Promise<void>
   onClose: () => void
+  onEnableForms: () => void
 }) {
   const { t } = useI18n()
   const toast = useToast()
   const [siteKey, setSiteKey] = useState(status.site_key)
   const [secret, setSecret] = useState('')
   const [plan, setPlan] = useState<FormsTurnstilePlan | null>(null)
+  const [previewError, setPreviewError] = useState<unknown>(null)
+  const [applied, setApplied] = useState<Applied | null>(null)
   const [confirmApply, setConfirmApply] = useState(false)
   const [confirmOff, setConfirmOff] = useState(false)
+  const previewLock = useRef(false)
 
   const preview = useMutation({
     mutationFn: () => formsTurnstileApi.preview(site.id),
     onSuccess: (p) => setPlan(p),
-    onError: (err) => toast(cloudflareErrorText(t, err), 'error'),
+    onError: (err) => {
+      setPlan(null)
+      setPreviewError(err)
+    },
+    onSettled: () => {
+      previewLock.current = false
+    },
   })
   const apply = useMutation({
     mutationFn: (confirm: string) => formsTurnstileApi.apply(site.id, confirm),
-    // The plan stays: the dialog still names it while it closes.
-    onSuccess: async () => {
-      setConfirmApply(false)
-      toast(t('forms.turnstile.enabled'))
-      await refresh()
-      onClose()
-    },
-    onError: (err) => {
-      setConfirmApply(false)
-      toast(cloudflareErrorText(t, err), 'error')
-    },
   })
   const turnOff = useMutation({
     mutationFn: () => formsApi.save(site.id, { settings: { ...editable(forms), turnstile_site_key: '' } }),
@@ -195,12 +297,85 @@ function TurnstileBody({
   const canTest = !test.isPending && (secret.trim() !== '' || status.secret_set)
   const busy = preview.isPending || apply.isPending || turnOff.isPending || test.isPending || save.isPending
 
+  function runPreview() {
+    if (previewLock.current || busy) return
+    previewLock.current = true
+    setPreviewError(null)
+    preview.mutate()
+  }
+
+  async function runApply() {
+    if (!plan) return
+    const result = await apply.mutateAsync(plan.confirm)
+    setConfirmApply(false)
+    setApplied({
+      widget: result.assignment?.widget_name || plan.widget_name,
+      account: result.assignment?.account_label || plan.account_label,
+      domains: plan.new_domains,
+    })
+    await refresh()
+  }
+
+  if (applied) {
+    return (
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 text-sm">
+        {!forms.enabled && <FormsOffNotice onEnableForms={onEnableForms} />}
+        <section role="status" className="grid grid-cols-[minmax(0,1fr)] gap-4 border p-4 text-sm">
+          <div className="flex items-start gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--status-ok)_14%,transparent)] text-[var(--status-ok-fg)]">
+              <CheckCircle2 aria-hidden="true" className="size-5" />
+            </span>
+            <div className="grid min-w-0 gap-0.5">
+              <p className="font-medium">{t('forms.turnstile.enabled')}</p>
+              {applied.account && (
+                <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+                  <Cloud aria-hidden="true" className="size-3.5 shrink-0" />
+                  <span className="min-w-0 break-all">{applied.account}</span>
+                </p>
+              )}
+            </div>
+          </div>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+            <dt className="text-muted-foreground flex items-center gap-1.5">
+              <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0" />
+              {t('forms.turnstile.plan.widget')}
+            </dt>
+            <dd className="min-w-0 font-medium break-words">{applied.widget}</dd>
+            <dt className="text-muted-foreground flex items-start gap-1.5">
+              <Globe aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              {t('forms.turnstile.result.domains')}
+            </dt>
+            <dd className="min-w-0">
+              {applied.domains.length > 0 ? (
+                <ul className="grid gap-1">
+                  {applied.domains.map((domain) => (
+                    <li key={domain} className="min-w-0">
+                      <code className="bg-muted px-1.5 py-0.5 text-xs break-all">{domain}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="text-muted-foreground">{t('forms.turnstile.plan.none')}</span>
+              )}
+            </dd>
+          </dl>
+          <div>
+            <Button type="button" onClick={onClose}>
+              {t('common.done')}
+            </Button>
+          </div>
+        </section>
+      </div>
+    )
+  }
+
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 text-sm">
       <p className="text-muted-foreground flex items-start gap-2">
         <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
         {t('forms.turnstile.desc')}
       </p>
+      {!forms.enabled && <FormsOffNotice onEnableForms={onEnableForms} />}
       <ProblemNotice problem={status.problem} />
 
       {status.enabled && (
@@ -250,16 +425,28 @@ function TurnstileBody({
             </p>
             <p className="text-muted-foreground text-xs">{t('forms.turnstile.cloudflare.shared')}</p>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" disabled={busy} onClick={() => preview.mutate()}>
-                {t('forms.turnstile.cloudflare.preview')}
+              <Button type="button" variant="outline" disabled={busy} aria-busy={preview.isPending || undefined} onClick={runPreview}>
+                {preview.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
+                {preview.isPending ? t('forms.turnstile.cloudflare.checking') : t('forms.turnstile.cloudflare.preview')}
               </Button>
             </div>
-            {plan && (
+            {preview.isPending && !plan && <PlanLoading />}
+            {preview.isPending && plan && (
+              <div className="relative" aria-busy="true">
+                <PlanCard plan={plan} busy onApply={() => {}} />
+                <div className="bg-background/60 absolute inset-0 grid place-items-center">
+                  <RefreshCw aria-hidden="true" className="text-primary size-6 animate-spin motion-reduce:animate-none" />
+                  <span className="sr-only">{t('forms.turnstile.cloudflare.checking')}</span>
+                </div>
+              </div>
+            )}
+            {!preview.isPending && previewError !== null && <ErrorAlert message={cloudflareErrorText(t, previewError)} />}
+            {!preview.isPending && previewError === null && plan && (
               <PlanCard
                 plan={plan}
-                busy={apply.isPending}
+                busy={busy}
                 onApply={() => {
-                  if (plan.new_widget || plan.added_domains.length > 0 || plan.removed_domains.length > 0 || plan.action === 'unchanged') setConfirmApply(true)
+                  if (!busy) setConfirmApply(true)
                 }}
               />
             )}
@@ -299,22 +486,23 @@ function TurnstileBody({
           value={siteKey}
           onChange={(e) => setSiteKey(e.target.value)}
         />
-        <Field
+        <SecretField
           id="turnstile-secret"
-          type="password"
           autoComplete="off"
           label={t('forms.turnstile.manual.secret')}
-          hint={status.secret_set && secret === '' ? t('forms.turnstile.manual.secretSet') : undefined}
+          stored={status.secret_set}
           maxLength={500}
           value={secret}
           onChange={(e) => setSecret(e.target.value)}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" disabled={!canTest || busy} onClick={() => test.mutate()}>
-            {t('forms.turnstile.manual.test')}
+          <Button type="button" variant="outline" disabled={!canTest || busy} aria-busy={test.isPending || undefined} onClick={() => test.mutate()}>
+            {test.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
+            {test.isPending ? t('forms.turnstile.manual.testing') : t('forms.turnstile.manual.test')}
           </Button>
-          <Button type="button" disabled={!canSave || busy || !keyChanged} onClick={() => save.mutate()}>
-            {t('forms.turnstile.manual.save')}
+          <Button type="button" disabled={!canSave || busy || !keyChanged} aria-busy={save.isPending || undefined} onClick={() => save.mutate()}>
+            {save.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
+            {save.isPending ? t('forms.turnstile.manual.saving') : t('forms.turnstile.manual.save')}
           </Button>
         </div>
       </section>
@@ -335,9 +523,9 @@ function TurnstileBody({
         title={t('forms.turnstile.cloudflare.confirmTitle', { widget: plan?.widget_name ?? '' })}
         description={<p>{t('forms.turnstile.cloudflare.confirmDesc', { widget: plan?.widget_name ?? '', domains: plan ? domainsText(t, plan.new_domains) : '' })}</p>}
         confirmLabel={t('forms.turnstile.cloudflare.apply')}
-        onConfirm={async () => {
-          if (plan) apply.mutate(plan.confirm)
-        }}
+        busyLabel={appliedLabel(t, plan)}
+        errorText={(err) => cloudflareErrorText(t, err)}
+        onConfirm={runApply}
       />
     </div>
   )

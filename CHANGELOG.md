@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- The Turnstile sheet kept working silently on “Preview setup” and “Use this widget”: both buttons now show what
+  they are doing, ignore a second click, keep the plan area, and show errors in place. Applying keeps the sheet open
+  with the widget and domains, and the sheet says when forms are off with a shortcut to turn them on.
+- Stored secrets in SMTP, Resend, backup storage, Turnstile, Git and Cloudflare forms show on the empty input itself
+  as a masked placeholder instead of a saved note below it. Buttons that talk to Cloudflare or another outside
+  service show a spinner and their action while running.
 - With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
   the load test stayed empty.
 - Creating, deleting or changing a site refreshes the start page and the health of all sites at once; until now the
