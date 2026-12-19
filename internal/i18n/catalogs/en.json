@@ -24,5 +24,15 @@
   "mail.footer": "You receive this e-mail because your address is set for reminders in the ZeroStack panel.",
   "mail.label.site": "Site",
   "mail.label.domain": "Address",
-  "mail.label.expires": "End date"
+  "mail.label.expires": "End date",
+  "forms.sent.title": "Message sent",
+  "forms.sent.body": "Thank you. Your message was sent.",
+  "forms.error.title": "Message not sent",
+  "forms.error.invalid": "Your message could not be read.",
+  "forms.error.too_large": "Your message is too long.",
+  "forms.error.token": "The form has expired. Please send it again.",
+  "forms.error.origin": "This form cannot be sent from this page.",
+  "forms.error.challenge": "The security check did not pass. Please try again.",
+  "forms.error.busy": "The form is busy. Please try again in a moment.",
+  "forms.error.unavailable": "Please call or write to us directly."
 }

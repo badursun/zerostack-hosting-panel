@@ -10,6 +10,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_PANEL_HOST` | — | control | The only host name that serves the admin panel, e.g. panel.example.com. |
 | `ZEROSTACK_CONTROL_ADDR` | `127.0.0.1:8080` | — | Listen address of the control process (private network only). |
 | `ZEROSTACK_ORIGIN_ADDR` | `127.0.0.1:8081` | — | Listen address of the static origin (private network only). |
+| `ZEROSTACK_FORMS_ADDR` | `127.0.0.1:8082` | — | Listen address of the public contact forms listener (private network only; the proxy sends /_zerostack/* here). |
 | `ZEROSTACK_ORIGIN_ADMIN_ADDR` | `127.0.0.1:8091` | — | Origin health/metrics listener (keep it private). |
 | `ZEROSTACK_ORIGIN_ADMIN_URL` | — | — | Base URL of origin's internal health/metrics listener as reachable from control (e.g. http://zerostack-origin:8091). Empty: http://<ZEROSTACK_ORIGIN_ADMIN_ADDR>. |
 | `ZEROSTACK_ORIGIN_RELOAD` | `1s` | — | How often origin checks the publication manifest for changes. |

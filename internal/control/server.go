@@ -25,6 +25,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
+	"github.com/badursun/zerostack-hosting-panel/internal/forms"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/mail"
@@ -62,6 +63,7 @@ type Server struct {
 	proxySettle  time.Duration
 	checker      *proxy.Checker
 	mailer       *mail.Service
+	forms        *forms.Service
 	mailTest     windowLimiter
 	cf           *cloudflare.Client
 	cfPurgeMu    sync.Mutex // serializes cloudflare purge job scheduling
@@ -153,6 +155,20 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	formsStore, err := forms.Open(ctx, FormsDBPath(cfg.DataDir))
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	if s.forms, err = forms.NewService(forms.Options{
+		Store: formsStore, Main: d, MasterKey: key, Cats: cats, Log: log,
+		Loc: cfg.Location, Proxies: proxies, ContentDir: filepath.Join(cfg.DataDir, "content"),
+		Secrets: s.secrets, Mailer: s.mailer, OnTrial: s.onTrial,
+	}); err != nil {
+		formsStore.Close()
+		d.Close()
+		return nil, err
+	}
 	if s.provider, err = newProvider(cfg); err != nil {
 		d.Close()
 		return nil, err
@@ -212,7 +228,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 }
 
 // Close releases the database.
-func (s *Server) Close() error { return s.db.Close() }
+func (s *Server) Close() error {
+	return errors.Join(s.forms.Store().Close(), s.db.Close())
+}
+
+// FormsDBPath returns the contacts forms database path for a data directory.
+func FormsDBPath(dataDir string) string { return filepath.Join(dataDir, "control", "forms.db") }
 
 func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: "maintenance.sessions", Handler: func(ctx context.Context, _ json.RawMessage) error {
@@ -378,6 +399,25 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Info("control listening", "addr", s.cfg.ControlAddr, "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
 		errc <- srv.ListenAndServe()
 	}()
+	var formsSrv *http.Server
+	formsErrc := make(chan error, 1)
+	if s.cfg.FormsAddr != "" {
+		formsSrv = &http.Server{
+			Addr:              s.cfg.FormsAddr,
+			Handler:           s.forms.Handler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       10 * time.Second,
+			WriteTimeout:      10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			MaxHeaderBytes:    16 << 10,
+			ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
+			BaseContext:       func(net.Listener) context.Context { return ctx },
+		}
+		go func() {
+			s.log.Info("forms listening", "addr", s.cfg.FormsAddr)
+			formsErrc <- formsSrv.ListenAndServe()
+		}()
+	}
 
 	var runErr error
 loop:
@@ -385,6 +425,12 @@ loop:
 		select {
 		case runErr = <-errc:
 			break loop
+		case err := <-formsErrc:
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				runErr = err
+				break loop
+			}
+			formsErrc = nil
 		case <-ctx.Done():
 			break loop
 		case <-s.restart:
@@ -405,6 +451,11 @@ loop:
 	s.log.Info("control shutting down")
 	if err := srv.Shutdown(shutdownCtx); err != nil && runErr == nil && !errors.Is(runErr, ErrRestartForUpdate) {
 		runErr = err
+	}
+	if formsSrv != nil {
+		if err := formsSrv.Shutdown(shutdownCtx); err != nil && runErr == nil && !errors.Is(runErr, ErrRestartForUpdate) {
+			runErr = err
+		}
 	}
 	stopJobs()
 	if jobsStarted {

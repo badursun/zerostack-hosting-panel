@@ -24,5 +24,15 @@
   "mail.footer": "Bu e-postayı, adresiniz ZeroStack panelinde hatırlatmalar için tanımlı olduğu için aldınız.",
   "mail.label.site": "Site",
   "mail.label.domain": "Adres",
-  "mail.label.expires": "Bitiş tarihi"
+  "mail.label.expires": "Bitiş tarihi",
+  "forms.sent.title": "Mesaj gönderildi",
+  "forms.sent.body": "Teşekkürler. Mesajınız gönderildi.",
+  "forms.error.title": "Mesaj gönderilemedi",
+  "forms.error.invalid": "Mesajınız okunamadı.",
+  "forms.error.too_large": "Mesajınız çok uzun.",
+  "forms.error.token": "Formun süresi doldu. Lütfen tekrar gönderin.",
+  "forms.error.origin": "Bu form bu sayfadan gönderilemez.",
+  "forms.error.challenge": "Güvenlik denetimi geçilemedi. Lütfen tekrar deneyin.",
+  "forms.error.busy": "Form şu anda yoğun. Lütfen biraz sonra tekrar deneyin.",
+  "forms.error.unavailable": "Lütfen doğrudan bizi arayın veya yazın."
 }
