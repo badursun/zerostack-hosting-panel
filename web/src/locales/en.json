@@ -1751,7 +1751,7 @@
   "minify.reason.encoding": "Not UTF-8; its letters could be damaged",
   "minify.reason.syntax": "Syntax error; left alone",
   "minify.reason.too_large": "Larger than 5 MB",
-  "minify.reason.not_smaller": "Not smaller after Brotli",
+  "minify.reason.not_smaller": "Already small enough",
   "minify.reason.chosen": "You left it out",
   "minify.reason.unknown": "Could not be minified",
   "minify.state.on": "On",
