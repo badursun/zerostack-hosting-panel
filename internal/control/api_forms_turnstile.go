@@ -287,7 +287,7 @@ func (s *Server) turnstileWidgetDesiredDomains(ctx context.Context, sitekey stri
 		}
 		list = append(list, siteDomainNames(site)...)
 	}
-	return sortedDomains(list), nil
+	return widgetNames(list), nil
 }
 
 func sortedDomains(list []string) []string {
@@ -301,6 +301,16 @@ func sortedDomains(list []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// widgetNames are the names a widget needs for the given domains. Cloudflare accepts a widget on every
+// subdomain of its names, and it has room for only a few: with example.com there is no need for
+// www.example.com.
+func widgetNames(domains []string) []string {
+	all := sortedDomains(domains)
+	return slices.DeleteFunc(slices.Clone(all), func(d string) bool {
+		return slices.ContainsFunc(all, func(parent string) bool { return strings.HasSuffix(d, "."+parent) })
+	})
 }
 
 func domainDifference(a, b []string) (added, removed []string) {
@@ -345,7 +355,7 @@ func widgetsByName(widgets []cloudflare.TurnstileWidget) []cloudflare.TurnstileW
 // would change at Cloudflare. It never chooses a widget whose name is not ZeroStack N.
 func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (formsTurnstilePlan, cfAccount, string, error) {
 	var plan formsTurnstilePlan
-	domains := siteDomainNames(site)
+	domains := widgetNames(siteDomainNames(site))
 	if len(domains) > turnstileWidgetDomainLimit {
 		return plan, cfAccount{}, "", &forms.Error{Code: "forms.turnstile_too_many_domains", Params: map[string]any{"max": turnstileWidgetDomainLimit}}
 	}
