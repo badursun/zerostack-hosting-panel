@@ -153,7 +153,7 @@ func TestFormsRouterAndCleanup(t *testing.T) {
 		t.Fatalf("no forms router: %v", routers)
 	}
 	wantRule := "(Host(`a.example.com`) || Host(`www.a.example.com`)) && PathPrefix(`/_zerostack/`)"
-	if formsRouter["rule"] != wantRule || formsRouter["service"] != "zerostack-forms" || formsRouter["priority"].(float64) != 100 {
+	if formsRouter["rule"] != wantRule || formsRouter["service"] != "zerostack-forms" || formsRouter["priority"] != nil {
 		t.Fatalf("forms router: %+v", formsRouter)
 	}
 	svc := read("zerostack-origin.yml")["http"].(map[string]any)["services"].(map[string]any)
