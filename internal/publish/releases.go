@@ -121,6 +121,7 @@ func (p *Publisher) Rollback(ctx context.Context, id string, generation int64) (
 		}
 	}
 	files := maps.Clone(old.Files)
+	p.refreshTypes(id, files)
 	redirects := slices.Clone(old.Redirects)
 	if redirects == nil {
 		redirects = []content.Redirect{}

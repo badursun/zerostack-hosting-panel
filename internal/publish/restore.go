@@ -4,10 +4,12 @@ import (
 	"archive/zip"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
@@ -52,6 +54,10 @@ type SiteMeta struct {
 	Redirects     []content.Redirect `json:"redirects"`
 	MinifyEnabled bool               `json:"minify_enabled,omitempty"`
 	MinifyKeep    []string           `json:"minify_keep,omitempty"`
+	OwnerEmail    string             `json:"owner_email,omitempty"`
+	OwnerNotice   bool               `json:"owner_notice,omitempty"`
+	FormsEnabled  bool               `json:"forms_enabled,omitempty"`
+	FormsSettings json.RawMessage    `json:"forms_settings,omitempty"`
 }
 
 // RestoreInput describes one site's backup.
@@ -131,6 +137,14 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta, allow
 	if m.State != manifest.StateActive && m.State != manifest.StateSuspended {
 		return refuse("site.invalid_state", nil)
 	}
+	ownerEmail, err := normalizeOwnerEmail(m.OwnerEmail)
+	if err != nil {
+		return err
+	}
+	m.OwnerEmail = ownerEmail
+	if m.OwnerNotice && ownerEmail == "" {
+		return refuse("site.owner_email_required", nil)
+	}
 	if _, _, err := parseDates(m.OpensOn, m.ExpiresOn); err != nil {
 		return err
 	}
@@ -158,10 +172,22 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta, allow
 
 func (p *Publisher) restoreMeta(ctx context.Context, t *sql.Tx, id string, m *SiteMeta, redirects []content.Redirect) error {
 	now := p.now().UnixMilli()
-	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, minify_enabled, minify_keep) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ownerNotice, formsEnabled := 0, 0
+	if m.OwnerNotice {
+		ownerNotice = 1
+	}
+	if m.FormsEnabled {
+		formsEnabled = 1
+	}
+	formsSettings := strings.TrimSpace(string(m.FormsSettings))
+	if formsSettings == "" {
+		formsSettings = "{}"
+	}
+	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, minify_enabled, minify_keep, owner_email, owner_notice, forms_enabled, forms_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, opens_on = excluded.opens_on,
-		expires_on = excluded.expires_on, updated_at = excluded.updated_at, minify_enabled = excluded.minify_enabled, minify_keep = excluded.minify_keep, deleted_at = NULL`,
-		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now, m.MinifyEnabled, keepJSON(m.MinifyKeep)); err != nil {
+		expires_on = excluded.expires_on, updated_at = excluded.updated_at, minify_enabled = excluded.minify_enabled, minify_keep = excluded.minify_keep,
+		owner_email = excluded.owner_email, owner_notice = excluded.owner_notice, forms_enabled = excluded.forms_enabled, forms_settings = excluded.forms_settings, deleted_at = NULL`,
+		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now, m.MinifyEnabled, keepJSON(m.MinifyKeep), m.OwnerEmail, ownerNotice, formsEnabled, formsSettings); err != nil {
 		return err
 	}
 	if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {
@@ -225,7 +251,7 @@ func (p *Publisher) ingestBackup(ctx context.Context, in RestoreInput) (map[stri
 			return nil, rep, bad("size")
 		}
 		files[path] = &content.Entry{SHA256: hash, Size: size, MTime: f.Modified.UTC().Truncate(time.Second),
-			Type: policy.MIMEType(path), Cache: policy.CacheClass(path)}
+			Type: p.typeOfObject(in.ID, path, hash), Cache: policy.CacheClass(path)}
 		rep.Files++
 		rep.Bytes += size
 	}

@@ -10,6 +10,7 @@ import { domainSuggestion, errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
 import { bareDomain } from '@/lib/domain'
+import { isEmail } from '@/lib/email'
 import { addYearISO, todayISO } from '@/lib/format'
 import { DatePicker } from '@/ui/date-picker'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
@@ -38,6 +39,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   const { open } = useSheetNav()
   const [name, setName] = useState('')
   const [domain, setDomain] = useState('')
+  const [ownerEmail, setOwnerEmail] = useState('')
   const [checked, setChecked] = useState(false)
   const sites = useSites()
   const problem = domainProblem(t, bareDomain(domain), sites.data ?? [])
@@ -56,6 +58,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   const [result, setResult] = useState<CreateResult | null>(null)
   const busy = progress !== undefined
   const domainErr = error instanceof ApiError && error.code.startsWith('domain.') ? errorMessage(t, error) : ''
+  const ownerErr = ownerEmail.trim() !== '' && !isEmail(ownerEmail.trim()) ? t('errors.site.invalid_owner_email') : ''
   const suggestion = domainSuggestion(error)
 
   const address = bareDomain(domain)
@@ -72,7 +75,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   function submit(e: React.FormEvent) {
     e.preventDefault()
     setChecked(true)
-    if (problem || !ready) return
+    if (problem || !ready || ownerErr) return
     if (inAccount && hasAddress && updateDns) setConfirming(true)
     else void create(null)
   }
@@ -82,7 +85,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
     setError(null)
     setDns(null)
     setProgress(kind === 'zip' ? 0 : null)
-    const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '' }
+    const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '', owner_email: ownerEmail.trim() }
     try {
       let r: CreateResult
       if (kind === 'zip' && file) {
@@ -166,6 +169,17 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
           </Button>
         )}
       </div>
+      <Field
+        id="site-owner-email"
+        type="email"
+        autoComplete="email"
+        label={t('new.ownerEmail')}
+        hint={t('new.ownerEmailHint')}
+        error={ownerErr}
+        value={ownerEmail}
+        onChange={(e) => setOwnerEmail(e.target.value)}
+        disabled={busy}
+      />
       {inAccount && (
         <Notice kind={hasAddress ? 'info' : 'bad'}>
           <label className="pointer-coarse:min-h-11 flex cursor-pointer items-start gap-3 font-medium">

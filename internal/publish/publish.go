@@ -153,7 +153,7 @@ func (p *Publisher) ingest(ctx context.Context, site, zipPath string) (map[strin
 			return nil, rep, fmt.Errorf("store %s: %w", f.URLPath, err)
 		}
 		files[f.URLPath] = &content.Entry{SHA256: hash, Size: size, MTime: mtime,
-			Type: policy.MIMEType(f.URLPath), Cache: policy.CacheClass(f.URLPath)}
+			Type: p.typeOfObject(site, f.URLPath, hash), Cache: policy.CacheClass(f.URLPath)}
 		rep.Files++
 		rep.Bytes += size
 	}

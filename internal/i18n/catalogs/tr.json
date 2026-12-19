@@ -24,5 +24,6 @@
   "mail.footer": "Bu e-postayı, adresiniz ZeroStack panelinde hatırlatmalar için tanımlı olduğu için aldınız.",
   "mail.label.site": "Site",
   "mail.label.domain": "Adres",
-  "mail.label.expires": "Bitiş tarihi"
+  "mail.label.expires": "Bitiş tarihi",
+  "mail.ownerFooter": "Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız."
 }

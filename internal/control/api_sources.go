@@ -84,11 +84,13 @@ func (s *Server) download(ctx context.Context, rawURL string) (path, name string
 }
 
 type fromURLRequest struct {
-	Name      string `json:"name"`
-	Domain    string `json:"domain"`
-	OpensOn   string `json:"opens_on"`
-	ExpiresOn string `json:"expires_on"`
-	URL       string `json:"url"`
+	Name        string `json:"name"`
+	Domain      string `json:"domain"`
+	OpensOn     string `json:"opens_on"`
+	ExpiresOn   string `json:"expires_on"`
+	URL         string `json:"url"`
+	OwnerEmail  string `json:"owner_email"`
+	OwnerNotice bool   `json:"owner_notice"`
 }
 
 func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +106,7 @@ func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: in.Name, Domain: in.Domain, OpensOn: in.OpensOn,
-		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: name})
+		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: name, OwnerEmail: in.OwnerEmail, OwnerNotice: in.OwnerNotice})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "source": "url"})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -118,11 +120,13 @@ func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createFromGit(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
 	var in struct {
-		Name      string      `json:"name"`
-		Domain    string      `json:"domain"`
-		OpensOn   string      `json:"opens_on"`
-		ExpiresOn string      `json:"expires_on"`
-		Source    sourceInput `json:"source"`
+		Name        string      `json:"name"`
+		Domain      string      `json:"domain"`
+		OpensOn     string      `json:"opens_on"`
+		ExpiresOn   string      `json:"expires_on"`
+		Source      sourceInput `json:"source"`
+		OwnerEmail  string      `json:"owner_email"`
+		OwnerNotice bool        `json:"owner_notice"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -140,7 +144,7 @@ func (s *Server) createFromGit(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: in.Name, Domain: in.Domain, OpensOn: in.OpensOn,
-		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: releaseSource(src, res)})
+		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: releaseSource(src, res), OwnerEmail: in.OwnerEmail, OwnerNotice: in.OwnerNotice})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "source": "git", "repo": src.Repo})
 	if err != nil {
 		s.writeDomainError(w, r, err)
