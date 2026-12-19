@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,6 +46,7 @@ type fakeTurnstileCF struct {
 	secret             string
 	onCreate           func(name string)
 	dropCreateResponse bool
+	failCreateStatus   int
 	omitGetSecret      bool
 }
 
@@ -110,6 +112,13 @@ func newFakeTurnstileCF(t *testing.T) (*fakeTurnstileCF, *httptest.Server) {
 					_ = json.NewDecoder(r.Body).Decode(&body)
 					if body.Name == "" || len(body.Domains) == 0 || body.Mode != "managed" {
 						fail(400, 9005, "missing field")
+						return
+					}
+					f.mu.Lock()
+					failStatus := f.failCreateStatus
+					f.mu.Unlock()
+					if failStatus != 0 {
+						fail(failStatus, 9005, "create refused")
 						return
 					}
 					f.mu.Lock()
@@ -737,7 +746,7 @@ func TestFormsTurnstilePersistsIntentBeforeCreateAndRecoversLostAnswer(t *testin
 		t.Fatal(got.err)
 	}
 	intent, ok := got.intents[site]
-	if !ok || intent.WidgetName != "ZeroStack 1" || len(intent.Marker) != 32 || strings.Trim(intent.Marker, "0123456789abcdef") != "" {
+	if !ok || intent.WidgetName != "ZeroStack 1" || len(intent.Marker) != 8 || strings.Trim(intent.Marker, "0123456789abcdef") != "" {
 		t.Fatalf("intent before create: %+v", intent)
 	}
 	if got.name != turnstileIntentName(intent.WidgetName, intent.Marker) {
@@ -758,7 +767,7 @@ func TestFormsTurnstilePersistsIntentBeforeCreateAndRecoversLostAnswer(t *testin
 	// The retry adopts the one widget with our exact intent name and gets its secret with GET.
 	fake.dropCreateResponse = false
 	preview()
-	if plan.Action != "unchanged" || plan.WidgetName != "ZeroStack 1" || plan.WidgetSitekey != key || !plan.OrphanWarning {
+	if plan.Action != "unchanged" || plan.WidgetName != "ZeroStack 1" || plan.WidgetSitekey != key || plan.OrphanWarning {
 		t.Fatalf("retry plan: %+v", plan)
 	}
 	rec := e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/apply", `{"confirm":"`+plan.Confirm+`"}`)
@@ -829,7 +838,7 @@ func TestFormsTurnstileRecoversAfterOwnershipSaveFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview()
-	if plan.Action != "unchanged" || plan.WidgetSitekey != key || !plan.OrphanWarning {
+	if plan.Action != "unchanged" || plan.WidgetSitekey != key || plan.OrphanWarning {
 		t.Fatalf("retry plan: %+v", plan)
 	}
 	if rec := e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/apply", `{"confirm":"`+plan.Confirm+`"}`); rec.Code != 200 {
@@ -857,7 +866,7 @@ func TestFormsTurnstileDoesNotAdoptWidgetsThatDoNotMatchIntent(t *testing.T) {
 	ctx := context.Background()
 	const marker = "00112233445566778899aabbccddeeff"
 	if _, err := e.s.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-		formsTurnstileIntentsKey, `{"`+site+`":{"account_id":"cf_test","cloudflare_account_id":"acc-1","widget_name":"ZeroStack 1","marker":"`+marker+`","created_at":1}}`); err != nil {
+		formsTurnstileIntentsKey, fmt.Sprintf(`{"%s":{"account_id":"cf_test","cloudflare_account_id":"acc-1","widget_name":"ZeroStack 1","marker":"%s","created_at":%d}}`, site, marker, time.Now().UnixMilli())); err != nil {
 		t.Fatal(err)
 	}
 	// Another installation's widget has the same name and domains but a different marker; ours is missing.
@@ -925,6 +934,153 @@ func TestFormsTurnstileRotatesSecretWhenGetOmitsIt(t *testing.T) {
 	stored, err := e.s.secrets.Get(ctx, forms.TurnstileSecretName(site))
 	if err != nil || stored != w.Secret || !strings.Contains(stored, "-rot-") {
 		t.Fatalf("stored secret %q, widget secret %q, err %v", stored, w.Secret, err)
+	}
+}
+
+func TestTurnstileCreateRejectedClassification(t *testing.T) {
+	definite := []*cloudflare.Error{
+		{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": "turnstile_edit"}},
+		{Code: cloudflare.CodeTokenInvalid},
+		{Code: cloudflare.CodeRateLimited},
+		{Code: cloudflare.CodePlanUnsupported},
+		{Code: cloudflare.CodeZoneMissing},
+		{Code: cloudflare.CodeAPI, Params: map[string]any{"status": 400}},
+		{Code: cloudflare.CodeAPI, Params: map[string]any{"status": 422}},
+	}
+	for _, err := range definite {
+		if !turnstileCreateRejected(err) {
+			t.Errorf("not treated as definite rejection: %+v", err)
+		}
+	}
+	ambiguous := []error{
+		&cloudflare.Error{Code: cloudflare.CodeTimeout},
+		&cloudflare.Error{Code: cloudflare.CodeAPI, Params: map[string]any{"status": 500}},
+		&cloudflare.Error{Code: cloudflare.CodeAPI, Detail: "API reported success=false"},
+		errors.New("connection reset"),
+	}
+	for _, err := range ambiguous {
+		if turnstileCreateRejected(err) {
+			t.Errorf("treated as definite rejection: %+v", err)
+		}
+	}
+}
+
+func TestFormsTurnstileDefiniteRejectionClearsIntent(t *testing.T) {
+	e := newEnv(t)
+	fake, srv := newFakeTurnstileCF(t)
+	setupCFAccount(t, e, srv.URL)
+	cookie, csrf := e.login()
+	site := createZipSite(t, e, cookie, csrf, "Refused", "refused.example.com", map[string]string{"index.html": "<h1>x</h1>"})
+	ctx := context.Background()
+	fake.failCreateStatus = 403
+	var plan struct {
+		Confirm string `json:"confirm"`
+	}
+	rec := e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/preview", `{}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &plan) != nil {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/apply", `{"confirm":"`+plan.Confirm+`"}`); rec.Code == 200 {
+		t.Fatalf("apply should be refused: %s", rec.Body.String())
+	}
+	if fake.creates != 0 || len(fake.widgets) != 0 {
+		t.Fatalf("refused create stored a widget: creates=%d widgets=%d", fake.creates, len(fake.widgets))
+	}
+	intents, err := e.s.loadTurnstileIntents(ctx)
+	if err != nil || len(intents) != 0 {
+		t.Fatalf("intent kept after a definite refusal: %v %v", intents, err)
+	}
+	status := e.getJSON(cookie, "/api/sites/"+site+"/forms/turnstile")
+	if status.Code != 200 || strings.Contains(status.Body.String(), `"orphan_warning":true`) {
+		t.Fatalf("status after refusal: %d %s", status.Code, status.Body.String())
+	}
+	fake.failCreateStatus = 0
+	rec = e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/preview", `{}`)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `"orphan_warning":true`) {
+		t.Fatalf("preview after refusal: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFormsTurnstileAmbiguousTimeoutKeepsIntentThenExpires(t *testing.T) {
+	e := newEnv(t)
+	fake, srv := newFakeTurnstileCF(t)
+	setupCFAccount(t, e, srv.URL)
+	cookie, csrf := e.login()
+	site := createZipSite(t, e, cookie, csrf, "Timeout", "timeout.example.com", map[string]string{"index.html": "<h1>x</h1>"})
+	ctx := context.Background()
+	fake.failCreateStatus = 500
+	var plan struct {
+		Confirm       string `json:"confirm"`
+		Action        string `json:"action"`
+		WidgetSitekey string `json:"widget_sitekey"`
+		OrphanWarning bool   `json:"orphan_warning"`
+	}
+	rec := e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/preview", `{}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &plan) != nil {
+		t.Fatalf("preview: %d %s", rec.Code, rec.Body.String())
+	}
+	_ = e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/apply", `{"confirm":"`+plan.Confirm+`"}`)
+	if fake.creates != 0 || len(fake.widgets) != 0 {
+		t.Fatalf("ambiguous create stored a widget: creates=%d widgets=%d", fake.creates, len(fake.widgets))
+	}
+	intents, err := e.s.loadTurnstileIntents(ctx)
+	if err != nil || intents[site].Marker == "" {
+		t.Fatalf("ambiguous answer lost its intent: %v %v", intents, err)
+	}
+	// Within the grace the missing widget is still a warning, not proof that nothing was created.
+	fake.failCreateStatus = 0
+	rec = e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/preview", `{}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &plan) != nil || !plan.OrphanWarning {
+		t.Fatalf("preview within grace: %d %s", rec.Code, rec.Body.String())
+	}
+	// After the grace a readable account with no marked widget clears the intent and warning.
+	intent := intents[site]
+	intent.CreatedAt = time.Now().Add(-11 * time.Minute).UnixMilli()
+	intents[site] = intent
+	if err := e.s.saveSettingMap(ctx, formsTurnstileIntentsKey, intents); err != nil {
+		t.Fatal(err)
+	}
+	rec = e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/preview", `{}`)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `"orphan_warning":true`) {
+		t.Fatalf("preview after grace: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || plan.Action != "create_widget" {
+		t.Fatalf("plan after grace: %s", rec.Body.String())
+	}
+	intents, err = e.s.loadTurnstileIntents(ctx)
+	if err != nil || len(intents) != 0 {
+		t.Fatalf("expired intent kept: %v %v", intents, err)
+	}
+	status := e.getJSON(cookie, "/api/sites/"+site+"/forms/turnstile")
+	if status.Code != 200 || strings.Contains(status.Body.String(), `"orphan_warning":true`) {
+		t.Fatalf("status after expiry: %d %s", status.Code, status.Body.String())
+	}
+}
+
+func TestFormsTurnstileManualKeysClearIntent(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	site := createZipSite(t, e, cookie, csrf, "ManualClear", "manualclear.example.com", map[string]string{"index.html": "<h1>x</h1>"})
+	ctx := context.Background()
+	if _, err := e.s.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		formsTurnstileIntentsKey, fmt.Sprintf(`{"%s":{"account_id":"cf_test","cloudflare_account_id":"acc-1","widget_name":"ZeroStack 1","marker":"00112233","created_at":%d}}`, site, time.Now().UnixMilli())); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.getJSON(cookie, "/api/sites/"+site+"/forms/turnstile")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"orphan_warning":true`) {
+		t.Fatalf("status with pending intent: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = e.putJSON(cookie, csrf, "/api/sites/"+site+"/forms", `{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"manual-secret"}}`)
+	if rec.Code != 200 {
+		t.Fatalf("manual keys: %d %s", rec.Code, rec.Body.String())
+	}
+	intents, err := e.s.loadTurnstileIntents(ctx)
+	if err != nil || len(intents) != 0 {
+		t.Fatalf("manual keys kept the intent: %v %v", intents, err)
+	}
+	rec = e.getJSON(cookie, "/api/sites/"+site+"/forms/turnstile")
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), `"orphan_warning":true`) {
+		t.Fatalf("status after manual keys: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

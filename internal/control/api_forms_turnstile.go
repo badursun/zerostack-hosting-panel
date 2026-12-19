@@ -28,6 +28,10 @@ const (
 	formsTurnstileIntentsKey     = "forms.turnstile_intents"
 	turnstileFreeWidgetLimit     = 20
 	turnstileWidgetDomainLimit   = 10
+	// turnstileIntentGrace keeps a pending intent for a short while after a lost answer, in case
+	// Cloudflare's list is slow to show the widget. After that, a missing marked name means no
+	// widget was created and the intent can be dropped.
+	turnstileIntentGrace = 10 * time.Minute
 )
 
 // zeroStackWidgetNameRe matches legacy "ZeroStack N" widgets and new ones with an installation
@@ -58,7 +62,7 @@ func turnstileIntentName(logical, marker string) string {
 }
 
 func newTurnstileMarker() (string, error) {
-	b := make([]byte, 16)
+	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
@@ -191,6 +195,38 @@ func (s *Server) ownTurnstileWidgets(ctx context.Context) (map[string]string, er
 func (s *Server) loadTurnstileIntents(ctx context.Context) (map[string]formsTurnstileIntent, error) {
 	out := map[string]formsTurnstileIntent{}
 	return out, s.loadSettingMap(ctx, formsTurnstileIntentsKey, &out)
+}
+
+// forgetTurnstileIntent removes a pending creation intent for one site, if there is one.
+func (s *Server) forgetTurnstileIntent(ctx context.Context, siteID string) error {
+	intents, err := s.loadTurnstileIntents(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := intents[siteID]; !ok {
+		return nil
+	}
+	delete(intents, siteID)
+	return s.saveSettingMap(ctx, formsTurnstileIntentsKey, intents)
+}
+
+// turnstileCreateRejected reports whether Cloudflare definitely refused a widget creation, so no
+// widget exists. Structured 4xx answers (permission, token, invalid body, limit) are refusals;
+// timeouts, connection errors, 5xx answers and unreadable 2xx answers are ambiguous.
+func turnstileCreateRejected(err error) bool {
+	var ce *cloudflare.Error
+	if !errors.As(err, &ce) {
+		return false
+	}
+	switch ce.Code {
+	case cloudflare.CodeMissingPermission, cloudflare.CodeTokenInvalid, cloudflare.CodeRateLimited,
+		cloudflare.CodePlanUnsupported, cloudflare.CodeZoneMissing:
+		return true
+	case cloudflare.CodeAPI:
+		status, ok := ce.Params["status"].(int)
+		return ok && status >= 400 && status < 500
+	}
+	return false
 }
 
 func siteDomainNames(site publish.Site) []string {
@@ -486,7 +522,7 @@ func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (for
 		return plan, cfAccount{}, "", err
 	}
 	intent, pendingIntent := intents[site.ID]
-	plan.OrphanWarning = pendingIntent
+	warning := pendingIntent
 	var recovered *cloudflare.TurnstileWidget
 	if pendingIntent && intent.AccountID == acct.ID && intent.CloudflareAccountID == cfAccountID &&
 		intent.WidgetName != "" && intent.Marker != "" {
@@ -497,8 +533,18 @@ func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (for
 				matches = append(matches, w)
 			}
 		}
-		if len(matches) == 1 {
+		switch len(matches) {
+		case 1:
 			recovered = &matches[0]
+		case 0:
+			if time.Since(time.UnixMilli(intent.CreatedAt)) >= turnstileIntentGrace {
+				if ferr := s.forgetTurnstileIntent(context.WithoutCancel(ctx), site.ID); ferr != nil {
+					s.log.Warn("could not clear Turnstile intent", "site", site.ID, "error", ferr)
+				} else {
+					pendingIntent = false
+					warning = false
+				}
+			}
 		}
 	}
 	managed := widgetsByName(widgets)
@@ -549,6 +595,9 @@ func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (for
 		plan.cloudflareName = w.Name
 		plan.recovered = recovered != nil && w.Sitekey == recovered.Sitekey
 		plan.cleanupIntent = plan.recovered
+		if plan.recovered {
+			warning = false
+		}
 		if slices.Equal(oldDomains, newDomains) {
 			plan.Action = "unchanged"
 		} else {
@@ -580,6 +629,7 @@ func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (for
 		newDomains = domains
 	}
 	added, removed := domainDifference(oldDomains, newDomains)
+	plan.OrphanWarning = pendingIntent && warning && !plan.recovered
 	plan.AccountID = acct.ID
 	plan.AccountLabel = acct.Label
 	plan.OldDomains = oldDomains
@@ -671,6 +721,11 @@ func (s *Server) applySiteFormsTurnstile(w http.ResponseWriter, r *http.Request)
 		}
 		cloudName := turnstileIntentName(plan.WidgetName, marker)
 		widget, err = s.cf.CreateTurnstileWidget(ctx, acct.Token, cfAccountID, cloudName, plan.NewDomains)
+		if err != nil && turnstileCreateRejected(err) {
+			if ferr := s.forgetTurnstileIntent(context.WithoutCancel(ctx), site.ID); ferr != nil {
+				s.log.Warn("could not clear Turnstile intent after refusal", "site", site.ID, "error", ferr)
+			}
+		}
 		if err == nil && widget.Sitekey != "" {
 			if widget.Name == "" {
 				widget.Name = cloudName
@@ -862,6 +917,11 @@ func (s *Server) syncTurnstileAfterFormsChange(ctx context.Context, siteID, newK
 	}
 	s.turnstileMu.Lock()
 	defer s.turnstileMu.Unlock()
+	// Keys entered by hand (or a saved key) settle the site; a pending creation warning must not
+	// outlive the choice.
+	if err := s.forgetTurnstileIntent(ctx, siteID); err != nil {
+		s.log.Warn("could not clear Turnstile intent", "site", siteID, "error", err)
+	}
 	assignments, err := s.loadTurnstileAssignments(ctx)
 	if err != nil {
 		s.log.Warn("could not load Turnstile assignments", "site", siteID, "error", err)
