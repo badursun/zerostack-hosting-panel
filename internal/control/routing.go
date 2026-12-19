@@ -17,6 +17,9 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy/traefik"
 )
 
+// ProxyProvider builds the configured proxy provider (the same one control uses).
+func ProxyProvider(cfg *config.Config) (proxy.Provider, error) { return newProvider(cfg) }
+
 // newProvider builds the configured proxy provider.
 func newProvider(cfg *config.Config) (proxy.Provider, error) {
 	formsUpstream := strings.TrimSpace(cfg.FormsUpstream)

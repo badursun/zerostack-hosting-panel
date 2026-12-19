@@ -83,6 +83,9 @@ All notable changes to this project are documented here. The format follows
   inside Monaco. The build checks that, and `pnpm audit --prod` runs in CI.
 
 ### Added
+- `zerostack admin remove-routes` lists and removes only ZeroStack's own routes and certificates from an existing
+  Traefik or Caddy, and the removal guide covers standalone, Traefik and Caddy installations, including how
+  restarting control restores site routes but not the installer-written panel route.
 - The side menu shows what should always be in view: the requests of the last 7 days hour by hour, the busiest sites
   with their week as a line, and whether Cloudflare, the backup storage and e-mail work.
 - The e-mail address of a site's owner, entered with a new site or under Subscription. If switched on, the owner is told
