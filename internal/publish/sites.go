@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
@@ -33,20 +34,21 @@ type Domain struct {
 
 // Site is a site as the API shows it.
 type Site struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	State       string   `json:"state"`
-	OpensOn     string   `json:"opens_on"`
-	ExpiresOn   string   `json:"expires_on"`
-	Renewal     string   `json:"renewal"`
-	DaysLeft    int      `json:"days_left"`
-	Generation  int64    `json:"generation"`
-	Fingerprint string   `json:"fingerprint"`
-	Domains     []Domain `json:"domains"`
-	OwnerEmail  string   `json:"owner_email"`
-	OwnerNotice bool     `json:"owner_notice"`
-	CreatedAt   int64    `json:"created_at"`
-	UpdatedAt   int64    `json:"updated_at"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	State            string   `json:"state"`
+	MaintenanceUntil string   `json:"maintenance_until,omitempty"`
+	OpensOn          string   `json:"opens_on"`
+	ExpiresOn        string   `json:"expires_on"`
+	Renewal          string   `json:"renewal"`
+	DaysLeft         int      `json:"days_left"`
+	Generation       int64    `json:"generation"`
+	Fingerprint      string   `json:"fingerprint"`
+	Domains          []Domain `json:"domains"`
+	OwnerEmail       string   `json:"owner_email"`
+	OwnerNotice      bool     `json:"owner_notice"`
+	CreatedAt        int64    `json:"created_at"`
+	UpdatedAt        int64    `json:"updated_at"`
 }
 
 // normalizeOwnerEmail trims and checks a single bare address; empty clears it.
@@ -266,7 +268,7 @@ func (p *Publisher) Get(ctx context.Context, id string) (Site, error) {
 }
 
 func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Site, error) {
-	rows, err := p.db.W.QueryContext(ctx, `SELECT id, name, state, opens_on, expires_on, current_generation, source_fingerprint, created_at, updated_at, owner_email, owner_notice
+	rows, err := p.db.W.QueryContext(ctx, `SELECT id, name, state, opens_on, expires_on, current_generation, source_fingerprint, created_at, updated_at, owner_email, owner_notice, maintenance, maintenance_until
 		FROM sites WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -274,14 +276,20 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 	out := []Site{}
 	idx := map[string]int{}
 	today := p.today()
+	nowMs := p.now().UnixMilli()
 	for rows.Next() {
 		var s Site
-		var ownerNotice int
-		if err := rows.Scan(&s.ID, &s.Name, &s.State, &s.OpensOn, &s.ExpiresOn, &s.Generation, &s.Fingerprint, &s.CreatedAt, &s.UpdatedAt, &s.OwnerEmail, &ownerNotice); err != nil {
+		var ownerNotice, maintenance int
+		var maintenanceUntil int64
+		if err := rows.Scan(&s.ID, &s.Name, &s.State, &s.OpensOn, &s.ExpiresOn, &s.Generation, &s.Fingerprint, &s.CreatedAt, &s.UpdatedAt, &s.OwnerEmail, &ownerNotice, &maintenance, &maintenanceUntil); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		s.OwnerNotice = ownerNotice != 0
+		s.State = effectiveState(s.State, maintenance, maintenanceUntil, nowMs)
+		if s.State == "maintenance" && maintenanceUntil > 0 {
+			s.MaintenanceUntil = maintenanceUntilString(maintenanceUntil)
+		}
 		if e, err := sites.ParseDate(s.ExpiresOn); err == nil {
 			s.Renewal, s.DaysLeft = sites.Renewal(today, e)
 		}
@@ -474,14 +482,45 @@ func (p *Publisher) ExtendOneYear(ctx context.Context, id string, dryRun bool) (
 	return ext, err
 }
 
-// SetState suspends or resumes a site. Files, domains and backups are untouched.
+// SetState suspends or resumes a site. Files, domains and backups are untouched. It also ends
+// a maintenance period, if one was active.
 func (p *Publisher) SetState(ctx context.Context, id, state string) error {
 	if state != manifest.StateActive && state != manifest.StateSuspended {
 		return refuse("site.invalid_state", nil)
 	}
 	unlock := p.lock(id)
 	defer unlock()
-	res, err := p.db.W.ExecContext(ctx, `UPDATE sites SET state = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, state, p.now().UnixMilli(), id)
+	res, err := p.db.W.ExecContext(ctx, `UPDATE sites SET state = ?, maintenance = 0, maintenance_until = 0, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, state, p.now().UnixMilli(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return p.WriteManifest(ctx, id)
+}
+
+// SetMaintenance puts an active site (or one already in maintenance) behind the maintenance
+// page, optionally until the given time. The base state stays active so origin returns to the
+// site by itself when the time passes; a suspended site is resumed or maintained separately.
+func (p *Publisher) SetMaintenance(ctx context.Context, id string, until *time.Time) error {
+	unlock := p.lock(id)
+	defer unlock()
+	cur, err := p.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if cur.State == manifest.StateSuspended {
+		return refuse("site.invalid_state", nil)
+	}
+	var untilMs int64
+	if until != nil {
+		if !until.After(p.now()) {
+			return refuse("site.invalid_maintenance_until", nil)
+		}
+		untilMs = until.UTC().UnixMilli()
+	}
+	res, err := p.db.W.ExecContext(ctx, `UPDATE sites SET maintenance = 1, maintenance_until = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, untilMs, p.now().UnixMilli(), id)
 	if err != nil {
 		return err
 	}

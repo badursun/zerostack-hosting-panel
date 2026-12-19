@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -110,11 +111,17 @@ func (a TurnstileAnswer) SecretInvalid() bool {
 	return false
 }
 
+// Failed reports that Cloudflare could not check anything; the visitor is not to blame.
+func (a TurnstileAnswer) Failed() bool {
+	return slices.Contains(a.ErrorCodes, "internal-error")
+}
+
 // Configuration problems stored for the panel's warning.
 const (
 	TurnstileProblemMissingSecret = "missing_secret"
 	TurnstileProblemInvalidSecret = "invalid_secret"
 	TurnstileProblemUnreachable   = "unreachable"
+	TurnstileProblemDomains       = "domains" // the shared widget does not know all domains of the site
 )
 
 // TurnstileVerifier checks a Turnstile response. Tests replace it through Options.
@@ -388,7 +395,7 @@ func (s *Service) HostFor(host string) (string, bool) {
 		return "", false
 	}
 	st, ok := m.Sites[h.Site]
-	if !ok || st.State != manifest.StateActive {
+	if !ok || !st.Open(s.now()) {
 		return "", false
 	}
 	return h.Site, true
@@ -653,6 +660,28 @@ func (s *Service) recordTurnstileIssue(ctx context.Context, siteID, problem stri
 		ON CONFLICT(site_id) DO UPDATE SET problem = excluded.problem, updated_at = excluded.updated_at`, siteID, problem, s.now().UnixMilli())
 	if err == nil {
 		s.turnstileIssues[siteID] = problem
+	}
+}
+
+// SetTurnstileProblem stores a problem that the panel found.
+func (s *Service) SetTurnstileProblem(ctx context.Context, siteID, problem string) {
+	s.recordTurnstileIssue(ctx, siteID, problem)
+}
+
+// goodTurnstileAnswer removes the warning, but not the one about missing domains: an answer for one domain
+// says nothing about the others.
+func (s *Service) goodTurnstileAnswer(ctx context.Context, siteID string) {
+	s.issueMu.Lock()
+	known := s.turnstileIssues[siteID]
+	s.issueMu.Unlock()
+	if known == "" {
+		// Nothing noted since the start: look once what an earlier run left.
+		if p, err := s.TurnstileProblem(ctx, siteID); err != nil || p == TurnstileProblemDomains {
+			return
+		}
+	}
+	if known != TurnstileProblemDomains {
+		s.clearTurnstileIssue(ctx, siteID)
 	}
 }
 

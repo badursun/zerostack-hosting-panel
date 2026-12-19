@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
 )
@@ -46,18 +47,21 @@ func (p *Publisher) Pin(ctx context.Context, id string, onPin func(generation in
 
 // SiteMeta is what a restore can bring back besides the files.
 type SiteMeta struct {
-	Name          string             `json:"name"`
-	State         string             `json:"state"`
-	OpensOn       string             `json:"opens_on"`
-	ExpiresOn     string             `json:"expires_on"`
-	Domains       []DomainInput      `json:"domains"`
-	Redirects     []content.Redirect `json:"redirects"`
-	MinifyEnabled bool               `json:"minify_enabled,omitempty"`
-	MinifyKeep    []string           `json:"minify_keep,omitempty"`
-	OwnerEmail    string             `json:"owner_email,omitempty"`
-	OwnerNotice   bool               `json:"owner_notice,omitempty"`
-	FormsEnabled  bool               `json:"forms_enabled,omitempty"`
-	FormsSettings json.RawMessage    `json:"forms_settings,omitempty"`
+	Name             string             `json:"name"`
+	State            string             `json:"state"`
+	OpensOn          string             `json:"opens_on"`
+	ExpiresOn        string             `json:"expires_on"`
+	Domains          []DomainInput      `json:"domains"`
+	Redirects        []content.Redirect `json:"redirects"`
+	MinifyEnabled    bool               `json:"minify_enabled,omitempty"`
+	MinifyKeep       []string           `json:"minify_keep,omitempty"`
+	OwnerEmail       string             `json:"owner_email,omitempty"`
+	OwnerNotice      bool               `json:"owner_notice,omitempty"`
+	FormsEnabled     bool               `json:"forms_enabled,omitempty"`
+	FormsSettings    json.RawMessage    `json:"forms_settings,omitempty"`
+	Maintenance      bool               `json:"maintenance,omitempty"`
+	MaintenanceUntil string             `json:"maintenance_until,omitempty"`
+	HoldingPage      json.RawMessage    `json:"holding_page,omitempty"`
 }
 
 // RestoreInput describes one site's backup.
@@ -137,6 +141,41 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta, allow
 	if m.State != manifest.StateActive && m.State != manifest.StateSuspended {
 		return refuse("site.invalid_state", nil)
 	}
+	if m.Maintenance {
+		if m.State != manifest.StateActive {
+			return refuse("site.invalid_state", nil)
+		}
+		if strings.TrimSpace(m.MaintenanceUntil) != "" {
+			t, err := time.Parse(time.RFC3339, strings.TrimSpace(m.MaintenanceUntil))
+			if err != nil {
+				return refuse("site.invalid_maintenance_until", nil)
+			}
+			m.MaintenanceUntil = t.UTC().Format(time.RFC3339)
+		}
+	} else {
+		m.MaintenanceUntil = ""
+	}
+	if raw := strings.TrimSpace(string(m.HoldingPage)); raw != "" && raw != "null" {
+		var pg holding.Page
+		if err := json.Unmarshal(m.HoldingPage, &pg); err != nil {
+			return refuse("holding.invalid_page", nil)
+		}
+		pg, err := holding.NormalizePage(pg)
+		if err != nil {
+			var he *holding.Error
+			if errors.As(err, &he) {
+				return refuse(he.Code, nil)
+			}
+			return err
+		}
+		b, err := json.Marshal(pg)
+		if err != nil {
+			return err
+		}
+		m.HoldingPage = b
+	} else {
+		m.HoldingPage = nil
+	}
 	ownerEmail, err := normalizeOwnerEmail(m.OwnerEmail)
 	if err != nil {
 		return err
@@ -183,11 +222,25 @@ func (p *Publisher) restoreMeta(ctx context.Context, t *sql.Tx, id string, m *Si
 	if formsSettings == "" {
 		formsSettings = "{}"
 	}
-	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, minify_enabled, minify_keep, owner_email, owner_notice, forms_enabled, forms_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	maintenance, untilMs := 0, int64(0)
+	if m.Maintenance {
+		maintenance = 1
+		if strings.TrimSpace(m.MaintenanceUntil) != "" {
+			if t, err := time.Parse(time.RFC3339, strings.TrimSpace(m.MaintenanceUntil)); err == nil {
+				untilMs = t.UTC().UnixMilli()
+			}
+		}
+	}
+	holdingPage := ""
+	if raw := strings.TrimSpace(string(m.HoldingPage)); raw != "" && raw != "null" {
+		holdingPage = raw
+	}
+	if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, minify_enabled, minify_keep, owner_email, owner_notice, forms_enabled, forms_settings, maintenance, maintenance_until, holding_page) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, state = excluded.state, opens_on = excluded.opens_on,
 		expires_on = excluded.expires_on, updated_at = excluded.updated_at, minify_enabled = excluded.minify_enabled, minify_keep = excluded.minify_keep,
-		owner_email = excluded.owner_email, owner_notice = excluded.owner_notice, forms_enabled = excluded.forms_enabled, forms_settings = excluded.forms_settings, deleted_at = NULL`,
-		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now, m.MinifyEnabled, keepJSON(m.MinifyKeep), m.OwnerEmail, ownerNotice, formsEnabled, formsSettings); err != nil {
+		owner_email = excluded.owner_email, owner_notice = excluded.owner_notice, forms_enabled = excluded.forms_enabled, forms_settings = excluded.forms_settings,
+		maintenance = excluded.maintenance, maintenance_until = excluded.maintenance_until, holding_page = excluded.holding_page, deleted_at = NULL`,
+		id, m.Name, m.State, m.OpensOn, m.ExpiresOn, now, now, m.MinifyEnabled, keepJSON(m.MinifyKeep), m.OwnerEmail, ownerNotice, formsEnabled, formsSettings, maintenance, untilMs, holdingPage); err != nil {
 		return err
 	}
 	if _, err := t.ExecContext(ctx, `DELETE FROM site_domains WHERE site_id = ?`, id); err != nil {

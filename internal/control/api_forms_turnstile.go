@@ -23,6 +23,7 @@ import (
 
 const (
 	formsTurnstileAssignmentsKey = "forms.turnstile_assignments"
+	formsTurnstileWidgetsKey     = "forms.turnstile_widgets"
 	turnstileFreeWidgetLimit     = 20
 	turnstileWidgetDomainLimit   = 10
 )
@@ -97,39 +98,42 @@ func (s *Server) writeTurnstileError(w http.ResponseWriter, r *http.Request, err
 	s.writeCloudflareError(w, r, err)
 }
 
-func (s *Server) loadTurnstileAssignments(ctx context.Context) (map[string]formsTurnstileAssignment, error) {
-	out := map[string]formsTurnstileAssignment{}
+func (s *Server) loadSettingMap(ctx context.Context, key string, out any) error {
 	var raw string
-	err := s.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, formsTurnstileAssignmentsKey).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return out, nil
+	err := s.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.TrimSpace(raw) == "" {
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if strings.TrimSpace(raw) != "" {
-		if err := json.Unmarshal([]byte(raw), &out); err != nil {
-			return nil, err
-		}
-		if out == nil {
-			out = map[string]formsTurnstileAssignment{}
-		}
-	}
-	return out, nil
+	return json.Unmarshal([]byte(raw), out)
 }
 
-func (s *Server) saveTurnstileAssignments(ctx context.Context, m map[string]formsTurnstileAssignment) error {
-	if m == nil {
-		m = map[string]formsTurnstileAssignment{}
-	}
+func (s *Server) saveSettingMap(ctx context.Context, key string, m any) error {
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
 	_, err = s.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-		formsTurnstileAssignmentsKey, string(raw), time.Now().UnixMilli())
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, string(raw), time.Now().UnixMilli())
 	return err
+}
+
+func (s *Server) loadTurnstileAssignments(ctx context.Context) (map[string]formsTurnstileAssignment, error) {
+	out := map[string]formsTurnstileAssignment{}
+	return out, s.loadSettingMap(ctx, formsTurnstileAssignmentsKey, &out)
+}
+
+func (s *Server) saveTurnstileAssignments(ctx context.Context, m map[string]formsTurnstileAssignment) error {
+	return s.saveSettingMap(ctx, formsTurnstileAssignmentsKey, m)
+}
+
+// ownTurnstileWidgets are the widgets this installation made, by site key. The name alone proves nothing:
+// a second installation on the same Cloudflare account calls its widgets the same.
+func (s *Server) ownTurnstileWidgets(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	return out, s.loadSettingMap(ctx, formsTurnstileWidgetsKey, &out)
 }
 
 func siteDomainNames(site publish.Site) []string {
@@ -190,14 +194,12 @@ func (s *Server) turnstileAccountStatus(ctx context.Context, site publish.Site) 
 	}
 	st.Configured = true
 	zones, missing, problems := s.collectCFZones(ctx, accounts)
-	if len(missing) > 0 {
-		st.MissingPermissions = missing
-		st.Reason = cloudflare.CodeMissingPermission
-		return st, accounts, nil
-	}
 	z, ok := selectTurnstileZone(site, zones)
 	if !ok {
-		if len(problems) > 0 {
+		if len(missing) > 0 {
+			st.MissingPermissions = missing
+			st.Reason = cloudflare.CodeMissingPermission
+		} else if len(problems) > 0 {
 			st.Reason = problems[0].Error
 		} else {
 			st.Reason = cloudflare.CodeNoZone
@@ -220,15 +222,10 @@ func (s *Server) turnstileStatusView(ctx context.Context, site publish.Site) (fo
 	if err != nil {
 		return formsTurnstileStatus{}, err
 	}
-	problem, err := s.forms.TurnstileProblem(ctx, site.ID)
+	secretSet := s.forms.TurnstileSecretSet(ctx, site.ID)
+	problem, err := s.turnstileProblem(ctx, site.ID, info.Settings.TurnstileSiteKey, secretSet)
 	if err != nil {
 		return formsTurnstileStatus{}, err
-	}
-	secretSet := s.forms.TurnstileSecretSet(ctx, site.ID)
-	if info.Settings.TurnstileSiteKey == "" {
-		problem = ""
-	} else if !secretSet && problem == "" {
-		problem = forms.TurnstileProblemMissingSecret
 	}
 	cfStatus, accounts, err := s.turnstileAccountStatus(ctx, site)
 	if err != nil {
@@ -273,69 +270,24 @@ func (s *Server) getSiteFormsTurnstile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// turnstileWidgetDesiredDomains is the union of the site's domains (when given) and all
-// non-deleted sites whose settings currently use widgetSitekey.
-func (s *Server) turnstileWidgetDesiredDomains(ctx context.Context, widgetSitekey, excludeSite string, siteDomains []string) ([]string, error) {
-	seen := map[string]bool{}
-	out := []string{}
-	add := func(list ...string) {
-		for _, h := range list {
-			if n, ok := cloudflare.NormalizeHost(h); ok && !seen[n] {
-				seen[n] = true
-				out = append(out, n)
-			}
+// turnstileWidgetDesiredDomains are the domains of all sites that have their place on a widget, and those
+// given. A site that switched Turnstile off keeps its place: switching it on again needs no room.
+func (s *Server) turnstileWidgetDesiredDomains(ctx context.Context, sitekey string, assignments map[string]formsTurnstileAssignment, excludeSite string, siteDomains []string) ([]string, error) {
+	list := slices.Clone(siteDomains)
+	for id, a := range assignments {
+		if a.Sitekey != sitekey || sitekey == "" || id == excludeSite {
+			continue
 		}
-	}
-	if widgetSitekey != "" {
-		rows, err := s.db.R.QueryContext(ctx, `SELECT id, forms_settings FROM sites WHERE deleted_at IS NULL`)
+		site, err := s.pub.Get(ctx, id)
+		if errors.Is(err, publish.ErrNotFound) {
+			continue // deleted
+		}
 		if err != nil {
 			return nil, err
 		}
-		type use struct{ id, sitekey string }
-		var uses []use
-		for rows.Next() {
-			var id string
-			var raw sql.NullString
-			if err := rows.Scan(&id, &raw); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			if id == excludeSite || !raw.Valid {
-				continue
-			}
-			var st struct {
-				TurnstileSiteKey string `json:"turnstile_site_key"`
-			}
-			if json.Unmarshal([]byte(raw.String), &st) == nil && st.TurnstileSiteKey == widgetSitekey {
-				uses = append(uses, use{id, st.TurnstileSiteKey})
-			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		for _, u := range uses {
-			drows, err := s.db.R.QueryContext(ctx, `SELECT domain FROM site_domains WHERE site_id = ?`, u.id)
-			if err != nil {
-				return nil, err
-			}
-			for drows.Next() {
-				var d string
-				if err := drows.Scan(&d); err != nil {
-					drows.Close()
-					return nil, err
-				}
-				add(d)
-			}
-			drows.Close()
-			if err := drows.Err(); err != nil {
-				return nil, err
-			}
-		}
+		list = append(list, siteDomainNames(site)...)
 	}
-	add(siteDomains...)
-	sort.Strings(out)
-	return out, nil
+	return sortedDomains(list), nil
 }
 
 func sortedDomains(list []string) []string {
@@ -440,35 +392,28 @@ func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (for
 	if err != nil {
 		return plan, cfAccount{}, "", err
 	}
+	own, err := s.ownTurnstileWidgets(ctx)
+	if err != nil {
+		return plan, cfAccount{}, "", err
+	}
 	managed := widgetsByName(widgets)
-	bySitekey := map[string]cloudflare.TurnstileWidget{}
-	for _, w := range managed {
-		bySitekey[w.Sitekey] = w
-	}
-	candidates := []cloudflare.TurnstileWidget{}
+	// Only widgets that this installation made; the one the site already has comes first.
+	candidates := slices.DeleteFunc(slices.Clone(managed), func(w cloudflare.TurnstileWidget) bool { return own[w.Sitekey] == "" })
 	if a, ok := assignments[site.ID]; ok {
-		if w, exists := bySitekey[a.Sitekey]; exists {
-			candidates = append(candidates, w)
-		}
-	}
-	for _, w := range managed {
-		if len(candidates) == 0 || candidates[0].Sitekey != w.Sitekey {
-			skip := false
-			for _, c := range candidates {
-				if c.Sitekey == w.Sitekey {
-					skip = true
-					break
-				}
+		slices.SortStableFunc(candidates, func(x, y cloudflare.TurnstileWidget) int {
+			switch a.Sitekey {
+			case x.Sitekey:
+				return -1
+			case y.Sitekey:
+				return 1
 			}
-			if !skip {
-				candidates = append(candidates, w)
-			}
-		}
+			return 0
+		})
 	}
 	chosen := false
 	var oldDomains, newDomains []string
 	for _, w := range candidates {
-		desired, derr := s.turnstileWidgetDesiredDomains(ctx, w.Sitekey, site.ID, domains)
+		desired, derr := s.turnstileWidgetDesiredDomains(ctx, w.Sitekey, assignments, site.ID, domains)
 		if derr != nil {
 			return plan, cfAccount{}, "", derr
 		}
@@ -516,7 +461,7 @@ func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (for
 	plan.RemovedDomains = removed
 	h := sha256.Sum256([]byte(strings.Join([]string{
 		site.ID, plan.AccountID, plan.Action, plan.WidgetName, plan.WidgetSitekey,
-		strconv.FormatBool(plan.NewWidget), strings.Join(plan.NewDomains, ","),
+		strconv.FormatBool(plan.NewWidget), strings.Join(plan.OldDomains, ","), strings.Join(plan.NewDomains, ","),
 	}, "|")))
 	plan.Confirm = hex.EncodeToString(h[:8])
 	return plan, acct, cfAccountID, nil
@@ -581,6 +526,15 @@ func (s *Server) applySiteFormsTurnstile(w http.ResponseWriter, r *http.Request)
 	switch plan.Action {
 	case "create_widget":
 		widget, err = s.cf.CreateTurnstileWidget(ctx, acct.Token, cfAccountID, plan.WidgetName, plan.NewDomains)
+		if err == nil && widget.Sitekey != "" {
+			// Noted at once: whatever fails after this, the widget is known as ours.
+			own, oerr := s.ownTurnstileWidgets(ctx)
+			if oerr == nil {
+				own[widget.Sitekey] = plan.WidgetName
+				oerr = s.saveSettingMap(context.WithoutCancel(ctx), formsTurnstileWidgetsKey, own)
+			}
+			err = oerr
+		}
 	case "update_widget":
 		widget, err = s.cf.UpdateTurnstileWidget(ctx, acct.Token, cfAccountID, plan.WidgetSitekey, plan.WidgetName, plan.NewDomains)
 	default:
@@ -629,7 +583,7 @@ func (s *Server) applySiteFormsTurnstile(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if hadOld && oldAssignment.Sitekey != "" && oldAssignment.Sitekey != widget.Sitekey {
-		if uerr := s.updateTurnstileWidgetDomains(ctx, oldAssignment); uerr != nil {
+		if uerr := s.updateTurnstileWidgetDomains(ctx, oldAssignment, assignments); uerr != nil {
 			s.log.Warn("could not update the previous Turnstile widget", "site", site.ID, "error", uerr)
 		}
 	}
@@ -642,13 +596,18 @@ func (s *Server) applySiteFormsTurnstile(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, view)
 }
 
-// updateTurnstileWidgetDomains keeps a shared widget's domain list in step with the sites
-// that currently use it. It only ever updates a ZeroStack-owned widget.
-func (s *Server) updateTurnstileWidgetDomains(ctx context.Context, a formsTurnstileAssignment) error {
-	if a.Sitekey == "" || !zeroStackWidgetNameRe.MatchString(a.WidgetName) {
+// updateTurnstileWidgetDomains gives a shared widget the domains of the sites that have their place on it.
+// One that nobody needs any more is removed, because an account has room for only a few. Widgets that this
+// installation did not make are never touched.
+func (s *Server) updateTurnstileWidgetDomains(ctx context.Context, a formsTurnstileAssignment, assignments map[string]formsTurnstileAssignment) error {
+	own, err := s.ownTurnstileWidgets(ctx)
+	if err != nil {
+		return err
+	}
+	if own[a.Sitekey] == "" {
 		return nil
 	}
-	domains, err := s.turnstileWidgetDesiredDomains(ctx, a.Sitekey, "", nil)
+	domains, err := s.turnstileWidgetDesiredDomains(ctx, a.Sitekey, assignments, "", nil)
 	if err != nil {
 		return err
 	}
@@ -663,18 +622,21 @@ func (s *Server) updateTurnstileWidgetDomains(ctx context.Context, a formsTurnst
 	if !ok || acct.Token == "" {
 		return &cloudflare.Error{Code: cloudflare.CodeTokenInvalid}
 	}
-	cfAccountID := a.CloudflareAccountID
-	if cfAccountID == "" {
-		cfAccountID = acct.ID
+	if len(domains) == 0 {
+		if err := s.cf.DeleteTurnstileWidget(ctx, acct.Token, a.CloudflareAccountID, a.Sitekey); err != nil {
+			return err
+		}
+		delete(own, a.Sitekey)
+		return s.saveSettingMap(ctx, formsTurnstileWidgetsKey, own)
 	}
-	_, err = s.cf.UpdateTurnstileWidget(ctx, acct.Token, cfAccountID, a.Sitekey, a.WidgetName, domains)
+	_, err = s.cf.UpdateTurnstileWidget(ctx, acct.Token, a.CloudflareAccountID, a.Sitekey, a.WidgetName, domains)
 	return err
 }
 
-// syncTurnstileAfterFormsChange updates the shared widget after Turnstile was switched on,
-// off or to a manual key. Best effort: the settings change itself must not fail on Cloudflare.
-func (s *Server) syncTurnstileAfterFormsChange(ctx context.Context, siteID, oldKey, newKey string) {
-	if oldKey == newKey {
+// syncTurnstileAfterFormsChange gives up the place on a shared widget when a site gets keys of its own.
+// Switching Turnstile off keeps the place, so nothing changes at Cloudflare then.
+func (s *Server) syncTurnstileAfterFormsChange(ctx context.Context, siteID, newKey string) {
+	if newKey == "" {
 		return
 	}
 	s.turnstileMu.Lock()
@@ -684,24 +646,26 @@ func (s *Server) syncTurnstileAfterFormsChange(ctx context.Context, siteID, oldK
 		s.log.Warn("could not load Turnstile assignments", "site", siteID, "error", err)
 		return
 	}
-	a, ok := assignments[siteID]
-	if !ok {
-		return
-	}
-	if err := s.updateTurnstileWidgetDomains(ctx, a); err != nil {
-		s.log.Warn("could not update Turnstile widget domains", "site", siteID, "error", err)
-	}
-	if newKey != "" && newKey != a.Sitekey {
-		// The site moved to a manual key: forget the shared widget assignment. Turning the
-		// site off (newKey empty) keeps the assignment so the keys stay known.
-		delete(assignments, siteID)
-		if err := s.saveTurnstileAssignments(ctx, assignments); err != nil {
-			s.log.Warn("could not save Turnstile assignments", "site", siteID, "error", err)
-		}
+	if a, ok := assignments[siteID]; ok && a.Sitekey != newKey {
+		s.leaveTurnstileWidget(ctx, siteID, a, assignments)
 	}
 }
 
-// syncTurnstileSiteDomains updates the shared widget when a site's domains change.
+// leaveTurnstileWidget forgets the place first: a domain that stays at Cloudflare for now does no harm.
+func (s *Server) leaveTurnstileWidget(ctx context.Context, siteID string, a formsTurnstileAssignment, assignments map[string]formsTurnstileAssignment) {
+	delete(assignments, siteID)
+	if err := s.saveTurnstileAssignments(ctx, assignments); err != nil {
+		s.log.Warn("could not save Turnstile assignments", "site", siteID, "error", err)
+		return
+	}
+	if err := s.updateTurnstileWidgetDomains(ctx, a, assignments); err != nil {
+		s.log.Warn("could not update Turnstile widget domains", "site", siteID, "error", err)
+	}
+}
+
+// syncTurnstileSiteDomains updates the shared widget when a site's domains change. Visitors on a domain
+// that the widget does not know cannot send the form, so a failure is shown in the panel until the site is
+// set up again.
 func (s *Server) syncTurnstileSiteDomains(ctx context.Context, siteID string) {
 	s.turnstileMu.Lock()
 	defer s.turnstileMu.Unlock()
@@ -714,13 +678,17 @@ func (s *Server) syncTurnstileSiteDomains(ctx context.Context, siteID string) {
 	if !ok {
 		return
 	}
-	if err := s.updateTurnstileWidgetDomains(ctx, a); err != nil {
+	if err := s.updateTurnstileWidgetDomains(ctx, a, assignments); err != nil {
 		s.log.Warn("could not update Turnstile widget domains", "site", siteID, "error", err)
+		s.forms.SetTurnstileProblem(ctx, siteID, forms.TurnstileProblemDomains)
+		return
+	}
+	if p, err := s.forms.TurnstileProblem(ctx, siteID); err == nil && p == forms.TurnstileProblemDomains {
+		s.forms.ClearTurnstileProblem(ctx, siteID)
 	}
 }
 
-// turnstileAfterSiteDeleted removes a deleted site's domains from its shared widget and
-// forgets its assignment.
+// turnstileAfterSiteDeleted gives up the place of a deleted site.
 func (s *Server) turnstileAfterSiteDeleted(ctx context.Context, siteID string) {
 	s.turnstileMu.Lock()
 	defer s.turnstileMu.Unlock()
@@ -729,17 +697,33 @@ func (s *Server) turnstileAfterSiteDeleted(ctx context.Context, siteID string) {
 		s.log.Warn("could not load Turnstile assignments", "site", siteID, "error", err)
 		return
 	}
-	a, ok := assignments[siteID]
-	if !ok {
-		return
+	if a, ok := assignments[siteID]; ok {
+		s.leaveTurnstileWidget(ctx, siteID, a, assignments)
 	}
-	if err := s.updateTurnstileWidgetDomains(ctx, a); err != nil {
-		s.log.Warn("could not update Turnstile widget domains", "site", siteID, "error", err)
+}
+
+// turnstileProblem is what keeps the check of a site from working, "" when nothing is known.
+func (s *Server) turnstileProblem(ctx context.Context, siteID, siteKey string, secretSet bool) (string, error) {
+	if siteKey == "" {
+		return "", nil
 	}
-	delete(assignments, siteID)
-	if err := s.saveTurnstileAssignments(ctx, assignments); err != nil {
-		s.log.Warn("could not save Turnstile assignments", "site", siteID, "error", err)
+	problem, err := s.forms.TurnstileProblem(ctx, siteID)
+	if err != nil || problem != "" {
+		return problem, err
 	}
+	if !secretSet {
+		return forms.TurnstileProblemMissingSecret, nil
+	}
+	// A site that came back from a backup has its key, but may have lost its place on the widget.
+	own, err := s.ownTurnstileWidgets(ctx)
+	if err != nil || own[siteKey] == "" {
+		return "", err
+	}
+	assignments, err := s.loadTurnstileAssignments(ctx)
+	if err == nil && assignments[siteID].Sitekey != siteKey {
+		problem = forms.TurnstileProblemDomains
+	}
+	return problem, err
 }
 
 func (s *Server) testSiteFormsTurnstile(w http.ResponseWriter, r *http.Request) {

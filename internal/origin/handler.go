@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
+	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
 	"github.com/badursun/zerostack-hosting-panel/internal/preview"
@@ -58,21 +61,102 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return
 	}
+	probe := false
+	if snap.probeToken != "" {
+		t := r.Header.Get(manifest.ProbeHeader)
+		probe = t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(snap.probeToken)) == 1
+	}
+	// The panel's own checks and load tests are not visitors.
+	if sw, ok := w.(*statusWriter); ok && ref.site != nil && !probe {
+		sw.site = ref.site.traffic
+	}
 	if ref.redirectTo != "" {
 		redirect(w, r, "https://"+ref.redirectTo+r.URL.RequestURI(), http.StatusMovedPermanently)
 		return
 	}
 	s := ref.site
-	if s != nil && snap.probeToken != "" {
-		if t := r.Header.Get(manifest.ProbeHeader); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(snap.probeToken)) == 1 {
-			w.Header().Set(manifest.SiteHeader, s.id)
+	if s != nil && probe {
+		w.Header().Set(manifest.SiteHeader, s.id)
+	}
+	if s != nil {
+		if m := s.maintenance; m != nil {
+			now := time.Now()
+			if m.Until == nil || now.Before(*m.Until) {
+				retry := int64(3600)
+				if m.Until != nil {
+					if rem := m.Until.Sub(now); rem > 0 {
+						retry = int64((rem + time.Second - 1) / time.Second)
+					}
+					if retry < 1 {
+						retry = 1
+					}
+				}
+				h.serveHolding(w, r, snap, s, holding.ModeMaintenance, retry)
+				return
+			}
+			// The end time passed: the site is back without waiting for control to rewrite
+			// the manifest.
+			if s.index == nil {
+				h.pages.write(w, r, pageUnavailable, snap.publicLang)
+				return
+			}
+			h.serveSite(w, r, snap, s, false)
+			return
+		}
+		if s.state != manifest.StateActive {
+			h.serveHolding(w, r, snap, s, holding.ModeSuspended, 3600)
+			return
 		}
 	}
-	if s == nil || s.index == nil || s.state != manifest.StateActive {
+	if s == nil || s.index == nil {
 		h.pages.write(w, r, pageUnavailable, snap.publicLang)
 		return
 	}
 	h.serveSite(w, r, snap, s, false)
+}
+
+// serveHolding answers a suspended or maintenance site with its holding page: 503,
+// Retry-After and no-store, built from the manifest and the logo in the content store. The
+// language follows the public pages setting or the visitor's Accept-Language for "auto".
+func (h *Handler) serveHolding(w http.ResponseWriter, r *http.Request, snap *snapshot, s *site, mode string, retryAfter int64) {
+	// Nobody sees the site now, and these answers are no failures of the server.
+	if sw, ok := w.(*statusWriter); ok {
+		sw.site = nil
+	}
+	lang := snap.publicLang
+	vary := false
+	if lang == "auto" {
+		lang = chooseLanguage(r.Header.Get("Accept-Language"), h.pages.langs, i18n.Source)
+		vary = true
+	}
+	if !slices.Contains(h.pages.langs, lang) {
+		lang = i18n.Source
+	}
+	page := snap.holdingPage
+	if s.holding != nil {
+		page = *s.holding
+	}
+	logoURI := ""
+	if page.Logo != nil {
+		logoURI = snap.logos[page.Logo.SHA256]
+	}
+	body := holding.Render(holding.RenderOptions{Lang: lang, Mode: mode, Page: page, Contact: snap.contact, LogoDataURI: logoURI})
+	hdr := w.Header()
+	if vary {
+		hdr.Add("Vary", "Accept-Language")
+	}
+	hdr.Set("Content-Type", "text/html; charset=utf-8")
+	hdr.Set("Content-Language", lang)
+	hdr.Set("Content-Length", strconv.Itoa(len(body)))
+	hdr.Set("Cache-Control", "no-store")
+	hdr.Set("Retry-After", strconv.FormatInt(retryAfter, 10))
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("Referrer-Policy", "no-referrer")
+	hdr.Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
 }
 
 // serveSite answers a request for one site: path checks, redirects, files, 404.

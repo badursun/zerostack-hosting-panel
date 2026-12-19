@@ -298,9 +298,13 @@ func (s *Service) renderForMessage(ctx context.Context, msg *messageRow, st Sett
 		if !msg.OwnerNotice || !strings.EqualFold(strings.TrimSpace(msg.OwnerEmail), strings.TrimSpace(msg.Recipient)) {
 			return "", "", "", "site owner notice is off or address changed", nil
 		}
+		contact, err := s.ownerContact(ctx)
+		if err != nil {
+			return "", "", "", "", err
+		}
 		data := OwnerRenewalData{
 			Site: msg.SiteName, Domain: msg.SiteDomain, Expires: formatDateLocalized(lang, msg.PeriodExpiresOn),
-			DaysLeft: days, DaysAgo: max(0, -days),
+			DaysLeft: days, DaysAgo: max(0, -days), Contact: contact,
 		}
 		name := OwnerTemplateName(msg.Threshold)
 		if name == "" {

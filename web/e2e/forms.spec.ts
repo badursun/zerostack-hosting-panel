@@ -54,11 +54,14 @@ test('forms: switch on, connect, test, a visitor writes, look at a held back mes
   const domain = `forms-${info.project.name}-${Date.now()}.example.com`
   // An address may leave three messages at once; the runs must not use up each other's.
   const address = info.project.name === 'desktop' ? '203.0.113.21' : '203.0.113.22'
-  const settings = async (primary: string) => {
+  const headers = async () => {
     const session = (await (await page.request.get('/api/session')).json()) as { csrf_token: string }
+    return { 'X-CSRF-Token': session.csrf_token, Origin: new URL(page.url()).origin }
+  }
+  const connectMail = async () => {
     const res = await page.request.put('/api/mail/settings', {
-      headers: { 'X-CSRF-Token': session.csrf_token, Origin: new URL(page.url()).origin },
-      data: { primary, recipients: [], retention_days: 90, language: 'auto', smtp: { host: '127.0.0.1', port: smtp.port, username: '', tls: 'none', from: 'noreply@example.com' } },
+      headers: await headers(),
+      data: { primary: 'smtp', recipients: [], retention_days: 90, language: 'auto', smtp: { host: '127.0.0.1', port: smtp.port, username: '', tls: 'none', from: 'noreply@example.com' } },
     })
     expect(res.status(), await res.text()).toBe(200)
   }
@@ -87,7 +90,7 @@ test('forms: switch on, connect, test, a visitor writes, look at a held back mes
     await receive.getByRole('button', { name: 'Save' }).click()
     await expect(receive).toBeHidden()
     await expect(sheet.getByText('Messages wait here until an e-mail service is set up.')).toBeVisible()
-    await settings('smtp')
+    await connectMail()
     await page.reload()
     await expect(sheet.getByText('owner@example.com')).toBeVisible()
     await expect(sheet.getByText('Messages wait here')).toBeHidden()
@@ -141,7 +144,9 @@ test('forms: switch on, connect, test, a visitor writes, look at a held back mes
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     expect(problems).toEqual([])
   } finally {
-    await settings('').catch(() => undefined) // the server is shared with the other tests
+    // The server is shared with the other tests, which expect no e-mail service.
+    const removed = await page.request.delete('/api/mail/services/smtp', { headers: await headers() })
+    expect.soft(removed.status()).toBe(200)
     smtp.stop()
   }
 })

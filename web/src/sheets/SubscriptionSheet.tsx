@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { CalendarPlus, Power, Trash2 } from 'lucide-react'
+import { CalendarPlus, FileText, Power, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
@@ -17,6 +17,7 @@ import { DatePicker } from '@/ui/date-picker'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { RenewalBadge, StateBadge, Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
+import { useSheetNav } from '@/ui/nav'
 import { DeleteDialog, ExtendDialog, StateDialog } from './ActionSheets'
 import { useRefreshSite } from './common'
 
@@ -37,6 +38,8 @@ function Subscription({ site }: { site: Site }) {
   const [dialog, setDialog] = useState<Dialog>(null)
   const dialogProps = (name: Exclude<Dialog, null>) => ({ site, open: dialog === name, onOpenChange: (o: boolean) => setDialog(o ? name : null) })
   const active = site.state === 'active'
+  const maintenance = site.state === 'maintenance'
+  const { open } = useSheetNav()
   const total = (Date.parse(site.expires_on) - Date.parse(site.opens_on)) / 86_400_000
   const left = Math.max(0, site.days_left)
   const used = total > 0 ? Math.min(100, Math.max(0, 100 - (left / total) * 100)) : 100
@@ -88,12 +91,22 @@ function Subscription({ site }: { site: Site }) {
 
       <Section title={t('subscription.status')}>
         <Action
-          title={active ? t('site.suspend') : t('site.resume')}
-          text={active ? t('site.suspend.desc') : t('site.resume.desc')}
+          title={active ? t('site.suspend') : maintenance ? t('site.maintenance.end') : t('site.resume')}
+          text={active ? t('site.suspend.desc') : maintenance ? t('site.maintenance.endDesc') : t('site.resume.desc')}
           button={
             <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => setDialog('state')}>
               <Power aria-hidden="true" />
-              {active ? t('site.suspend') : t('site.resume')}
+              {active ? t('site.suspend') : maintenance ? t('site.maintenance.end') : t('site.resume')}
+            </Button>
+          }
+        />
+        <Action
+          title={t('site.holding.title')}
+          text={t('site.holding.tileDesc')}
+          button={
+            <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => open({ panel: 'holding' })}>
+              <FileText aria-hidden="true" />
+              {t('site.holding.open')}
             </Button>
           }
         />

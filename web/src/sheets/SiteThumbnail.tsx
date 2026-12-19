@@ -56,7 +56,7 @@ export function SiteThumbnail({ site, onOpen }: { site: Site; onOpen: () => void
           className={cn(
             'pointer-events-none absolute start-0 top-0 max-w-none origin-top-left border-0 bg-white transition-opacity',
             shown === url ? 'opacity-100' : 'opacity-0',
-            site.state === 'suspended' && 'grayscale',
+            site.state !== 'active' && 'grayscale',
           )}
         />
       )}
