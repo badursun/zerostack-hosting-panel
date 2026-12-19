@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/mail"
 )
 
 // A delivered form mail uses the shared notification shell, escapes visitor input and adds no
@@ -37,10 +39,13 @@ func TestDeliveredFormMailUsesSharedShellAndEscapesFields(t *testing.T) {
 			t.Errorf("HTML body missing %q", want)
 		}
 	}
-	for _, bad := range []string{"<script", "<img", "<a ", "href="} {
+	for _, bad := range []string{"<script", "<img src=x", "<a ", "href="} {
 		if strings.Contains(html, bad) {
 			t.Errorf("HTML body contains %q", bad)
 		}
+	}
+	if strings.Count(html, "<img ") != 1 || !strings.Contains(html, `src="cid:`+mail.MailLogoContentID+`"`) {
+		t.Errorf("HTML body should carry exactly the inline logo image")
 	}
 	if !strings.Contains(text, "line two\nhttps://www.example.com") {
 		t.Errorf("plain text lost visitor lines: %q", text)

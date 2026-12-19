@@ -3,6 +3,7 @@ package mail
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -37,12 +38,20 @@ func (p *ResendProvider) timeout() time.Duration {
 	return 10 * time.Second
 }
 
+type resendAttachment struct {
+	Filename    string `json:"filename"`
+	Content     string `json:"content"`
+	ContentType string `json:"content_type,omitempty"`
+	ContentID   string `json:"content_id,omitempty"`
+}
+
 type resendRequest struct {
-	From    string   `json:"from"`
-	To      []string `json:"to"`
-	Subject string   `json:"subject"`
-	Text    string   `json:"text"`
-	HTML    string   `json:"html,omitempty"`
+	From        string             `json:"from"`
+	To          []string           `json:"to"`
+	Subject     string             `json:"subject"`
+	Text        string             `json:"text"`
+	HTML        string             `json:"html,omitempty"`
+	Attachments []resendAttachment `json:"attachments,omitempty"`
 }
 
 // Send posts one e-mail to Resend.
@@ -69,7 +78,16 @@ func (p *ResendProvider) Send(ctx context.Context, m Message, idempotencyKey str
 	if !validFrom(from) {
 		return Result{Outcome: Rejected, ProviderFault: true, Error: "invalid sender address"}, nil
 	}
-	body, err := json.Marshal(resendRequest{From: from, To: to, Subject: cleanHeader(m.Subject), Text: m.Text, HTML: m.HTML})
+	var attachments []resendAttachment
+	if hasInlineLogo(m.HTML) {
+		attachments = append(attachments, resendAttachment{
+			Filename:    MailLogoFilename,
+			Content:     base64.StdEncoding.EncodeToString(logoPNG()),
+			ContentType: "image/png",
+			ContentID:   MailLogoContentID,
+		})
+	}
+	body, err := json.Marshal(resendRequest{From: from, To: to, Subject: cleanHeader(m.Subject), Text: m.Text, HTML: m.HTML, Attachments: attachments})
 	if err != nil {
 		return Result{Outcome: Transient, Error: "cannot encode request"}, nil
 	}
