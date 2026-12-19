@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- With Docker, big sorts, updates and new indexes failed with an I/O error once there was enough data, because the
+  container has no place for temporary files.
 - Connecting backup storage in the panel failed on a Docker Compose installation with "read-only file system",
   because the connection test wrote a temporary file into the container. The test object now stays in memory.
 - Restoring from the command line with another `ZEROSTACK_SECRET_KEY` only printed `backup.wrong_key`; it now says

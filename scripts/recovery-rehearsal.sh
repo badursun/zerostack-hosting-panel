@@ -27,9 +27,9 @@ BUILD_IMAGE=1
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
   BUILD_IMAGE=0
 fi
-# MinIO no longer publishes its own image on Docker Hub; this pinned image runs the same MinIO
-# server release and speaks the real S3 protocol.
-MINIO_IMAGE=${ZEROSTACK_MINIO_IMAGE:-alpine/minio:RELEASE.2025-10-15T17-29-55Z}
+# MinIO no longer publishes images. This one is made by others from the same release; its digest keeps it the one
+# that was tried.
+MINIO_IMAGE=${ZEROSTACK_MINIO_IMAGE:-alpine/minio:RELEASE.2025-10-15T17-29-55Z@sha256:cf23643a6cf9ce159c57643ceb88279e431262282428c9e0bf3a7ef1a97e84b4}
 MINIO_CONTAINER="${PROJECT}-minio"
 MINIO_VOLUME="${PROJECT}-minio-data"
 MINIO_NETWORK="${PROJECT}-minio-net"

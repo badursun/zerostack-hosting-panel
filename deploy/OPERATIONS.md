@@ -100,8 +100,8 @@ docker compose up -d
 
 The data must still be empty: `restore` refuses to overwrite a database, so if control has already been
 started in this folder (for example by `deploy/install.sh`), prepare an empty installation instead. With a
-key that does not belong to the restore points the command stops with `backup.wrong_key`, writes nothing,
-and puts nothing in the data directory; put the old key in `.env` and run it again. The administrator, the
+key that does not belong to the restore points the command stops with `backup.wrong_key` and writes nothing;
+put the old key in `.env` and run it again. The administrator, the
 settings and all sites come back; then point the DNS records to the new server. Moving to another server
 works the same way: make a backup in the panel first, and stop the old installation.
 
