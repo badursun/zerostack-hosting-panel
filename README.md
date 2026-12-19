@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.svg">
-    <img src="assets/brand/logo-light.svg" alt="ZeroStack Hosting Panel logo" width="420">
-  </picture>
+  <img src="assets/brand/cover.webp" alt="ZeroStack: static hosting, simplified. Self-hosted, open source. Beside three stacked blocks the panel with its overview and the list of sites" width="100%">
 </p>
 
 <h1 align="center">ZeroStack Hosting Panel</h1>
