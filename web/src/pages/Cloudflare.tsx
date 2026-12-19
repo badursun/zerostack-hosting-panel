@@ -16,6 +16,7 @@ import { StackableSheet } from '@/components/sheets'
 import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert, Field, SecretField } from '@/ui/form'
+import { GuideLink } from '@/ui/guide-link'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { Steps } from '@/ui/steps'
@@ -222,6 +223,9 @@ function AddAccountForm({ onClose, onConnected }: { onClose: () => void; onConne
       }}
     >
       <ErrorAlert message={generalError} />
+      <div className="flex justify-end">
+        <GuideLink guide="cloudflare-token" />
+      </div>
       <TokenGuide />
       <h3 className="border-t pt-4 text-sm font-medium">{t('cloudflare.step.paste')}</h3>
       <SecretField
