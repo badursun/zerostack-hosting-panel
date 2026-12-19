@@ -34,8 +34,11 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 // sandboxed documents of another origin (ADR-0016).
 func (s *Server) pageCSP(nonce string) string {
 	policy := strings.Replace(csp, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'; style-src-attr 'unsafe-inline'", 1)
+	// Same-origin frames are the holding page preview (the document has no script); the
+	// preview host stays allowed for site thumbnails (ADR-0016).
+	policy += "; frame-src 'self'"
 	if s.cfg.PreviewHost != "" {
-		policy += "; frame-src " + s.cfg.PreviewURL
+		policy += " " + s.cfg.PreviewURL
 	}
 	return policy
 }

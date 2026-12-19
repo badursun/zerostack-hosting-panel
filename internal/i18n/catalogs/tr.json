@@ -43,5 +43,14 @@
   "forms.test.message": "Bu, form panelinden gönderilen bir test mesajıdır.",
   "forms.report.subject": "Form karantina raporu",
   "forms.report.heading": "Son 24 saatte form karantinası dolan siteler:",
-  "forms.report.site": "- {site} (bir saatte {count})"
+  "forms.report.site": "- {site} (bir saatte {count})",
+  "holding.maintenance.title": "Bu site bakımda",
+  "holding.maintenance.text": "Güncelleme yapıyoruz, kısa süre içinde geri döneceğiz. Lütfen daha sonra tekrar deneyin.",
+  "holding.contact.heading": "İletişim",
+  "holding.contact.phone": "Telefon",
+  "holding.contact.email": "E-posta",
+  "holding.contact.website": "Web sitesi",
+  "mail.label.phone": "Telefon",
+  "mail.label.email": "E-posta",
+  "mail.label.website": "Web sitesi"
 }

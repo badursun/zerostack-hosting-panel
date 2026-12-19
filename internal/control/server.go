@@ -65,6 +65,7 @@ type Server struct {
 	mailer       *mail.Service
 	forms        *forms.Service
 	formsTestMu  sync.Mutex
+	sitesBytes   atomic.Int64 // what the files of all sites take up; 0 until it was looked at
 	formsTest    map[string]*windowLimiter
 	mailTest     windowLimiter
 	cf           *cloudflare.Client
@@ -236,6 +237,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.formsTurnstileRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
 	s.routes = append(s.routes, s.formsRoutes()...)
+	s.routes = append(s.routes, s.dashboardRoutes()...)
 	return s, nil
 }
 
@@ -356,7 +358,10 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 		jobsStarted = true
 		go func() {
+			var counting sync.WaitGroup
+			counting.Go(func() { s.countTraffic(jobCtx) })
 			s.jobs.Run(jobCtx)
+			counting.Wait() // the database is closed after this
 			close(jobsDone)
 		}()
 		s.requestReconcile() // repairs routes after a crash without waiting for the schedule

@@ -17,6 +17,7 @@ import { GitAccounts } from './GitAccounts'
 import { AuditSettingsSection } from './AuditSettings'
 import { Mail as MailSection } from './Mail'
 import { UpdatePage } from './UpdatePage'
+import { HoldingSettings } from './HoldingSettings'
 import { SettingsCard } from './SettingsCard'
 import { ErrorAlert, Field, Row } from '@/ui/form'
 import { Select } from '@/ui/select'
@@ -85,6 +86,7 @@ function General() {
     <>
       <PanelLanguage />
       <PublicPages />
+      <HoldingSettings />
     </>
   )
 }

@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ExternalLink,
   FileCode2,
+  FileText,
   FolderOpen,
   GitBranch,
   Eye,
@@ -165,6 +166,7 @@ export function SiteOverview({ site }: { site: Site }) {
           description={forms ? formsStateText(t, forms) : t('forms.messages.desc')}
           onClick={() => go('forms')}
         />
+        <Tile icon={FileText} color="amber" title={t('site.holding.title')} description={t('site.holding.tileDesc')} onClick={() => go('holding')} />
       </Group>
 
       <Group title={t('site.group.website')}>

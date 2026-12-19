@@ -371,7 +371,11 @@ func (s *Server) loadtestJob(ctx context.Context, raw json.RawMessage) error {
 		origin.Available = true
 		origin.CPUStart, origin.RSSStart = cpuStart, rssStart
 	}
-	opts := loadtest.Options{Upstream: s.cfg.OriginUpstream, Host: site.PrimaryDomain(),
+	token, err := s.pub.ProbeToken(ctx)
+	if err != nil {
+		return markFailed("loadtest.internal", err)
+	}
+	opts := loadtest.Options{Upstream: s.cfg.OriginUpstream, Host: site.PrimaryDomain(), ProbeToken: token,
 		Requests: p.Requests, Concurrency: p.Concurrency, MaxSeconds: p.MaxSeconds}
 	out, runErr := loadtest.Run(ctx, opts, candidates)
 	if runErr != nil {

@@ -16,7 +16,7 @@ walk(root)
 
 const checks = [
   { kind: 'native <select>', pattern: /<select\b/g },
-  { kind: 'native date field', pattern: /\btype\s*=\s*["']date["']/g },
+  { kind: 'native date field', pattern: /\btype\s*=\s*["'](date|datetime-local|time|month|week)["']/g },
 ]
 
 let problems = 0

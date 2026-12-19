@@ -75,7 +75,7 @@ describe('panel', () => {
       'GET /api/sites/s_1': () => ({ status: 200, body: { site } }),
       'DELETE /api/session': () => ({ status: 200, body: { authenticated: false } }),
     }
-    renderApp()
+    renderApp('/sites')
     fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'admin' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))

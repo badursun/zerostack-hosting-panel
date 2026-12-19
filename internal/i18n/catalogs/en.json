@@ -43,5 +43,14 @@
   "forms.test.message": "This is a test message from the forms panel.",
   "forms.report.subject": "Form quarantine report",
   "forms.report.heading": "Sites whose form quarantine filled in the last 24 hours:",
-  "forms.report.site": "- {site} ({count} in one hour)"
+  "forms.report.site": "- {site} ({count} in one hour)",
+  "holding.maintenance.title": "This website is under maintenance",
+  "holding.maintenance.text": "We are making updates and will be back soon. Please check again later.",
+  "holding.contact.heading": "Contact",
+  "holding.contact.phone": "Phone",
+  "holding.contact.email": "E-mail",
+  "holding.contact.website": "Website",
+  "mail.label.phone": "Phone",
+  "mail.label.email": "E-mail",
+  "mail.label.website": "Website"
 }

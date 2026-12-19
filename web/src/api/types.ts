@@ -16,7 +16,8 @@ export type Domain = {
 export type Site = {
   id: string
   name: string
-  state: 'active' | 'suspended'
+  state: 'active' | 'suspended' | 'maintenance'
+  maintenance_until?: string
   opens_on: string
   expires_on: string
   renewal: 'ok' | 'due_soon' | 'expired'
@@ -27,6 +28,16 @@ export type Site = {
   owner_notice?: boolean
   created_at: number
   updated_at: number
+}
+
+export type HoldingLogo = { sha256: string; size: number; type: 'image/png' | 'image/jpeg' | 'image/webp' }
+export type HoldingPage = { template: 'plain' | 'logo' | 'contact'; title: string; text: string; logo?: HoldingLogo }
+export type HoldingContact = { name: string; phone: string; email: string; website: string }
+export type SiteHolding = { use_default: boolean; page: HoldingPage; default_page: HoldingPage; contact_details: HoldingContact }
+export type PublicPagesSettings = {
+  public_pages_language: string
+  holding_page: HoldingPage
+  contact_details: HoldingContact
 }
 
 export type Report = {
@@ -683,6 +694,25 @@ export type SiteForms = {
   recipients_effective: string[]
   /** A Turnstile key problem the panel should warn about, if any. */
   turnstile_problem?: string
+}
+export type TrafficView = {
+  requests: number
+  bytes: number
+  /** Answers 4xx and 5xx; failures are the 5xx among them. */
+  errors: number
+  failures: number
+  points: { at: number; requests: number; bytes: number }[]
+  busiest: { id: string; name: string; requests: number; bytes: number }[]
+}
+export type LoadPoint = { at: number; cpu: number; mem_used: number; mem_total: number; disk_used: number; disk_total: number }
+export type DashboardEvent = { kind: 'backup_failed' | 'update_failed' | 'deploy_failed' | 'forms_failed'; at?: number; site_id?: string; name?: string; count?: number }
+export type Dashboard = {
+  sites: { total: number; active: number; suspended: number; maintenance: number }
+  renewals: { ok: number; due_soon: number; expired: number }
+  traffic: { day: TrafficView; week: TrafficView; month: TrafficView }
+  server: { points: LoadPoint[]; jobs: number; sites_bytes?: number }
+  ending: { id: string; name: string; domain: string; expires_on: string; days_left: number; owner_told: boolean }[]
+  events: DashboardEvent[]
 }
 export type FormMessageState = 'waiting' | 'sending' | 'sent' | 'failed' | 'quarantine'
 export type FormMessage = {

@@ -24,7 +24,9 @@ export function Status({ kind, children, className }: { kind: keyof typeof tone;
 
 export function StateBadge({ state }: { state: Site['state'] }) {
   const { t } = useI18n()
-  return state === 'active' ? <Status kind="ok">{t('site.state.active')}</Status> : <Status kind="muted">{t('site.state.suspended')}</Status>
+  if (state === 'active') return <Status kind="ok">{t('site.state.active')}</Status>
+  if (state === 'maintenance') return <Status kind="muted">{t('site.state.maintenance')}</Status>
+  return <Status kind="muted">{t('site.state.suspended')}</Status>
 }
 
 export function RenewalBadge({ site }: { site: Site }) {

@@ -6,6 +6,6 @@ import { keys } from '@/api/hooks'
 export function useRefreshSite(id: string) {
   const qc = useQueryClient()
   return useCallback(async () => {
-    await Promise.all([qc.invalidateQueries({ queryKey: keys.site(id) }), qc.invalidateQueries({ queryKey: keys.sites, exact: true })])
+    await Promise.all([qc.invalidateQueries({ queryKey: keys.site(id) }), qc.invalidateQueries({ queryKey: keys.sites, exact: true }), qc.invalidateQueries({ queryKey: ['dashboard'] })])
   }, [qc, id])
 }

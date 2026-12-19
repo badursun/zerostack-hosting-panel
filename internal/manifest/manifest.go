@@ -13,6 +13,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/fsutil"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 )
 
 // Version is the manifest format written by this build. Origin accepts Version and
@@ -35,10 +36,37 @@ const (
 	SiteHeader  = "X-ZeroStack-Site"
 )
 
+// Maintenance marks a site that shows the maintenance holding page. A maintenance site is
+// written as StateSuspended so an origin from before this field keeps answering 503 (the old
+// generic page) during a rollback instead of rejecting the whole manifest; Until, when set,
+// lets a new origin return the site to normal service without control running.
+type Maintenance struct {
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// Holding is the installation-wide default holding page and the customer contact details.
+type Holding struct {
+	Page    holding.Page    `json:"page"`
+	Contact holding.Contact `json:"contact,omitempty"`
+}
+
 // Site is one site's published state.
 type Site struct {
 	State string `json:"state"`
 	Index int64  `json:"index"`
+	// Holding is this site's own holding page; nil keeps the installation default.
+	Holding *holding.Page `json:"holding,omitempty"`
+	// Maintenance is set while the site is in maintenance (State is suspended then).
+	Maintenance *Maintenance `json:"maintenance,omitempty"`
+}
+
+// Open reports whether visitors get the site: it is active, or its maintenance has ended and the
+// manifest was not written again since.
+func (s Site) Open(now time.Time) bool {
+	if s.Maintenance != nil {
+		return s.Maintenance.Until != nil && !now.Before(*s.Maintenance.Until)
+	}
+	return s.State == StateActive
 }
 
 // Host maps a request host to a site; RedirectTo, if set, makes the host answer every request
@@ -62,9 +90,12 @@ type Manifest struct {
 	PreviewHost string `json:"preview_host,omitempty"`
 	PreviewKey  string `json:"preview_key,omitempty"`
 	// PanelOrigin may show site thumbnails in a frame (a CSP frame-ancestors source).
-	PanelOrigin string          `json:"panel_origin,omitempty"`
-	Sites       map[string]Site `json:"sites"`
-	Hosts       map[string]Host `json:"hosts"`
+	PanelOrigin string `json:"panel_origin,omitempty"`
+	// Holding carries the default holding page and the customer contact details. Older origins
+	// ignore it; a new origin reads it together with each site's optional page override.
+	Holding *Holding        `json:"holding,omitempty"`
+	Sites   map[string]Site `json:"sites"`
+	Hosts   map[string]Host `json:"hosts"`
 }
 
 // ValidHost reports whether h is a normalized host name (lowercase ASCII/punycode, no port,
@@ -92,6 +123,8 @@ func (m *Manifest) Validate() error {
 	if m.Version != Version && m.Version != Version-1 || m.Version < 1 {
 		errs = append(errs, fmt.Errorf("unsupported manifest version %d", m.Version))
 	}
+	// The holding pages are not judged here: origin refuses an invalid manifest as a whole, and a page
+	// from a newer release must not keep the sites from being updated. It is escaped when shown.
 	for id, s := range m.Sites {
 		if !content.ValidSiteID(id) {
 			errs = append(errs, fmt.Errorf("invalid site id %q", id))
@@ -101,6 +134,9 @@ func (m *Manifest) Validate() error {
 		}
 		if s.Index <= 0 {
 			errs = append(errs, fmt.Errorf("site %s: invalid index generation %d", id, s.Index))
+		}
+		if s.Maintenance != nil && s.State != StateSuspended {
+			errs = append(errs, fmt.Errorf("site %s: maintenance requires state %q", id, StateSuspended))
 		}
 	}
 	if m.PreviewHost != "" {

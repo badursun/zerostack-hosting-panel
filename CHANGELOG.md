@@ -29,6 +29,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - Site owner e-mail and expiry notice (P12, ADR-0021): New site takes an optional site owner e-mail address; Subscription edits it and switches "Send the expiry notice to the site owner". The existing planner sends the owner 30/7/1-day and expired notices in English or Turkish through the same log, from the site name, without any panel link or internal text; admin reminders and the combined digest stay separate, and the same event is never sent twice. Migration 0018 adds owner_email, owner_notice, forms_enabled and forms_settings to sites, all carried in SiteMeta and backups.
+- An overview as the first page: sites and subscriptions, traffic of 24 hours, 7 and 30 days, the load of the server, what
+  ends next and what needs a look. Requests and bytes are counted for each site, never addresses or pages.
 - Forms and e-mail, for every site: switch forms on, choose who gets the messages, connect the forms of a site to the
   panel, read, send or delete messages, and send a test message.
 - A helper for contact forms, served at `/_zerostack/form-helper.js`: one script line and `data-zerostack-form` send a form
@@ -51,6 +53,9 @@ All notable changes to this project are documented here. The format follows
   (`ZEROSTACK_FORMS_UPSTREAM`, derived from `ZEROSTACK_ORIGIN_UPSTREAM` when old installations do not set it; `off` removes
   the path route). Preview and panel hosts keep no forms path; Compose, the container image, systemd notes, the installer
   smoke test and the e2e server expose and verify the forms listener.
+- Suspended sites show a page of your own: plain, with a logo or with contact details; one for all sites or another for
+  one site, with a preview. A site can be put into maintenance, which can end by itself at a chosen time, also while the
+  panel is down. The contact details are also used in the notices to site owners.
 - Code minification (P8 extension, ADR-0020): HTML, CSS and JavaScript can be served as smaller copies per site, off by default. Source files never change and stay the objects for the editor, downloads, Git, backups and analysis. `GET /api/sites/{id}/minify/plan` lists files with reasons and Brotli 11 before/after; `PUT /api/sites/{id}/minify` enables or disables it as a queued job with WebP-style progress lines and chosen files left out. Origin serves the optional `serve` object with its own ETag, Content-Length, Range and encodings; GC, backup/restore, rollback, Optimize and load tests handle it, and an older origin ignores the field and serves the source. esbuild Transform handles JS/CSS (no bundling or target lowering, licence comments kept); tdewolff/minify handles HTML keeping document tags, end tags, quotes, default attributes, special comments, inline spacing and inline scripts/styles as written. Files with syntax errors, an integrity checksum, over 5 MB or not smaller after Brotli are left alone. Enabling or turning off is a release.
 - First steps after an installation: the one-time code and a password, whether the server has what it needs, then
   e-mail, Cloudflare and backups, each of which can wait. They can be opened again from the settings.
