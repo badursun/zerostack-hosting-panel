@@ -18,9 +18,9 @@
 <p align="center"><a href="README.md">English</a> · <strong>Türkçe</strong></p>
 
 <p align="center">
-  <img src="assets/screenshots/panel.png" alt="ZeroStack yönetim panelinde alan adı, açılış tarihi, bitiş tarihi, durum ve yenileme sütunlarıyla Siteler listesi" width="100%">
+  <img src="assets/screenshots/overview-tr.webp" alt="ZeroStack yönetim panelinde site sayıları, trafik grafiği, sunucu yükü ve haftanın trafiği, en yoğun siteler ile bağlı servisleri gösteren yan menüyle Genel bakış sayfası" width="100%">
 </p>
-<p align="center"><sub>ZeroStack paneli (geliştirme sürümü) — Siteler genel görünümü.</sub></p>
+<p align="center"><sub>ZeroStack paneli — yan menüyle Genel bakış (örnek veriler).</sub></p>
 
 > [!IMPORTANT]
 > ZeroStack aktif geliştirme aşamasındadır ve henüz üretimde kullanıma hazır değildir. İlk sürüm `v0.1.0` olacak; buradaki ekran görüntüleri mevcut geliştirme sürümünü gösterir.
@@ -42,20 +42,16 @@ Kendi sunucusunda statik site barındıran kişilerin dört günlük sorununu ç
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="assets/screenshots/login.png" alt="ZeroStack logosu, kullanıcı adı ve parola alanları ile dil seçiciyi gösteren ZeroStack giriş ekranı" width="440"><br><sub>Giriş</sub></td>
-    <td align="center" width="50%"><img src="assets/screenshots/site-management.png" alt="acme.example.com için site önizlemesi, alan adları ve SSL, abonelik, dosyalar, yönlendirmeler ve sürümleri gösteren site yönetimi sayfası" width="440"><br><sub>Site yönetimi</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/login-tr.webp" alt="ZeroStack logosu, kullanıcı adı ve parola alanları ile dil seçiciyi gösteren ZeroStack giriş ekranı" width="440"><br><sub>Giriş</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/site-summary-tr.webp" alt="acme.example.com için site özeti: site önizlemesi, yayında alan adı ve SSL, Cloudflare, abonelik, formlar ve e-posta, bekletme sayfası, dosyalar, yönlendirmeler, sürümler ve performans" width="440"><br><sub>Site özeti</sub></td>
   </tr>
   <tr>
-    <td align="center" width="50%"><img src="assets/screenshots/file-manager.png" alt="acme.example.com için css, images ve js klasörleri ile about.html ve index.html dosyalarını listeleyen dosya yöneticisi" width="440"><br><sub>Dosya yöneticisi</sub></td>
-    <td align="center" width="50%"><img src="assets/screenshots/security.png" alt="Parola değiştirme, etkin oturum ve denetim günlüğü saklama ayarlarını gösteren güvenlik ekranı" width="440"><br><sub>Güvenlik ayarları</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/file-manager-tr.webp" alt="acme.example.com için css, images ve js klasörleri ile about.html ve index.html dosyalarını listeleyen dosya yöneticisi" width="440"><br><sub>Dosya yöneticisi</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/forms-turnstile-tr.webp" alt="acme.example.com için Turnstile koruması sayfası yeni bir Cloudflare widget’ını ve alan adını şimdi–sonra olarak önizliyor" width="440"><br><sub>Formlar ve Turnstile</sub></td>
   </tr>
 </table>
 
 ## Site oluşturma ve yayınlama
-
-<p align="center">
-  <img src="assets/screenshots/create-site.gif" alt="ZeroStack'te site oluşturma kaydı: site adı ve alan adını girme, ZIP arşivi ekleme, siteyi yayınlama ve yeni site özetini açma" width="880">
-</p>
 
 Siteye bir ad verin, alan adını girin, ZIP arşivini ekleyin ve yayınlayın. ZeroStack arşivi doğrular, yeni bir sürüm olarak yayınlar ve statik origin üzerinden sunar.
 
@@ -89,7 +85,7 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 - **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), aşamalı atomik yayınlar, tarayıcıda dosya yöneticisi ve kod düzenleyici.
 - **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
 - **Caddy ve Traefik barındırma entegrasyonu** — alan adlarını Caddy Admin API'si veya Traefik dosya sağlayıcısıyla, diğer uygulamaların yollarına dokunmadan yönlendirir; DNS/TLS durumu panelde gösterilir.
-- **E-posta gönderen iletişim formları** *(geliştiriliyor)* — bir satır betik ve bir öznitelik ekleyin ya da panel sitedeki bozuk formları bulup bağlasın. Mesajlar sizin SMTP veya Resend hesabınızla site sahibine gider; iletilemeyen saklanır ve yeniden gönderilir. İmzalı tek kullanımlık jeton, tuzak alan, ziyaretçi ve site başına sınırlar, sessizce silmek yerine karantina ve isteğe bağlı Cloudflare Turnstile.
+- **E-posta gönderen iletişim formları** — bir satır betik ve bir öznitelik ekleyin ya da panel sitedeki bozuk formları bulup bağlasın. Mesajlar sizin SMTP veya Resend hesabınızla site sahibine gider; iletilemeyen saklanır ve yeniden gönderilir. İmzalı tek kullanımlık jeton, tuzak alan, ziyaretçi ve site başına sınırlar, sessizce silmek yerine karantina ve isteğe bağlı Cloudflare Turnstile.
 - **Eski siteler için** — `/about.asp` → `/about.html` gibi site başına 301/308 kuralları, Windows sunucularında olduğu gibi yalnızca büyük/küçük harfi farklı bağlantılar ve windows-125x, ISO-8859-x, Shift_JIS, GBK gibi kodlamalardaki sayfalarda doğru harfler.
 - **Önce genel bakış** — siteler ve abonelikler, 24 saatlik, 7 ve 30 günlük istek ve veri, sunucunun yükü, sırada bitecekler ve bakılması gerekenler. Yalnızca toplamlar sayılır; ziyaretçinin adresi ya da açtığı sayfalar kaydedilmez.
 - **Askıya alma, geri açma ve bakım** — kendi sayfanızla gerçek `503 Service Unavailable`: sade, logonuzla ya da iletişim bilgilerinizle. Bakım, seçtiğiniz saatte panel kapalıyken bile kendiliğinden biter; dosyalar korunur.
@@ -144,7 +140,7 @@ Hayır. ZeroStack pre-alpha aşamasındadır ve aktif olarak geliştirilmektedir
 
 ### Statik sitede iletişim formu çalışır mı?
 
-ZeroStack'in form iletimi tam bunun için; `v0.1.0` için geliştiriliyor. Sayfa düz HTML kalır, form sizin sunucunuza gönderilir, sunucu mesajı denetleyip site sahibine e-postayla iletir. Sitenin içinde hiçbir şey çalışmaz, mesajları dışarıdan bir form servisi görmez.
+ZeroStack'in form iletimi tam bunun için. Sayfa düz HTML kalır, form sizin sunucunuza gönderilir, sunucu mesajı denetleyip site sahibine e-postayla iletir. Sitenin içinde hiçbir şey çalışmaz, mesajları dışarıdan bir form servisi görmez.
 
 ### ZeroStack bir cPanel alternatifi mi?
 

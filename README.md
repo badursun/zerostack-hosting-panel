@@ -18,9 +18,9 @@
 <p align="center"><strong>English</strong> · <a href="README.tr.md">Türkçe</a></p>
 
 <p align="center">
-  <img src="assets/screenshots/panel.png" alt="ZeroStack admin panel showing the Sites list with domain, opening date, expiry date, state and renewal columns" width="100%">
+  <img src="assets/screenshots/overview-en.webp" alt="ZeroStack admin panel showing the Overview page with site counts, a traffic chart, server load and a side menu with the week's traffic, busiest sites and connected services" width="100%">
 </p>
-<p align="center"><sub>The ZeroStack panel (development build) — Sites overview.</sub></p>
+<p align="center"><sub>The ZeroStack panel — Overview with the side menu (sample data).</sub></p>
 
 > [!IMPORTANT]
 > ZeroStack is under active development and not ready for production use yet. The first release will be `v0.1.0`; the screenshots here show the current development build.
@@ -42,20 +42,16 @@ It solves four everyday problems for people who host static sites on their own s
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="assets/screenshots/login.png" alt="ZeroStack sign-in screen with the ZeroStack logo, username and password fields, and a language switch" width="440"><br><sub>Sign in</sub></td>
-    <td align="center" width="50%"><img src="assets/screenshots/site-management.png" alt="Site management sheet for acme.example.com showing the site preview, domains and SSL, subscription, files, redirects and releases" width="440"><br><sub>Site management</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/login-en.webp" alt="ZeroStack sign-in screen with the ZeroStack logo, username and password fields, and a language switch" width="440"><br><sub>Sign in</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/site-summary-en.webp" alt="Site summary for acme.example.com showing the site preview, live domain and SSL, Cloudflare, subscription, forms and e-mail, holding page, files, redirects, releases and performance" width="440"><br><sub>Site summary</sub></td>
   </tr>
   <tr>
-    <td align="center" width="50%"><img src="assets/screenshots/file-manager.png" alt="File manager listing the css, images and js folders plus about.html and index.html for acme.example.com" width="440"><br><sub>File manager</sub></td>
-    <td align="center" width="50%"><img src="assets/screenshots/security.png" alt="Security settings showing password change, the active session and audit log retention controls" width="440"><br><sub>Security settings</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/file-manager-en.webp" alt="File manager listing the css, images and js folders plus about.html and index.html for acme.example.com" width="440"><br><sub>File manager</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/forms-turnstile-en.webp" alt="Turnstile protection sheet for acme.example.com previewing a new Cloudflare widget and its domain before and after" width="440"><br><sub>Forms and Turnstile</sub></td>
   </tr>
 </table>
 
 ## Create and publish a site
-
-<p align="center">
-  <img src="assets/screenshots/create-site.gif" alt="Short recording of creating a site in ZeroStack: entering a site name and domain, attaching a ZIP archive, publishing the site and opening its overview" width="880">
-</p>
 
 Name a site, enter its domain, attach a ZIP archive and publish. ZeroStack validates the archive, publishes it as a new release and serves it from the static origin.
 
@@ -89,7 +85,7 @@ The first release is still in development. The planned scope includes:
 - **Publish from a ZIP, URL or Git** — by hand or on every push; validated archives (Zip Slip, zip bombs, unsafe files), staged atomic releases, a browser file manager and code editor.
 - **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
 - **Caddy and Traefik hosting integration** — routes domains through the Caddy Admin API or Traefik file provider without touching other applications' routes; DNS/TLS state is shown in the panel.
-- **Contact forms that send e-mail** *(in development)* — add one script line and one attribute, or let the panel find the broken forms of a site and connect them. Messages go to the owner of the site through your SMTP or Resend account; what cannot be delivered is kept and sent again. Signed one-time tokens, a trap field, limits per visitor and site, quarantine instead of silent loss, and optional Cloudflare Turnstile.
+- **Contact forms that send e-mail** — add one script line and one attribute, or let the panel find the broken forms of a site and connect them. Messages go to the owner of the site through your SMTP or Resend account; what cannot be delivered is kept and sent again. Signed one-time tokens, a trap field, limits per visitor and site, quarantine instead of silent loss, and optional Cloudflare Turnstile.
 - **Made for old sites** — per-site 301/308 rules such as `/about.asp` → `/about.html`, links that differ only in upper and lower case as Windows servers accept them, and pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other encodings with the right letters.
 - **An overview first** — sites and subscriptions, requests and data of 24 hours, 7 and 30 days, the load of the server, what ends next and what needs a look. Only sums are counted, never a visitor's address or the pages they open.
 - **Suspend, resume and maintenance** — a real `503 Service Unavailable` with a page of your own: plain, with your logo or with your contact details. Maintenance can end by itself at a time you choose, even while the panel is down; files are kept.
@@ -144,7 +140,7 @@ No. ZeroStack is pre-alpha and under active development, and `v0.1.0` has not be
 
 ### Do contact forms work on a static site?
 
-That is what ZeroStack's form delivery is for, and it is in development for `v0.1.0`. The page stays plain HTML; the form posts to your own server, which checks the message and e-mails it to the owner of the site. Nothing runs inside the site and no outside form service sees the messages.
+That is what ZeroStack's form delivery is for. The page stays plain HTML; the form posts to your own server, which checks the message and e-mails it to the owner of the site. Nothing runs inside the site and no outside form service sees the messages.
 
 ### Is ZeroStack a cPanel alternative?
 
