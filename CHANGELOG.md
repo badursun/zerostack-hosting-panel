@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Analysis no longer reports the panel's own form paths (`/_zerostack/form`, its helper script and token path) as
+  missing links on a site's pages. When forms are off, it says that the form cannot be sent and where to turn them on;
+  invented panel paths and real missing files are still listed.
+- A wrong current password on the password form is a field error and keeps the session open; other sessions are
+  still signed out only after a successful change. Changing the password or signing out other sessions refreshes the
+  active sessions list at once.
+- Audit log rows show the action and its target apart, including for copying and screen readers. Site state changes
+  say what happened (suspended, resumed, maintenance started or ended) instead of a generic state change.
 - The Turnstile sheet kept working silently on “Preview setup” and “Use this widget”: both buttons now show what
   they are doing, ignore a second click, keep the plan area, and show errors in place. Applying keeps the sheet open
   with the widget and domains, and the sheet says when forms are off with a shortcut to turn them on.
