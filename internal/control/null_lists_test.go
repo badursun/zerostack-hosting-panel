@@ -311,7 +311,8 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true, "/api/sites/{id}/forms/connect": true,
 		"/api/update": true, "/api/onboarding/checks": true,
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
-		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true, "/api/sites/{id}/forms/turnstile": true, "/api/dashboard": true,
+		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
+		"/api/sites/{id}/forms/turnstile": true, "/api/dashboard": true,
 		"/api/sites/{id}/holding": true,
 	}
 	binary := map[string]string{

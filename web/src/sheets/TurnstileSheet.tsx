@@ -27,7 +27,7 @@ function domainsText(t: ReturnType<typeof useI18n>['t'], list: string[]): string
   return list.length > 0 ? list.join(', ') : t('forms.turnstile.plan.none')
 }
 
-const PROBLEMS = ['missing_secret', 'invalid_secret', 'unreachable'] as const
+const PROBLEMS = ['missing_secret', 'invalid_secret', 'unreachable', 'domains'] as const
 
 function ProblemNotice({ problem }: { problem: string }) {
   const { t } = useI18n()
@@ -139,8 +139,8 @@ function TurnstileBody({
   })
   const apply = useMutation({
     mutationFn: (confirm: string) => formsTurnstileApi.apply(site.id, confirm),
+    // The plan stays: the dialog still names it while it closes.
     onSuccess: async () => {
-      setPlan(null)
       setConfirmApply(false)
       toast(t('forms.turnstile.enabled'))
       await refresh()
@@ -148,7 +148,6 @@ function TurnstileBody({
     },
     onError: (err) => {
       setConfirmApply(false)
-      setPlan(null)
       toast(cloudflareErrorText(t, err), 'error')
     },
   })
@@ -191,7 +190,8 @@ function TurnstileBody({
   })
 
   const keyChanged = siteKey.trim() !== status.site_key || secret.trim() !== ''
-  const canSave = siteKey.trim() !== '' && !save.isPending
+  // A key without its secret would hold back every message; another key needs its own secret.
+  const canSave = siteKey.trim() !== '' && !save.isPending && (secret.trim() !== '' || (status.secret_set && siteKey.trim() === status.site_key))
   const canTest = !test.isPending && (secret.trim() !== '' || status.secret_set)
   const busy = preview.isPending || apply.isPending || turnOff.isPending || test.isPending || save.isPending
 

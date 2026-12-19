@@ -135,6 +135,11 @@ func newFakeTurnstileCF(t *testing.T) (*fakeTurnstileCF, *httptest.Server) {
 						Mode    string   `json:"mode"`
 					}
 					_ = json.NewDecoder(r.Body).Decode(&body)
+					if len(body.Domains) == 0 {
+						f.mu.Unlock()
+						fail(400, 9005, "a widget needs a domain")
+						return
+					}
 					wv.Name, wv.Domains, wv.Mode = body.Name, append([]string(nil), body.Domains...), body.Mode
 					f.widgets[key] = wv
 					f.updates = append(f.updates, turnstileUpdate{sitekey: key, name: body.Name, domains: append([]string(nil), body.Domains...)})
@@ -345,7 +350,8 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 		t.Fatalf("widget after domain change: %v want %v", widget1.Domains, wantDomains)
 	}
 
-	// Turning Turnstile off removes the site's domains but keeps the keys.
+	// Turning Turnstile off keeps the secret and the place on the widget; nothing changes at Cloudflare.
+	before := fake.updateCount()
 	rec = e.do(authed("PUT", "/api/sites/"+site1+"/forms", `{"settings":{"turnstile_site_key":""}}`))
 	if rec.Code != 200 {
 		t.Fatalf("turn off: %d %s", rec.Code, rec.Body.String())
@@ -354,7 +360,7 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 		t.Fatalf("turn off settings: %s", rec.Body.String())
 	}
 	widget1, _ = fake.widget(key1)
-	if strings.Join(widget1.Domains, ",") != "two.example.com" {
+	if strings.Join(widget1.Domains, ",") != strings.Join(wantDomains, ",") || fake.updateCount() != before {
 		t.Fatalf("widget after turn off: %v", widget1.Domains)
 	}
 
@@ -366,13 +372,97 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 		t.Fatalf("delete site2: %d %s", rec.Code, rec.Body.String())
 	}
 	widget1, _ = fake.widget(key1)
-	if len(widget1.Domains) != 0 {
+	if strings.Join(widget1.Domains, ",") != "one.example.com,www.one.example.com" {
 		t.Fatalf("widget after delete: %v", widget1.Domains)
 	}
 	var rawAssignments string
 	_ = e.s.db.R.QueryRow(`SELECT value FROM settings WHERE key = ?`, formsTurnstileAssignmentsKey).Scan(&rawAssignments)
 	if strings.Contains(rawAssignments, site2) {
 		t.Fatalf("deleted site assignment kept: %s", rawAssignments)
+	}
+
+	// The last site takes keys of its own: the widget that nobody needs goes, an account has few.
+	rec = e.do(authed("PUT", "/api/sites/"+site1+"/forms", `{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"manual-secret"}}`))
+	if rec.Code != 200 {
+		t.Fatalf("manual keys: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, exists := fake.widget(key1); exists {
+		t.Fatal("the unused widget is still there")
+	}
+}
+
+// Two installations on one Cloudflare account call their widgets the same. Each touches only its own.
+func TestFormsTurnstileLeavesWidgetsOfAnotherInstallation(t *testing.T) {
+	e := newEnv(t)
+	fake, srv := newFakeTurnstileCF(t)
+	fake.addWidget(fakeTurnstileWidget{Sitekey: "0xOTHER", Secret: "other", Name: "ZeroStack 1", Mode: "managed", Domains: []string{"shop.example.com"}})
+	setupCFAccount(t, e, srv.URL)
+	cookie, csrf := e.login()
+	site := createZipSite(t, e, cookie, csrf, "Mine", "mine.example.com", map[string]string{"index.html": "<h1>x</h1>"})
+	setUpTurnstile(t, e, cookie, csrf, site, "ZeroStack 2")
+	if w, _ := fake.widget("0xOTHER"); len(w.Domains) != 1 || w.Domains[0] != "shop.example.com" || fake.updateCount() != 0 {
+		t.Fatalf("widget of the other installation: %+v", w)
+	}
+}
+
+func setUpTurnstile(t *testing.T, e *env, cookie *http.Cookie, csrf, site, widget string) {
+	t.Helper()
+	var plan struct {
+		Confirm    string `json:"confirm"`
+		WidgetName string `json:"widget_name"`
+	}
+	rec := e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/preview", `{}`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &plan); err != nil || plan.WidgetName != widget {
+		t.Fatalf("plan: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.postJSON(cookie, csrf, "/api/sites/"+site+"/forms/turnstile/apply", `{"confirm":"`+plan.Confirm+`"}`); rec.Code != 200 {
+		t.Fatalf("apply: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Visitors on a domain that the widget does not know cannot send the form. The panel says so until it does.
+func TestFormsTurnstileShowsDomainsThatCloudflareDoesNotKnow(t *testing.T) {
+	e := newEnv(t)
+	fake, srv := newFakeTurnstileCF(t)
+	setupCFAccount(t, e, srv.URL)
+	cookie, csrf := e.login()
+	site := createZipSite(t, e, cookie, csrf, "Site", "a.example.com", map[string]string{"index.html": "<h1>x</h1>"})
+	setUpTurnstile(t, e, cookie, csrf, site, "ZeroStack 1")
+	problem := func() string {
+		var v struct {
+			Problem string `json:"turnstile_problem"`
+		}
+		rec := e.getJSON(cookie, "/api/sites/"+site+"/forms")
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Problem
+	}
+	if p := problem(); p != "" {
+		t.Fatalf("at first: %q", p)
+	}
+	patch := func(domains string) {
+		t.Helper()
+		if rec := e.do(req{method: "PATCH", path: "/api/sites/" + site, cookie: cookie, csrf: csrf, origin: origin, body: `{"domains":` + domains + `}`}); rec.Code != 200 {
+			t.Fatalf("domains: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	fake.deny = true
+	patch(`[{"name":"a.example.com","primary":true},{"name":"b.example.com"}]`)
+	if p := problem(); p != "domains" {
+		t.Errorf("Cloudflare refused, the panel says %q", p)
+	}
+	fake.deny = false
+	setUpTurnstile(t, e, cookie, csrf, site, "ZeroStack 1")
+	if p := problem(); p != "" {
+		t.Errorf("after setting it up again: %q", p)
+	}
+	// A place that is lost, as after deleting a site and restoring it from a backup.
+	if err := e.s.saveTurnstileAssignments(context.Background(), map[string]formsTurnstileAssignment{}); err != nil {
+		t.Fatal(err)
+	}
+	if p := problem(); p != "domains" {
+		t.Errorf("without a place: %q", p)
 	}
 }
 

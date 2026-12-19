@@ -1943,8 +1943,8 @@
   "forms.turnstile.assignment": "{account} hesabında paylaşımlı {widget} widget’ı",
   "forms.turnstile.turnOff": "Turnstile’ı kapat",
   "forms.turnstile.turnOffTitle": "Turnstile kapatılsın mı?",
-  "forms.turnstile.turnOffDesc": "Anahtarlar korunur. Daha sonra yeniden açabilirsiniz.",
-  "forms.turnstile.offSaved": "Turnstile kapatıldı. Anahtarlar korunuyor.",
+  "forms.turnstile.turnOffDesc": "Formlar bu denetim olmadan çalışmayı sürdürür. Sitenin yeri korunur, yeniden açabilirsiniz.",
+  "forms.turnstile.offSaved": "Turnstile kapatıldı.",
   "forms.turnstile.cloudflare.title": "Cloudflare ile kur",
   "forms.turnstile.cloudflare.account": "Bağlı hesap: {account}",
   "forms.turnstile.cloudflare.preview": "Kurulumu önizle",
@@ -2106,5 +2106,6 @@
     "other": "{count} form mesajı iletilemedi"
   },
   "dashboard.server.sites": "Bütün sitelerin dosyaları {size} yer tutuyor.",
-  "dashboard.event.update_failed": "Son güncelleme başarısız oldu"
+  "dashboard.event.update_failed": "Son güncelleme başarısız oldu",
+  "forms.turnstile.problem.domains": "Cloudflare’deki widget bu sitenin bütün alan adlarını bilmiyor; oradaki ziyaretçiler formu gönderemez. “Cloudflare ile kur” adımını yineleyin."
 }

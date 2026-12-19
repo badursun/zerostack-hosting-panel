@@ -1948,8 +1948,8 @@
   "forms.turnstile.assignment": "Shared widget {widget} on {account}",
   "forms.turnstile.turnOff": "Turn off Turnstile",
   "forms.turnstile.turnOffTitle": "Turn Turnstile off?",
-  "forms.turnstile.turnOffDesc": "The keys are kept. You can turn it on again later.",
-  "forms.turnstile.offSaved": "Turnstile is off. Keys are kept.",
+  "forms.turnstile.turnOffDesc": "Forms go on without this check. The site keeps its place, so you can switch it on again.",
+  "forms.turnstile.offSaved": "Turnstile switched off.",
   "forms.turnstile.cloudflare.title": "Set up with Cloudflare",
   "forms.turnstile.cloudflare.account": "Connected account: {account}",
   "forms.turnstile.cloudflare.preview": "Preview setup",
@@ -2111,5 +2111,6 @@
     "other": "{count} form messages not delivered"
   },
   "dashboard.server.sites": "The files of all sites take up {size}.",
-  "dashboard.event.update_failed": "The last update failed"
+  "dashboard.event.update_failed": "The last update failed",
+  "forms.turnstile.problem.domains": "The widget at Cloudflare does not know all domains of this site, so visitors there cannot send the form. Set it up with Cloudflare again."
 }

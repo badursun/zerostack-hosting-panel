@@ -147,10 +147,10 @@ it('turns Turnstile off after asking and keeps the keys', async () => {
   const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
   fireEvent.click(await sheet.findByRole('button', { name: 'Turn off Turnstile' }))
   const confirm = await screen.findByRole('alertdialog')
-  expect(within(confirm).getByText('The keys are kept. You can turn it on again later.')).toBeInTheDocument()
+  expect(within(confirm).getByText('Forms go on without this check. The site keeps its place, so you can switch it on again.')).toBeInTheDocument()
   fireEvent.click(within(confirm).getByRole('button', { name: 'Turn off Turnstile' }))
   await waitFor(() => expect(onClose).toHaveBeenCalled())
   const put = calls.find((c) => c.path === '/api/sites/s_1/forms' && c.method === 'PUT')?.body as { settings: Record<string, unknown> }
   expect(put.settings.turnstile_site_key).toBe('')
-  expect(await screen.findByText('Turnstile is off. Keys are kept.')).toBeInTheDocument()
+  expect(await screen.findByText('Turnstile switched off.')).toBeInTheDocument()
 })

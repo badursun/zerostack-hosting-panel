@@ -105,15 +105,10 @@ func (s *Server) formsView(r *http.Request, siteID string) (map[string]any, erro
 	if recipients == nil {
 		recipients = []string{}
 	}
-	problem, err := s.forms.TurnstileProblem(r.Context(), siteID)
+	secretSet := s.forms.TurnstileSecretSet(r.Context(), siteID)
+	problem, err := s.turnstileProblem(r.Context(), siteID, site.Settings.TurnstileSiteKey, secretSet)
 	if err != nil {
 		return nil, err
-	}
-	secretSet := s.forms.TurnstileSecretSet(r.Context(), siteID)
-	if site.Settings.TurnstileSiteKey == "" {
-		problem = ""
-	} else if !secretSet && problem == "" {
-		problem = forms.TurnstileProblemMissingSecret
 	}
 	return map[string]any{
 		"enabled": site.FormsEnabled,
@@ -226,10 +221,6 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 		}
 		settings = st
 	}
-	var oldTurnstileKey string
-	if cur, cerr := s.forms.SiteByID(r.Context(), id); cerr == nil {
-		oldTurnstileKey = cur.Settings.TurnstileSiteKey
-	}
 	site, err := s.forms.UpdateSiteForms(r.Context(), id, enabled, settings, secret)
 	details := map[string]any{}
 	if enabled != nil {
@@ -250,8 +241,7 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 	// Turning the forms switch changes whether the proxy sends /_zerostack/* to the forms
 	// listener for this site's domains.
 	s.requestReconcile()
-	// Turning Turnstile on or off keeps the shared Cloudflare widget's domains in step.
-	s.syncTurnstileAfterFormsChange(context.WithoutCancel(r.Context()), id, oldTurnstileKey, site.Settings.TurnstileSiteKey)
+	s.syncTurnstileAfterFormsChange(context.WithoutCancel(r.Context()), id, site.Settings.TurnstileSiteKey)
 	view, err := s.formsView(r, id)
 	if err != nil {
 		s.writeFormsError(w, r, err)
