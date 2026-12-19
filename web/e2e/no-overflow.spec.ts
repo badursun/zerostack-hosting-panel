@@ -301,11 +301,50 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await expect(editor).toBeHidden()
 
     // Forms and all its sub-sheets: a filled message list/detail, settings, receive, connect and Turnstile.
+    await page.route(`**/api/sites/${siteA}/forms/turnstile`, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          domains: [domainA],
+          enabled: false,
+          site_key: '',
+          secret_set: true,
+          problem: '',
+          cloudflare: { configured: true, ready: true, account_id: 'cf_1', account_label: 'Example Cloudflare', missing_permissions: [] },
+        }),
+      })
+    })
+    await page.route(`**/api/sites/${siteA}/forms/turnstile/preview`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          confirm: 'c1',
+          account_id: 'cf_1',
+          account_label: 'Example Cloudflare',
+          action: 'create_widget',
+          widget_name: 'ZeroStack 1',
+          widget_sitekey: '',
+          new_widget: true,
+          old_domains: [],
+          new_domains: [domainA],
+          added_domains: [domainA],
+          removed_domains: [],
+        }),
+      })
+    })
     await page.goto(`/sites?site=${siteA}&panel=forms`)
     const forms = page.getByRole('dialog', { name: 'Formlar ve e-posta', exact: true })
     await expect(forms).toBeVisible()
     await settle()
     await audit('forms')
+    await forms.getByRole('button', { name: /^Elle ekle/ }).click()
+    const manualForm = page.getByRole('dialog', { name: 'Elle ekle', exact: true })
+    await expect(manualForm).toBeVisible()
+    await audit('forms add manually')
+    await closeSub(manualForm, 'Elle ekle')
     for (const [row, title, label] of [
       ['Mesajları al', 'Mesajları al', 'forms receive'],
       ['Formları bağla', 'Formları bağla', 'forms connect'],
@@ -317,6 +356,13 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
       await expect(sub).toBeVisible()
       await settle()
       await audit(label)
+      if (row === 'Turnstile koruması') {
+        await expect(sub.getByLabel('Gizli anahtar')).toHaveAttribute('placeholder', /kayıtlı/)
+        await sub.getByRole('button', { name: 'Kurulumu önizle' }).click()
+        const plan = page.getByRole('region', { name: 'Ne değişecek' })
+        await expect(plan).toContainText('ZeroStack 1')
+        await audit('forms turnstile plan')
+      }
       await closeSub(sub, title)
     }
     await forms.getByRole('button', { name: /^Mesajlar Giden/ }).click()
@@ -335,6 +381,8 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await expect(message).toBeHidden()
     await page.keyboard.press('Escape')
     await expect(messages).toBeHidden()
+    await page.unroute(`**/api/sites/${siteA}/forms/turnstile`)
+    await page.unroute(`**/api/sites/${siteA}/forms/turnstile/preview`)
 
     // Performance and all its sub-sheets.
     await page.goto(`/sites?site=${siteA}&panel=performance`)
@@ -435,6 +483,45 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
       await audit(`mail ${provider} sheet`)
       await closeSub(mailSheet, provider)
     }
+    await page.route('**/api/mail/settings', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          primary: 'smtp',
+          fallback_enabled: false,
+          digest_enabled: false,
+          health_daily_enabled: false,
+          recipients: ['owner@example.com'],
+          retention_days: 30,
+          language: 'auto',
+          smtp: {
+            configured: true,
+            host: 'smtp.example.com',
+            port: 587,
+            username: 'owner@example.com',
+            tls: 'starttls',
+            from: 'Example <noreply@example.com>',
+            password_set: true,
+            password_hint: '••••abcd',
+          },
+          resend: { configured: true, from: 'Example <noreply@example.com>', api_key_set: true, api_key_hint: '••••wxyz' },
+        }),
+      })
+    })
+    await page.goto('/settings/mail')
+    for (const provider of ['SMTP', 'Resend']) {
+      const row = page.locator(`li[aria-label="${provider}"]`)
+      await expect(row).toBeVisible()
+      await row.getByRole('button', { name: 'Düzenle' }).click()
+      const mailSheet = page.getByRole('dialog', { name: provider, exact: true })
+      await expect(mailSheet).toBeVisible()
+      await expect(mailSheet.getByLabel(provider === 'SMTP' ? 'Parola' : 'API anahtarı')).toHaveAttribute('placeholder', /kayıtlı/)
+      await audit(`mail ${provider} stored`)
+      await closeSub(mailSheet, provider)
+    }
+    await page.unroute('**/api/mail/settings')
 
     await page.goto('/settings/backups')
     await expect(page.getByRole('button', { name: 'Depo bağla' })).toBeVisible()
@@ -444,6 +531,38 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await expect(storageSheet).toBeVisible()
     await audit('storage sheet')
     await closeSub(storageSheet, 'Depo bağla')
+    await page.route('**/api/backups', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          configured: true,
+          source: 'panel',
+          storage: {
+            endpoint: 'https://example.r2.cloudflarestorage.com',
+            region: 'auto',
+            bucket: 'example-backups',
+            prefix: 'zerostack',
+            access_key: 'EXAMPLEKEY',
+          },
+          time: '03:00',
+          keep: 7,
+          runs: [],
+          snapshots: [],
+        }),
+      })
+    })
+    await page.goto('/settings/backups')
+    await expect(page.getByRole('button', { name: 'Değiştir' })).toBeVisible()
+    await audit('settings backups stored')
+    await page.getByRole('button', { name: 'Değiştir' }).click()
+    const storedStorage = page.getByRole('dialog', { name: 'Değiştir', exact: true })
+    await expect(storedStorage).toBeVisible()
+    await expect(storedStorage.getByLabel('Secret Access Key')).toHaveAttribute('placeholder', /kayıtlı/)
+    await audit('storage sheet stored')
+    await closeSub(storedStorage, 'Değiştir')
+    await page.unroute('**/api/backups')
 
     await page.goto('/settings/cloudflare')
     await expect(page.getByRole('button', { name: 'Hesap ekle' })).toBeVisible()
