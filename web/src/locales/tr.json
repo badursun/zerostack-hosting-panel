@@ -353,6 +353,7 @@
     "other": "{count} oturum kapatıldı."
   },
   "errors.internal": "Sunucuda bir sorun oluştu.",
+  "errors.disk_full": "Sunucuda boş disk alanı kalmadı. Sunucuda yer açın (örneğin artık kullanmadığınız dosyaları veya eski yedekleri silin), sonra tekrar deneyin.",
   "errors.request.content_type": "İstek beklenmeyen biçimdeydi.",
   "errors.request.too_large": "İstek çok büyük.",
   "errors.request.invalid_json": "İstek okunamadı.",
@@ -411,6 +412,7 @@
   "errors.archive.empty": "ZIP hiç dosya içermiyor.",
   "errors.archive.no_index": "ZIP'in en üstünde veya tek klasöründe index.html yok.",
   "errors.archive.name_encoding": "ZIP'te UTF-8 olmayan dosya adları var. Güncel bir arşivleyiciyle yeniden oluşturun.",
+  "errors.archive.invalid_name": "ZIP'te web adresinde kullanılamayacak bir dosya adı var (örneğin ? veya # içeriyor): {entry}",
   "errors.archive.size_mismatch": "ZIP'teki bir dosya başlığında yazandan büyük: {entry}",
   "errors.archive.corrupt": "ZIP bozuk: {entry}",
   "redirects.fromExample": "/hakkimizda.asp",

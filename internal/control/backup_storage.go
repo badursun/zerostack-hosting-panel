@@ -15,6 +15,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
+	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
@@ -84,6 +85,9 @@ func (s *Server) useStorage(st storageSettings) {
 
 // storageCode is the code of a storage failure; provider texts stay in the log.
 func storageCode(err error) string {
+	if diskfull.IsFull(err) {
+		return "disk_full"
+	}
 	if code := backup.ErrorCode(err); code != "internal" {
 		return code
 	}
@@ -92,6 +96,9 @@ func storageCode(err error) string {
 
 // writeStorageError reports refusals as they are and everything else as a storage problem.
 func (s *Server) writeStorageError(w http.ResponseWriter, r *http.Request, err error) {
+	if s.writeDiskFull(w, r, err) {
+		return
+	}
 	var pe *publish.Error
 	if errors.As(err, &pe) {
 		s.writeDomainError(w, r, err)

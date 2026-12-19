@@ -53,7 +53,7 @@ function lineOf(t: Translate, lang: Language, step: MinifyStep, key: string): Co
       return {
         key,
         tone: 'bad',
-        text: step.reason === 'site.conflict' ? t('minify.line.conflict') : t('minify.line.error'),
+        text: step.reason === 'site.conflict' ? t('minify.line.conflict') : step.reason === 'disk_full' ? t('errors.disk_full') : t('minify.line.error'),
       }
   }
 }
@@ -160,7 +160,7 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
             <p role="alert">
               {mutError
                 ? errorMessage(t, mutError)
-                : t(last?.reason === 'site.conflict' ? 'minify.line.conflict' : 'minify.line.error')}
+                : t(last?.reason === 'site.conflict' ? 'minify.line.conflict' : last?.reason === 'disk_full' ? 'errors.disk_full' : 'minify.line.error')}
             </p>
           </Notice>
         )}
