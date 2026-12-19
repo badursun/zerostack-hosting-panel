@@ -207,6 +207,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.cloudflareRoutes()...)
 	s.routes = append(s.routes, s.perfRoutes()...)
 	s.routes = append(s.routes, s.updateRoutes()...)
+	s.routes = append(s.routes, s.formsConnectRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
 	return s, nil
 }

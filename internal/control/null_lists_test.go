@@ -151,6 +151,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("empty", "/api/sites/"+siteID+"/images/plan")
 	check("empty", "/api/sites/"+siteID+"/minify/progress")
 	check("empty", "/api/sites/"+siteID+"/minify/plan")
+	check("empty", "/api/sites/"+siteID+"/forms/connect")
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + siteID + "/redirects", cookie: cookie, csrf: csrf, origin: origin,
 		body: `{"redirects":[{"from":"/old","to":"/","code":301}]}`}); rec.Code != 200 {
 		t.Fatalf("redirects: %d %s", rec.Code, rec.Body.String())
@@ -290,7 +291,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/accounts": true, "/api/cloudflare/zones": true, "/api/cloudflare/dns/preview": true,
 		"/api/sites/{id}/cloudflare": true, "/api/sites/{id}/cloudflare/protection": true, "/api/sites/{id}/cloudflare/dns/preview": true,
 		"/api/sites/{id}/performance": true, "/api/sites/{id}/images/progress": true, "/api/sites/{id}/images/plan": true,
-		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true,
+		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true, "/api/sites/{id}/forms/connect": true,
 		"/api/update": true, "/api/onboarding/checks": true,
 	}
 	binary := map[string]string{
