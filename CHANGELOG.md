@@ -29,6 +29,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - Site owner e-mail and expiry notice (P12, ADR-0021): New site takes an optional site owner e-mail address; Subscription edits it and switches "Send the expiry notice to the site owner". The existing planner sends the owner 30/7/1-day and expired notices in English or Turkish through the same log, from the site name, without any panel link or internal text; admin reminders and the combined digest stay separate, and the same event is never sent twice. Migration 0018 adds owner_email, owner_notice, forms_enabled and forms_settings to sites, all carried in SiteMeta and backups.
+- An overview as the first page: sites and subscriptions, traffic of 24 hours, 7 and 30 days, the load of the server, what
+  ends next and what needs a look. Requests and bytes are counted for each site, never addresses or pages.
 - Forms and e-mail, for every site: switch forms on, choose who gets the messages, connect the forms of a site to the
   panel, read, send or delete messages, and send a test message.
 - A helper for contact forms, served at `/_zerostack/form-helper.js`: one script line and `data-zerostack-form` send a form

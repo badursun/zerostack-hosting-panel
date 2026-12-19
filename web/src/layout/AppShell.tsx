@@ -11,6 +11,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 import { useCloudflareAccounts } from '@/api/hooks'
 import { useI18n } from '@/i18n/provider'
 import { ErrorBoundary } from '@/ui/error-boundary'
+import { DashboardPage } from '@/pages/DashboardPage'
 import { AuditPage } from '@/pages/AuditPage'
 import { MailLogPage } from '@/pages/MailLogPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -29,7 +30,7 @@ export function AppShell() {
   const { pathname } = useLocation()
   // Known before a site is opened, so that its Cloudflare row is there from the start.
   useCloudflareAccounts()
-  const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/mail-log') ? t('nav.mailLog') : pathname.startsWith('/settings') ? t('nav.settings') : t('nav.sites')
+  const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/mail-log') ? t('nav.mailLog') : pathname.startsWith('/settings') ? t('nav.settings') : pathname.startsWith('/sites') ? t('nav.sites') : t('nav.dashboard')
   return (
     <SidebarProvider>
       <AppSidebar />
@@ -53,11 +54,12 @@ export function AppShell() {
         <div key={pathname.split('/')[1]} data-page-scroll="" className="flex-1 overscroll-contain md:min-h-0 md:overflow-y-auto">
           <ErrorBoundary resetKey={pathname}>
           <Routes>
-            <Route path="/" element={<Page><SitesPage /></Page>} />
+            <Route path="/" element={<Page><DashboardPage /></Page>} />
+            <Route path="/sites" element={<Page><SitesPage /></Page>} />
             <Route path="/audit" element={<Page><AuditPage /></Page>} />
             <Route path="/mail-log" element={<Page><MailLogPage /></Page>} />
             <Route path="/settings/:section?" element={<SettingsPage />} />
-            <Route path="*" element={<Page><SitesPage /></Page>} />
+            <Route path="*" element={<Page><DashboardPage /></Page>} />
           </Routes>
           </ErrorBoundary>
         </div>

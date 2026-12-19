@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { ChevronRight, Globe, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -16,7 +17,8 @@ import { PageHeader } from '@/ui/page'
 import { Select } from '@/ui/select'
 import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
 
-type Filter = 'all' | 'active' | 'suspended' | 'maintenance' | 'due_soon' | 'expired'
+const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired'] as const
+type Filter = (typeof filters)[number]
 type Sort = 'name' | 'expires' | 'created'
 
 function primary(s: Site) {
@@ -28,7 +30,19 @@ export function SitesPage() {
   const { open } = useSheetNav()
   const sites = useSites()
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
+  // In the address, so that the overview can lead to a filtered list.
+  const [params, setParams] = useSearchParams()
+  const filter = filters.find((f) => f === params.get('show')) ?? 'all'
+  const setFilter = (next: Filter) =>
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        if (next === 'all') p.delete('show')
+        else p.set('show', next)
+        return p
+      },
+      { replace: true },
+    )
   const [sort, setSort] = useState<Sort>('name')
 
   const list = useMemo(() => {
