@@ -26,6 +26,10 @@ All notable changes to this project are documented here. The format follows
   installations keep their setting.
 - The installer refuses a second ZeroStack on a server, whatever folder or project name it is given, and says where
   the first one is. Two on the same web server would remove each other's routes.
+- The installer finds ports held by listeners that accept no connections too (for example Tailscale on 443, or a
+  socket bound to one address only), before changing anything and in `--check`, and names the program when it can.
+  When Docker cannot start the containers it shows the real error with secrets masked and keeps the folder and volumes
+  so that running the same command again continues the installation instead of refusing it.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
   only found in an Account policy.
 - Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.
