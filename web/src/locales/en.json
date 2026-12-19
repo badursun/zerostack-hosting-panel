@@ -1144,6 +1144,8 @@
   "performance.fix.oversizedImages": "Shrink them to the size shown on the page.",
   "performance.finding.missingReferences": "Links to missing files",
   "performance.fix.missingReferences": "Upload the missing file or correct the link.",
+  "performance.finding.caseLinks": "Links in another upper or lower case",
+  "performance.fix.caseLinks": "They work: visitors are sent on to the right file. Correct them to save that step.",
   "performance.finding.missingCharset": "Pages without a character set",
   "performance.fix.missingCharset": "Add a character-set declaration to the page head.",
   "performance.finding.mixedContent": "Insecure (http://) resources",

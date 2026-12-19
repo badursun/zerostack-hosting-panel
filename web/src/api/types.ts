@@ -463,6 +463,8 @@ export type PerformanceAnalysis = {
   large_images: { path: string; size: number; type?: string }[]
   oversized_images: { path: string; size: number; width: number; height: number }[]
   missing_references: { from: string; target: string; path: string }[]
+  /** The file exists in another spelling of upper and lower case; visitors are redirected. Absent in older results. */
+  case_links?: { from: string; target: string; actual: string }[]
   missing_charset: string[]
   mixed_content: { from: string; url: string }[]
   absolute_links: { from: string; url: string; host: string; self: boolean }[]

@@ -3,6 +3,7 @@ package origin
 import (
 	"encoding/hex"
 	"log/slog"
+	"sync"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
@@ -15,6 +16,7 @@ type site struct {
 	gen       int64
 	index     *content.Index // nil if no valid generation could be loaded
 	redirects map[string]content.Redirect
+	folded    func() *content.Folded // built when a path is first not found as it is written
 }
 
 type hostRef struct {
@@ -59,14 +61,15 @@ func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log
 	for id, ms := range m.Sites {
 		s := &site{id: id, state: ms.State, gen: ms.Index}
 		if old, ok := previous[id]; ok && old.gen == ms.Index && old.index != nil {
-			s.index, s.redirects = old.index, old.redirects
+			s.index, s.redirects, s.folded = old.index, old.redirects, old.folded
 		} else if ix, err := loader.LoadIndex(id, ms.Index); err == nil {
 			s.index, s.redirects = ix, redirectMap(ix)
+			s.folded = sync.OnceValue(func() *content.Folded { return content.Fold(ix) })
 		} else {
 			log.Error("site index unavailable", "site", id, "generation", ms.Index, "error", err)
 			if old, ok := previous[id]; ok && old.index != nil {
 				log.Warn("keeping previous generation", "site", id, "generation", old.gen)
-				s.index, s.redirects, s.gen = old.index, old.redirects, old.gen
+				s.index, s.redirects, s.folded, s.gen = old.index, old.redirects, old.folded, old.gen
 			}
 		}
 		sites[id] = s

@@ -37,6 +37,7 @@ type Analysis struct {
 	LargeImages           []AssetRef            `json:"large_images"`
 	OversizedImages       []ImageAsset          `json:"oversized_images"`
 	MissingReferences     []ReferenceProblem    `json:"missing_references"`
+	CaseLinks             []CaseProblem         `json:"case_links"`
 	MissingCharset        []string              `json:"missing_charset"`
 	MixedContent          []URLProblem          `json:"mixed_content"`
 	AbsoluteLinks         []AbsoluteLinkProblem `json:"absolute_links"`
@@ -70,6 +71,13 @@ type ReferenceProblem struct {
 	From   string `json:"from"`
 	Target string `json:"target"`
 	Path   string `json:"path"`
+}
+
+// CaseProblem is a link whose file exists in another spelling of upper and lower case.
+type CaseProblem struct {
+	From   string `json:"from"`
+	Target string `json:"target"`
+	Actual string `json:"actual"`
 }
 
 type URLProblem struct {
@@ -154,6 +162,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		LargeImages:           []AssetRef{},
 		OversizedImages:       []ImageAsset{},
 		MissingReferences:     []ReferenceProblem{},
+		CaseLinks:             []CaseProblem{},
 		MissingCharset:        []string{},
 		MixedContent:          []URLProblem{},
 		AbsoluteLinks:         []AbsoluteLinkProblem{},
@@ -163,10 +172,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	for _, d := range s.Domains {
 		domains[strings.ToLower(d.Name)] = true
 	}
-	redirects := map[string]bool{}
-	for _, r := range ix.Redirects {
-		redirects[r.From] = true
-	}
+	folded := content.Fold(ix)
 	paths := slices.Sorted(maps.Keys(ix.Files))
 	seenMissing := map[string]bool{}
 	seenURL := map[string]bool{}
@@ -257,21 +263,31 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			if !ok {
 				continue
 			}
-			files.use(pth, resolved)
+			actual := folded.File(resolved)
+			if f := ix.Files[resolved]; f == nil && ix.Files[actual] != nil {
+				files.use(pth, actual)
+			} else {
+				files.use(pth, resolved)
+			}
 			if _, exists := ix.Files[resolved]; !exists {
 				// A folder reference may resolve to its index.html; a redirect rule also
 				// covers the path.
-				if _, dirExists := ix.Files[strings.TrimSuffix(resolved, "/")+"/index.html"]; !dirExists && !redirects[resolved] {
+				if _, dirExists := ix.Files[strings.TrimSuffix(resolved, "/")+"/index.html"]; !dirExists && folded.Redirect(resolved) == "" {
 					key := pth + "\x00" + raw
-					if !seenMissing[key] {
-						seenMissing[key] = true
+					if seenMissing[key] {
+						continue
+					}
+					seenMissing[key] = true
+					if actual != "" && strings.TrimSuffix(actual, "/") != strings.TrimSuffix(resolved, "/") {
+						a.CaseLinks = appendCapped(a.CaseLinks, CaseProblem{From: pth, Target: raw, Actual: actual})
+					} else {
 						a.MissingReferences = appendCapped(a.MissingReferences, ReferenceProblem{From: pth, Target: raw, Path: resolved})
 					}
 				}
 			}
 			resolvedBase := strings.ToLower(resolved)
 			if strings.HasSuffix(resolvedBase, ".asp") || strings.HasSuffix(resolvedBase, ".aspx") {
-				if !redirects[resolved] && !redirects[raw] {
+				if folded.Redirect(resolved) == "" && folded.Redirect(raw) == "" {
 					key := pth + "\x00" + raw
 					if !seenASP[key] {
 						seenASP[key] = true

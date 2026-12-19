@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Addresses that differ from a file, folder or redirect rule only in upper and lower case, as Windows servers accept
+  them, lead to the right one instead of "not found". The analysis lists such links.
 - A first start with Docker Compose could fail with "file exists", because both containers filled the same new
   volumes. Existing installations are not affected.
 - Images to WebP opened with the result of an earlier run after the site had changed. It now shows the plan for

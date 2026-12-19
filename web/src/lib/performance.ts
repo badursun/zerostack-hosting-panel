@@ -9,6 +9,7 @@ export type FindingId =
   | 'largeImages'
   | 'oversizedImages'
   | 'missingReferences'
+  | 'caseLinks'
   | 'missingCharset'
   | 'mixedContent'
   | 'absoluteLinks'
@@ -29,6 +30,7 @@ const kinds: Record<FindingId, { level: FindingLevel; place?: 'files' | 'redirec
   largeImages: { level: 'warn', place: 'files' },
   oversizedImages: { level: 'warn', place: 'files' },
   missingCharset: { level: 'warn', place: 'files' },
+  caseLinks: { level: 'info', place: 'files' },
   compressible: { level: 'info' },
   unfingerprinted: { level: 'info' },
   absoluteLinks: { level: 'info' },
@@ -105,6 +107,16 @@ export function analysisFindings(t: Translate, lang: Language, a: PerformanceAna
       key: `${item.from}|${item.target}|${item.path}`,
       title: t('performance.item.reference', { from: item.from, target: item.target }),
       detail: item.path,
+    })),
+  )
+  push(
+    'caseLinks',
+    'performance.finding.caseLinks',
+    'performance.fix.caseLinks',
+    (a.case_links ?? []).map((item) => ({
+      key: `${item.from}|${item.target}`,
+      title: t('performance.item.reference', { from: item.from, target: item.target }),
+      detail: item.actual,
     })),
   )
   push(
