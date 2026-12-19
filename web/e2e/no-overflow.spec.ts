@@ -53,6 +53,20 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
   const problems = watchConsole(page)
   const activeAddress = info.project.name === 'desktop' ? '203.0.113.41' : '203.0.113.42'
 
+  // Both passes run the whole tour: normal letter spacing, then a wider one to catch overflow
+  // that only shows with Linux fonts.
+  await page.addInitScript(() => {
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        if (localStorage.getItem('zerostack.test.wide-letters') !== '1') return
+      } catch {
+        return
+      }
+      const style = document.createElement('style')
+      style.textContent = '*, *::before, *::after { letter-spacing: 0.06em !important; }'
+      document.head.appendChild(style)
+    })
+  })
   await signIn(page)
   // The whole tour runs in Turkish.
   await page.evaluate(() => localStorage.setItem('zerostack.language', 'tr'))
@@ -160,8 +174,9 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await expect(page.locator('[data-sheet-content][aria-busy="true"]')).toHaveCount(0, { timeout: 15_000 })
     await page.waitForTimeout(120)
   }
+  let wide = false
   const audit = async (label: string) => {
-    await expectNoOverflow(page, label)
+    await expectNoOverflow(page, `${wide ? 'wide ' : ''}${label}`)
   }
   const closeSub = async (sub: Locator, name: string) => {
     await page.keyboard.press('Escape')
@@ -169,277 +184,286 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await expect(sub).toBeHidden()
   }
 
-  // Pages.
-  await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Genel bakış' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Site sağlığı' })).toBeVisible()
-  await audit('overview')
+  for (const widePass of [false, true]) {
+    wide = widePass
+    await page.evaluate((on) => {
+      if (on) localStorage.setItem('zerostack.test.wide-letters', '1')
+      else localStorage.removeItem('zerostack.test.wide-letters')
+    }, widePass)
 
-  // The side menu stays in its box on desktop and opens from the header on a phone.
-  if (info.project.name === 'desktop') {
-    const menu = page.locator('[data-slot="sidebar-inner"]').first()
-    await expect(menu).toBeVisible()
-    await expectNoOverflow(menu, 'side menu')
-  } else {
-    await page.getByRole('button', { name: 'Kenar çubuğunu aç/kapat' }).click()
-    const menu = page.locator('[data-slot="sidebar"][data-mobile="true"]')
-    await expect(menu).toBeVisible()
-    await expect(menu.getByRole('link', { name: 'Siteler' })).toBeVisible()
-    await page.waitForTimeout(300)
-    await expectNoOverflow(menu, 'mobile side menu')
+    // Pages.
+    await page.goto('/')
+    if (wide) expect(await page.evaluate(() => getComputedStyle(document.body).letterSpacing)).not.toBe('normal')
+    await expect(page.getByRole('heading', { name: 'Genel bakış' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Site sağlığı' })).toBeVisible()
+    await audit('overview')
+
+    // The side menu stays in its box on desktop and opens from the header on a phone.
+    if (info.project.name === 'desktop') {
+      const menu = page.locator('[data-slot="sidebar-inner"]').first()
+      await expect(menu).toBeVisible()
+      await expectNoOverflow(menu, 'side menu')
+    } else {
+      await page.getByRole('button', { name: 'Kenar çubuğunu aç/kapat' }).click()
+      const menu = page.locator('[data-slot="sidebar"][data-mobile="true"]')
+      await expect(menu).toBeVisible()
+      await expect(menu.getByRole('link', { name: 'Siteler' })).toBeVisible()
+      await page.waitForTimeout(300)
+      await expectNoOverflow(menu, 'mobile side menu')
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+    }
+
+    await page.goto('/sites')
+    await expect(page.getByRole('heading', { name: 'Siteler' })).toBeVisible()
+    await expect(page.getByText(nameA).filter({ visible: true }).first()).toBeVisible()
+    await audit('sites')
+    await page.goto('/sites?show=attention')
+    await expect(page.getByText(nameA).filter({ visible: true }).first()).toBeVisible()
+    await audit('sites attention filter')
+    await page.goto('/sites?show=neutral')
+    await expect(page.getByText(nameB).filter({ visible: true }).first()).toBeVisible()
+    await audit('sites neutral filter')
+
+    // New site sheet in its validation error state.
+    await page.goto('/sites?new=1')
+    const newSite = page.getByRole('dialog', { name: 'Yeni site', exact: true })
+    await expect(newSite).toBeVisible()
+    await newSite.locator('#site-name').fill(nameA)
+    await newSite.locator('#site-domain').fill('boşluk lu alan adı')
+    await newSite.locator('#site-domain').blur()
+    await expect(newSite.locator('#site-domain-error')).toBeVisible()
+    await audit('new site error')
     await page.keyboard.press('Escape')
-    await expect(menu).toBeHidden()
-  }
+    await expect(newSite).toBeHidden()
 
-  await page.goto('/sites')
-  await expect(page.getByRole('heading', { name: 'Siteler' })).toBeVisible()
-  await expect(page.getByText(nameA).filter({ visible: true }).first()).toBeVisible()
-  await audit('sites')
-  await page.goto('/sites?show=attention')
-  await expect(page.getByText(nameA).filter({ visible: true }).first()).toBeVisible()
-  await audit('sites attention filter')
-  await page.goto('/sites?show=neutral')
-  await expect(page.getByText(nameB).filter({ visible: true }).first()).toBeVisible()
-  await audit('sites neutral filter')
-
-  // New site sheet in its validation error state.
-  await page.goto('/sites?new=1')
-  const newSite = page.getByRole('dialog', { name: 'Yeni site', exact: true })
-  await expect(newSite).toBeVisible()
-  await newSite.locator('#site-name').fill(nameA)
-  await newSite.locator('#site-domain').fill('boşluk lu alan adı')
-  await newSite.locator('#site-domain').blur()
-  await expect(newSite.locator('#site-domain-error')).toBeVisible()
-  await audit('new site error')
-  await page.keyboard.press('Escape')
-  await expect(newSite).toBeHidden()
-
-  // The site overview sheet itself, before any panel is stacked on it.
-  for (const [siteId, name, label] of [
-    [siteA, nameA, 'site overview expired'],
-    [siteB, nameB, 'site overview maintenance'],
-  ] as const) {
-    await page.goto(`/sites?site=${siteId}`)
-    const overview = page.getByRole('dialog', { name, exact: true })
-    await expect(overview).toBeVisible()
-    await settle()
-    await audit(label)
-  }
-
-  // Every site panel with the long name/domain; site A is expired with a message, site B is in maintenance.
-  const panels: [string, string, string][] = [
-    ['domains', 'Alan adları ve SSL', ''],
-    ['subscription', 'Abonelik', ''],
-    ['holding', 'Bekletme sayfası', ''],
-    ['files', 'Dosyalar', ''],
-    ['replace', 'İçeriği değiştir', ''],
-    ['redirects', 'Yönlendirmeler', ''],
-    ['releases', 'Sürümler', ''],
-    ['git', "Git'ten yayınla", ''],
-  ]
-  for (const siteId of [siteA, siteB]) {
-    for (const [panel, title] of panels) {
-      if (siteId === siteB && !['subscription', 'holding'].includes(panel)) continue
-      await page.goto(`/sites?site=${siteId}&panel=${panel}`)
-      const sheet = page.getByRole('dialog', { name: title, exact: true })
-      await expect(sheet).toBeVisible({ timeout: 10_000 })
+    // The site overview sheet itself, before any panel is stacked on it.
+    for (const [siteId, name, label] of [
+      [siteA, nameA, 'site overview expired'],
+      [siteB, nameB, 'site overview maintenance'],
+    ] as const) {
+      await page.goto(`/sites?site=${siteId}`)
+      const overview = page.getByRole('dialog', { name, exact: true })
+      await expect(overview).toBeVisible()
       await settle()
-      await audit(`${panel} ${siteId === siteA ? 'expired' : 'maintenance'}`)
-      if (panel === 'domains') {
-        await sheet.getByRole('button', { name: 'Adres ekle' }).click()
-        const add = page.getByRole('dialog', { name: 'Adres ekle', exact: true })
-        await expect(add).toBeVisible()
-        await audit('domains add sheet')
-        await closeSub(add, 'Adres ekle')
-        await sheet.getByRole('button', { name: 'Alan adını değiştir' }).click()
-        const change = page.getByRole('dialog', { name: 'Alan adını değiştir', exact: true })
-        await expect(change).toBeVisible()
-        await audit('domains change sheet')
-        await closeSub(change, 'Alan adını değiştir')
-      }
-      if (panel === 'holding' && siteId === siteA) {
-        await sheet.getByRole('button', { name: 'Bakımı başlat' }).click()
-        const confirm = page.getByRole('alertdialog', { name: 'Bakımı başlat' })
-        await expect(confirm).toBeVisible()
-        await audit('holding start confirm')
-        await confirm.getByRole('button', { name: 'Vazgeç' }).click()
-        await expect(confirm).toBeHidden()
+      await audit(label)
+    }
+
+    // Every site panel with the long name/domain; site A is expired with a message, site B is in maintenance.
+    const panels: [string, string, string][] = [
+      ['domains', 'Alan adları ve SSL', ''],
+      ['subscription', 'Abonelik', ''],
+      ['holding', 'Bekletme sayfası', ''],
+      ['files', 'Dosyalar', ''],
+      ['replace', 'İçeriği değiştir', ''],
+      ['redirects', 'Yönlendirmeler', ''],
+      ['releases', 'Sürümler', ''],
+      ['git', "Git'ten yayınla", ''],
+    ]
+    for (const siteId of [siteA, siteB]) {
+      for (const [panel, title] of panels) {
+        if (siteId === siteB && !['subscription', 'holding'].includes(panel)) continue
+        await page.goto(`/sites?site=${siteId}&panel=${panel}`)
+        const sheet = page.getByRole('dialog', { name: title, exact: true })
+        await expect(sheet).toBeVisible({ timeout: 10_000 })
+        await settle()
+        await audit(`${panel} ${siteId === siteA ? 'expired' : 'maintenance'}`)
+        if (panel === 'domains') {
+          await sheet.getByRole('button', { name: 'Adres ekle' }).click()
+          const add = page.getByRole('dialog', { name: 'Adres ekle', exact: true })
+          await expect(add).toBeVisible()
+          await audit('domains add sheet')
+          await closeSub(add, 'Adres ekle')
+          await sheet.getByRole('button', { name: 'Alan adını değiştir' }).click()
+          const change = page.getByRole('dialog', { name: 'Alan adını değiştir', exact: true })
+          await expect(change).toBeVisible()
+          await audit('domains change sheet')
+          await closeSub(change, 'Alan adını değiştir')
+        }
+        if (panel === 'holding' && siteId === siteA) {
+          await sheet.getByRole('button', { name: 'Bakımı başlat' }).click()
+          const confirm = page.getByRole('alertdialog', { name: 'Bakımı başlat' })
+          await expect(confirm).toBeVisible()
+          await audit('holding start confirm')
+          await confirm.getByRole('button', { name: 'Vazgeç' }).click()
+          await expect(confirm).toBeHidden()
+        }
       }
     }
-  }
 
-  // Editor sheet: the code editor itself is the one skipped scroll area.
-  await page.goto(`/sites?site=${siteA}&panel=files&file=/index.html`)
-  const editor = page.getByRole('dialog', { name: '/index.html', exact: true })
-  await expect(editor).toBeVisible({ timeout: 15_000 })
-  await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20_000 })
-  await audit('editor')
-  await page.keyboard.press('Escape')
-  await expect(editor).toBeHidden()
+    // Editor sheet: the code editor itself is the one skipped scroll area.
+    await page.goto(`/sites?site=${siteA}&panel=files&file=/index.html`)
+    const editor = page.getByRole('dialog', { name: '/index.html', exact: true })
+    await expect(editor).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20_000 })
+    await audit('editor')
+    await page.keyboard.press('Escape')
+    await expect(editor).toBeHidden()
 
-  // Forms and all its sub-sheets: a filled message list/detail, settings, receive, connect and Turnstile.
-  await page.goto(`/sites?site=${siteA}&panel=forms`)
-  const forms = page.getByRole('dialog', { name: 'Formlar ve e-posta', exact: true })
-  await expect(forms).toBeVisible()
-  await settle()
-  await audit('forms')
-  for (const [row, title, label] of [
-    ['Mesajları al', 'Mesajları al', 'forms receive'],
-    ['Formları bağla', 'Formları bağla', 'forms connect'],
-    ['Turnstile koruması', 'Turnstile koruması', 'forms turnstile'],
-    ['Ayarlar', 'Ayarlar', 'forms settings'],
-  ] as const) {
-    await forms.getByRole('button', { name: new RegExp('^' + escapeRe(row)) }).click()
-    const sub = page.getByRole('dialog', { name: title, exact: true })
-    await expect(sub).toBeVisible()
+    // Forms and all its sub-sheets: a filled message list/detail, settings, receive, connect and Turnstile.
+    await page.goto(`/sites?site=${siteA}&panel=forms`)
+    const forms = page.getByRole('dialog', { name: 'Formlar ve e-posta', exact: true })
+    await expect(forms).toBeVisible()
     await settle()
-    await audit(label)
-    await closeSub(sub, title)
-  }
-  await forms.getByRole('button', { name: /^Mesajlar Giden/ }).click()
-  const messages = page.getByRole('dialog', { name: 'Mesajlar', exact: true })
-  await expect(messages).toBeVisible()
-  const firstMessage = messages.getByRole('list', { name: 'Mesajlar' }).getByRole('button').first()
-  await expect(firstMessage).toBeVisible()
-  await settle()
-  await audit('forms messages')
-  await firstMessage.click()
-  const message = page.getByRole('dialog', { name: 'Mesaj', exact: true })
-  await expect(message).toBeVisible()
-  await settle()
-  await audit('form message detail')
-  await page.keyboard.press('Escape')
-  await expect(message).toBeHidden()
-  await page.keyboard.press('Escape')
-  await expect(messages).toBeHidden()
-
-  // Performance and all its sub-sheets.
-  await page.goto(`/sites?site=${siteA}&panel=performance`)
-  const perf = page.getByRole('dialog', { name: 'Performans ve iyileştirme', exact: true })
-  await expect(perf).toBeVisible()
-  await settle()
-  await audit('performance')
-  for (const [title, label] of [
-    ['Analiz ve öneriler', 'performance analysis'],
-    ['Görselleri WebP yap', 'performance images'],
-    ['Kodu küçült', 'performance minify'],
-    ['İyileştir', 'performance optimize'],
-    ['Yük testi', 'performance loadtest'],
-  ] as const) {
-    await perf.getByRole('button', { name: new RegExp('^' + escapeRe(title)) }).click()
-    const sub = page.getByRole('dialog', { name: title, exact: true })
-    await expect(sub).toBeVisible()
+    await audit('forms')
+    for (const [row, title, label] of [
+      ['Mesajları al', 'Mesajları al', 'forms receive'],
+      ['Formları bağla', 'Formları bağla', 'forms connect'],
+      ['Turnstile koruması', 'Turnstile koruması', 'forms turnstile'],
+      ['Ayarlar', 'Ayarlar', 'forms settings'],
+    ] as const) {
+      await forms.getByRole('button', { name: new RegExp('^' + escapeRe(row)) }).click()
+      const sub = page.getByRole('dialog', { name: title, exact: true })
+      await expect(sub).toBeVisible()
+      await settle()
+      await audit(label)
+      await closeSub(sub, title)
+    }
+    await forms.getByRole('button', { name: /^Mesajlar Giden/ }).click()
+    const messages = page.getByRole('dialog', { name: 'Mesajlar', exact: true })
+    await expect(messages).toBeVisible()
+    const firstMessage = messages.getByRole('list', { name: 'Mesajlar' }).getByRole('button').first()
+    await expect(firstMessage).toBeVisible()
     await settle()
-    await audit(label)
-    await closeSub(sub, title)
-  }
+    await audit('forms messages')
+    await firstMessage.click()
+    const message = page.getByRole('dialog', { name: 'Mesaj', exact: true })
+    await expect(message).toBeVisible()
+    await settle()
+    await audit('form message detail')
+    await page.keyboard.press('Escape')
+    await expect(message).toBeHidden()
+    await page.keyboard.press('Escape')
+    await expect(messages).toBeHidden()
 
-  // Settings pages, each in the panel language (Turkish), and their sheets.
-  for (const [section, label] of [
-    ['appearance', 'settings appearance'],
-    ['general', 'settings general'],
-    ['security', 'settings security'],
-    ['server', 'settings server'],
-  ] as const) {
-    await page.goto(`/settings/${section}`)
-    await page.waitForLoadState('networkidle')
-    await expect(page.locator('[data-slot="settings-card"]').first()).toBeVisible()
-    await audit(label)
-  }
-  await page.route('**/api/update', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        mode: 'in-app',
-        version: 'v0.1.0',
-        platform: 'linux/amd64',
-        supported: true,
-        reason: '',
-        can_apply: true,
-        prereleases: false,
-        checked_at: Date.now() - 5 * 60_000,
-        check_error: '',
-        available: true,
-        available_reason: '',
-        release: {
-          version: 'v0.2.0',
-          changelog: '## Değişiklikler\n\n- Uzun bir değişiklik notu: ' + 'düzeltme '.repeat(20),
-          published_at: '2026-12-10T10:00:00Z',
-          asset_size: 12_582_912,
-          min_updatable_from: 'v0.1.0',
-          schema_version: 21,
-        },
-        trial: false,
-        blocked: [],
-        rollback: { available: false, version: '', snapshot: '' },
-        job: { id: 0, state: '', version: '', error: '' },
-      }),
+    // Performance and all its sub-sheets.
+    await page.goto(`/sites?site=${siteA}&panel=performance`)
+    const perf = page.getByRole('dialog', { name: 'Performans ve iyileştirme', exact: true })
+    await expect(perf).toBeVisible()
+    await settle()
+    await audit('performance')
+    for (const [title, label] of [
+      ['Analiz ve öneriler', 'performance analysis'],
+      ['Görselleri WebP yap', 'performance images'],
+      ['Kodu küçült', 'performance minify'],
+      ['İyileştir', 'performance optimize'],
+      ['Yük testi', 'performance loadtest'],
+    ] as const) {
+      await perf.getByRole('button', { name: new RegExp('^' + escapeRe(title)) }).click()
+      const sub = page.getByRole('dialog', { name: title, exact: true })
+      await expect(sub).toBeVisible()
+      await settle()
+      await audit(label)
+      await closeSub(sub, title)
+    }
+
+    // Settings pages, each in the panel language (Turkish), and their sheets.
+    for (const [section, label] of [
+      ['appearance', 'settings appearance'],
+      ['general', 'settings general'],
+      ['security', 'settings security'],
+      ['server', 'settings server'],
+    ] as const) {
+      await page.goto(`/settings/${section}`)
+      await page.waitForLoadState('networkidle')
+      await expect(page.locator('[data-slot="settings-card"]').first()).toBeVisible()
+      await audit(label)
+    }
+    await page.route('**/api/update', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          mode: 'in-app',
+          version: 'v0.1.0',
+          platform: 'linux/amd64',
+          supported: true,
+          reason: '',
+          can_apply: true,
+          prereleases: false,
+          checked_at: Date.now() - 5 * 60_000,
+          check_error: '',
+          available: true,
+          available_reason: '',
+          release: {
+            version: 'v0.2.0',
+            changelog: '## Değişiklikler\n\n- Uzun bir değişiklik notu: ' + 'düzeltme '.repeat(20),
+            published_at: '2026-12-10T10:00:00Z',
+            asset_size: 12_582_912,
+            min_updatable_from: 'v0.1.0',
+            schema_version: 21,
+          },
+          trial: false,
+          blocked: [],
+          rollback: { available: false, version: '', snapshot: '' },
+          job: { id: 0, state: '', version: '', error: '' },
+        }),
+      })
     })
-  })
-  await page.goto('/settings/update')
-  await expect(page.getByText('Yeni sürüm v0.2.0')).toBeVisible()
-  await audit('settings update')
-  await page.getByRole('button', { name: /v0\.2\.0 sürümüne güncelle/ }).click()
-  const updateSheet = page.getByRole('dialog', { name: 'v0.2.0 sürümüne güncelle', exact: true })
-  await expect(updateSheet).toBeVisible()
-  await audit('update sheet')
-  await closeSub(updateSheet, 'v0.2.0 sürümüne güncelle')
-  await page.unroute('**/api/update')
-  await page.goto('/settings/general')
-  await expect(page.locator('iframe[title="Bekletme sayfası önizlemesi"]')).toBeVisible()
-  await audit('holding preview')
+    await page.goto('/settings/update')
+    await expect(page.getByText('Yeni sürüm v0.2.0')).toBeVisible()
+    await audit('settings update')
+    await page.getByRole('button', { name: /v0\.2\.0 sürümüne güncelle/ }).click()
+    const updateSheet = page.getByRole('dialog', { name: 'v0.2.0 sürümüne güncelle', exact: true })
+    await expect(updateSheet).toBeVisible()
+    await audit('update sheet')
+    await closeSub(updateSheet, 'v0.2.0 sürümüne güncelle')
+    await page.unroute('**/api/update')
+    await page.goto('/settings/general')
+    await expect(page.locator('iframe[title="Bekletme sayfası önizlemesi"]')).toBeVisible()
+    await audit('holding preview')
 
-  await page.goto('/settings/git')
-  await expect(page.getByRole('button', { name: 'Hesap bağla' })).toBeVisible()
-  await audit('settings git')
-  await page.getByRole('button', { name: 'Hesap bağla' }).click()
-  const gitSheet = page.getByRole('dialog', { name: 'Hesap bağla', exact: true })
-  await expect(gitSheet).toBeVisible()
-  await audit('git account sheet')
-  await closeSub(gitSheet, 'Hesap bağla')
+    await page.goto('/settings/git')
+    await expect(page.getByRole('button', { name: 'Hesap bağla' })).toBeVisible()
+    await audit('settings git')
+    await page.getByRole('button', { name: 'Hesap bağla' }).click()
+    const gitSheet = page.getByRole('dialog', { name: 'Hesap bağla', exact: true })
+    await expect(gitSheet).toBeVisible()
+    await audit('git account sheet')
+    await closeSub(gitSheet, 'Hesap bağla')
 
-  await page.goto('/settings/mail')
-  await expect(page.getByRole('button', { name: 'Servis ekle' })).toBeVisible()
-  await settle()
-  await audit('settings mail')
-  for (const provider of ['SMTP', 'Resend']) {
-    await page.getByRole('button', { name: 'Servis ekle' }).click()
-    await page.getByRole('menuitem', { name: provider, exact: true }).click()
-    const mailSheet = page.getByRole('dialog', { name: provider, exact: true })
-    await expect(mailSheet).toBeVisible()
-    await audit(`mail ${provider} sheet`)
-    await closeSub(mailSheet, provider)
+    await page.goto('/settings/mail')
+    await expect(page.getByRole('button', { name: 'Servis ekle' })).toBeVisible()
+    await settle()
+    await audit('settings mail')
+    for (const provider of ['SMTP', 'Resend']) {
+      await page.getByRole('button', { name: 'Servis ekle' }).click()
+      await page.getByRole('menuitem', { name: provider, exact: true }).click()
+      const mailSheet = page.getByRole('dialog', { name: provider, exact: true })
+      await expect(mailSheet).toBeVisible()
+      await audit(`mail ${provider} sheet`)
+      await closeSub(mailSheet, provider)
+    }
+
+    await page.goto('/settings/backups')
+    await expect(page.getByRole('button', { name: 'Depo bağla' })).toBeVisible()
+    await audit('settings backups')
+    await page.getByRole('button', { name: 'Depo bağla' }).click()
+    const storageSheet = page.getByRole('dialog', { name: 'Depo bağla', exact: true })
+    await expect(storageSheet).toBeVisible()
+    await audit('storage sheet')
+    await closeSub(storageSheet, 'Depo bağla')
+
+    await page.goto('/settings/cloudflare')
+    await expect(page.getByRole('button', { name: 'Hesap ekle' })).toBeVisible()
+    await audit('settings cloudflare')
+    await page.getByRole('button', { name: 'Hesap ekle' }).click()
+    const cloudflareSheet = page.getByRole('dialog', { name: 'Cloudflare hesabı ekle', exact: true })
+    await expect(cloudflareSheet).toBeVisible()
+    await audit('cloudflare account sheet')
+    await closeSub(cloudflareSheet, 'Cloudflare hesabı ekle')
+
+    // Audit and e-mail log pages, with the first details folded open when there is one.
+    await page.goto('/audit')
+    await page.waitForLoadState('networkidle')
+    const details = page.locator('details summary').first()
+    if (await details.isVisible()) await details.click()
+    await audit('audit page')
+    await page.goto('/mail-log')
+    await page.waitForLoadState('networkidle')
+    await audit('mail log page')
   }
-
-  await page.goto('/settings/backups')
-  await expect(page.getByRole('button', { name: 'Depo bağla' })).toBeVisible()
-  await audit('settings backups')
-  await page.getByRole('button', { name: 'Depo bağla' }).click()
-  const storageSheet = page.getByRole('dialog', { name: 'Depo bağla', exact: true })
-  await expect(storageSheet).toBeVisible()
-  await audit('storage sheet')
-  await closeSub(storageSheet, 'Depo bağla')
-
-  await page.goto('/settings/cloudflare')
-  await expect(page.getByRole('button', { name: 'Hesap ekle' })).toBeVisible()
-  await audit('settings cloudflare')
-  await page.getByRole('button', { name: 'Hesap ekle' }).click()
-  const cloudflareSheet = page.getByRole('dialog', { name: 'Cloudflare hesabı ekle', exact: true })
-  await expect(cloudflareSheet).toBeVisible()
-  await audit('cloudflare account sheet')
-  await closeSub(cloudflareSheet, 'Cloudflare hesabı ekle')
-
-  // Audit and e-mail log pages, with the first details folded open when there is one.
-  await page.goto('/audit')
-  await page.waitForLoadState('networkidle')
-  const details = page.locator('details summary').first()
-  if (await details.isVisible()) await details.click()
-  await audit('audit page')
-  await page.goto('/mail-log')
-  await page.waitForLoadState('networkidle')
-  await audit('mail log page')
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect(problems).toEqual([])

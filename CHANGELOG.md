@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Long site names and domains, form messages with long unbroken words or page paths, and hints in address forms stay
   inside their card, cell, sheet or dialog instead of sticking out; the settings card keeps its two columns only on
-  wide screens.
+  wide screens. Select buttons shrink and cut their text with an ellipsis when the row is narrow, so long filter
+  labels stay inside their card.
 - With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
   the load test stayed empty.
 - Creating, deleting or changing a site refreshes the start page and the health of all sites at once; until now the
