@@ -41,6 +41,7 @@
   "errors.setup.invalid_token": "The one-time code is wrong or has expired. Restart the control service for a new one.",
   "errors.setup.invalid_username": "Use 3–64 letters, digits, dots, dashes or underscores.",
   "errors.setup.already_done": "An administrator already exists. Sign in instead.",
+  "errors.setup.invalid_language": "This language is not supported.",
   "errors.request.origin": "The request was blocked because it did not come from this panel.",
   "sheet.backTo": "Back to {title}",
   "sheet.close": "Close",

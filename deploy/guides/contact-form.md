@@ -44,7 +44,7 @@ run first. For your own script the form fires `zerostack:sent` and `zerostack:fa
 ## When nothing arrives
 
 1. *Forms and e-mail > Messages* shows every message. The *Show* filter above the list has *Sent*, *Waiting*, *Not delivered*
-   and *Held*. Held back does not mean lost: open it, see the reason and send it.
+   and *Held back*. Held back does not mean lost: open it, see the reason and send it.
 2. The line at the top of *Forms and e-mail* says what is missing, such as the owner's address or an e-mail service.
 3. `https://your-site/_zerostack/form-helper.js` must show a script. If it does not, forms are off or your web server does not
    send `/_zerostack/` to ZeroStack.
@@ -52,7 +52,7 @@ run first. For your own script the form fires `zerostack:sent` and `zerostack:fa
 
 ## Good to know
 
-- Without JavaScript the form works too, but its messages show as *Held* for you to look at.
+- Without JavaScript the form works too, but its messages show as *Held back* for you to look at.
 - Messages that come quickly one after the other arrive together in one e-mail.
 - Messages are stored encrypted until they are sent and deleted after the time set for the site. They are not in the backups.
 - A page with a Content-Security-Policy needs `script-src 'self'; connect-src 'self'; form-action 'self'`, and with Turnstile also
