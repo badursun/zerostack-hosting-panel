@@ -194,9 +194,11 @@ export function SitesPage() {
                           {s.name}
                         </button>
                       </TableCell>
-                      <TableCell>
-                        <div className="grid justify-items-start gap-1">
-                          <span className="truncate">{d?.display}</span>
+                      <TableCell className="max-w-64">
+                        <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
+                          <span className="max-w-full truncate" title={d?.display}>
+                            {d?.display}
+                          </span>
                           {d && <DomainBadge domain={d} />}
                         </div>
                       </TableCell>
@@ -230,7 +232,7 @@ export function SitesPage() {
                       className="hover:bg-muted/40 focus-visible:bg-muted/40 flex w-full items-start gap-3 p-3 text-start outline-none"
                     >
                       <SiteAvatar site={s} />
-                      <span className="grid min-w-0 flex-1 gap-1.5">
+                      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">
                         <span className="flex items-center justify-between gap-2">
                           <span className="truncate font-medium">{s.name}</span>
                           <StateBadge state={s.state} />
