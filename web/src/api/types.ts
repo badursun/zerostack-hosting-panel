@@ -23,6 +23,8 @@ export type Site = {
   days_left: number
   generation: number
   domains: Domain[]
+  owner_email?: string
+  owner_notice?: boolean
   created_at: number
   updated_at: number
 }

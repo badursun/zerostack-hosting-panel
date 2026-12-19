@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/mail"
 	"strings"
 	"unicode/utf8"
 
@@ -42,8 +43,37 @@ type Site struct {
 	Generation  int64    `json:"generation"`
 	Fingerprint string   `json:"fingerprint"`
 	Domains     []Domain `json:"domains"`
+	OwnerEmail  string   `json:"owner_email"`
+	OwnerNotice bool     `json:"owner_notice"`
 	CreatedAt   int64    `json:"created_at"`
 	UpdatedAt   int64    `json:"updated_at"`
+}
+
+// normalizeOwnerEmail trims and checks a single bare address; empty clears it.
+func normalizeOwnerEmail(raw string) (string, error) {
+	owner := strings.TrimSpace(raw)
+	if owner == "" {
+		return "", nil
+	}
+	if !validOwnerEmail(owner) {
+		return "", refuse("site.invalid_owner_email", nil)
+	}
+	return owner, nil
+}
+
+func validOwnerEmail(s string) bool {
+	if s == "" || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\r\n\t ") {
+		return false
+	}
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Name != "" || a.Address != s {
+		return false
+	}
+	local, domain, ok := strings.Cut(s, "@")
+	if !ok || local == "" || domain == "" || !strings.Contains(domain, ".") || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
+		return false
+	}
+	return true
 }
 
 // PrimaryDomain returns the primary domain name.
@@ -120,12 +150,14 @@ func parseDates(opens, expires string) (sites.Date, sites.Date, error) {
 
 // CreateInput is what the new-site flow submits.
 type CreateInput struct {
-	Name      string
-	Domain    string
-	OpensOn   string // empty: today
-	ExpiresOn string
-	ZipPath   string
-	Source    string // the uploaded file's name, shown in the release list
+	Name        string
+	Domain      string
+	OpensOn     string // empty: today
+	ExpiresOn   string
+	ZipPath     string
+	Source      string // the uploaded file's name, shown in the release list
+	OwnerEmail  string
+	OwnerNotice bool
 }
 
 // Create publishes a new site from a ZIP. Nothing is visible until everything succeeded;
@@ -138,6 +170,13 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 	domain, err := p.normalizeDomain(in.Domain)
 	if err != nil {
 		return Site{}, Report{}, err
+	}
+	ownerEmail, err := normalizeOwnerEmail(in.OwnerEmail)
+	if err != nil {
+		return Site{}, Report{}, err
+	}
+	if in.OwnerNotice && ownerEmail == "" {
+		return Site{}, Report{}, refuse("site.owner_email_required", nil)
 	}
 	if in.OpensOn == "" {
 		in.OpensOn = p.today().String()
@@ -160,9 +199,13 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 		return Site{}, rep, err
 	}
 	now := p.now().UnixMilli()
+	ownerNotice := 0
+	if in.OwnerNotice {
+		ownerNotice = 1
+	}
 	_, err = p.commit(ctx, id, 0, change{files: files, redirects: &[]content.Redirect{}, reason: "create", source: in.Source, tx: func(t *sql.Tx) error {
-		if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at)
-			VALUES (?, ?, 'active', ?, ?, ?, ?)`, id, name, opens.String(), expires.String(), now, now); err != nil {
+		if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, owner_email, owner_notice)
+			VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)`, id, name, opens.String(), expires.String(), now, now, ownerEmail, ownerNotice); err != nil {
 			return err
 		}
 		if _, err := t.ExecContext(ctx, `INSERT INTO site_domains (domain, site_id, is_primary) VALUES (?, ?, 1)`, domain, id); err != nil {
@@ -223,7 +266,7 @@ func (p *Publisher) Get(ctx context.Context, id string) (Site, error) {
 }
 
 func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Site, error) {
-	rows, err := p.db.W.QueryContext(ctx, `SELECT id, name, state, opens_on, expires_on, current_generation, source_fingerprint, created_at, updated_at
+	rows, err := p.db.W.QueryContext(ctx, `SELECT id, name, state, opens_on, expires_on, current_generation, source_fingerprint, created_at, updated_at, owner_email, owner_notice
 		FROM sites WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -233,10 +276,12 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 	today := p.today()
 	for rows.Next() {
 		var s Site
-		if err := rows.Scan(&s.ID, &s.Name, &s.State, &s.OpensOn, &s.ExpiresOn, &s.Generation, &s.Fingerprint, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		var ownerNotice int
+		if err := rows.Scan(&s.ID, &s.Name, &s.State, &s.OpensOn, &s.ExpiresOn, &s.Generation, &s.Fingerprint, &s.CreatedAt, &s.UpdatedAt, &s.OwnerEmail, &ownerNotice); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		s.OwnerNotice = ownerNotice != 0
 		if e, err := sites.ParseDate(s.ExpiresOn); err == nil {
 			s.Renewal, s.DaysLeft = sites.Renewal(today, e)
 		}
@@ -278,10 +323,12 @@ type DomainInput struct {
 
 // DetailsInput updates a site's details. Nil fields are left unchanged.
 type DetailsInput struct {
-	Name      *string        `json:"name"`
-	OpensOn   *string        `json:"opens_on"`
-	ExpiresOn *string        `json:"expires_on"`
-	Domains   *[]DomainInput `json:"domains"`
+	Name        *string        `json:"name"`
+	OpensOn     *string        `json:"opens_on"`
+	ExpiresOn   *string        `json:"expires_on"`
+	Domains     *[]DomainInput `json:"domains"`
+	OwnerEmail  *string        `json:"owner_email"`
+	OwnerNotice *bool          `json:"owner_notice"`
 }
 
 // UpdateDetails changes name, dates and domains.
@@ -303,6 +350,18 @@ func (p *Publisher) UpdateDetails(ctx context.Context, id string, in DetailsInpu
 	}
 	if in.ExpiresOn != nil {
 		expires = *in.ExpiresOn
+	}
+	ownerEmail, ownerNotice := cur.OwnerEmail, cur.OwnerNotice
+	if in.OwnerEmail != nil {
+		if ownerEmail, err = normalizeOwnerEmail(*in.OwnerEmail); err != nil {
+			return Site{}, err
+		}
+	}
+	if in.OwnerNotice != nil {
+		ownerNotice = *in.OwnerNotice
+	}
+	if ownerNotice && ownerEmail == "" {
+		return Site{}, refuse("site.owner_email_required", nil)
 	}
 	o, e, err := parseDates(opens, expires)
 	if err != nil {
@@ -336,9 +395,13 @@ func (p *Publisher) UpdateDetails(ctx context.Context, id string, in DetailsInpu
 			return Site{}, refuse("domain.primary_required", nil)
 		}
 	}
+	noticeInt := 0
+	if ownerNotice {
+		noticeInt = 1
+	}
 	err = p.db.Tx(ctx, func(t *sql.Tx) error {
-		if _, err := t.ExecContext(ctx, `UPDATE sites SET name = ?, opens_on = ?, expires_on = ?, updated_at = ? WHERE id = ?`,
-			name, o.String(), e.String(), p.now().UnixMilli(), id); err != nil {
+		if _, err := t.ExecContext(ctx, `UPDATE sites SET name = ?, opens_on = ?, expires_on = ?, owner_email = ?, owner_notice = ?, updated_at = ? WHERE id = ?`,
+			name, o.String(), e.String(), ownerEmail, noticeInt, p.now().UnixMilli(), id); err != nil {
 			return err
 		}
 		if domains == nil {

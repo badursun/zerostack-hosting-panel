@@ -1747,5 +1747,15 @@
   "minify.reason.not_smaller": "Brotli sonrası küçülmüyor",
   "minify.reason.chosen": "Siz dışarıda bıraktınız",
   "minify.reason.unknown": "Küçültülemedi",
-  "minify.state.on": "Açık"
+  "minify.state.on": "Açık",
+  "errors.site.invalid_owner_email": "Geçerli bir e-posta adresi girin.",
+  "errors.site.owner_email_required": "Site sahibinin e-posta adresini girin ya da bildirimi kapatın.",
+  "new.ownerEmail": "Site sahibi e-postası (isteğe bağlı)",
+  "new.ownerEmailHint": "Yalnızca süre bildirimi için kullanılır; Abonelik’ten değiştirilebilir.",
+  "subscription.owner": "Site sahibi bildirimi",
+  "subscription.ownerEmail": "Site sahibinin e-postası",
+  "subscription.ownerEmailHint": "Yalnızca süre bildirimi için kullanılır.",
+  "subscription.ownerNotice": "Site sahibine süre bildirimi gönder",
+  "subscription.ownerNoticeHint": "Bitiş tarihinden 30, 7 ve 1 gün önce ve bir kez de sonrasında.",
+  "subscription.saveOwner": "Sahip ayarlarını kaydet"
 }

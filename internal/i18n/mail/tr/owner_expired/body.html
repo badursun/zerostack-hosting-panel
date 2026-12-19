@@ -1,0 +1,5 @@
+{{define "tone"}}#dc2626{{end}}
+{{define "title"}}Süre {{if eq .DaysAgo 1}}dün{{else}}{{.DaysAgo}} gün önce{{end}} doldu{{end}}
+{{define "message"}}<strong>{{.Site}}</strong> sitesinin barındırma süresi doldu. Yeniden yayında olmasını istiyorsanız lütfen barındırmanızı yöneten kişiyle iletişime geçin.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

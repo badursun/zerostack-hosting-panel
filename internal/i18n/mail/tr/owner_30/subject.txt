@@ -1,0 +1,1 @@
+{{.Site}} adlı sitenin süresine {{.DaysLeft}} gün kaldı
