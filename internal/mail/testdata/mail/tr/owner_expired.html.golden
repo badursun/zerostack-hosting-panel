@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>Süre dün doldu</title>
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark; }
+@media (max-width: 600px) {
+  .page { padding: 0 !important; }
+  .card { border-left: 0 !important; border-right: 0 !important; }
+  .pad { padding-left: 20px !important; padding-right: 20px !important; }
+  .button { display: block !important; text-align: center !important; }
+}
+@media (prefers-color-scheme: dark) {
+  .page { background: #111113 !important; }
+  .card { background: #1c1c1f !important; border-left-color: #34343a !important; border-right-color: #34343a !important; border-bottom-color: #34343a !important; }
+  .text, .value { color: #f4f4f5 !important; }
+  .muted { color: #a1a1aa !important; }
+  .line { border-color: #34343a !important; }
+  .button { background: #f4f4f5 !important; color: #18181b !important; }
+}
+</style>
+</head>
+<body class="page" style="margin:0;padding:0;background:#f4f4f5;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" style="background:#f4f4f5;">
+<tr><td align="center" class="page" style="padding:32px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="card" style="max-width:560px;background:#ffffff;border:1px solid #e4e4e7;border-top:4px solid #dc2626;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<tr><td class="pad" style="padding:24px 32px 0;line-height:0;"><img src="cid:zerostack-logo@zerostack" width="148" height="38" alt="ZeroStack" style="display:block;width:148px;height:38px;border:0;outline:none;text-decoration:none;"></td></tr>
+<tr><td class="pad text" style="padding:8px 32px 0;font-size:22px;line-height:30px;font-weight:700;color:#18181b;">Süre dün doldu</td></tr>
+<tr><td class="pad text" style="padding:12px 32px 0;font-size:16px;line-height:24px;color:#18181b;"><strong>Example Site</strong> sitesinin barındırma süresi doldu. Yeniden yayında olmasını istiyorsanız lütfen barındırmanızı yöneten kişiyle iletişime geçin.</td></tr>
+<tr><td class="pad" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Site</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;vertical-align:top;">Example Site</td></tr>
+<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Adres</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;vertical-align:top;">example.com</td></tr>
+<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Bitiş tarihi</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;vertical-align:top;">1 Ocak 2027</td></tr>
+</table></td></tr>
+
+<tr><td class="pad muted line" style="padding:16px 32px 24px;border-top:1px solid #e4e4e7;font-size:13px;line-height:20px;color:#71717a;">Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız.</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+
+
+
+
+
+

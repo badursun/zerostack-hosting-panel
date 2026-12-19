@@ -105,14 +105,20 @@ func TestSharedLayoutsUseTheEmbeddedLogoOnly(t *testing.T) {
 			}
 		}
 	}
-	// The owner layout deliberately stays unbranded (owner notices do not name the software).
+	// Owner notices carry the same header logo, while their copy stays unbranded.
 	for _, lang := range []string{"en", "tr"} {
-		_, _, html, err := RenderTemplate(lang, tplOwner7, OwnerRenewalData{Site: "Bakery", Domain: "bakery.example.com", Expires: "x", DaysLeft: 7})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(html, "cid:") || strings.Contains(html, "<img ") || strings.Contains(html, "ZeroStack") {
-			t.Errorf("%s owner layout gained branding", lang)
+		for _, name := range []string{tplOwner30, tplOwner7, tplOwner1, tplOwnerExpired} {
+			_, text, html, err := RenderTemplate(lang, name, OwnerRenewalData{Site: "Bakery", Domain: "bakery.example.com", Expires: "x", DaysLeft: 7})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(html, "<img ") != 1 || strings.Count(html, "cid:") != 1 ||
+				!strings.Contains(html, `src="cid:`+MailLogoContentID+`"`) || !strings.Contains(html, `alt="ZeroStack"`) {
+				t.Errorf("%s/%s owner layout missing exactly one inline logo", lang, name)
+			}
+			if strings.Contains(strings.ToLower(text), "zerostack") {
+				t.Errorf("%s/%s owner plain text names the software", lang, name)
+			}
 		}
 	}
 }

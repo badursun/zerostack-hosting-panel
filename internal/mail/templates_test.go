@@ -50,6 +50,18 @@ func goldenCases() []goldenCase {
 		{"test", func(lang string) any {
 			return TestData{Date: formatDateLocalized(lang, "2026-12-18"), Time: "09:00", PanelURL: "https://panel.example.com/"}
 		}},
+		{tplOwner30, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysLeft: 30}
+		}},
+		{tplOwner7, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysLeft: 7}
+		}},
+		{tplOwner1, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysLeft: 1}
+		}},
+		{tplOwnerExpired, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysAgo: 1}
+		}},
 		{TemplateForm, func(lang string) any {
 			return FormData{
 				Subject: strings.ReplaceAll(i18n.Text(lang, "forms.mail.subject"), "{site}", "Example Bakery"), Site: "Example Bakery",
