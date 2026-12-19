@@ -1,12 +1,14 @@
 # E-posta gönderen iletişim formu
 
-**Kısa yol:** Panelde siteyi açın, *Formlar ve e-posta > Formları bağla* deyin. Hiçbir yere gitmeyen formları bulur,
-değişikliği gösterir ve yayınlar. Elle yapmak isterseniz iki ekleme yeter.
+**Kısa yol:** Panelde siteyi açın, *Formlar ve e-posta* bölümüne girin. *Formları bağla* hiçbir yere gitmeyen formları
+bulur, değişikliği gösterir ve yayınlar. Sayfalarda bağlayabileceği bir form yoksa *Elle ekle* öne çıkar ve kopyalayacağınız
+kısa kodu verir. Elle yapmak isterseniz iki ekleme yeter.
 
 ## 1. Açın
 
-Panelde sitenin *Formlar ve e-posta* bölümünden formları açın. Mesajlar site sahibine ya da onun yerine
-yazacağınız en fazla beş adrese gider. Panelde bir e-posta servisi kurulu olmalı (*Ayarlar > E-posta*).
+Panelde sitenin *Formlar ve e-posta* bölümünde *Mesajları al* satırını açın ve *Sitedeki form mesajlarını e-postayla gönder*
+kutusunu işaretleyin. Mesajlar site sahibine ya da onun yerine yazacağınız en fazla beş adrese gider. Panelde bir e-posta
+servisi kurulu olmalı (*Ayarlar > E-posta*).
 
 ## 2. Sayfaya iki ekleme
 
@@ -21,7 +23,8 @@ yazacağınız en fazla beş adrese gider. Panelde bir e-posta servisi kurulu ol
 <script src="/_zerostack/form-helper.js" defer></script>
 ```
 
-İstediğiniz alanları kullanabilirsiniz. Her alanın bir `name` değeri olmalı; e-postada bu adla görünür. Dosya gönderilemez.
+İstediğiniz alanları kullanabilirsiniz. Her alanın bir `name` değeri olmalı; e-postada etiket olarak bu ad görünür. İlk
+harf büyük gösterilir (`first_name` → `First name`; Türkçede `iletisim` → `İletisim`). Dosya gönderilemez.
 
 ## 3. Deneyin
 
@@ -40,8 +43,8 @@ Kendi betiğiniz için form `zerostack:sent` ve `zerostack:failed` olaylarını 
 
 ## E-posta gelmiyorsa
 
-1. *Formlar ve e-posta > Mesajlar* bütün mesajları gösterir: bekleyen, giden, nedeniyle birlikte gitmeyen ve şüpheli diye
-   bekletilen. Bekletilen mesaj kaybolmaz; bakıp gönderebilirsiniz.
+1. *Formlar ve e-posta > Mesajlar* bütün mesajları gösterir. Listenin üstündeki *Göster* menüsünde *Gönderildi*,
+   *Bekliyor*, *İletilemedi* ve *Bekletildi* vardır. Bekletilen mesaj kaybolmaz: açın, nedenini görün ve *Gönder* deyin.
 2. *Formlar ve e-posta* bölümünün en üst satırı neyin eksik olduğunu söyler: sahibin adresi ya da e-posta servisi gibi.
 3. `https://siteniz/_zerostack/form-helper.js` adresinde bir betik görünmeli. Görünmüyorsa formlar kapalıdır ya da web
    sunucunuz `/_zerostack/` yolunu ZeroStack'e vermiyordur.
@@ -49,7 +52,7 @@ Kendi betiğiniz için form `zerostack:sent` ve `zerostack:failed` olaylarını 
 
 ## Bilmekte yarar var
 
-- Form JavaScript kapalıyken de çalışır, ama mesajları sizin bakmanız için bekletilir.
+- Form JavaScript kapalıyken de çalışır, ama mesajları *Bekletildi* durumunda kalır; bakıp gönderebilirsiniz.
 - Arka arkaya hızlı gelen mesajlar tek e-postada birlikte gelir.
 - Mesajlar gönderilene kadar şifreli saklanır, site için seçtiğiniz süre dolunca silinir. Yedeklere girmezler.
 - Content-Security-Policy kullanan sayfada `script-src 'self'; connect-src 'self'; form-action 'self'` gerekir; Turnstile

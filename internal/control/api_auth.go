@@ -3,6 +3,7 @@ package control
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -98,6 +99,7 @@ type setupRequest struct {
 	Token    string `json:"token"`
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Language string `json:"language"` // panel language at first setup; becomes the public pages language
 }
 
 func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +119,12 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "auth.weak_password", map[string]any{"min": auth.MinPasswordLength, "max": auth.MaxPasswordLength})
 		return
 	}
+	// Missing language keeps the previous default for older clients; a supported language
+	// becomes the language of public pages and e-mails from the start.
+	if req.Language != "" && !slices.Contains(s.cats.Languages(), req.Language) {
+		writeError(w, http.StatusUnprocessableEntity, "setup.invalid_language", nil)
+		return
+	}
 	ip := s.clientIP(r)
 	if ok, _ := s.limiter.Allow(ip); !ok || !s.setup.Consume(req.Token) {
 		s.limiter.Failure(ip)
@@ -127,6 +135,14 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.CreateAdmin(r.Context(), req.Username, req.Password); err != nil {
 		writeError(w, http.StatusConflict, "setup.already_done", nil)
 		return
+	}
+	if req.Language != "" {
+		if _, err := s.db.W.ExecContext(r.Context(), `INSERT INTO settings (key, value, updated_at) VALUES ('public_pages_language', ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, req.Language, time.Now().UnixMilli()); err != nil {
+			s.log.Error("cannot save the public pages language", "error", err)
+		} else if err := s.pub.WriteManifest(r.Context(), ""); err != nil {
+			s.log.Error("cannot write the manifest after the setup", "error", err)
+		}
 	}
 	s.record(r, "auth.setup", req.Username, audit.OK, nil)
 	if err := s.setOnboarding(r.Context(), true); err != nil {

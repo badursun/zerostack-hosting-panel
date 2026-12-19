@@ -1,10 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
-import type { Site, SiteForms } from '@/api/types'
+import type { FormsPlan, FoundForm, Site, SiteForms } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
 import { ToastProvider } from '@/ui/toast'
 import { FormsSheet } from './FormsSheet'
@@ -33,13 +33,25 @@ function makeForms(patch: Partial<SiteForms['settings']> = {}): SiteForms {
   }
 }
 
+function foundForm(patch: Partial<FoundForm> = {}): FoundForm {
+  return {
+    path: '/contact.html', index: 0, line: 6, state: 'broken', target: 'send.asp', fields: ['name', 'message'],
+    suggested: true, before: '<form action="send.asp">', after: '<form data-zerostack-form>', ...patch,
+  }
+}
+
 let forms: SiteForms
+let plan: FormsPlan
 
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
   resetLayerStack()
   forms = makeForms()
-  vi.stubGlobal('fetch', vi.fn(async () => json(forms)))
+  plan = { generation: 1, forms: [] }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => (String(input).endsWith('/forms/connect') ? json(plan) : json(forms))),
+  )
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -84,4 +96,23 @@ it('keeps a subject written by the owner and saves it unchanged', async () => {
   expect(input.value).toBe('Hello from {site}')
   fireEvent.change(input, { target: { value: 'Orders from {site}' } })
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
+it('brings Add manually forward when the pages have no form to connect', async () => {
+  show()
+  expect(await screen.findByText(/No form to connect was found in the pages/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /Add manually/ }))
+  const sheet = within(await screen.findByRole('dialog', { name: 'Add manually' }))
+  const list = await sheet.findByRole('list')
+  expect(within(list).getAllByRole('listitem')).toHaveLength(3)
+  expect(sheet.getByText(/data-zerostack-form.*\/_zerostack\/form/)).toBeInTheDocument()
+  expect(sheet.getByText(/_zerostack\/form-helper\.js/)).toBeInTheDocument()
+})
+
+it('keeps Add manually as a quiet row when there is a form to connect', async () => {
+  plan = { generation: 1, forms: [foundForm()] }
+  show()
+  const row = await screen.findByRole('button', { name: /Add manually/ })
+  await waitFor(() => expect(screen.queryByText(/No form to connect was found in the pages/)).toBeNull())
+  expect(row).toBeInTheDocument()
 })

@@ -118,6 +118,25 @@ describe('panel', () => {
     fireEvent.change(screen.getByLabelText('Repeat password'), { target: { value: 'long enough pw' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create administrator' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('one-time code is wrong')
+    const setup = calls.filter((c) => c.key === 'POST /api/setup').at(-1)
+    expect(JSON.parse(String(setup?.init?.body)).language).toBe('en')
+  })
+
+  it('sends the panel language with the setup request', async () => {
+    routes = {
+      'GET /api/session': () => ({ status: 200, body: { authenticated: false, setup_required: true } }),
+      'POST /api/setup': () => ({ status: 403, body: { error: { code: 'setup.invalid_token' } } }),
+    }
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Create the administrator' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Türkçe' }))
+    fireEvent.change(await screen.findByLabelText('Tek kullanımlık kod'), { target: { value: 'code' } })
+    fireEvent.change(screen.getByLabelText('Parola', { exact: true }), { target: { value: 'long enough pw' } })
+    fireEvent.change(screen.getByLabelText('Parolayı tekrarlayın'), { target: { value: 'long enough pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Yöneticiyi oluştur' }))
+    await waitFor(() => expect(calls.some((c) => c.key === 'POST /api/setup')).toBe(true))
+    const setup = calls.filter((c) => c.key === 'POST /api/setup').at(-1)
+    expect(JSON.parse(String(setup?.init?.body)).language).toBe('tr')
   })
 
   it('an expired session returns to the sign-in screen', async () => {

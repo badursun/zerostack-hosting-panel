@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
   the load test stayed empty.
+- Creating, deleting or changing a site refreshes the start page and the health of all sites at once; until now the
+  overview could show old counts for up to a minute after a new site.
+- The first setup saves the language the panel is in as the language of public pages and e-mails. Existing
+  installations keep their setting.
 - The installer refuses a second ZeroStack on a server, whatever folder or project name it is given, and says where
   the first one is. Two on the same web server would remove each other's routes.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
@@ -51,7 +55,8 @@ All notable changes to this project are documented here. The format follows
   each site. It uses what is already known and asks no site; "Check now" looks at the domains one after another. If
   switched on, an e-mail tells you once a day which sites got worse.
 - Forms and e-mail, for every site: switch forms on, choose who gets the messages, connect the forms of a site to the
-  panel, read, send or delete messages, and send a test message.
+  panel, read, send or delete messages, and send a test message. When the pages have no form to connect, "Add manually"
+  comes forward with the short code to copy and three steps.
 - Messages from contact forms arrive as e-mails in the same layout as renewal reminders: first the fields and the
   message, then the page and time, in English or Turkish. Field names are shown as labels, visitor text stays plain and
   links in it are not clickable. When you have not written a subject of your own, the default subject follows the
