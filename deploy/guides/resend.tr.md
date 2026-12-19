@@ -63,7 +63,7 @@ ama Resend teslim edilebilirlik için eklemenizi önerir.
   klasörüne ve Resend'deki **Emails** Dashboard sayfasına bakın.
 - Deneme başarılı olmazsa durumun altında *Reddedildi*, *Şimdilik gönderilemedi* ya da *Belirsiz* ve nedeni görünür.
   Sonraki bölüme bakın.
-- Resend satırındaki *Deneme e-postası gönder* yalnızca bağlantıyı dener. Hatırlatmalar, bitiş tarihi olan siteler için
+- Resend satırındaki *Dene* düğmesi yalnızca bağlantıyı dener. Hatırlatmalar, bitiş tarihi olan siteler için
   alıcılar ve gönderim servisi ayarlıyken hatırlatma günlerinden biri geldiğinde gönderilir.
 
 ## Sık görülen hata ve çözümü

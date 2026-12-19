@@ -78,8 +78,8 @@ features; you can add them to the token later without creating a new token.
   not work until then. Edit the token at Cloudflare, add them and save. The token stays the same; it is checked again when
   you come back here.* Add the missing line at Cloudflare (the four required lines are *Zone → Read*, *Zone Settings →
   Read*, *DNS → Edit*, *Cache Purge → Purge*; optional ones are listed above, with *Turnstile* under the Account policy),
-  save the token and select *Check again* in the panel. The token value does not change; *Edit the token* opens the token's
-  page at Cloudflare if you need to edit it again.
+  save the token and select *Check again* in the panel. The token value does not change; *Edit the token* opens
+  Cloudflare's API tokens page, where you can open the token again if you need to edit it.
 - *Connected. {count} optional permissions are missing* — The token works for the required features. Add the optional
   line you need (for example *Turnstile → Edit* under an Account policy for forms, or *SSL and Certificates → Edit* for
   server certificates), save the token and select *Check again*.

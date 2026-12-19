@@ -67,7 +67,7 @@ S3 uyumlu depolardan biridir; aynı *Depo* formu başka S3 uyumlu servisleri de 
   yedek sürerken *Yedekleniyor…* yazar. *Son yedek* en son çalışmayı ve durumunu (*Tamam*, *Sürüyor*, *Başarısız* ya da
   *Yarıda kaldı*) gösterir; *Geri yükleme noktaları* ilk yedekten sonra geri yüklenebilen noktaları listeler.
 - Depo panelde değil kurulumun ortam dosyasında ayarlıysa kart *Depo, kurulumun ortam dosyasında ayarlı; buradan
-  değiştirilemez.* der ve panelin alanları salt okunurdur.
+  değiştirilemez.* der ve panel bunları yalnızca gösterir.
 - Yedekleri başka bir sunucuda okumak için depo bilgileri ve `ZEROSTACK_SECRET_KEY` gerekir; bunları bu sunucunun dışında
   güvenli bir yerde saklayın.
 

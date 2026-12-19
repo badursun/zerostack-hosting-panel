@@ -61,7 +61,7 @@ recommends adding one for deliverability.
   the **Emails** Dashboard page at Resend if it does not arrive.
 - *Refused*, *Failed for now* or *Uncertain* appears when the test did not succeed; the reason is shown below the status.
   See the next section.
-- The Resend row's *Send test e-mail* only tests the connection. Reminders are sent for sites with an end date when the
+- The *Test* button on the Resend row only tests the connection. Reminders are sent for sites with an end date when the
   recipients and sending service are set and one of the reminder days is reached.
 
 ## Common errors and fixes

@@ -81,7 +81,7 @@ token oluşturmadan bunları sonra da token'a ekleyebilirsiniz.
   denetlenir.* Eksik satırı Cloudflare'de ekleyin (dört zorunlu satır *Zone → Read*, *Zone Settings → Read*, *DNS → Edit*,
   *Cache Purge → Purge*; isteğe bağlı satırlar yukarıdadır ve *Turnstile* Account policy altındadır), token'ı kaydedin ve
   panelde *Yeniden denetle* düğmesini seçin. Token'ın değeri değişmez; yeniden düzenlemeniz gerekirse *Token’ı düzenle*
-  token'ın Cloudflare'deki sayfasını açar.
+  Cloudflare'in API tokens sayfasını açar; token'ı orada açabilirsiniz.
 - *Bağlandı. {count} isteğe bağlı izin eksik* — Token zorunlu özellikler için çalışır. İhtiyacınız olan isteğe bağlı satırı
   ekleyin (örnek formlar için bir Account policy altında *Turnstile → Edit*, sunucu sertifikaları için *SSL and
   Certificates → Edit*), token'ı kaydedin ve *Yeniden denetle* deyin.

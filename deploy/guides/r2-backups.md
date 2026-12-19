@@ -66,7 +66,7 @@ S3-compatible storage it can use; the same *Storage* form also accepts other S3-
   button; while a backup runs it shows *Backing up…*. *Last backup* shows the latest run and its state (*Done*, *Running*,
   *Failed* or *Interrupted*), and *Restore points* lists the points that can be restored once the first backup has run.
 - If the storage was set in the installation's environment file instead of the panel, the card shows *The storage is set
-  in the installation's environment file and cannot be changed here.* and the panel's fields are read-only.
+  in the installation's environment file and cannot be changed here.* and the panel only shows them.
 - The storage details and `ZEROSTACK_SECRET_KEY` are needed to read the backups on another server; keep them safe outside
   this server.
 
