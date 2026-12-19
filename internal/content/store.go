@@ -18,6 +18,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/fsutil"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
+	"github.com/badursun/zerostack-hosting-panel/internal/textenc"
 )
 
 // Store writes to the content store. Only the control process uses it; origin only reads.
@@ -203,6 +204,9 @@ func (s Store) AddFile(ix *Index, urlPath string, data []byte, mtime time.Time) 
 	typ := policy.MIMEType(urlPath)
 	if typ == "" {
 		typ = "application/octet-stream"
+	}
+	if policy.IsTextType(typ) {
+		typ = textenc.WithCharset(typ, textenc.InspectBytes(urlPath, data).Charset)
 	}
 	hash, size, err := s.PutObject(ix.Site, bytes.NewReader(data))
 	if err != nil {

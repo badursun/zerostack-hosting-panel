@@ -423,7 +423,7 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, cho
 		if err != nil {
 			return res, err
 		}
-		next[pth] = &content.Entry{SHA256: hash, Size: size, MTime: p.now().UTC().Truncate(time.Second), Type: policy.MIMEType(pth), Cache: policy.CacheClass(pth)}
+		next[pth] = &content.Entry{SHA256: hash, Size: size, MTime: p.now().UTC().Truncate(time.Second), Type: p.typeOfObject(site, pth, hash), Cache: policy.CacheClass(pth)}
 	}
 	if err := p.derive(ctx, site, next); err != nil {
 		return res, err

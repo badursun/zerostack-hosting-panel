@@ -18,6 +18,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
+	"github.com/badursun/zerostack-hosting-panel/internal/textenc"
 )
 
 // Analysis is the measured report of the current generation of a site (P8). Everything is
@@ -38,6 +39,8 @@ type Analysis struct {
 	OversizedImages       []ImageAsset          `json:"oversized_images"`
 	MissingReferences     []ReferenceProblem    `json:"missing_references"`
 	MissingCharset        []string              `json:"missing_charset"`
+	Encodings             []EncodingFile        `json:"encodings"`
+	WrongCharset          []string              `json:"wrong_charset"`
 	MixedContent          []URLProblem          `json:"mixed_content"`
 	AbsoluteLinks         []AbsoluteLinkProblem `json:"absolute_links"`
 	ASPLinks              []ASPLinkProblem      `json:"asp_links"`
@@ -70,6 +73,12 @@ type ReferenceProblem struct {
 	From   string `json:"from"`
 	Target string `json:"target"`
 	Path   string `json:"path"`
+}
+
+// EncodingFile is a text file whose stored encoding is not UTF-8.
+type EncodingFile struct {
+	Path     string `json:"path"`
+	Encoding string `json:"encoding"`
 }
 
 type URLProblem struct {
@@ -155,6 +164,8 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		OversizedImages:       []ImageAsset{},
 		MissingReferences:     []ReferenceProblem{},
 		MissingCharset:        []string{},
+		Encodings:             []EncodingFile{},
+		WrongCharset:          []string{},
 		MixedContent:          []URLProblem{},
 		AbsoluteLinks:         []AbsoluteLinkProblem{},
 		ASPLinks:              []ASPLinkProblem{},
@@ -176,6 +187,14 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			return Analysis{}, err
 		}
 		e := ix.Files[pth]
+		base := e.Type
+		if i := strings.IndexByte(base, ';'); i >= 0 {
+			base = strings.TrimSpace(base[:i])
+		}
+		storedLabel := ""
+		if policy.IsTextType(base) {
+			storedLabel = textenc.CharsetFromType(e.Type)
+		}
 		a.SourceBytes += e.Size
 		files.add(pth, e)
 		if e.Cache == policy.CacheImmutable {
@@ -202,10 +221,6 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		if e.Size > largeFileBytes {
 			a.LargeFiles = appendCapped(a.LargeFiles, AssetRef{Path: pth, Size: e.Size, Type: e.Type})
 		}
-		base := e.Type
-		if i := strings.IndexByte(base, ';'); i >= 0 {
-			base = strings.TrimSpace(base[:i])
-		}
 		isImage := strings.HasPrefix(base, "image/") && base != "image/svg+xml" && base != "image/x-icon"
 		if isImage && e.Size > largeImageBytes {
 			a.LargeImages = appendCapped(a.LargeImages, AssetRef{Path: pth, Size: e.Size, Type: e.Type})
@@ -219,11 +234,25 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		isCSS := strings.HasPrefix(e.Type, "text/css")
 		kind := fileKind(pth, e.Type)
 		if !isHTML && !isCSS && kind != "scripts" && !strings.Contains(e.Type, "json") && !strings.Contains(e.Type, "xml") {
+			if storedLabel != "" && storedLabel != "utf-8" {
+				a.Encodings = appendCapped(a.Encodings, EncodingFile{Path: pth, Encoding: storedLabel})
+			}
 			continue
 		}
 		text, err := p.readTextObject(reader, site, e, maxAnalyzeText)
 		if err != nil {
 			continue
+		}
+		info := textenc.InspectBytes(pth, text)
+		encLabel := info.Charset
+		if encLabel == "" {
+			encLabel = storedLabel
+		}
+		if encLabel != "" && encLabel != "utf-8" {
+			a.Encodings = appendCapped(a.Encodings, EncodingFile{Path: pth, Encoding: encLabel})
+		}
+		if isHTML && info.Declared == "utf-8" && !info.ValidUTF8 && len(text) < maxAnalyzeText {
+			a.WrongCharset = appendStringCapped(a.WrongCharset, pth)
 		}
 		files.read(text)
 		if !isHTML && !isCSS {

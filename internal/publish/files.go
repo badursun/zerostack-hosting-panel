@@ -3,6 +3,7 @@ package publish
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
+	"github.com/badursun/zerostack-hosting-panel/internal/textenc"
 )
 
 // MaxEditableBytes is the largest file opened in the text editor.
@@ -92,7 +94,8 @@ func (p *Publisher) OpenFile(ctx context.Context, id, path string) (*os.File, Fi
 	return f, info(path, e), err
 }
 
-// ReadText returns a file's content for the editor.
+// ReadText returns a file's content as UTF-8 text for the editor. A file in another known
+// encoding is decoded from that encoding (without its byte order mark).
 func (p *Publisher) ReadText(ctx context.Context, id, path string) (string, FileInfo, error) {
 	f, fi, err := p.OpenFile(ctx, id, path)
 	if err != nil {
@@ -106,10 +109,21 @@ func (p *Publisher) ReadText(ctx context.Context, id, path string) (string, File
 	if err != nil {
 		return "", fi, err
 	}
-	if !utf8.Valid(b) {
+	label := textenc.CharsetFromType(fi.Type)
+	if label == "" {
+		if !utf8.Valid(b) {
+			return "", fi, refuse("files.not_text", nil)
+		}
+		return string(b), fi, nil
+	}
+	text, err := textenc.Decode(label, b)
+	if err != nil {
+		if errors.Is(err, textenc.ErrUnsupportedCharset) {
+			return "", fi, refuse("files.encoding_unsupported", map[string]any{"charset": label})
+		}
 		return "", fi, refuse("files.not_text", nil)
 	}
-	return string(b), fi, nil
+	return text, fi, nil
 }
 
 // edit applies fn to a copy of the current files and publishes the result.
@@ -153,7 +167,7 @@ func (p *Publisher) newEntry(id, path string, r io.Reader) (*content.Entry, erro
 		return nil, err
 	}
 	return &content.Entry{SHA256: hash, Size: size, MTime: p.now().UTC().Truncate(time.Second),
-		Type: policy.MIMEType(path), Cache: policy.CacheClass(path)}, nil
+		Type: p.typeOfObject(id, path, hash), Cache: policy.CacheClass(path)}, nil
 }
 
 // WriteFile creates or replaces a file. ifMatch must be the current ETag of an existing file
@@ -174,9 +188,39 @@ func (p *Publisher) WriteFile(ctx context.Context, id, path, ifMatch string, dat
 		case cur != nil && ifMatch != cur.ETag():
 			return refuse("files.conflict", map[string]any{"etag": cur.ETag()})
 		}
-		e, err := p.newEntry(id, path, bytes.NewReader(data))
+		payload := data
+		label := ""
+		if cur != nil {
+			label = textenc.CharsetFromType(cur.Type)
+			if label != "" {
+				hadBOM := false
+				if old, err := os.ReadFile(p.store.ObjectFile(id, cur.SHA256)); err == nil {
+					hadBOM = textenc.HasBOM(label, old)
+				}
+				if !strings.EqualFold(label, "utf-8") {
+					encoded, err := textenc.Encode(label, string(data))
+					if err != nil {
+						var ur *textenc.UnrepresentableError
+						if errors.As(err, &ur) {
+							return refuse("files.encoding_unrepresentable", map[string]any{"charset": ur.Charset, "character": string(ur.Rune)})
+						}
+						return refuse("files.encoding_unsupported", map[string]any{"charset": label})
+					}
+					payload = encoded
+				}
+				if hadBOM {
+					payload = textenc.PrependBOM(label, payload)
+				}
+			}
+		}
+		e, err := p.newEntry(id, path, bytes.NewReader(payload))
 		if err != nil {
 			return err
+		}
+		if cur != nil && label != "" {
+			if base := policy.MIMEType(path); policy.IsTextType(base) {
+				e.Type = textenc.WithCharset(base, label)
+			}
 		}
 		files[path] = e
 		out = info(path, e)
