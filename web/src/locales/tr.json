@@ -1962,7 +1962,7 @@
   "forms.turnstile.cloudflare.apply": "Bu widget’ı kullan",
   "forms.turnstile.cloudflare.confirmTitle": "{widget} Turnstile widget’ı kullanılsın mı?",
   "forms.turnstile.cloudflare.confirmDesc": "{widget} şu alan adlarına hizmet edecek: {domains}",
-  "forms.turnstile.cloudflare.shared": "“ZeroStack 1”, “ZeroStack 2” … adlı widget’lar en fazla 10 alan adı için paylaşılır. ZeroStack’in açmadığı widget’lara asla dokunulmaz.",
+  "forms.turnstile.cloudflare.shared": "“ZeroStack 1”, “ZeroStack 2” … (bu kuruluma özgü kısa bir son ekle) adlı widget’lar en fazla 10 alan adı için paylaşılır. ZeroStack’in açmadığı widget’lara asla dokunulmaz.",
   "forms.turnstile.cloudflare.notReady": "Turnstile bağlı hesapla şu anda kurulamıyor: {reason}",
   "forms.turnstile.cloudflare.connect": "Cloudflare ayarlarını aç",
   "forms.turnstile.cloudflare.none": "Turnstile’ı tek adımda kurmak için bir Cloudflare hesabı bağlayın.",
@@ -2116,6 +2116,7 @@
   "dashboard.server.sites": "Bütün sitelerin dosyaları {size} yer tutuyor.",
   "dashboard.event.update_failed": "Son güncelleme başarısız oldu",
   "forms.turnstile.problem.domains": "Cloudflare’deki widget bu sitenin bütün alan adlarını bilmiyor; oradaki ziyaretçiler formu gönderemez. “Cloudflare ile kur” adımını yineleyin.",
+  "forms.turnstile.orphanWarning": "Önceki bir denemeden kalan Turnstile widget’ı Cloudflare’de sahipsiz kalmış olabilir. Orada fazladan bir widget görürseniz kaldırın.",
   "sites.health.label": "Site sağlığı",
   "sites.health.fine": "{count} iyi",
   "sites.health.attention": {

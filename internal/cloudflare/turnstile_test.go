@@ -58,6 +58,11 @@ func TestTurnstileWidgetAPI(t *testing.T) {
 		case r.URL.Path == base+"/0xK1" && r.Method == http.MethodDelete:
 			delete(widgets, "0xK1")
 			ok(map[string]any{"sitekey": "0xK1"})
+		case r.URL.Path == base+"/0xK1/rotate_secret" && r.Method == http.MethodPost:
+			wv := widgets["0xK1"]
+			wv.Secret = "sec-2"
+			widgets["0xK1"] = wv
+			ok(wv)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			http.Error(w, "not found", 404)
@@ -81,11 +86,15 @@ func TestTurnstileWidgetAPI(t *testing.T) {
 	if err != nil || len(upd.Domains) != 2 || upd.Secret != "sec-1" {
 		t.Fatalf("update: %+v %v", upd, err)
 	}
+	rot, err := c.RotateTurnstileSecret(ctx, "tok", "acc-1", "0xK1")
+	if err != nil || rot.Secret != "sec-2" || rot.Sitekey != "0xK1" {
+		t.Fatalf("rotate: %+v %v", rot, err)
+	}
 	if err := c.DeleteTurnstileWidget(ctx, "tok", "acc-1", "0xK1"); err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(calls, "\n")
-	for _, want := range []string{"POST " + "/accounts/acc-1/challenges/widgets", "PUT /accounts/acc-1/challenges/widgets/0xK1", "DELETE /accounts/acc-1/challenges/widgets/0xK1"} {
+	for _, want := range []string{"POST " + "/accounts/acc-1/challenges/widgets", "PUT /accounts/acc-1/challenges/widgets/0xK1", "DELETE /accounts/acc-1/challenges/widgets/0xK1", "POST /accounts/acc-1/challenges/widgets/0xK1/rotate_secret"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing call %q in %s", want, joined)
 		}
