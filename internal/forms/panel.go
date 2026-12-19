@@ -84,6 +84,7 @@ func (s *Service) UpdateSiteForms(ctx context.Context, siteID string, enabled *b
 	if err != nil {
 		return SiteInfo{}, err
 	}
+	secretChanged := false
 	if turnstileSecret != nil {
 		if sec := strings.TrimSpace(*turnstileSecret); sec != "" {
 			if s.secrets == nil {
@@ -92,6 +93,7 @@ func (s *Service) UpdateSiteForms(ctx context.Context, siteID string, enabled *b
 			if err := s.secrets.Set(ctx, TurnstileSecretName(siteID), sec); err != nil {
 				return SiteInfo{}, err
 			}
+			secretChanged = true
 		}
 	}
 	enabledInt := 0
@@ -107,6 +109,9 @@ func (s *Service) UpdateSiteForms(ctx context.Context, siteID string, enabled *b
 		return SiteInfo{}, refusal("site.not_found")
 	}
 	s.InvalidateSite(siteID)
+	if secretChanged || nextSettings.TurnstileSiteKey != cur.Settings.TurnstileSiteKey {
+		s.clearTurnstileIssue(ctx, siteID)
+	}
 	return s.SiteByID(ctx, siteID)
 }
 

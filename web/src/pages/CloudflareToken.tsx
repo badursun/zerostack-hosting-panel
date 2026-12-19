@@ -4,7 +4,7 @@ import type { CloudflarePermissionStatus } from '@/api/types'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText, codeText } from '@/lib/cloudflare'
-import { TOKEN_PERMISSIONS, TOKENS_URL, tokenLink, type TokenPermission } from '@/lib/cloudflare-token'
+import { TOKEN_PERMISSIONS, TOKENS_URL, permissionScope, tokenLink, type TokenPermission } from '@/lib/cloudflare-token'
 import { cn } from '@/lib/utils'
 import { ErrorAlert } from '@/ui/form'
 import { Notice } from '@/ui/notice'
@@ -20,6 +20,9 @@ function PermissionLine({ permission, children, aside }: { permission: TokenPerm
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="font-medium break-words">
           {permission.group} <span className="text-muted-foreground font-normal">→ {permission.level}</span>
+          {'optional' in permission && permission.optional && (
+            <span className="text-muted-foreground ml-1.5 text-xs font-normal">{t('cloudflare.guide.optional')}</span>
+          )}
         </span>
         <span className="text-muted-foreground text-xs">{t(`cloudflare.use.${permission.name}`)}</span>
       </span>
@@ -47,6 +50,8 @@ export function TokenGuide() {
   const { t } = useI18n()
   const filled = TOKEN_PERMISSIONS.filter((p) => 'link' in p)
   const byHand = TOKEN_PERMISSIONS.filter((p) => !('link' in p))
+  const byHandZone = byHand.filter((p) => permissionScope(p) === 'zone')
+  const byHandAccount = byHand.filter((p) => permissionScope(p) === 'account')
   return (
     <ol aria-label={t('cloudflare.guide.title')} className="grid gap-5 text-sm">
       <Step n={1} title={t('cloudflare.guide.open')}>
@@ -66,10 +71,20 @@ export function TokenGuide() {
       <Step n={2} title={t('cloudflare.guide.add')}>
         <p className="text-muted-foreground text-xs">{t('cloudflare.guide.addHint')}</p>
         <ul className="divide-y border px-3">
-          {byHand.map((p) => (
+          {byHandZone.map((p) => (
             <PermissionLine key={p.name} permission={p} />
           ))}
         </ul>
+        {byHandAccount.length > 0 && (
+          <>
+            <p className="text-muted-foreground text-xs">{t('cloudflare.guide.accountHint')}</p>
+            <ul className="divide-y border px-3">
+              {byHandAccount.map((p) => (
+                <PermissionLine key={p.name} permission={p} />
+              ))}
+            </ul>
+          </>
+        )}
       </Step>
       <Step n={3} title={t('cloudflare.guide.zones')}>
         <p className="text-muted-foreground text-xs">{t('cloudflare.guide.zonesHint')}</p>

@@ -3,15 +3,17 @@ package control
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
 )
 
 type cfTokenCheck struct {
-	ZoneID   string                     `json:"zone_id"` // the one permissions are tried on; empty without one
-	Zone     string                     `json:"zone"`
-	Zones    int                        `json:"zones"` // how many the token sees
-	ZoneRead cloudflare.PermissionCheck `json:"zone_read"`
+	ZoneID    string                     `json:"zone_id"` // the one permissions are tried on; empty without one
+	Zone      string                     `json:"zone"`
+	AccountID string                     `json:"account_id"` // account of the zone, for account-level permissions
+	Zones     int                        `json:"zones"`      // how many the token sees
+	ZoneRead  cloudflare.PermissionCheck `json:"zone_read"`
 }
 
 // checkCloudflareAccount is the start of a check: which domains the token sees, and on which one its
@@ -33,6 +35,15 @@ func (s *Server) checkCloudflareAccount(w http.ResponseWriter, r *http.Request) 
 	if len(zones) > 0 {
 		i := max(0, slices.IndexFunc(zones, func(z cloudflare.Zone) bool { return z.Status == "active" }))
 		out.ZoneID, out.Zone = zones[i].ID, zones[i].Name
+		out.AccountID = zones[i].Account.ID
+		if out.AccountID == "" {
+			for _, z := range zones {
+				if z.Account.ID != "" {
+					out.AccountID = z.Account.ID
+					break
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -41,8 +52,9 @@ func (s *Server) checkCloudflareAccount(w http.ResponseWriter, r *http.Request) 
 // them one by one. Nothing is changed at Cloudflare.
 func (s *Server) checkCloudflarePermission(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ZoneID string `json:"zone_id"`
-		Zone   string `json:"zone"`
+		ZoneID    string `json:"zone_id"`
+		Zone      string `json:"zone"`
+		AccountID string `json:"account_id"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -56,7 +68,16 @@ func (s *Server) checkCloudflarePermission(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	check, known := s.cf.CheckPermission(r.Context(), token, cloudflare.Zone{ID: in.ZoneID, Name: host}, r.PathValue("permission"))
+	permission := r.PathValue("permission")
+	if permission == "turnstile_edit" {
+		if len(in.AccountID) > 64 || strings.ContainsAny(in.AccountID, "/?#\r\n\t ") {
+			writeError(w, http.StatusUnprocessableEntity, "cloudflare.settings_invalid", nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.cf.CheckTurnstilePermission(r.Context(), token, in.AccountID))
+		return
+	}
+	check, known := s.cf.CheckPermission(r.Context(), token, cloudflare.Zone{ID: in.ZoneID, Name: host}, permission)
 	if !known {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 		return

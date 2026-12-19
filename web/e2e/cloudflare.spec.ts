@@ -81,7 +81,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
     if (name === 'cache_purge') await new Promise((resolve) => setTimeout(resolve, 800))
     const body = name
       ? { name, status: name === 'bot_edit' ? 'readable' : name === 'dns_write' && !tokenFixed ? 'missing' : 'ok' }
-      : { zone_id: 'z1', zone: 'example.com', zones: 1, zone_read: { name: 'zone_read', status: 'ok' } }
+      : { zone_id: 'z1', zone: 'example.com', account_id: 'acc-1', zones: 1, zone_read: { name: 'zone_read', status: 'ok' } }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   })
   await page.route('**/api/cloudflare/zones', async (route) => {
@@ -219,7 +219,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await sheet.getByLabel('API token').fill('cf-valid-token')
   await sheet.getByLabel('Label (optional)').fill('Demo')
   await sheet.getByRole('button', { name: 'Verify and connect' }).click()
-  await expect(sheet.getByText('6 of 7')).toBeVisible()
+  await expect(sheet.getByText('7 of 8')).toBeVisible()
   await page.screenshot({ path: info.outputPath('00a-cloudflare-checking.png') })
   await expect(sheet.getByText('1 permission is missing')).toBeVisible()
   await page.screenshot({ path: info.outputPath('00b-cloudflare-check.png') })

@@ -35,6 +35,8 @@ import type {
   FormMessageDetail,
   FormMessagePage,
   SiteForms,
+  SiteFormsTurnstile,
+  FormsTurnstilePlan,
   SessionView,
   Site,
   SystemInfo,
@@ -213,7 +215,7 @@ export const cloudflareApi = {
   add: (body: { token: string; label?: string }) => api<CloudflareAccount>('POST', '/api/cloudflare/accounts', body),
   remove: (id: string) => api<{ removed: boolean }>('DELETE', `/api/cloudflare/accounts/${enc(id)}`),
   check: (id: string) => api<CloudflareTokenCheck>('POST', `/api/cloudflare/accounts/${enc(id)}/check`, {}),
-  checkPermission: (id: string, permission: string, zone: { zone_id: string; zone: string }) => api<CloudflarePermission>('POST', `/api/cloudflare/accounts/${enc(id)}/check/${enc(permission)}`, zone),
+  checkPermission: (id: string, permission: string, zone: { zone_id: string; zone: string; account_id?: string }) => api<CloudflarePermission>('POST', `/api/cloudflare/accounts/${enc(id)}/check/${enc(permission)}`, zone),
   zones: () => api<CloudflareZones>('GET', '/api/cloudflare/zones'),
   /** What a site that does not exist yet would change in DNS. */
   dnsPreviewNew: (domain: string, proxied: boolean) => api<CloudflareDnsPreview>('GET', `/api/cloudflare/dns/preview?domain=${enc(domain)}&proxied=${proxied}`),
@@ -275,6 +277,13 @@ export const formsApi = {
   plan: (siteId: string) => api<FormsPlan>('GET', `/api/sites/${enc(siteId)}/forms/connect`),
   connect: (siteId: string, generation: number, forms: { path: string; index: number }[]) =>
     api<{ connected: number }>('POST', `/api/sites/${enc(siteId)}/forms/connect`, { generation, forms }),
+}
+export const formsTurnstileApi = {
+  status: (siteId: string) => api<SiteFormsTurnstile>('GET', `/api/sites/${enc(siteId)}/forms/turnstile`),
+  preview: (siteId: string) => api<FormsTurnstilePlan>('POST', `/api/sites/${enc(siteId)}/forms/turnstile/preview`, {}),
+  apply: (siteId: string, confirm: string) => api<SiteFormsTurnstile>('POST', `/api/sites/${enc(siteId)}/forms/turnstile/apply`, { confirm }),
+  test: (siteId: string, body: { site_key?: string; secret?: string }) =>
+    api<{ ok: boolean }>('POST', `/api/sites/${enc(siteId)}/forms/turnstile/test`, body),
 }
 
 export const performanceApi = {

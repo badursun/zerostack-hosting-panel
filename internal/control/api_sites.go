@@ -230,6 +230,9 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	if in.Domains != nil {
+		s.syncTurnstileSiteDomains(context.WithoutCancel(r.Context()), r.PathValue("id"))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"site": site})
 }
 
@@ -246,6 +249,7 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.turnstileAfterSiteDeleted(context.WithoutCancel(r.Context()), r.PathValue("id"))
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 

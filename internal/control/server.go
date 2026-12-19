@@ -71,6 +71,7 @@ type Server struct {
 	cfPurgeMu    sync.Mutex // serializes cloudflare purge job scheduling
 	cfDNSMu      sync.Mutex // serializes Cloudflare DNS apply operations
 	cfProtectMu  sync.Mutex // serializes Cloudflare protection (attack/bot) changes
+	turnstileMu  sync.Mutex // serializes shared Turnstile widget changes and assignments
 	originCertMu sync.Mutex // one origin certificate change at a time
 	images       imageRuns
 	minify       minifyRuns
@@ -232,6 +233,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.perfRoutes()...)
 	s.routes = append(s.routes, s.updateRoutes()...)
 	s.routes = append(s.routes, s.formsConnectRoutes()...)
+	s.routes = append(s.routes, s.formsTurnstileRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
 	s.routes = append(s.routes, s.formsRoutes()...)
 	return s, nil

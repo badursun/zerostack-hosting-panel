@@ -20,7 +20,7 @@ export function useTokenCheck(accountId: string) {
       if (start.zone_id)
         await Promise.all(
           TOKEN_PERMISSIONS.filter((p) => p.name !== 'zone_read').map(async ({ name }) => {
-            const result = await cloudflareApi.checkPermission(accountId, name, { zone_id: start.zone_id, zone: start.zone }).catch(() => ({ name, status: 'unknown' as const }))
+            const result = await cloudflareApi.checkPermission(accountId, name, { zone_id: start.zone_id, zone: start.zone, account_id: start.account_id }).catch(() => ({ name, status: 'unknown' as const }))
             update((c) => ({ ...c, found: { ...c.found, [name]: result } }))
           }),
         )

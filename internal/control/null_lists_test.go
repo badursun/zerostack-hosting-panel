@@ -156,6 +156,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("empty", "/api/sites/"+siteID+"/minify/plan")
 	check("empty", "/api/sites/"+siteID+"/forms")
 	check("empty", "/api/sites/"+siteID+"/forms/messages")
+	check("empty", "/api/sites/"+siteID+"/forms/turnstile")
 	testMsg, err := e.s.forms.CreateTestMessage(ctx, siteID)
 	if err != nil {
 		t.Fatalf("create test form message: %v", err)
@@ -163,6 +164,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("with a form message", "/api/sites/"+siteID+"/forms")
 	check("with a form message", "/api/sites/"+siteID+"/forms/messages")
 	check("with a form message", "/api/sites/"+siteID+"/forms/messages/"+strconv.FormatInt(testMsg.ID, 10))
+	check("with a form message", "/api/sites/"+siteID+"/forms/turnstile")
 	check("with a form message", "/api/forms/summary")
 	check("empty", "/api/sites/"+siteID+"/forms/connect")
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + siteID + "/redirects", cookie: cookie, csrf: csrf, origin: origin,
@@ -308,6 +310,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/update": true, "/api/onboarding/checks": true,
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
+		"/api/sites/{id}/forms/turnstile": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",

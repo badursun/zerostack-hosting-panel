@@ -23,7 +23,7 @@ let postError: { status: number; code: string; params?: Record<string, string | 
 const checkOf = (changed: Record<string, string>) => ({
   zone: 'example.com',
   zones: 1,
-  permissions: ['zone_read', 'ssl_read', 'dns_write', 'cache_purge', 'ssl_edit', 'config_edit', 'bot_edit'].map((name) => ({ name, status: changed[name] ?? (name === 'bot_edit' ? 'readable' : 'ok') })),
+  permissions: ['zone_read', 'ssl_read', 'dns_write', 'cache_purge', 'ssl_edit', 'config_edit', 'bot_edit', 'turnstile_edit'].map((name) => ({ name, status: changed[name] ?? (name === 'bot_edit' ? 'readable' : 'ok') })),
 })
 
 beforeEach(() => {
@@ -50,7 +50,7 @@ beforeEach(() => {
       if (method === 'POST' && tried) {
         const result = (name: string) => check.permissions.find((p) => p.name === name)
         if (tried[1]) await holdPermission[tried[1]]
-        response = tried[1] ? result(tried[1]) : { zone_id: check.zone && 'z1', zone: check.zone, zones: check.zones, zone_read: result('zone_read') }
+        response = tried[1] ? result(tried[1]) : { zone_id: check.zone && 'z1', zone: check.zone, account_id: 'acc-1', zones: check.zones, zone_read: result('zone_read') }
         status = 200
       } else if (method === 'GET' && url.pathname === '/api/cloudflare/accounts') {
         response = { accounts }
@@ -209,6 +209,8 @@ it('guides to the token, connects when it is pasted and then checks its permissi
   const guide = s.getByRole('list', { name: 'How to create the token' })
   expect(guide).toHaveTextContent('Config Rules → Edit')
   expect(guide).toHaveTextContent('Bot Management → Edit')
+  expect(guide).toHaveTextContent('Turnstile → Edit')
+  expect(s.getByText('For Turnstile choose “+ Add more” again, then “Account” and add:')).toBeInTheDocument()
 
   fireEvent.paste(s.getByLabelText('API token'), { clipboardData: { getData: () => ' tok-pasted\n' } })
   expect(await s.findByText('2 permissions are missing')).toBeInTheDocument()
@@ -246,8 +248,8 @@ it('shows each permission as its answer comes', async () => {
   renderCloudflare()
   fireEvent.click(await screen.findByRole('button', { name: 'Check Production' }))
   const s = within(await screen.findByRole('dialog', { name: 'Permission check' }))
-  expect(await s.findByText('6 of 7')).toBeInTheDocument()
-  expect(s.getByRole('progressbar', { name: 'Checking the permissions…' })).toHaveAttribute('value', '6')
+  expect(await s.findByText('7 of 8')).toBeInTheDocument()
+  expect(s.getByRole('progressbar', { name: 'Checking the permissions…' })).toHaveAttribute('value', '7')
   expect(s.queryByRole('button', { name: 'Check again' })).toBeNull()
   answer()
   expect(await s.findByText('The token has what it needs.')).toBeInTheDocument()
@@ -256,6 +258,6 @@ it('shows each permission as its answer comes', async () => {
   const before = calls.length
   document.dispatchEvent(new Event('visibilitychange'))
   fireEvent.click(s.getByRole('button', { name: 'Check again' }))
-  await waitFor(() => expect(calls.length).toBe(before + 7))
+  await waitFor(() => expect(calls.length).toBe(before + 8))
   expect(await s.findByText('The token has what it needs.')).toBeInTheDocument()
 })

@@ -256,6 +256,7 @@ export type CloudflarePermission = { name: string; status: CloudflarePermissionS
 export type CloudflareTokenCheck = {
   zone_id: string
   zone: string
+  account_id?: string
   zones: number
   zone_read: CloudflarePermission
 }
@@ -673,12 +674,15 @@ export type SiteForms = {
     mails_per_hour: number
     turnstile_site_key: string
     turnstile_secret_set: boolean
+    turnstile_secret?: string
   }
   state: 'off' | 'ready' | 'no_mail' | 'no_recipient' | 'no_route'
   counts: { waiting: number; failed: number; quarantine: number; sent_30d: number; trapped_30d: number }
   owner_email: string
   /** Where messages go now. */
   recipients_effective: string[]
+  /** A Turnstile key problem the panel should warn about, if any. */
+  turnstile_problem?: string
 }
 export type FormMessageState = 'waiting' | 'sending' | 'sent' | 'failed' | 'quarantine'
 export type FormMessage = {
@@ -696,3 +700,42 @@ export type FormMessage = {
 export type FormMessageDetail = FormMessage & { fields: { name: string; value: string }[] }
 export type FormMessagePage = { messages: FormMessage[]; next_cursor: string }
 export type FormsPlan = { generation: number; forms: FoundForm[] }
+
+export type FormsTurnstileCloudflare = {
+  configured: boolean
+  ready: boolean
+  account_id?: string
+  account_label?: string
+  reason?: string
+  missing_permissions: string[]
+}
+export type FormsTurnstileAssignment = {
+  account_id: string
+  account_label?: string
+  widget_name: string
+  sitekey: string
+  managed: boolean
+}
+export type SiteFormsTurnstile = {
+  domains: string[]
+  enabled: boolean
+  site_key: string
+  secret_set: boolean
+  problem: string
+  assignment?: FormsTurnstileAssignment
+  cloudflare: FormsTurnstileCloudflare
+}
+export type FormsTurnstilePlan = {
+  confirm: string
+  account_id: string
+  account_label: string
+  action: 'create_widget' | 'update_widget' | 'unchanged'
+  widget_name: string
+  widget_sitekey?: string
+  new_widget: boolean
+  old_domains: string[]
+  new_domains: string[]
+  added_domains: string[]
+  removed_domains: string[]
+}
+
