@@ -25,6 +25,8 @@ beforeEach(() => {
     server: { points: [{ at: 1, cpu: 10, mem_used: 1, mem_total: 2, disk_used: 95, disk_total: 100 }], jobs: 0 },
     ending: [{ id: 's_1', name: 'Alpha', domain: 'alpha.example.com', expires_on: '2026-12-01', days_left: -3, owner_told: true }],
     events: [{ kind: 'forms_failed', site_id: 's_1', name: 'Alpha', count: 2 }],
+    heat: Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0)),
+    connections: [],
   }
   vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(path === '/api/dashboard' ? answer : path.startsWith('/api/sites/s_1/extend') ? { extension: { from: '2026-12-01', to: '2027-12-01' } } : path === '/api/sites' ? { sites: [site] } : path === '/api/health/sites' ? { summary: { total: 4, fine: 1, attention: 2, neutral: 1, red: 1, yellow: 1 }, sites: [], checking: false } : { accounts: [] }), { headers: { 'Content-Type': 'application/json' } })))
 })

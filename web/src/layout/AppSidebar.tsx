@@ -20,7 +20,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
@@ -36,6 +35,7 @@ import { useI18n } from '@/i18n/provider'
 import { useTheme } from '@/theme/provider'
 import type { Mode } from '@/theme/theme'
 import { Logo, Wordmark } from './Logo'
+import { SidebarBusiest, SidebarConnections, SidebarTraffic, SitesBadge } from './SidebarLive'
 
 export function AppSidebar() {
   const { t } = useI18n()
@@ -44,11 +44,12 @@ export function AppSidebar() {
   const sites = useSites()
   const nav = [
     { to: '/', label: t('nav.dashboard'), icon: LayoutDashboard },
-    { to: '/sites', label: t('nav.sites'), icon: Globe, badge: sites.data?.length },
+    { to: '/sites', label: t('nav.sites'), icon: Globe, badge: sites.data && <SitesBadge count={sites.data.length} /> },
     { to: '/audit', label: t('nav.audit'), icon: ScrollText },
     { to: '/mail-log', label: t('nav.mailLog'), icon: Mails },
+    { to: '/settings', label: t('nav.settings'), icon: Settings2 },
   ]
-  const item = (to: string, label: string, Icon: typeof Globe, badge?: number) => (
+  const item = (to: string, label: string, Icon: typeof Globe, badge?: React.ReactNode) => (
     <SidebarMenuItem key={to}>
       <SidebarMenuButton asChild isActive={to === '/' ? pathname === '/' : pathname.startsWith(to)} tooltip={label} className="pointer-coarse:min-h-11">
         <Link to={to} onClick={() => setOpenMobile(false)}>
@@ -56,7 +57,7 @@ export function AppSidebar() {
           <span>{label}</span>
         </Link>
       </SidebarMenuButton>
-      {badge !== undefined && <SidebarMenuBadge>{badge}</SidebarMenuBadge>}
+      {badge && <SidebarMenuBadge className="pointer-coarse:top-3!">{badge}</SidebarMenuBadge>}
     </SidebarMenuItem>
   )
   return (
@@ -77,19 +78,12 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>{t('nav.hosting')}</SidebarGroupLabel>
-          <SidebarMenu>
-            {nav.slice(0, 2).map((n) => item(n.to, n.label, n.icon, n.badge))}
-          </SidebarMenu>
+        <SidebarTraffic />
+        <SidebarGroup className="py-0">
+          <SidebarMenu>{nav.map((n) => item(n.to, n.label, n.icon, n.badge))}</SidebarMenu>
         </SidebarGroup>
-        <SidebarGroup>
-          <SidebarGroupLabel>{t('nav.system')}</SidebarGroupLabel>
-          <SidebarMenu>
-            {nav.slice(2).map((n) => item(n.to, n.label, n.icon))}
-            {item('/settings', t('nav.settings'), Settings2)}
-          </SidebarMenu>
-        </SidebarGroup>
+        <SidebarBusiest />
+        <SidebarConnections />
       </SidebarContent>
       <SidebarFooter>
         <NavUser />

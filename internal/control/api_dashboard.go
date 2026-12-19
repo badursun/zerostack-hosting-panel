@@ -30,6 +30,8 @@ type busySite struct {
 	Name     string `json:"name"`
 	Requests int64  `json:"requests"`
 	Bytes    int64  `json:"bytes"`
+	// Requests of each day, for the week only.
+	Days []int64 `json:"days,omitempty"`
 }
 
 // trafficView is one period: every hour or day of it, also those without a request.
@@ -67,6 +69,12 @@ type dashboardEvent struct {
 	SiteID string `json:"site_id,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Count  int64  `json:"count,omitempty"`
+}
+
+// connection is a service that the panel works with. State: ok, problem, off.
+type connection struct {
+	Kind  string `json:"kind"` // cloudflare, backups, mail
+	State string `json:"state"`
 }
 
 func (s *Server) dashboardRoutes() []route {
@@ -118,6 +126,20 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
+	if err := s.busiestDays(ctx, &week); err != nil {
+		fail(err)
+		return
+	}
+	heat, err := s.trafficHeat(ctx, now)
+	if err != nil {
+		fail(err)
+		return
+	}
+	connections, err := s.connections(ctx, now)
+	if err != nil {
+		fail(err)
+		return
+	}
 	month, err := s.trafficDays(ctx, now, 30, names)
 	if err != nil {
 		fail(err)
@@ -139,7 +161,7 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"sites": counts, "renewals": renewals, "ending": ending, "events": events,
+		"sites": counts, "renewals": renewals, "ending": ending, "events": events, "heat": heat, "connections": connections,
 		"traffic": map[string]any{"day": hours, "week": week, "month": month},
 		"server":  map[string]any{"points": load, "jobs": waiting, "sites_bytes": s.sitesBytes.Load()},
 	})
@@ -215,6 +237,120 @@ func (s *Server) trafficDays(ctx context.Context, now time.Time, days int, names
 		at[d.Format(time.DateOnly)] = i
 	}
 	return v, s.fillTraffic(ctx, &v, "traffic_days", "day", first.Format(time.DateOnly), lookup(at), names)
+}
+
+// busiestDays adds the requests of each day to the busiest sites of a view of days.
+func (s *Server) busiestDays(ctx context.Context, v *trafficView) error {
+	for i := range v.Busiest {
+		b := &v.Busiest[i]
+		b.Days = make([]int64, len(v.Points))
+		at := map[string]int{}
+		for j, p := range v.Points {
+			at[time.UnixMilli(p.At).In(s.cfg.Location).Format(time.DateOnly)] = j
+		}
+		rows, err := s.db.R.QueryContext(ctx, `SELECT day, requests FROM traffic_days WHERE site_id = ? AND day >= ?`,
+			b.ID, time.UnixMilli(v.Points[0].At).In(s.cfg.Location).Format(time.DateOnly))
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var day string
+			var n int64
+			if err := rows.Scan(&day, &n); err != nil {
+				rows.Close()
+				return err
+			}
+			if j, ok := at[day]; ok {
+				b.Days[j] = n
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// trafficHeat is the requests of the last 7 days, a row for each day with its 24 hours in the business time
+// zone, today last. Hours that have not come yet are -1.
+func (s *Server) trafficHeat(ctx context.Context, now time.Time) ([][]int64, error) {
+	local := now.In(s.cfg.Location)
+	heat, at := make([][]int64, 7), map[string]int{}
+	var first time.Time
+	for i := range heat {
+		day := time.Date(local.Year(), local.Month(), local.Day()-6+i, 0, 0, 0, 0, s.cfg.Location)
+		if i == 0 {
+			first = day
+		}
+		at[day.Format(time.DateOnly)] = i
+		heat[i] = make([]int64, 24)
+	}
+	for h := local.Hour() + 1; h < 24; h++ {
+		heat[6][h] = -1
+	}
+	rows, err := s.db.R.QueryContext(ctx, `SELECT hour, sum(requests) FROM traffic_hours WHERE hour >= ? GROUP BY hour`, first.Unix()/3600)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var hour, n int64
+		if err := rows.Scan(&hour, &n); err != nil {
+			return nil, err
+		}
+		t := time.Unix(hour*3600, 0).In(s.cfg.Location)
+		// An hour that the clock shows twice in autumn is added up.
+		if i, ok := at[t.Format(time.DateOnly)]; ok && heat[i][t.Hour()] >= 0 {
+			heat[i][t.Hour()] += n
+		}
+	}
+	return heat, rows.Err()
+}
+
+// connections tells from stored data how the services are that the panel works with.
+func (s *Server) connections(ctx context.Context, now time.Time) ([]connection, error) {
+	state := func(connected, problem bool) string {
+		switch {
+		case !connected:
+			return "off"
+		case problem:
+			return "problem"
+		}
+		return "ok"
+	}
+	// last is the state of the newest row that has ended.
+	last := func(query string) (string, error) {
+		var v string
+		err := s.db.R.QueryRowContext(ctx, query).Scan(&v)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		}
+		return v, err
+	}
+	accounts, err := s.cloudflareAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	expired := slices.ContainsFunc(accounts, func(a cfAccount) bool {
+		return a.Token == "" || a.TokenExpiresOn != nil && *a.TokenExpiresOn <= now.UnixMilli()
+	})
+	// Settings that cannot be read, say with another secret key, are a problem to show, not a reason for no page.
+	_, source, storageErr := s.backupStorage(ctx)
+	run, err := last(`SELECT state FROM backup_runs WHERE state != 'running' ORDER BY id DESC LIMIT 1`)
+	if err != nil {
+		return nil, err
+	}
+	st, mailErr := s.mailer.LoadSettings(ctx)
+	message, err := last(`SELECT state FROM mail_messages WHERE state IN ('sent', 'failed', 'uncertain') ORDER BY updated_at DESC, id DESC LIMIT 1`)
+	if err != nil {
+		return nil, err
+	}
+	return []connection{
+		{"cloudflare", state(len(accounts) > 0, expired)},
+		{"backups", state(source != "" || storageErr != nil, storageErr != nil || run != "" && run != "done")},
+		{"mail", state(mailErr != nil || st.SMTP.Configured() || st.Resend.Configured(), mailErr != nil || message == "failed")},
+	}, nil
 }
 
 func lookup(at map[string]int) func(string) int {
