@@ -108,7 +108,7 @@ func TestMinifyKeepsTheMeaningOfLineEnds(t *testing.T) {
 			t.Errorf("%q: %q %v, want %q", src, got, err, want)
 		}
 	}
-	if _, reason, _, _ := evaluateMinify(kindJS, []byte("var a = 1\nvar b = ;\n"), OptimizeBrotliQuality); reason != MinifySyntax {
+	if _, reason, _, _ := evaluateMinify(kindJS, "", []byte("var a = 1\nvar b = ;\n"), OptimizeBrotliQuality); reason != MinifySyntax {
 		t.Errorf("a script that does not parse: %q", reason)
 	}
 }
