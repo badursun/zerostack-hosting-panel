@@ -53,10 +53,12 @@ func (s *Server) writeFormsError(w http.ResponseWriter, r *http.Request, err err
 		switch fe.Code {
 		case "site.not_found", "forms.message_not_found":
 			status = http.StatusNotFound
-		case "forms.invalid_state":
+		case "forms.invalid_state", "forms.turnstile_changed":
 			status = http.StatusConflict
 		case "forms.unavailable":
 			status = http.StatusServiceUnavailable
+		case "forms.turnstile_unreachable":
+			status = http.StatusBadGateway
 		}
 		writeError(w, status, fe.Code, fe.Params)
 		return
@@ -103,18 +105,24 @@ func (s *Server) formsView(r *http.Request, siteID string) (map[string]any, erro
 	if recipients == nil {
 		recipients = []string{}
 	}
+	secretSet := s.forms.TurnstileSecretSet(r.Context(), siteID)
+	problem, err := s.turnstileProblem(r.Context(), siteID, site.Settings.TurnstileSiteKey, secretSet)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"enabled": site.FormsEnabled,
 		"settings": formsSettingsView{
 			Recipients: recipients, Subject: site.Settings.Subject, ThanksPath: site.Settings.ThanksPath,
 			RetentionDays: site.Settings.RetentionDays, MailsPerHour: site.Settings.MailsPerHour,
 			TurnstileSiteKey:   site.Settings.TurnstileSiteKey,
-			TurnstileSecretSet: s.forms.TurnstileSecretSet(r.Context(), siteID),
+			TurnstileSecretSet: secretSet,
 		},
 		"state":                s.forms.FormState(site, s.mailReady(r)),
 		"counts":               counts,
 		"owner_email":          site.OwnerEmail,
 		"recipients_effective": s.forms.Recipients(site),
+		"turnstile_problem":    problem,
 	}, nil
 }
 
@@ -130,7 +138,7 @@ func (s *Server) getSiteForms(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-func decodeSettingsInput(raw json.RawMessage, secret *string) (*forms.Settings, error) {
+func decodeSettingsInput(raw json.RawMessage, outerSecret **string) (*forms.Settings, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -143,8 +151,8 @@ func decodeSettingsInput(raw json.RawMessage, secret *string) (*forms.Settings, 
 		if err := json.Unmarshal(v, &sec); err != nil {
 			return nil, &forms.Error{Code: "forms.invalid_settings"}
 		}
-		if secret != nil {
-			*secret = sec
+		if outerSecret != nil && strings.TrimSpace(sec) != "" {
+			*outerSecret = &sec
 		}
 		delete(probe, "turnstile_secret")
 	}
@@ -192,7 +200,7 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 	}
 	var settings *forms.Settings
 	if nested, ok := raw["settings"]; ok {
-		st, err := decodeSettingsInput(nested, secret)
+		st, err := decodeSettingsInput(nested, &secret)
 		if err != nil {
 			s.writeFormsError(w, r, err)
 			return
@@ -206,7 +214,7 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if len(raw) > 0 {
 		b, _ := json.Marshal(raw)
-		st, err := decodeSettingsInput(b, secret)
+		st, err := decodeSettingsInput(b, &secret)
 		if err != nil {
 			s.writeFormsError(w, r, err)
 			return
@@ -233,7 +241,7 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 	// Turning the forms switch changes whether the proxy sends /_zerostack/* to the forms
 	// listener for this site's domains.
 	s.requestReconcile()
-	_ = site
+	s.syncTurnstileAfterFormsChange(context.WithoutCancel(r.Context()), id, site.Settings.TurnstileSiteKey)
 	view, err := s.formsView(r, id)
 	if err != nil {
 		s.writeFormsError(w, r, err)
