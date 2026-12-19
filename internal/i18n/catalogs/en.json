@@ -52,5 +52,20 @@
   "holding.contact.website": "Website",
   "mail.label.phone": "Phone",
   "mail.label.email": "E-mail",
-  "mail.label.website": "Website"
+  "mail.label.website": "Website",
+  "health.mail.subject": "Site health got worse",
+  "health.mail.heading": "These sites need a look now:",
+  "health.mail.site": "- {site} ({domain}): {reason}",
+  "health.reason.ok": "Looks fine",
+  "health.reason.domain_unreachable": "Domain does not reach the site",
+  "health.reason.certificate_missing": "Certificate is missing",
+  "health.reason.certificate_expired": "Certificate has expired",
+  "health.reason.forms_failed": "Form messages failed",
+  "health.reason.certificate_expiring": "Certificate ends within 14 days",
+  "health.reason.broken_links": "Broken links in the last analysis",
+  "health.reason.quarantine_filling": "Form quarantine is filling",
+  "health.reason.backup_old": "Backup is older than 2 days",
+  "health.reason.suspended": "Suspended",
+  "health.reason.maintenance": "Maintenance",
+  "health.reason.not_checked": "Not checked yet"
 }

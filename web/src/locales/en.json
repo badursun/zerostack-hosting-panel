@@ -2003,5 +2003,36 @@
   "audit.detail.contact_details": "Contact details",
   "site.maintenance.time": "Time",
   "site.maintenance.clear": "No end",
-  "site.maintenance.startExplain": "Visitors see the maintenance page instead of the site, and forms take no messages."
+  "site.maintenance.startExplain": "Visitors see the maintenance page instead of the site, and forms take no messages.",
+  "sites.health.label": "Site health",
+  "sites.health.fine": "{count} fine",
+  "sites.health.attention": {
+    "one": "{count} needs a look",
+    "other": "{count} need a look"
+  },
+  "sites.health.neutral": {
+    "one": "{count} paused or not checked",
+    "other": "{count} paused or not checked"
+  },
+  "sites.health.checkNow": "Check now",
+  "sites.health.checking": "Checking…",
+  "sites.health.checkQueued": "Checking sites…",
+  "sites.col.health": "Health",
+  "sites.page": "Page {page} of {pages}",
+  "health.reason.ok": "Fine",
+  "health.reason.unknown": "Needs a look",
+  "health.reason.domain_unreachable": "Domain does not reach the site",
+  "health.reason.certificate_missing": "Certificate is missing",
+  "health.reason.certificate_expired": "Certificate has expired",
+  "health.reason.forms_failed": "Form messages failed",
+  "health.reason.certificate_expiring": "Certificate ends within 14 days",
+  "health.reason.broken_links": "Broken links in the last analysis",
+  "health.reason.quarantine_filling": "Form quarantine is filling",
+  "health.reason.backup_old": "Backup is older than 2 days",
+  "health.reason.suspended": "Suspended",
+  "health.reason.maintenance": "Maintenance",
+  "health.reason.not_checked": "Not checked yet",
+  "mail.health": "Daily site health e-mail",
+  "mail.health.hint": "Sent to the recipients above only when a site gets worse. Off by default.",
+  "audit.action.health.check": "Check site health now"
 }

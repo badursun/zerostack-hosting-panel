@@ -1,23 +1,28 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Globe, Plus, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Globe, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useSites } from '@/api/hooks'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { healthApi, keys, useSiteHealth, useSites } from '@/api/hooks'
 import type { Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { HealthLine, HealthStrip, type HealthFilter } from '@/ui/site-health'
 import { formatDate } from '@/lib/format'
 import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { Select } from '@/ui/select'
 import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
+import { useToast } from '@/ui/toast'
 
 type Filter = 'all' | 'active' | 'suspended' | 'maintenance' | 'due_soon' | 'expired'
 type Sort = 'name' | 'expires' | 'created'
+
+const PAGE_SIZE = 20
 
 function primary(s: Site) {
   return s.domains.find((d) => d.primary) ?? s.domains[0]
@@ -25,27 +30,58 @@ function primary(s: Site) {
 
 export function SitesPage() {
   const { t, lang } = useI18n()
+  const toast = useToast()
+  const qc = useQueryClient()
   const { open } = useSheetNav()
   const sites = useSites()
+  const health = useSiteHealth()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [healthFilter, setHealthFilter] = useState<HealthFilter>('all')
   const [sort, setSort] = useState<Sort>('name')
+  const listKey = `${query}\u0000${filter}\u0000${healthFilter}\u0000${sort}`
+  const [paging, setPaging] = useState({ key: listKey, page: 1 })
+  const page = paging.key === listKey ? paging.page : 1
+  const setPage = (next: number) => setPaging({ key: listKey, page: next })
+  const check = useMutation({
+    mutationFn: healthApi.check,
+    onSuccess: async () => {
+      toast(t('sites.health.checkQueued'))
+      await qc.invalidateQueries({ queryKey: keys.healthSites })
+    },
+    onError: (e) => toast(errorMessage(t, e), 'error'),
+  })
+  const healthMap = useMemo(() => new Map((health.data?.sites ?? []).map((h) => [h.site_id, h])), [health.data])
+  const checking = !!health.data?.checking || check.isPending
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const out = (sites.data ?? []).filter((s) => {
       if (q && !s.name.toLowerCase().includes(q) && !s.domains.some((d) => d.display.toLowerCase().includes(q) || d.name.includes(q)))
         return false
-      if (filter === 'active' || filter === 'suspended' || filter === 'maintenance') return s.state === filter
-      if (filter === 'due_soon' || filter === 'expired') return s.renewal === filter
+      if (filter === 'active' || filter === 'suspended' || filter === 'maintenance') {
+        if (s.state !== filter) return false
+      } else if (filter === 'due_soon' || filter === 'expired') {
+        if (s.renewal !== filter) return false
+      }
+      if (healthFilter !== 'all') {
+        const h = healthMap.get(s.id)
+        if (!h) return false
+        if (healthFilter === 'fine' && h.status !== 'ok') return false
+        if (healthFilter === 'attention' && h.status !== 'red' && h.status !== 'yellow') return false
+        if (healthFilter === 'neutral' && h.status !== 'grey') return false
+      }
       return true
     })
     return out.toSorted((a, b) =>
       sort === 'expires' ? a.expires_on.localeCompare(b.expires_on) : sort === 'created' ? b.created_at - a.created_at : a.name.localeCompare(b.name, lang),
     )
-  }, [sites.data, query, filter, sort, lang])
+  }, [sites.data, healthMap, query, filter, healthFilter, sort, lang])
 
   const total = sites.data?.length ?? 0
+  const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const current = Math.min(page, pageCount)
+  const visible = list.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
   return (
     <>
       <PageHeader
@@ -58,6 +94,14 @@ export function SitesPage() {
           </Button>
         }
       />
+      {health.isError && (
+        <div className="mb-3">
+          <ErrorAlert message={errorMessage(t, health.error)} />
+        </div>
+      )}
+      {health.data && (
+        <HealthStrip summary={health.data.summary} filter={healthFilter} onFilter={setHealthFilter} checking={checking} onCheck={() => check.mutate()} />
+      )}
       <Card className="gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center gap-2 border-b p-3">
           <div className="relative min-w-48 flex-1">
@@ -135,12 +179,13 @@ export function SitesPage() {
                   <TableHead>{t('sites.col.opens')}</TableHead>
                   <TableHead>{t('sites.col.expires')}</TableHead>
                   <TableHead>{t('sites.col.state')}</TableHead>
+                  <TableHead>{t('sites.col.health')}</TableHead>
                   <TableHead>{t('sites.col.renewal')}</TableHead>
                   <TableHead className="w-8" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {list.map((s) => {
+                {visible.map((s) => {
                   const d = primary(s)
                   return (
                     <TableRow key={s.id} className="cursor-pointer" onClick={() => open({ site: s.id })}>
@@ -168,6 +213,9 @@ export function SitesPage() {
                       <TableCell>
                         <StateBadge state={s.state} />
                       </TableCell>
+                      <TableCell className="max-w-56">
+                        <HealthLine health={healthMap.get(s.id)} />
+                      </TableCell>
                       <TableCell>
                         <RenewalBadge site={s} />
                       </TableCell>
@@ -180,7 +228,7 @@ export function SitesPage() {
               </TableBody>
             </Table>
             <ul className="divide-y md:hidden">
-              {list.map((s) => {
+              {visible.map((s) => {
                 const d = primary(s)
                 return (
                   <li key={s.id}>
@@ -196,6 +244,7 @@ export function SitesPage() {
                           <StateBadge state={s.state} />
                         </span>
                         <span className="text-muted-foreground truncate text-sm">{d?.display}</span>
+                        <HealthLine health={healthMap.get(s.id)} />
                         <span className="flex flex-wrap items-center gap-1.5">
                           {d && <DomainBadge domain={d} />}
                           <RenewalBadge site={s} />
@@ -210,6 +259,21 @@ export function SitesPage() {
               })}
             </ul>
           </>
+        )}
+        {list.length > 0 && (
+          <nav aria-label={t('pager.label')} className="flex items-center justify-between gap-2 border-t p-3">
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={current <= 1} onClick={() => setPage(current - 1)}>
+              <ChevronLeft aria-hidden="true" />
+              {t('pager.previous')}
+            </Button>
+            <span role="status" className="text-muted-foreground text-xs tabular-nums">
+              {t('sites.page', { page: current, pages: pageCount })}
+            </span>
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={current >= pageCount} onClick={() => setPage(current + 1)}>
+              {t('pager.next')}
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </nav>
         )}
       </Card>
     </>

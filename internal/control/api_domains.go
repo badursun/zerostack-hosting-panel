@@ -74,6 +74,7 @@ func (s *Server) checkDomains(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.refreshHealthQuiet(r.Context(), id)
 	s.getSite(w, r)
 }
 

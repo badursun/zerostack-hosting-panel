@@ -64,6 +64,7 @@ type Server struct {
 	checker      *proxy.Checker
 	mailer       *mail.Service
 	forms        *forms.Service
+	cats         i18n.Catalogs
 	formsTestMu  sync.Mutex
 	formsTest    map[string]*windowLimiter
 	mailTest     windowLimiter
@@ -88,9 +89,13 @@ type Server struct {
 	updatePreflight   func(ctx context.Context, bin, dataDir string) error
 	healthGateTimeout time.Duration
 	healthGateEvery   time.Duration
-	restart           chan struct{}
-	restartOnce       sync.Once
-	restoreActive     atomic.Bool // a backup restore is running; update waits/refuses
+	// Site health checks (P13 §3). The timings are settable in tests.
+	healthNow          func() time.Time
+	healthCheckTimeout time.Duration
+	healthCheckSpacing time.Duration
+	restart            chan struct{}
+	restartOnce        sync.Once
+	restoreActive      atomic.Bool // a backup restore is running; update waits/refuses
 }
 
 type route struct {
@@ -131,13 +136,16 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 
 		proxySettle: 4 * time.Second,
 
-		updateVersion:     buildinfo.Version,
-		updatePlatform:    runtime.GOOS + "/" + runtime.GOARCH,
-		updateNow:         time.Now,
-		updateFreeDisk:    defaultFreeDisk,
-		healthGateTimeout: 120 * time.Second,
-		healthGateEvery:   time.Second,
-		restart:           make(chan struct{}),
+		updateVersion:      buildinfo.Version,
+		updatePlatform:     runtime.GOOS + "/" + runtime.GOARCH,
+		updateNow:          time.Now,
+		updateFreeDisk:     defaultFreeDisk,
+		healthGateTimeout:  120 * time.Second,
+		healthGateEvery:    time.Second,
+		healthNow:          time.Now,
+		healthCheckTimeout: 20 * time.Second,
+		healthCheckSpacing: 200 * time.Millisecond,
+		restart:            make(chan struct{}),
 	}
 	s.updatePreflight = s.runUpdatePreflight
 	if keys, err := update.EmbeddedKeys(); err != nil {
@@ -150,6 +158,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	s.cats = cats
 	s.mailer = mail.NewService(d, s.secrets, s.jobs, cats, cfg.PanelHost, s.panelBase(), cfg.Location, log)
 	s.mailTest = windowLimiter{limit: 5, window: time.Minute, now: time.Now}
 	s.cf = cloudflare.NewClient(cloudflare.DefaultBaseURL, nil)
@@ -234,6 +243,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.formsConnectRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
 	s.routes = append(s.routes, s.formsRoutes()...)
+	s.routes = append(s.routes, s.healthRoutes()...)
 	return s, nil
 }
 
@@ -283,6 +293,9 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobEncodingBackfill, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.encodingBackfillJob})
 	s.jobs.Register(jobs.Kind{Name: JobFormsPrune, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.formsPruneJob})
 	s.jobs.Register(jobs.Kind{Name: JobFormsReport, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.formsReportJob})
+	s.jobs.Register(jobs.Kind{Name: JobHealthRefresh, MaxAttempts: 2, Handler: s.healthRefreshJob})
+	s.jobs.Register(jobs.Kind{Name: JobHealthCheck, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.healthCheckJob})
+	s.jobs.Register(jobs.Kind{Name: JobHealthDaily, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.healthDailyJob})
 	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
 	s.jobs.Register(jobs.Kind{Name: updateCheckJobKind, MaxAttempts: 2, Lease: 5 * time.Minute, Handler: s.updateCheckJob})
 }
@@ -383,6 +396,8 @@ func (s *Server) Run(ctx context.Context) error {
 			{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
 			{Kind: JobFormsPrune, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 55}, Location: s.cfg.Location},
 			{Kind: JobFormsReport, Every: time.Hour},
+			{Kind: JobHealthRefresh, Every: 5 * time.Minute},
+			{Kind: JobHealthDaily, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
 		}
 		if s.updateMode() != "off" {
 			schedules = append(schedules, jobs.Schedule{Kind: updateCheckJobKind, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 35}, Location: s.cfg.Location})

@@ -48,7 +48,9 @@ func (s *Server) backupJob(ctx context.Context, payload json.RawMessage) error {
 	if p.Trigger != "manual" {
 		p.Trigger = "schedule"
 	}
-	return m.Run(ctx, p.Trigger)
+	err := m.Run(ctx, p.Trigger)
+	s.refreshHealthQuiet(ctx, "")
+	return err
 }
 
 type backupRun struct {

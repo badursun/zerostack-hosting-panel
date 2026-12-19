@@ -42,6 +42,7 @@ import type {
   SessionView,
   Site,
   SiteHolding,
+  SiteHealthResponse,
   SystemInfo,
   UpdateInfo,
 } from './types'
@@ -62,6 +63,7 @@ export const keys = {
   holding: (siteId: string) => ['sites', siteId, 'holding'] as const,
   update: ['update'] as const,
   forms: (siteId: string) => ['forms', siteId] as const,
+  healthSites: ['health', 'sites'] as const,
   formMessages: (siteId: string) => ['forms', siteId, 'messages'] as const,
 }
 
@@ -70,6 +72,14 @@ export function useSites() {
     queryKey: keys.sites,
     queryFn: () => api<{ sites: Site[] }>('GET', '/api/sites').then((r) => r.sites ?? []),
     refetchInterval: 30_000,
+  })
+}
+
+export function useSiteHealth() {
+  return useQuery({
+    queryKey: keys.healthSites,
+    queryFn: () => api<SiteHealthResponse>('GET', '/api/health/sites'),
+    refetchInterval: (q) => (q.state.data?.checking ? 1500 : 30_000),
   })
 }
 
@@ -355,4 +365,8 @@ export const holdingApi = {
     form.append('file', file)
     return uploadForm<{ logo: HoldingLogo }>('/api/holding/logo', form, () => undefined)
   },
+}
+
+export const healthApi = {
+  check: () => api<{ status: string }>('POST', '/api/health/check', {}),
 }

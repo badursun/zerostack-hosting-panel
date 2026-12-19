@@ -122,6 +122,7 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 			return err
 		}
 	}
+	s.refreshHealthQuiet(ctx, "")
 	return applyErr // retried with backoff by the job runner
 }
 

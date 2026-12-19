@@ -213,6 +213,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.refreshHealthQuiet(r.Context(), site.ID)
 	writeJSON(w, http.StatusCreated, map[string]any{"site": site, "report": rep})
 }
 
@@ -239,6 +240,7 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.refreshHealthQuiet(r.Context(), r.PathValue("id"))
 	writeJSON(w, http.StatusOK, map[string]any{"site": site})
 }
 
@@ -255,6 +257,7 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.refreshHealthQuiet(r.Context(), "")
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
@@ -306,6 +309,7 @@ func (s *Server) setSiteState(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.refreshHealthQuiet(r.Context(), r.PathValue("id"))
 	resp := map[string]any{"state": in.State}
 	if d, ok := details["maintenance_until"]; ok {
 		resp["maintenance_until"] = d
