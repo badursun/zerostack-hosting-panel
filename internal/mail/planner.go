@@ -38,6 +38,10 @@ func EventKey(siteID, expiresOn, threshold string) string {
 
 const ownerEventPrefix = "owner-renewal:"
 
+// ownerExpiredDays is how long after the end an owner is still told. Whoever switches the notice on
+// for a site that ended long ago does not want to surprise its owner with it.
+const ownerExpiredDays = 7
+
 // OwnerEventKey returns the idempotency key of the notice sent to the site owner.
 func OwnerEventKey(siteID, expiresOn, threshold string) string {
 	return fmt.Sprintf("%s%s:%s:%s", ownerEventPrefix, siteID, expiresOn, threshold)
@@ -240,7 +244,7 @@ func (s *Service) PlanReminders(ctx context.Context) (PlanResult, error) {
 			ownerData := OwnerRenewalData{Site: sr.Name, Domain: sr.Domain, Expires: formatDateLocalized(lang, sr.Expires)}
 			if days < 0 {
 				k := OwnerEventKey(sr.ID, sr.Expires, "expired")
-				if existing[k] {
+				if existing[k] || -days > ownerExpiredDays {
 					continue
 				}
 				ownerData.DaysAgo = -days

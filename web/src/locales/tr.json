@@ -1760,10 +1760,10 @@
   "errors.site.invalid_owner_email": "Geçerli bir e-posta adresi girin.",
   "errors.site.owner_email_required": "Site sahibinin e-posta adresini girin ya da bildirimi kapatın.",
   "new.ownerEmail": "Site sahibi e-postası (isteğe bağlı)",
-  "new.ownerEmailHint": "Yalnızca süre bildirimi için kullanılır; Abonelik’ten değiştirilebilir.",
+  "new.ownerEmailHint": "Form mesajları buraya gider; isterseniz süre bildirimi de.",
   "subscription.owner": "Site sahibi bildirimi",
   "subscription.ownerEmail": "Site sahibinin e-postası",
-  "subscription.ownerEmailHint": "Yalnızca süre bildirimi için kullanılır.",
+  "subscription.ownerEmailHint": "Form mesajları da buraya gider.",
   "subscription.ownerNotice": "Site sahibine süre bildirimi gönder",
   "subscription.ownerNoticeHint": "Bitiş tarihinden 30, 7 ve 1 gün önce ve bir kez de sonrasında.",
   "subscription.saveOwner": "Sahip ayarlarını kaydet"

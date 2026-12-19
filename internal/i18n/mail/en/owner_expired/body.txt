@@ -3,5 +3,3 @@ Hello,
 The website {{.Site}} ({{.Domain}}) expired on {{.Expires}} ({{if eq .DaysAgo 1}}1 day ago{{else}}{{.DaysAgo}} days ago{{end}}).
 
 If you want the website back online, please contact the person who manages your hosting.
-
-— ZeroStack

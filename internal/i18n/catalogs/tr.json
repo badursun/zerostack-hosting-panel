@@ -25,5 +25,5 @@
   "mail.label.site": "Site",
   "mail.label.domain": "Adres",
   "mail.label.expires": "Bitiş tarihi",
-  "mail.ownerFooter": "Bu e-postayı, bu sitenin sahibi barındırma süresi dolmadan önce bilgilendirilmek istediği için aldınız."
+  "mail.ownerFooter": "Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız."
 }

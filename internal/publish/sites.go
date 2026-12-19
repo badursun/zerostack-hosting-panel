@@ -62,7 +62,7 @@ func normalizeOwnerEmail(raw string) (string, error) {
 }
 
 func validOwnerEmail(s string) bool {
-	if s == "" || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\r\n\t ") {
+	if s == "" || len(s) > 254 || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\r\n\t ") {
 		return false
 	}
 	a, err := mail.ParseAddress(s)

@@ -25,5 +25,5 @@
   "mail.label.site": "Site",
   "mail.label.domain": "Address",
   "mail.label.expires": "End date",
-  "mail.ownerFooter": "You receive this e-mail because the owner of this website asked to be notified before its hosting ends."
+  "mail.ownerFooter": "You receive this e-mail because your address is kept for this website."
 }

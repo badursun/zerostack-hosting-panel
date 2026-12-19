@@ -3,5 +3,3 @@ Merhaba,
 {{.Site}} ({{.Domain}}) adlı sitenin barındırma süresi {{.Expires}} tarihinde doldu ({{if eq .DaysAgo 1}}1 gün önce{{else}}{{.DaysAgo}} gün önce{{end}}).
 
 Sitenin yeniden yayında olmasını istiyorsanız lütfen barındırmanızı yöneten kişiyle iletişime geçin.
-
-— ZeroStack

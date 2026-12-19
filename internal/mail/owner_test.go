@@ -207,3 +207,34 @@ func TestOwnerNoticeCatchUpAndExpiredNotDuplicated(t *testing.T) {
 		t.Fatalf("owner mails: %v", texts)
 	}
 }
+
+// Switching the notice on for a site that ended long ago tells its owner nothing; a fresh end does.
+func TestOwnerIsNotToldAboutAnOldEnd(t *testing.T) {
+	e, _ := setupResendEnv(t, &fakeResend{}, resendSettings("admin@example.com"))
+	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	for id, end := range map[string]string{"s_old": "2026-12-10", "s_new": "2026-12-11"} {
+		e.addSite(id, id, strings.TrimPrefix(id, "s_")+".example.com", end)
+		e.setOwner(id, "owner@example.com", true)
+	}
+	if _, err := e.svc.PlanReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.eventCount(OwnerEventKey("s_old", "2026-12-10", "expired")); n != 0 {
+		t.Error("told about an end eight days ago")
+	}
+	if n := e.eventCount(OwnerEventKey("s_new", "2026-12-11", "expired")); n != 1 {
+		t.Error("not told about an end seven days ago")
+	}
+}
+
+// The owner of a site knows the site, not the software that serves it.
+func TestOwnerMailDoesNotNameTheSoftware(t *testing.T) {
+	for _, lang := range []string{"en", "tr"} {
+		for _, name := range []string{tplOwner30, tplOwner7, tplOwner1, tplOwnerExpired} {
+			subject, text, html, err := RenderTemplate(lang, name, OwnerRenewalData{Site: "Bakery", Domain: "bakery.example.com", Expires: "x", DaysLeft: 7, DaysAgo: 2})
+			if err != nil || strings.Contains(subject+text+html, "ZeroStack") || !strings.Contains(html, "Bakery") {
+				t.Errorf("%s/%s: %v", lang, name, err)
+			}
+		}
+	}
+}
