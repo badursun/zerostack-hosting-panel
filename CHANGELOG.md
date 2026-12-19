@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- The installer refuses a second ZeroStack on a server, whatever folder or project name it is given, and says where
+  the first one is. Two on the same web server would remove each other's routes.
+- The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
+  only found in an Account policy.
 - Pages, styles and scripts in windows-1254, ISO-8859-x, Shift_JIS, GBK, EUC-KR, KOI8-R, UTF-16 and other encodings
   showed wrong letters, because everything was sent as UTF-8. The encoding is now found (byte order mark, UTF-8, the
   file's own statement) and named to the browser; the files stay as they are, published sites are corrected once. The

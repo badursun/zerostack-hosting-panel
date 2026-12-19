@@ -264,7 +264,7 @@ def port_open(port):
 class Options:
     def __init__(self):
         self.domain = ""
-        self.dir = "/opt/zerostack"
+        self.dir = DEFAULT_DIR
         self.version = ""
         self.ip = ""
         self.source = ""
@@ -1660,6 +1660,59 @@ def package_hint(package):
     return f"install {package} with the package manager of this system"
 
 
+DEFAULT_DIR = "/opt/zerostack"
+SYSTEMD_SIGNS = ("/etc/systemd/system/zerostack-control.service", "/etc/zerostack/zerostack.env")
+
+
+def existing_installation(containers):
+    """Where ZeroStack is on this server already, as lines to show; empty when it is not.
+
+    One server has one ZeroStack: two on the same web server remove each other's routes. Stopped containers
+    count too. They are told by the image's own setting and the command, so neither another image name nor
+    another project name hides them."""
+    for c in containers:
+        conf = c.get("Config") or {}
+        env = dict(e.partition("=")[::2] for e in conf.get("Env") or [])
+        if "ZEROSTACK_DATA_DIR" not in env or (conf.get("Cmd") or [""])[0] not in ("control", "origin"):
+            continue
+        labels = conf.get("Labels") or {}
+        lines = [f"Docker container {container_name(c)}" + ("" if (c.get("State") or {}).get("Running") else " (stopped)")]
+        if labels.get("com.docker.compose.project.working_dir"):
+            lines.append(f"Folder: {labels['com.docker.compose.project.working_dir']}")
+        if env.get("ZEROSTACK_PANEL_HOST"):
+            lines.append(f"Panel: https://{env['ZEROSTACK_PANEL_HOST']}")
+        return lines
+    for path in SYSTEMD_SIGNS:
+        if os.path.exists(path):
+            return [f"Installed with systemd: {path}"]
+    if all(os.path.exists(os.path.join(DEFAULT_DIR, f)) for f in ("compose.yml", ".env")):
+        return [f"Folder: {DEFAULT_DIR}"]
+    return []
+
+
+def all_containers():
+    ids = docker("ps", "-aq").stdout.split()
+    if not ids:
+        return []
+    p = docker("inspect", *ids)  # one that ended since is an error for docker; the others are in the answer
+    try:
+        return json.loads(p.stdout)
+    except json.JSONDecodeError:
+        raise Fail((p.stderr or "could not read docker inspect output").strip())
+
+
+def refuse_second(usable):
+    try:
+        found = existing_installation(all_containers() if usable else [])
+    except Fail as e:
+        die(str(e))
+    if found:
+        die("ZeroStack is already on this server, and a server can have only one.\n"
+            + "".join(f"  {line}\n" for line in found)
+            + "One panel manages all sites. Updates are in the panel under Settings.\n"
+            "Nothing was changed.")
+
+
 def basics(o):
     """Everything but the web server: (ok | note | missing, what, how to get it) rows, and whether Docker can be used."""
     rows = []
@@ -1701,7 +1754,7 @@ def basics(o):
     if not os.access(parent, os.W_OK):
         add("missing", f"The right to write to {parent}", "Start this with sudo.")
     if os.path.exists(o.dir):
-        add("missing", f"{o.dir} exists already", "ZeroStack seems to be installed. Nothing was changed there; --dir takes another folder.")
+        add("missing", f"{o.dir} exists already", "Nothing was changed there. Move it away, or choose another folder with --dir.")
     if usable:
         if docker("volume", "inspect", f"{o.project}_control").returncode == 0:
             add("missing", f"The data of an earlier installation is still there (Docker volume {o.project}_control)", "It was not touched.")
@@ -1718,6 +1771,7 @@ def check_requirements(o):
     say("Nothing is changed while looking.")
     with Working("Looking", "Looked at this server"):
         rows, usable = basics(o)
+    refuse_second(usable)
     for state, what, how in rows:
         if state == "ok":
             done(what)
