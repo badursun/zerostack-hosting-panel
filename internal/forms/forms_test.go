@@ -673,17 +673,17 @@ func TestVisitorIP(t *testing.T) {
 		}
 		return r
 	}
-	if got := f.svc.visitorIP(req("203.0.113.7:1", "198.51.100.1", "1.2.3.4")).String(); got != "203.0.113.7" {
+	if got := f.svc.visitorIP(req("203.0.113.7:1", "198.51.100.1", "203.0.113.200")).String(); got != "203.0.113.7" {
 		t.Fatalf("untrusted headers used: %s", got)
 	}
-	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "1.2.3.4")).String(); got != "198.51.100.1" {
+	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "203.0.113.200")).String(); got != "198.51.100.1" {
 		t.Fatalf("trusted proxy XFF: %s", got)
 	}
-	if got := f.svc.visitorIP(req("10.1.2.3:1", "173.245.48.10", "1.2.3.4")).String(); got != "1.2.3.4" {
+	if got := f.svc.visitorIP(req("10.1.2.3:1", "173.245.48.10", "203.0.113.200")).String(); got != "203.0.113.200" { // scan-private:allow (Cloudflare published range)
 		t.Fatalf("Cloudflare header: %s", got)
 	}
 	// Spoofed CF-Connecting-IP without Cloudflare before it is ignored.
-	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "1.2.3.4")).String(); got != "198.51.100.1" {
+	if got := f.svc.visitorIP(req("10.1.2.3:1", "198.51.100.1", "203.0.113.200")).String(); got != "198.51.100.1" {
 		t.Fatalf("spoofed Cloudflare header: %s", got)
 	}
 	if got := f.svc.visitorIP(req("[2001:db8:abcd:1234::1]:1", "", "")).String(); got != "2001:db8:abcd:1234::" {

@@ -64,6 +64,8 @@ type Server struct {
 	checker      *proxy.Checker
 	mailer       *mail.Service
 	forms        *forms.Service
+	formsTestMu  sync.Mutex
+	formsTest    map[string]*windowLimiter
 	mailTest     windowLimiter
 	cf           *cloudflare.Client
 	cfPurgeMu    sync.Mutex // serializes cloudflare purge job scheduling
@@ -197,6 +199,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.registerJobs()
 	s.pub.OnChange = func(siteID string) {
+		if s.forms != nil {
+			s.forms.InvalidateAll()
+		}
 		s.requestReconcile()
 		s.requestCloudflarePurge(siteID)
 		s.requestCloudflareAttackSync(siteID)
@@ -227,6 +232,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.perfRoutes()...)
 	s.routes = append(s.routes, s.updateRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
+	s.routes = append(s.routes, s.formsRoutes()...)
 	return s, nil
 }
 
@@ -274,6 +280,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobMinify, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.minifyJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
 	s.jobs.Register(jobs.Kind{Name: JobEncodingBackfill, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.encodingBackfillJob})
+	s.jobs.Register(jobs.Kind{Name: JobFormsPrune, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.formsPruneJob})
 	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
 	s.jobs.Register(jobs.Kind{Name: updateCheckJobKind, MaxAttempts: 2, Lease: 5 * time.Minute, Handler: s.updateCheckJob})
 }
@@ -325,6 +332,9 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 // Run serves until ctx is cancelled, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
+	if s.forms != nil {
+		go s.forms.Run(ctx)
+	}
 	// A release on trial must pass its health gate before any write job (backup, schedule,
 	// mail) starts: if the trial is taken back the database returns to the snapshot, and mail
 	// or backup work done during the trial would happen twice.
@@ -365,6 +375,7 @@ func (s *Server) Run(ctx context.Context) error {
 			{Kind: "maintenance.jobs", Daily: &jobs.TimeOfDay{Hour: 4, Minute: 45}, Location: s.cfg.Location},
 			{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
 			{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
+			{Kind: JobFormsPrune, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 55}, Location: s.cfg.Location},
 		}
 		if s.updateMode() != "off" {
 			schedules = append(schedules, jobs.Schedule{Kind: updateCheckJobKind, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 35}, Location: s.cfg.Location})

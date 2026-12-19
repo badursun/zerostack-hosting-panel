@@ -28,6 +28,7 @@ type Message struct {
 	From      string // sender address or "Name <address>"
 	FromName  string // optional display name (e.g. the site name) on top of the provider sender
 	To        string
+	ToAll     []string // optional multiple recipients in one mail (overrides To when set)
 	Subject   string
 	Text      string
 	HTML      string

@@ -86,6 +86,7 @@ type SiteInfo struct {
 	OwnerEmail   string
 	State        string
 	Generation   int64
+	Domains      int
 	FormsEnabled bool
 	Settings     Settings
 	PublicLang   string
@@ -169,6 +170,11 @@ type Service struct {
 	helper     []byte
 	helperETag string
 
+	deliverWake   chan struct{}
+	deliverMu     sync.Mutex
+	siteMailMu    sync.Mutex
+	siteMailState map[string]*siteMailBucket
+
 	manifestMu    sync.Mutex
 	manifestCache *manifest.Manifest
 	manifestMod   time.Time
@@ -228,6 +234,8 @@ func NewService(opts Options) (*Service, error) {
 		bodySlots:      newAddrSlots(bodySlotsAll, bodySlotsAddr),
 		helper:         helper,
 		helperETag:     `"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`,
+		deliverWake:    make(chan struct{}, 1),
+		siteMailState:  map[string]*siteMailBucket{},
 		turnstileURL:   opts.TurnstileURL,
 	}
 	clock := func() time.Time { return s.now() }
@@ -381,8 +389,9 @@ func (s *Service) SiteByID(ctx context.Context, id string) (SiteInfo, error) {
 	var si SiteInfo
 	var enabled int
 	var raw sql.NullString
-	err := s.main.R.QueryRowContext(ctx, `SELECT id, name, state, current_generation, owner_email, forms_enabled, forms_settings
-		FROM sites WHERE id = ? AND deleted_at IS NULL`, id).Scan(&si.ID, &si.Name, &si.State, &si.Generation, &si.OwnerEmail, &enabled, &raw)
+	err := s.main.R.QueryRowContext(ctx, `SELECT id, name, state, current_generation, owner_email, forms_enabled, forms_settings,
+		(SELECT count(*) FROM site_domains d WHERE d.site_id = sites.id)
+		FROM sites WHERE id = ? AND deleted_at IS NULL`, id).Scan(&si.ID, &si.Name, &si.State, &si.Generation, &si.OwnerEmail, &enabled, &raw, &si.Domains)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SiteInfo{}, refusal("site.not_found")
 	}

@@ -50,10 +50,26 @@ func (p *ResendProvider) Send(ctx context.Context, m Message, idempotencyKey str
 	if p.cfg.APIKey == "" || !validFrom(p.cfg.From) {
 		return Result{Outcome: Rejected, ProviderFault: true, Error: "Resend is not configured"}, nil
 	}
-	if _, err := parseBareAddress(m.To); err != nil {
+	to := m.ToAll
+	if len(to) == 0 {
+		to = []string{m.To}
+	}
+	for _, raw := range to {
+		if _, err := parseBareAddress(raw); err != nil {
+			return Result{Outcome: Rejected, Error: "invalid recipient address"}, nil
+		}
+	}
+	if len(to) == 0 {
 		return Result{Outcome: Rejected, Error: "invalid recipient address"}, nil
 	}
-	body, err := json.Marshal(resendRequest{From: p.cfg.From, To: []string{m.To}, Subject: cleanHeader(m.Subject), Text: m.Text, HTML: m.HTML})
+	from := m.From
+	if from == "" {
+		from = p.cfg.From
+	}
+	if !validFrom(from) {
+		return Result{Outcome: Rejected, ProviderFault: true, Error: "invalid sender address"}, nil
+	}
+	body, err := json.Marshal(resendRequest{From: from, To: to, Subject: cleanHeader(m.Subject), Text: m.Text, HTML: m.HTML})
 	if err != nil {
 		return Result{Outcome: Transient, Error: "cannot encode request"}, nil
 	}

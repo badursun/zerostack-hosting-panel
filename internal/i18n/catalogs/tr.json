@@ -35,5 +35,10 @@
   "forms.error.challenge": "Güvenlik denetimi geçilemedi. Lütfen tekrar deneyin.",
   "forms.error.busy": "Form şu anda yoğun. Lütfen biraz sonra tekrar deneyin.",
   "forms.error.unavailable": "Lütfen doğrudan bizi arayın veya yazın.",
-  "mail.ownerFooter": "Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız."
+  "mail.ownerFooter": "Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız.",
+  "forms.mail.page": "Sayfa",
+  "forms.mail.received": "Alındı",
+  "forms.mail.messageOf": "Mesaj {index} / {count}",
+  "forms.test.name": "Test",
+  "forms.test.message": "Bu, form panelinden gönderilen bir test mesajıdır."
 }

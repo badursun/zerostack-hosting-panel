@@ -1,0 +1,451 @@
+package forms
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"html"
+	"strings"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
+	"github.com/badursun/zerostack-hosting-panel/internal/mail"
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+)
+
+const (
+	batchMaxMessages = 20
+	batchMaxBytes    = 100 << 10
+	reservedPercent  = 20
+)
+
+var retryDelays = []time.Duration{
+	time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 12 * time.Hour, 24 * time.Hour,
+}
+
+type siteMailBucket struct {
+	tokens float64
+	last   time.Time
+}
+
+// wakeDelivery wakes the delivery loop when new messages exist (best effort).
+func (s *Service) wakeDelivery() {
+	if s.deliverWake == nil {
+		return
+	}
+	select {
+	case s.deliverWake <- struct{}{}:
+	default:
+	}
+}
+
+// Run is the forms delivery loop. It runs in the control process and checks the trial gate
+// on every pass: while an update is on trial nothing is sent and messages wait.
+func (s *Service) Run(ctx context.Context) {
+	if s.store == nil {
+		return
+	}
+	if _, err := s.RecoverSending(ctx); err != nil && ctx.Err() == nil {
+		s.log.Error("could not recover interrupted form deliveries", "error", err)
+	}
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		if _, err := s.DeliverDue(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("forms delivery pass failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		case <-s.deliverWake:
+		}
+	}
+}
+
+// RecoverSending resolves rows left in sending by a crash: their outcome is unknown, so they
+// are marked failed and never repeated automatically.
+func (s *Service) RecoverSending(ctx context.Context) (int64, error) {
+	if s.store == nil {
+		return 0, nil
+	}
+	res, err := s.store.W.ExecContext(ctx, `UPDATE form_messages
+		SET state = 'failed', next_at = 0, last_error = 'outcome unknown: process stopped while sending'
+		WHERE state = 'sending'`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// Recipients returns the valid recipients for a site: the extra addresses when set, else
+// the owner's address. Settings are the only source of recipients.
+func (s *Service) Recipients(site SiteInfo) []string {
+	var raw []string
+	if len(site.Settings.Recipients) > 0 {
+		raw = site.Settings.Recipients
+	} else if strings.TrimSpace(site.OwnerEmail) != "" {
+		raw = []string{strings.TrimSpace(site.OwnerEmail)}
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	for _, r := range raw {
+		r = strings.TrimSpace(r)
+		if !validEmail(r) || seen[strings.ToLower(r)] {
+			continue
+		}
+		seen[strings.ToLower(r)] = true
+		out = append(out, r)
+	}
+	return out
+}
+
+func (s *Service) takeSiteMailToken(site string, mailsPerHour int, now time.Time) bool {
+	if mailsPerHour < 1 {
+		mailsPerHour = DefaultMailsPerHour
+	}
+	s.siteMailMu.Lock()
+	defer s.siteMailMu.Unlock()
+	burst := float64(min(3, mailsPerHour))
+	b := s.siteMailState[site]
+	if b == nil {
+		b = &siteMailBucket{tokens: burst, last: now}
+		s.siteMailState[site] = b
+	}
+	if b.tokens > burst {
+		b.tokens = burst
+	}
+	if elapsed := now.Sub(b.last).Seconds(); elapsed > 0 {
+		b.tokens = min(burst, b.tokens+elapsed*float64(mailsPerHour)/3600)
+	}
+	b.last = now
+	if b.tokens >= 1 {
+		b.tokens--
+		return true
+	}
+	return false
+}
+
+func (s *Service) formMailCounts(ctx context.Context, now time.Time) (hour, day int, err error) {
+	hourStart := now.Add(-time.Hour).UnixMilli()
+	dayStartMs := dayStart(now, s.loc).UnixMilli()
+	if err := s.store.R.QueryRowContext(ctx, `SELECT count(*) FROM form_mail_log WHERE sent_at >= ?`, hourStart).Scan(&hour); err != nil {
+		return 0, 0, err
+	}
+	if err := s.store.R.QueryRowContext(ctx, `SELECT count(*) FROM form_mail_log WHERE sent_at >= ?`, dayStartMs).Scan(&day); err != nil {
+		return 0, 0, err
+	}
+	return hour, day, nil
+}
+
+// reminderMailCounts counts accepted reminder/notice mails in the panel database for the
+// same windows, so form mails leave the reserved share for them.
+func (s *Service) reminderMailCounts(ctx context.Context, now time.Time) (hour, day int) {
+	hourStart := now.Add(-time.Hour).UnixMilli()
+	dayStartMs := dayStart(now, s.loc).UnixMilli()
+	q := `SELECT count(*) FROM mail_attempts WHERE outcome = 'accepted' AND coalesce(finished_at, started_at) >= ?`
+	if err := s.main.R.QueryRowContext(ctx, q, hourStart).Scan(&hour); err != nil {
+		s.log.Warn("could not count reminder mails", "error", err)
+		return 0, 0
+	}
+	if err := s.main.R.QueryRowContext(ctx, q, dayStartMs).Scan(&day); err != nil {
+		s.log.Warn("could not count reminder mails", "error", err)
+		return hour, 0
+	}
+	return hour, day
+}
+
+func formMailAllowed(st mail.Settings, formHour, formDay, remHour, remDay int) bool {
+	capHour := st.FormMailsPerHour - (st.FormMailsPerHour*reservedPercent+99)/100
+	capDay := st.FormMailsPerDay - (st.FormMailsPerDay*reservedPercent+99)/100
+	return formHour < capHour && remHour+formHour < st.FormMailsPerHour &&
+		formDay < capDay && remDay+formDay < st.FormMailsPerDay
+}
+
+// DeliverDue sends due waiting messages, batching them per site into one mail (up to 20
+// messages or 100 KB). It returns how many messages were marked sent.
+func (s *Service) DeliverDue(ctx context.Context) (int, error) {
+	if s.store == nil || s.mailer == nil {
+		return 0, nil
+	}
+	if s.onTrial != nil && s.onTrial() {
+		return 0, nil
+	}
+	s.deliverMu.Lock()
+	defer s.deliverMu.Unlock()
+	st, err := s.mailer.LoadSettings(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if st.Primary == "" || !st.IsConfigured(st.Primary) {
+		return 0, nil
+	}
+	now := s.now()
+	formHour, formDay, err := s.formMailCounts(ctx, now)
+	if err != nil {
+		return 0, err
+	}
+	remHour, remDay := s.reminderMailCounts(ctx, now)
+	sentMessages := 0
+
+	rows, err := s.store.R.QueryContext(ctx, `SELECT DISTINCT site_id FROM form_messages
+		WHERE state = 'waiting' AND next_at <= ? ORDER BY site_id`, now.UnixMilli())
+	if err != nil {
+		return 0, err
+	}
+	var siteIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		siteIDs = append(siteIDs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	for _, siteID := range siteIDs {
+		if ctx.Err() != nil {
+			return sentMessages, ctx.Err()
+		}
+		for {
+			if !formMailAllowed(st, formHour, formDay, remHour, remDay) {
+				return sentMessages, nil
+			}
+			site, err := s.SiteByID(ctx, siteID)
+			if err != nil || !site.FormsEnabled || site.State != manifest.StateActive {
+				break
+			}
+			recipients := s.Recipients(site)
+			if len(recipients) == 0 {
+				break
+			}
+			batch, err := s.dueBatch(ctx, siteID, s.now().UnixMilli())
+			if err != nil {
+				return sentMessages, err
+			}
+			if len(batch) == 0 {
+				break
+			}
+			if !s.takeSiteMailToken(siteID, site.Settings.MailsPerHour, s.now()) {
+				break
+			}
+			if err := s.markSending(ctx, batch); err != nil {
+				return sentMessages, err
+			}
+			for i := range batch {
+				batch[i].Attempts++
+			}
+			lang := mail.ResolveLanguage(st.Language, s.publicLang(), s.cats)
+			subject, text, htmlBody, err := s.composeFormMail(ctx, lang, site, batch)
+			if err != nil {
+				// Composing is local and cannot be fixed by retrying the provider; mark
+				// failed without logging any content.
+				if uerr := s.updateBatch(ctx, site, batch, "failed", 0, "cannot compose message", false); uerr != nil {
+					return sentMessages, uerr
+				}
+				break
+			}
+			batchKey := fmt.Sprintf("forms.%s.%d-%d", site.ID, batch[0].ID, batch[len(batch)-1].ID)
+			msg := mail.Message{
+				Key: batchKey, FromName: site.Name, To: recipients[0], ToAll: recipients,
+				Subject: subject, Text: text, HTML: htmlBody,
+			}
+			res, sendErr := s.mailer.SendNow(ctx, msg)
+			nowAfter := s.now()
+			if sendErr != nil {
+				res = mail.SendNowResult{Outcome: mail.Transient, Error: sendErr.Error()}
+			}
+			if res.Provider != "" {
+				if _, lerr := s.store.W.ExecContext(ctx, `INSERT INTO form_mail_log (site_id, sent_at, recipients) VALUES (?, ?, ?)`,
+					siteID, nowAfter.UnixMilli(), len(recipients)); lerr != nil {
+					s.log.Warn("could not log form mail", "site", siteID, "error", lerr)
+				}
+				formHour++
+				formDay++
+			}
+			switch res.Outcome {
+			case mail.Accepted:
+				if err := s.updateBatch(ctx, site, batch, "sent", nowAfter.UnixMilli(), "", site.Settings.RetentionDays == 0); err != nil {
+					return sentMessages, err
+				}
+				sentMessages += len(batch)
+			case mail.Unknown:
+				// Unknown outcome is never repeated by itself.
+				errText := "outcome unknown"
+				if res.Error != "" {
+					errText = "outcome unknown: " + res.Error
+				}
+				if err := s.updateBatch(ctx, site, batch, "failed", 0, errText, false); err != nil {
+					return sentMessages, err
+				}
+				return sentMessages, nil
+			default:
+				errText := res.Error
+				if errText == "" {
+					errText = "delivery failed"
+				}
+				// Schedule the next attempt per message using the newest attempt count.
+				if err := s.retryBatch(ctx, site, batch, nowAfter, errText); err != nil {
+					return sentMessages, err
+				}
+				return sentMessages, nil
+			}
+		}
+	}
+	return sentMessages, nil
+}
+
+func (s *Service) publicLang() string {
+	if m, err := s.loadManifest(); err == nil {
+		return m.PublicLang
+	}
+	return i18n.Source
+}
+
+func (s *Service) dueBatch(ctx context.Context, siteID string, nowMs int64) ([]Message, error) {
+	rows, err := s.store.R.QueryContext(ctx, `SELECT id, site_id, received_at, state, reason, page, fields_enc, size, ip_hash, attempts, next_at, sent_at, last_error, text_hash
+		FROM form_messages WHERE site_id = ? AND state = 'waiting' AND next_at <= ?
+		ORDER BY received_at, id LIMIT 100`, siteID, nowMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Message
+	totalSize := int64(0)
+	for rows.Next() {
+		var m Message
+		if err := rows.Scan(&m.ID, &m.SiteID, &m.ReceivedAt, &m.State, &m.Reason, &m.Page, &m.FieldsEnc, &m.Size,
+			&m.IPHash, &m.Attempts, &m.NextAt, &m.SentAt, &m.LastError, &m.TextHash); err != nil {
+			return nil, err
+		}
+		if len(out) >= batchMaxMessages {
+			break
+		}
+		if len(out) > 0 && totalSize+m.Size > batchMaxBytes {
+			break
+		}
+		out = append(out, m)
+		totalSize += m.Size
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) markSending(ctx context.Context, batch []Message) error {
+	return s.store.Tx(ctx, func(tx *sql.Tx) error {
+		for _, m := range batch {
+			res, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'sending', attempts = attempts + 1, next_at = 0
+				WHERE id = ? AND state = 'waiting'`, m.ID)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return fmt.Errorf("forms: message %d is no longer waiting", m.ID)
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Service) updateBatch(ctx context.Context, site SiteInfo, batch []Message, state string, sentAt int64, lastErr string, wipe bool) error {
+	return s.store.Tx(ctx, func(tx *sql.Tx) error {
+		for _, m := range batch {
+			switch state {
+			case "sent":
+				if wipe {
+					_, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'sent', sent_at = ?, next_at = 0,
+						last_error = '', fields_enc = x'', size = 0, text_hash = '' WHERE id = ? AND state = 'sending'`,
+						sentAt, m.ID)
+					if err != nil {
+						return err
+					}
+				} else {
+					if _, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'sent', sent_at = ?, next_at = 0,
+						last_error = '' WHERE id = ? AND state = 'sending'`, sentAt, m.ID); err != nil {
+						return err
+					}
+				}
+			case "failed":
+				if _, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'failed', next_at = 0,
+					last_error = ? WHERE id = ? AND state = 'sending'`, lastErr, m.ID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Service) retryBatch(ctx context.Context, site SiteInfo, batch []Message, now time.Time, lastErr string) error {
+	return s.store.Tx(ctx, func(tx *sql.Tx) error {
+		for _, m := range batch {
+			if m.Attempts <= len(retryDelays) {
+				delay := retryDelays[m.Attempts-1]
+				nextAt := now.Add(delay).UnixMilli()
+				if _, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'waiting', next_at = ?, last_error = ?
+					WHERE id = ? AND state = 'sending'`, nextAt, lastErr, m.ID); err != nil {
+					return err
+				}
+			} else {
+				if _, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'failed', next_at = 0, last_error = ?
+					WHERE id = ? AND state = 'sending'`, lastErr, m.ID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Service) composeFormMail(ctx context.Context, lang string, site SiteInfo, batch []Message) (subject, text, htmlBody string, err error) {
+	subject = site.Settings.Subject
+	if subject == "" {
+		subject = DefaultSubject
+	}
+	subject = strings.ReplaceAll(subject, "{site}", site.Name)
+	labelPage := s.cats.T(lang, "forms.mail.page")
+	labelReceived := s.cats.T(lang, "forms.mail.received")
+	var tb, hb strings.Builder
+	for i, m := range batch {
+		fields, ferr := s.Fields(m)
+		if ferr != nil {
+			return "", "", "", ferr
+		}
+		title := strings.NewReplacer(
+			"{index}", fmt.Sprintf("%d", i+1),
+			"{count}", fmt.Sprintf("%d", len(batch)),
+		).Replace(s.cats.T(lang, "forms.mail.messageOf"))
+		received := time.UnixMilli(m.ReceivedAt).In(s.loc).Format("2006-01-02 15:04")
+		if i > 0 {
+			tb.WriteString("\n----------\n\n")
+		}
+		fmt.Fprintf(&tb, "%s\n", title)
+		if m.Page != "" {
+			fmt.Fprintf(&tb, "%s: %s\n", labelPage, m.Page)
+		}
+		fmt.Fprintf(&tb, "%s: %s\n\n", labelReceived, received)
+		if i > 0 {
+			hb.WriteString("<hr>")
+		}
+		fmt.Fprintf(&hb, "<div><p><strong>%s</strong></p>", html.EscapeString(title))
+		if m.Page != "" {
+			fmt.Fprintf(&hb, "<p>%s: %s</p>", html.EscapeString(labelPage), html.EscapeString(m.Page))
+		}
+		fmt.Fprintf(&hb, "<p>%s: %s</p>", html.EscapeString(labelReceived), html.EscapeString(received))
+		for _, f := range fields {
+			fmt.Fprintf(&tb, "%s:\n%s\n\n", f.Name, f.Value)
+			escaped := html.EscapeString(f.Value)
+			escaped = strings.ReplaceAll(escaped, "\r\n", "\n")
+			escaped = strings.ReplaceAll(escaped, "\n", "<br>")
+			fmt.Fprintf(&hb, "<p><strong>%s</strong><br>%s</p>", html.EscapeString(f.Name), escaped)
+		}
+		hb.WriteString("</div>")
+	}
+	// No links are turned into anchors: message values are escaped plain text in HTML.
+	htmlBody = `<!doctype html><html lang="` + html.EscapeString(lang) + `"><head><meta charset="utf-8"></head><body>` +
+		`<h2>` + html.EscapeString(site.Name) + `</h2>` + hb.String() + `</body></html>`
+	return strings.TrimSpace(subject), strings.TrimSpace(tb.String()), htmlBody, nil
+}

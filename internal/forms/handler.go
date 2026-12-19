@@ -736,6 +736,9 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		s.writeError(w, r, site, http.StatusServiceUnavailable, "form.unavailable")
 		return
 	}
+	if state == StateWaiting {
+		s.wakeDelivery()
+	}
 	s.respondSent(w, r, site)
 }
 
