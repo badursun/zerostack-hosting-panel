@@ -708,10 +708,12 @@ export type TrafficView = {
   errors: number
   failures: number
   points: { at: number; requests: number; bytes: number }[]
-  busiest: { id: string; name: string; requests: number; bytes: number }[]
+  /** days: requests of each day, for the week only. */
+  busiest: { id: string; name: string; requests: number; bytes: number; days?: number[] }[]
 }
 export type LoadPoint = { at: number; cpu: number; mem_used: number; mem_total: number; disk_used: number; disk_total: number }
 export type DashboardEvent = { kind: 'backup_failed' | 'update_failed' | 'deploy_failed' | 'forms_failed'; at?: number; site_id?: string; name?: string; count?: number }
+export type Connection = { kind: 'cloudflare' | 'backups' | 'mail'; state: 'ok' | 'problem' | 'off' }
 export type Dashboard = {
   sites: { total: number; active: number; suspended: number; maintenance: number }
   renewals: { ok: number; due_soon: number; expired: number }
@@ -719,6 +721,9 @@ export type Dashboard = {
   server: { points: LoadPoint[]; jobs: number; sites_bytes?: number }
   ending: { id: string; name: string; domain: string; expires_on: string; days_left: number; owner_told: boolean }[]
   events: DashboardEvent[]
+  /** The days of traffic.week with their 24 hours; -1: still to come. */
+  heat: number[][]
+  connections: Connection[]
 }
 export type FormMessageState = 'waiting' | 'sending' | 'sent' | 'failed' | 'quarantine'
 export type FormMessage = {

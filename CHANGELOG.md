@@ -39,6 +39,8 @@ All notable changes to this project are documented here. The format follows
   inside Monaco. The build checks that, and `pnpm audit --prod` runs in CI.
 
 ### Added
+- The side menu shows what should always be in view: the requests of the last 7 days hour by hour, the busiest sites
+  with their week as a line, and whether Cloudflare, the backup storage and e-mail work.
 - The e-mail address of a site's owner, entered with a new site or under Subscription. If switched on, the owner is told
   30, 7 and 1 day before the end date and once after it, in English or Turkish, from the name of the site.
 - An overview as the first page: sites and subscriptions, traffic of 24 hours, 7 and 30 days, the load of the server, what

@@ -23,7 +23,7 @@ type HealthFilter = 'fine' | 'attention' | 'neutral'
 export function HealthSign({ status, className }: { status: SiteHealthStatus; className?: string }) {
   const { Icon, box } = signs[status]
   return (
-    <span aria-hidden="true" className={cn('flex size-3.5 shrink-0 items-center justify-center rounded-[3px]', box, className)}>
+    <span aria-hidden="true" className={cn('flex size-3.5 shrink-0 items-center justify-center', box, className)}>
       <Icon className="size-2.5" strokeWidth={3.5} />
     </span>
   )

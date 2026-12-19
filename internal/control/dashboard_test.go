@@ -92,6 +92,8 @@ func TestDashboard(t *testing.T) {
 		Events          []dashboardEvent
 		Traffic         map[string]trafficView
 		Server          struct{ Points []loadPoint }
+		Heat            [][]int64
+		Connections     []connection
 	}
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
@@ -113,6 +115,25 @@ func TestDashboard(t *testing.T) {
 	}
 	if len(out.Events) != 1 || out.Events[0].Kind != "backup_failed" || len(out.Server.Points) == 0 {
 		t.Errorf("events %+v, load %d", out.Events, len(out.Server.Points))
+	}
+	var hours int64
+	for _, day := range out.Heat {
+		if len(day) != 24 {
+			t.Fatalf("a day of %d hours", len(day))
+		}
+		for _, n := range day {
+			hours += max(n, 0)
+		}
+	}
+	// 168 hours are stored; those before midnight seven days ago are not shown.
+	if len(out.Heat) != 7 || hours < 6*24*2000 || hours > 168*2000 || out.Heat[6][0] < 2000 {
+		t.Errorf("heat %v", out.Heat)
+	}
+	if b := out.Traffic["week"].Busiest[0]; len(b.Days) != 7 || b.Days[6] != 240 {
+		t.Errorf("days of the busiest site %+v", b)
+	}
+	if fmt.Sprint(out.Connections) != "[{cloudflare off} {backups off} {mail off}]" {
+		t.Errorf("connections %v", out.Connections)
 	}
 	// A failed update is shown until one works; a wrong password is none.
 	for _, step := range []struct {
@@ -161,4 +182,38 @@ func TestHostLoadOnLinux(t *testing.T) {
 		return
 	}
 	t.Fatal("the processor time did not move")
+}
+
+func TestTrafficHeatAndConnections(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	zone, err := time.LoadLocation("Europe/Istanbul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.cfg.Location = zone
+	now := time.Date(2026, 3, 10, 1, 30, 0, 0, zone)
+	for at, n := range map[time.Time]int{
+		time.Date(2026, 3, 10, 1, 0, 0, 0, zone): 5, time.Date(2026, 3, 4, 0, 0, 0, 0, zone): 7, time.Date(2026, 3, 3, 23, 0, 0, 0, zone): 9,
+	} {
+		if _, err := e.s.db.W.Exec(`INSERT INTO traffic_hours VALUES (?, 's_a', ?, 0, 0, 0, 0, 0)`, at.Unix()/3600, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	heat, err := e.s.trafficHeat(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if heat[0][0] != 7 || heat[6][1] != 5 || heat[6][0] != 0 || heat[6][2] != -1 || heat[5][23] != 0 {
+		t.Errorf("heat %v", heat)
+	}
+
+	// A token that has run out is a problem.
+	if _, err := e.s.db.W.Exec(`INSERT INTO cloudflare_accounts (id, token_id, token_expires_on, created_at) VALUES ('cf_a', 'x', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.s.connections(ctx, now)
+	if err != nil || list[0] != (connection{"cloudflare", "problem"}) {
+		t.Errorf("%v %v", list, err)
+	}
 }
