@@ -36,7 +36,9 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
   await expect(created.getByText('File count')).toBeVisible()
 
   if (phone) await page.getByRole('button', { name: /^Filters/ }).click()
-  await chooseOption(page.getByLabel('Action'), 'Sign in')
+  const actionFilter = page.getByRole('combobox', { name: 'Action', exact: true })
+  const siteFilter = page.getByRole('combobox', { name: 'Site', exact: true })
+  await chooseOption(actionFilter, 'Sign in')
   await expect(page).toHaveURL(/action=auth(\.|%2E)login/)
   await expect(page.locator('li').filter({ hasText: 'Create site' })).toHaveCount(0)
   await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
@@ -77,9 +79,9 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
     },
     { siteId: id, csrfToken: token },
   )
-  await chooseOption(page.getByLabel('Action'), 'Update redirects')
-  await expect(page.getByLabel('Site')).toContainText('All sites')
-  await chooseOption(page.getByLabel('Site'), name)
+  await chooseOption(actionFilter, 'Update redirects')
+  await expect(siteFilter).toContainText('All sites')
+  await chooseOption(siteFilter, name)
   const older = page.getByRole('button', { name: 'Older' })
   await expect(older).toBeEnabled()
   await expect(page.locator('li').filter({ hasText: 'Update redirects' })).toHaveCount(50)
