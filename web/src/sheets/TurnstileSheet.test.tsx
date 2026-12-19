@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -10,6 +10,14 @@ import { ToastProvider } from '@/ui/toast'
 import { TurnstileSheet } from './TurnstileSheet'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+function hold<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
 
 const site = { id: 's_1', name: 'Site', domains: [{ name: 'site.example.com', display: 'site.example.com', primary: true }] } as Site
 const makeForms = (patch: Partial<SiteForms['settings']> = {}): SiteForms => ({
@@ -33,8 +41,9 @@ const makeForms = (patch: Partial<SiteForms['settings']> = {}): SiteForms => ({
 
 let status: SiteFormsTurnstile
 let calls: { method: string; path: string; body?: unknown }[]
-let applyAnswer: () => Response
-let testAnswer: () => Response
+let previewAnswer: () => Response | Promise<Response>
+let applyAnswer: () => Response | Promise<Response>
+let testAnswer: () => Response | Promise<Response>
 
 const baseStatus = (patch: Partial<SiteFormsTurnstile> = {}): SiteFormsTurnstile => ({
   domains: ['site.example.com'],
@@ -46,12 +55,36 @@ const baseStatus = (patch: Partial<SiteFormsTurnstile> = {}): SiteFormsTurnstile
   ...patch,
 })
 
+const appliedStatus = (patch: Partial<SiteFormsTurnstile> = {}) =>
+  baseStatus({
+    enabled: true,
+    site_key: '0xNEW1',
+    secret_set: true,
+    assignment: { account_id: 'cf_1', account_label: 'Demo Cloudflare', widget_name: 'ZeroStack 1', sitekey: '0xNEW1', managed: true },
+    ...patch,
+  })
+
+const planBody = {
+  confirm: 'c1',
+  account_id: 'cf_1',
+  account_label: 'Demo Cloudflare',
+  action: 'create_widget',
+  widget_name: 'ZeroStack 1',
+  widget_sitekey: '',
+  new_widget: true,
+  old_domains: [],
+  new_domains: ['site.example.com'],
+  added_domains: ['site.example.com'],
+  removed_domains: [],
+}
+
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
   resetLayerStack()
   calls = []
   status = baseStatus()
-  applyAnswer = () => json(baseStatus({ enabled: true, site_key: '0xNEW1', secret_set: true }))
+  previewAnswer = () => json(planBody)
+  applyAnswer = () => json(appliedStatus())
   testAnswer = () => json({ ok: true })
   vi.stubGlobal(
     'fetch',
@@ -61,13 +94,7 @@ beforeEach(() => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined
       calls.push({ method, path: url.pathname, body })
       if (url.pathname === '/api/sites/s_1/forms/turnstile' && method === 'GET') return json(status)
-      if (url.pathname === '/api/sites/s_1/forms/turnstile/preview') {
-        return json({
-          confirm: 'c1', account_id: 'cf_1', account_label: 'Demo Cloudflare', action: 'create_widget',
-          widget_name: 'ZeroStack 1', widget_sitekey: '', new_widget: true, old_domains: [], new_domains: ['site.example.com'],
-          added_domains: ['site.example.com'], removed_domains: [],
-        })
-      }
+      if (url.pathname === '/api/sites/s_1/forms/turnstile/preview') return previewAnswer()
       if (url.pathname === '/api/sites/s_1/forms/turnstile/apply') return applyAnswer()
       if (url.pathname === '/api/sites/s_1/forms/turnstile/test') return testAnswer()
       if (url.pathname === '/api/sites/s_1/forms' && method === 'PUT') return json(makeForms({ turnstile_site_key: body?.settings?.turnstile_site_key ?? '', turnstile_secret_set: true }))
@@ -77,7 +104,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function show(forms = makeForms()) {
+function show(forms = makeForms(), onEnableForms: () => void = vi.fn()) {
   const onClose = vi.fn()
   render(
     <I18nProvider>
@@ -85,7 +112,7 @@ function show(forms = makeForms()) {
         <ToastProvider>
           <MemoryRouter>
             <SheetStackProvider>
-              <TurnstileSheet site={site} forms={forms} open onClose={onClose} />
+              <TurnstileSheet site={site} forms={forms} open onClose={onClose} onEnableForms={onEnableForms} />
             </SheetStackProvider>
           </MemoryRouter>
         </ToastProvider>
@@ -95,20 +122,180 @@ function show(forms = makeForms()) {
   return onClose
 }
 
+const previewCalls = () => calls.filter((c) => c.path.endsWith('/preview'))
+const applyCalls = () => calls.filter((c) => c.path.endsWith('/apply'))
+
 it('previews the shared widget, asks once and applies it with the confirm token', async () => {
   const onClose = show()
   const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
   expect(await sheet.findByText('Connected account: Demo Cloudflare')).toBeInTheDocument()
   fireEvent.click(sheet.getByRole('button', { name: 'Preview setup' }))
-  expect(await sheet.findByRole('region', { name: 'What will change' })).toHaveTextContent('ZeroStack 1')
-  expect(sheet.getByText('Added: site.example.com')).toBeInTheDocument()
+  await sheet.findByRole('button', { name: 'Use this widget' })
+  const plan = sheet.getByRole('region', { name: 'What will change' })
+  expect(within(plan).getByText('Demo Cloudflare')).toBeInTheDocument()
+  const table = within(plan).getByRole('table', { name: 'What will change' })
+  expect(within(table).getByText('ZeroStack 1')).toBeInTheDocument()
+  expect(within(table).getByText('site.example.com')).toBeInTheDocument()
+  expect(within(table).getByText('Now')).toBeInTheDocument()
+  expect(within(table).getByText('After')).toBeInTheDocument()
   fireEvent.click(sheet.getByRole('button', { name: 'Use this widget' }))
   const confirm = await screen.findByRole('alertdialog')
   expect(within(confirm).getByText('Use Turnstile widget ZeroStack 1?')).toBeInTheDocument()
   fireEvent.click(within(confirm).getByRole('button', { name: 'Use this widget' }))
-  await waitFor(() => expect(onClose).toHaveBeenCalled())
-  expect(calls.find((c) => c.path === '/api/sites/s_1/forms/turnstile/apply')?.body).toEqual({ confirm: 'c1' })
   expect(await screen.findByText('Turnstile is on.')).toBeInTheDocument()
+  expect(onClose).not.toHaveBeenCalled()
+  const result = screen.getByRole('status')
+  expect(within(result).getByText('ZeroStack 1')).toBeInTheDocument()
+  expect(within(result).getByText('site.example.com')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(applyCalls()).toHaveLength(1)
+  expect(applyCalls()[0]?.body).toEqual({ confirm: 'c1' })
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(onClose).toHaveBeenCalled()
+})
+
+it('shows the preview busy state, holds the plan area, ignores a second click and keeps an error for retry', async () => {
+  const gate = hold<Response>()
+  previewAnswer = () => gate.promise
+  show()
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  fireEvent.click(await sheet.findByRole('button', { name: 'Preview setup' }))
+  const busy = await sheet.findByRole('button', { name: 'Checking Cloudflare…' })
+  expect(busy).toBeDisabled()
+  expect(busy).toHaveAttribute('aria-busy', 'true')
+  expect(await sheet.findByRole('status')).toHaveTextContent('Checking Cloudflare…')
+  expect(sheet.getByRole('region', { name: 'What will change' })).toHaveAttribute('aria-busy', 'true')
+  fireEvent.click(busy)
+  expect(previewCalls()).toHaveLength(1)
+  await act(async () => {
+    gate.resolve(json({ error: { code: 'forms.turnstile_no_space', params: { max: 20 } } }, 422))
+    await gate.promise
+  })
+  const alert = await sheet.findByRole('alert')
+  expect(alert).toHaveTextContent('All 20 Turnstile widgets of the connected Cloudflare account are in use. Free a widget or use a manual key.')
+  expect(sheet.getByRole('button', { name: 'Preview setup' })).toBeEnabled()
+  expect(sheet.queryByRole('table', { name: 'What will change' })).not.toBeInTheDocument()
+  previewAnswer = () => json(planBody)
+  fireEvent.click(sheet.getByRole('button', { name: 'Preview setup' }))
+  await sheet.findByRole('button', { name: 'Use this widget' })
+  expect(sheet.getByRole('table', { name: 'What will change' })).toBeInTheDocument()
+  expect(sheet.queryByRole('alert')).not.toBeInTheDocument()
+  expect(previewCalls()).toHaveLength(2)
+})
+
+it('keeps the existing plan in place while previewing again', async () => {
+  show()
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  fireEvent.click(await sheet.findByRole('button', { name: 'Preview setup' }))
+  await sheet.findByRole('button', { name: 'Use this widget' })
+  const gate = hold<Response>()
+  previewAnswer = () => gate.promise
+  fireEvent.click(sheet.getByRole('button', { name: 'Preview setup' }))
+  const busy = await sheet.findByRole('button', { name: 'Checking Cloudflare…' })
+  expect(busy).toBeDisabled()
+  expect(sheet.getByRole('table', { name: 'What will change' })).toBeInTheDocument()
+  expect(sheet.getByRole('button', { name: 'Use this widget' })).toBeDisabled()
+  await act(async () => {
+    gate.resolve(json(planBody))
+    await gate.promise
+  })
+  await waitFor(() => expect(sheet.getByRole('button', { name: 'Preview setup' })).toBeEnabled())
+  expect(sheet.getByRole('table', { name: 'What will change' })).toBeInTheDocument()
+})
+
+it('keeps the sheet open with the result after a slow apply and ignores a second confirm click', async () => {
+  const gate = hold<Response>()
+  applyAnswer = () => gate.promise
+  const onClose = show()
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  fireEvent.click(await sheet.findByRole('button', { name: 'Preview setup' }))
+  await sheet.findByRole('button', { name: 'Use this widget' })
+  fireEvent.click(sheet.getByRole('button', { name: 'Use this widget' }))
+  const confirm = await screen.findByRole('alertdialog')
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Use this widget' }))
+  const busy = await within(confirm).findByRole('button', { name: 'Creating widget…' })
+  expect(busy).toBeDisabled()
+  expect(busy).toHaveAttribute('aria-busy', 'true')
+  expect(sheet.getByRole('region', { name: 'What will change', hidden: true })).toBeInTheDocument()
+  fireEvent.click(busy)
+  expect(applyCalls()).toHaveLength(1)
+  await act(async () => {
+    gate.resolve(json(appliedStatus()))
+    await gate.promise
+  })
+  expect(await screen.findByText('Turnstile is on.')).toBeInTheDocument()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(applyCalls()).toHaveLength(1)
+  const result = screen.getByRole('status')
+  expect(within(result).getByText('ZeroStack 1')).toBeInTheDocument()
+  expect(within(result).getByText('site.example.com')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(onClose).toHaveBeenCalled()
+})
+
+it('keeps an apply error in the dialog and lets the user try again', async () => {
+  let attempts = 0
+  applyAnswer = () => {
+    attempts++
+    return attempts === 1 ? json({ error: { code: 'forms.turnstile_no_space', params: { max: 20 } } }, 422) : json(appliedStatus())
+  }
+  show()
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  fireEvent.click(await sheet.findByRole('button', { name: 'Preview setup' }))
+  await sheet.findByRole('button', { name: 'Use this widget' })
+  fireEvent.click(sheet.getByRole('button', { name: 'Use this widget' }))
+  const confirm = await screen.findByRole('alertdialog')
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Use this widget' }))
+  expect(await within(confirm).findByRole('alert')).toHaveTextContent('All 20 Turnstile widgets of the connected Cloudflare account are in use. Free a widget or use a manual key.')
+  expect(confirm).toBeInTheDocument()
+  const retry = within(confirm).getByRole('button', { name: 'Use this widget' })
+  expect(retry).toBeEnabled()
+  fireEvent.click(retry)
+  expect(await screen.findByText('Turnstile is on.')).toBeInTheDocument()
+  expect(attempts).toBe(2)
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+})
+
+it('shows a stored secret on the field itself instead of below it', async () => {
+  status = baseStatus({ enabled: true, site_key: '0xOLD', secret_set: true })
+  show(makeForms({ turnstile_site_key: '0xOLD', turnstile_secret_set: true }))
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  const secret = await sheet.findByLabelText('Secret key')
+  expect(secret).toHaveValue('')
+  expect(secret).toHaveAttribute('type', 'password')
+  expect(secret).toHaveAttribute('placeholder', '•••••••••••• (saved — enter a new value to change it)')
+  expect(sheet.queryByText('A secret key is saved. Leave empty to keep it.')).not.toBeInTheDocument()
+})
+
+it('says when forms are off and leads to turning them on', async () => {
+  const onEnable = vi.fn()
+  const onClose = show({ ...makeForms(), enabled: false }, onEnable)
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  expect(await sheet.findByText('Forms are off for this site. Turnstile cannot check visitors until forms are on.')).toBeInTheDocument()
+  fireEvent.click(sheet.getByRole('button', { name: 'Turn on forms' }))
+  expect(onEnable).toHaveBeenCalled()
+  expect(onClose).not.toHaveBeenCalled()
+})
+
+it('shows progress on the manual test button and ignores a second click', async () => {
+  const gate = hold<Response>()
+  testAnswer = () => gate.promise
+  show()
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  fireEvent.change(await sheet.findByLabelText('Site key'), { target: { value: '0xKEY' } })
+  fireEvent.change(sheet.getByLabelText('Secret key'), { target: { value: 'secret' } })
+  fireEvent.click(sheet.getByRole('button', { name: 'Test key' }))
+  const busy = await sheet.findByRole('button', { name: 'Testing key…' })
+  expect(busy).toBeDisabled()
+  expect(busy).toHaveAttribute('aria-busy', 'true')
+  fireEvent.click(busy)
+  expect(calls.filter((c) => c.path.endsWith('/test'))).toHaveLength(1)
+  await act(async () => {
+    gate.resolve(json({ ok: true }))
+    await gate.promise
+  })
+  expect(await screen.findByText('The secret key works.')).toBeInTheDocument()
 })
 
 it('shows a key warning and saves manual keys after testing them', async () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { ArrowDown, ArrowUp, Pencil, Plus, ScrollText, Send } from 'lucide-react'
+import { ArrowDown, ArrowUp, Pencil, Plus, RefreshCw, ScrollText, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
@@ -16,7 +16,7 @@ import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/ui/confirm'
 import { EmailTags } from '@/ui/email-tags'
-import { ErrorAlert, Field } from '@/ui/form'
+import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { brand, MailOutcomeStatus } from '@/ui/mail'
 import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
@@ -262,12 +262,13 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
         <SmtpFields smtp={smtp} change={(patch) => setSmtp({ ...smtp, ...patch })} password={secret} setPassword={setSecret} wrong={wrong} checked={checked} />
       ) : (
         <div className="grid gap-4">
-          <Field
+          <SecretField
             id="resend-key"
-            type="password"
             autoComplete="off"
             label={t('mail.resend.key')}
-            hint={resend.api_key_set ? t('mail.secretKeep', { hint: resend.api_key_hint }) : t('mail.secretHint')}
+            hint={t('mail.secretHint')}
+            stored={resend.api_key_set}
+            storedHint={resend.api_key_hint}
             required={!resend.api_key_set}
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
@@ -343,12 +344,13 @@ function SmtpFields({
       {smtp.tls !== 'none' && (
         <>
           <Field id="smtp-user" label={t('mail.smtp.username')} autoComplete="off" value={smtp.username} onChange={(e) => change({ username: e.target.value })} autoCapitalize="none" spellCheck={false} />
-          <Field
+          <SecretField
             id="smtp-password"
-            type="password"
             autoComplete="off"
             label={t('mail.smtp.password')}
-            hint={smtp.password_set ? t('mail.secretKeep', { hint: smtp.password_hint }) : t('mail.secretHint')}
+            hint={t('mail.secretHint')}
+            stored={smtp.password_set}
+            storedHint={smtp.password_hint}
             required={smtp.username !== '' && !smtp.password_set}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -378,8 +380,8 @@ function TestMail({ service, saved }: { service: MailProvider; saved: MailSettin
     >
       <p className="text-muted-foreground text-sm">{t('mail.test.hint', { provider: brand[service] })}</p>
       <Field id="mail-test-to" type="email" label={t('mail.test.to')} required value={to} error={checked && !isEmail(to.trim()) ? (to.trim() ? t('errors.mail.invalid_recipient', { recipient: to.trim() }) : t('errors.mail.no_recipients')) : ''} onChange={(e) => setTo(e.target.value)} />
-      <Button type="submit" className="w-fit" disabled={test.isPending}>
-        <Send aria-hidden="true" />
+      <Button type="submit" className="w-fit" disabled={test.isPending} aria-busy={test.isPending || undefined}>
+        {test.isPending ? <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Send aria-hidden="true" />}
         {test.isPending ? t('mail.test.sending') : t('mail.test.go')}
       </Button>
       <ErrorAlert message={test.isError ? errorMessage(t, test.error) : ''} />

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, RefreshCw } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -22,6 +22,10 @@ type Props = {
   title: string
   description: React.ReactNode
   confirmLabel: string
+  /** Shown beside the spinner while the action is running. */
+  busyLabel?: string
+  /** Turns the caught error into the text shown in the dialog. */
+  errorText?: (error: unknown) => string
   /** Destructive actions are red and, with `requireText`, need the text typed to proceed. */
   destructive?: boolean
   requireText?: string
@@ -36,9 +40,10 @@ function same(a: string, b: string) {
 }
 
 /** Confirmation dialog for every irreversible or disruptive action. */
-export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive, requireText, alsoAccept = [], onConfirm, children }: Props) {
+export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, busyLabel, errorText, destructive, requireText, alsoAccept = [], onConfirm, children }: Props) {
   const { t } = useI18n()
   const content = useRef<HTMLDivElement>(null)
+  const running = useRef(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -55,7 +60,8 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
     onOpenChange(next)
   }
   async function confirm() {
-    if (!ok || busy) return
+    if (!ok || busy || running.current) return
+    running.current = true
     setBusy(true)
     setError('')
     try {
@@ -63,8 +69,9 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
       setTyped('')
       onOpenChange(false)
     } catch (e) {
-      setError(errorMessage(t, e))
+      setError(errorText ? errorText(e) : errorMessage(t, e))
     } finally {
+      running.current = false
       setBusy(false)
     }
   }
@@ -109,8 +116,9 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
           <ErrorAlert message={error} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{t('common.cancel')}</AlertDialogCancel>
-            <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={!ok || busy} className={cn(busy && 'opacity-70')}>
-              {confirmLabel}
+            <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={!ok || busy} aria-busy={busy || undefined} className={cn(busy && 'opacity-70')}>
+              {busy && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
+              {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
             </Button>
           </AlertDialogFooter>
         </form>

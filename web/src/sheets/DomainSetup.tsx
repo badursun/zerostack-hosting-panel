@@ -42,9 +42,9 @@ export function DomainSetup({ site: created }: { site: Site }) {
       <DomainState siteId={site.id} domain={domain} ips={system.data.public_ips} managed={managed} cloudflare={cloudflare.data} busy={retry.isPending} onRetry={() => retry.mutate(domain.name)} />
       {!managed && <p className="text-muted-foreground text-xs">{t('domains.noProxy')}</p>}
       <ErrorAlert message={failed ? errorMessage(t, failed) : ''} />
-      <Button type="button" variant="outline" size="sm" className="w-fit" disabled={check.isPending} onClick={() => check.mutate()}>
+      <Button type="button" variant="outline" size="sm" className="w-fit" disabled={check.isPending} aria-busy={check.isPending || undefined} onClick={() => check.mutate()}>
         <RefreshCw aria-hidden="true" className={check.isPending ? 'animate-spin motion-reduce:animate-none' : ''} />
-        {t('domains.checkNow')}
+        {check.isPending ? t('domains.checking') : t('domains.checkNow')}
       </Button>
     </section>
   )

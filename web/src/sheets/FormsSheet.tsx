@@ -74,6 +74,15 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
               <p>{t(`forms.turnstile.problem.${forms.turnstile_problem}` as 'forms.turnstile.problem.invalid_secret')}</p>
             </Notice>
           )}
+          {!forms.enabled && forms.settings.turnstile_site_key && (
+            <Notice kind="warn">
+              <p>{t('forms.turnstile.formsOff')}</p>
+              <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setPart('receive')}>
+                <Power aria-hidden="true" />
+                {t('forms.turnstile.formsOffAction')}
+              </Button>
+            </Notice>
+          )}
           {forms.state !== 'off' && forms.state !== 'ready' && (
             <Notice kind="warn">
               <p>{t(`forms.notice.${forms.state}`)}</p>
@@ -134,7 +143,7 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
           <ReceiveSheet site={site} forms={forms} open={open && part === 'receive'} onClose={back} />
           <ConnectFormsSheet site={site} open={open && part === 'connect'} onClose={back} />
           <FormMessagesSheet site={site} forms={forms} open={open && part === 'messages'} onClose={back} />
-          <TurnstileSheet site={site} forms={forms} open={open && part === 'turnstile'} onClose={back} />
+          <TurnstileSheet site={site} forms={forms} open={open && part === 'turnstile'} onClose={back} onEnableForms={() => setPart('receive')} />
           <FormSettingsSheet site={site} forms={forms} open={open && part === 'settings'} onClose={back} />
           <ConfirmDialog
             open={open && part === 'test'}
