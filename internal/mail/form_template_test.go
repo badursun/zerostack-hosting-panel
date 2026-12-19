@@ -85,6 +85,78 @@ func TestFormTemplateSingleMessageHasNoCounter(t *testing.T) {
 	if !strings.Contains(text, "Page: /about") || !strings.Contains(text, "Received: 19 December 2026 15:04") {
 		t.Errorf("plain text missing page or time: %q", text)
 	}
+	if strings.Contains(html, "received a new message through its contact form") {
+		t.Error("single message mail repeats the title in a sentence")
+	}
+	if !strings.Contains(html, "<title>New message from Example Bakery</title>") {
+		t.Error("single message title is wrong")
+	}
+	// Who wrote what comes first; page and time come last.
+	for _, pair := range [][2]string{
+		{"Message", "Page"}, {"first<br>second", "Page"}, {"Page", "Received"},
+	} {
+		if i, j := strings.Index(html, pair[0]), strings.Index(html, pair[1]); i < 0 || j < 0 || i > j {
+			t.Errorf("HTML order: %q should come before %q", pair[0], pair[1])
+		}
+	}
+	if i, j := strings.Index(text, "Message:"), strings.Index(text, "Page: /about"); i < 0 || j < 0 || i > j {
+		t.Errorf("plain text order: field should come before page:\n%s", text)
+	}
+}
+
+func TestFormTemplateMultipleMessagesCountsThemApart(t *testing.T) {
+	data := FormData{
+		Subject: "New message from Example Bakery", Site: "Example Bakery",
+		Messages: []FormMessage{
+			{Title: "Message 1 of 2", Page: "/contact", Received: "19 December 2026 15:04", Fields: []FormField{{Name: "first_name", Value: "Ada"}}},
+			{Title: "Message 2 of 2", Page: "/about", Received: "19 December 2026 15:05", Fields: []FormField{{Name: "message", Value: "second"}}},
+		},
+	}
+	_, text, html, err := RenderTemplate("en", TemplateForm, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"<title>2 new messages from Example Bakery</title>",
+		"received 2 new messages through its contact form",
+		"Message 1 of 2", "Message 2 of 2", "First name", "second",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("multi HTML missing %q", want)
+		}
+	}
+	if !strings.Contains(text, "2 new messages arrived through the contact form of Example Bakery.") || !strings.Contains(text, "First name:\nAda") {
+		t.Errorf("multi plain text wrong:\n%s", text)
+	}
+	for _, lang := range []string{"tr"} {
+		_, trText, trHTML, err := RenderTemplate(lang, TemplateForm, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(trHTML, "2 yeni mesaj") || !strings.Contains(trHTML, "First name") || !strings.Contains(trText, "2 yeni mesaj") {
+			t.Errorf("Turkish multi mail wrong:\n%s", trHTML)
+		}
+	}
+}
+
+func TestFieldLabel(t *testing.T) {
+	for _, tc := range []struct{ lang, in, want string }{
+		{"en", "name", "Name"},
+		{"en", "first_name", "First name"},
+		{"en", "e-posta", "E-posta"},
+		{"en", "iletisim", "Iletisim"},
+		{"tr", "ad", "Ad"},
+		{"tr", "e-posta", "E-posta"},
+		{"tr", "iletisim", "İletisim"},
+		{"tr", "isim_listesi", "İsim listesi"},
+		{"en", "_hidden", "Hidden"},
+		{"en", "1st", "1st"},
+		{"en", "", ""},
+	} {
+		if got := FieldLabel(tc.lang, tc.in); got != tc.want {
+			t.Errorf("FieldLabel(%q, %q) = %q, want %q", tc.lang, tc.in, got, tc.want)
+		}
+	}
 }
 
 func TestFormTemplateSubjectStripsControlCharacters(t *testing.T) {
@@ -112,7 +184,7 @@ func TestFormTemplateRendersManyFieldsAndLongValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(html, "field-") || !strings.Contains(html, "long line of text") {
+	if !strings.Contains(html, "Field-") || !strings.Contains(html, "long line of text") {
 		t.Fatal("fields missing from rendered HTML")
 	}
 	if strings.Count(html, `class="line"`) != 40 {

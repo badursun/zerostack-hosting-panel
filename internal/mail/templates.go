@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"strings"
 	texttemplate "text/template"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
@@ -129,6 +131,29 @@ type FormData struct {
 	Messages []FormMessage
 }
 
+// FieldLabel turns a visitor's form field name into a readable label: underscores become
+// spaces and the first letter is capitalized using the language's rules (in Turkish i -> İ).
+func FieldLabel(lang, name string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(name, "_", " "))
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 || !unicode.IsLetter(r) {
+		return s
+	}
+	if strings.HasPrefix(lang, "tr") {
+		switch r {
+		case 'i':
+			r = 'İ'
+		case 'ı':
+			r = 'I'
+		default:
+			r = unicode.ToUpper(r)
+		}
+	} else {
+		r = unicode.ToUpper(r)
+	}
+	return string(r) + s[size:]
+}
+
 // FormatDate formats a stored YYYY-MM-DD date for a language in the business date layout.
 func FormatDate(lang, date string) string {
 	d, err := sites.ParseDate(date)
@@ -190,6 +215,7 @@ func RenderTemplate(lang, name string, data any) (subject, text, html string, er
 		"nl2br": func(s string) template.HTML {
 			return nl2br(s)
 		},
+		"fieldLabel": func(name string) string { return FieldLabel(lang, name) },
 	})
 	for _, src := range [][]byte{layout, htmlSrc} {
 		if ht, err = ht.Parse(string(src)); err != nil {
@@ -207,8 +233,9 @@ func RenderTemplate(lang, name string, data any) (subject, text, html string, er
 
 func execText(lang, name, src string, data any) (string, error) {
 	t, err := texttemplate.New(name).Funcs(texttemplate.FuncMap{
-		"lang": func() string { return lang },
-		"t":    func(key string) string { return i18n.Text(lang, key) },
+		"lang":       func() string { return lang },
+		"t":          func(key string) string { return i18n.Text(lang, key) },
+		"fieldLabel": func(name string) string { return FieldLabel(lang, name) },
 	}).Parse(src)
 	if err != nil {
 		return "", fmt.Errorf("template %s: %w", name, err)

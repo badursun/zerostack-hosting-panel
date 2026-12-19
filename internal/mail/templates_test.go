@@ -52,7 +52,7 @@ func goldenCases() []goldenCase {
 		}},
 		{TemplateForm, func(lang string) any {
 			return FormData{
-				Subject: "New message from Example Bakery", Site: "Example Bakery",
+				Subject: strings.ReplaceAll(i18n.Text(lang, "forms.mail.subject"), "{site}", "Example Bakery"), Site: "Example Bakery",
 				Messages: []FormMessage{{
 					Page: "/contact", Received: i18n.FormatDate(lang, 2026, 12, 19) + " 15:04",
 					Fields: []FormField{

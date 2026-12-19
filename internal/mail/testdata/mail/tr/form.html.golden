@@ -30,27 +30,27 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="card" style="max-width:560px;background:#ffffff;border:1px solid #e4e4e7;border-top:4px solid #2563eb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
 <tr><td class="pad muted" style="padding:24px 32px 0;font-size:13px;line-height:20px;font-weight:600;color:#71717a;">ZeroStack</td></tr>
 <tr><td class="pad text" style="padding:8px 32px 0;font-size:22px;line-height:30px;font-weight:700;color:#18181b;">Example Bakery sitesinden yeni mesaj</td></tr>
-<tr><td class="pad text" style="padding:12px 32px 0;font-size:16px;line-height:24px;color:#18181b;"><strong>Example Bakery</strong> sitesine iletişim formu üzerinden yeni bir mesaj geldi.</td></tr>
+
 
 <tr><td class="pad" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;">
 
-<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Sayfa</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;" dir="auto">/contact</td></tr>
-<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Alındı</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;">19 Aralık 2026 15:04</td></tr>
 <tr><td class="line" colspan="2" style="padding:12px 0;border-top:1px solid #e4e4e7;word-break:break-word;overflow-wrap:anywhere;">
-<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">name</span>
+<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">Name</span>
 <span class="value" style="display:block;padding-top:4px;font-size:15px;line-height:22px;color:#18181b;word-break:break-word;overflow-wrap:anywhere;" dir="auto">Ada Lovelace</span>
 </td></tr><tr><td class="line" colspan="2" style="padding:12px 0;border-top:1px solid #e4e4e7;word-break:break-word;overflow-wrap:anywhere;">
-<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">email</span>
+<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">Email</span>
 <span class="value" style="display:block;padding-top:4px;font-size:15px;line-height:22px;color:#18181b;word-break:break-word;overflow-wrap:anywhere;" dir="auto">ada@example.com</span>
 </td></tr><tr><td class="line" colspan="2" style="padding:12px 0;border-top:1px solid #e4e4e7;word-break:break-word;overflow-wrap:anywhere;">
-<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">message</span>
+<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">Message</span>
 <span class="value" style="display:block;padding-top:4px;font-size:15px;line-height:22px;color:#18181b;word-break:break-word;overflow-wrap:anywhere;" dir="auto">Hello,<br>Could I order a cake for Friday?<br><br>Thanks!</span>
 </td></tr><tr><td class="line" colspan="2" style="padding:12px 0;border-top:1px solid #e4e4e7;word-break:break-word;overflow-wrap:anywhere;">
-<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">phone</span>
+<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">Phone</span>
 <span class="value" style="display:block;padding-top:4px;font-size:15px;line-height:22px;color:#18181b;word-break:break-word;overflow-wrap:anywhere;" dir="auto"><span class="muted">(boş)</span></span>
 </td></tr>
+<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Sayfa</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;" dir="auto">/contact</td></tr>
+<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Alındı</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;">19 Aralık 2026 15:04</td></tr>
 </table></td></tr>
-
+<tr><td class="pad" style="padding:0 32px 32px;font-size:0;line-height:0;">&nbsp;</td></tr>
 <tr><td class="pad muted line" style="padding:16px 32px 24px;border-top:1px solid #e4e4e7;font-size:13px;line-height:20px;color:#71717a;">Bu e-postayı, Example Bakery sitesinin iletişim formu adresinize bir mesaj gönderdiği için aldınız.</td></tr>
 </table>
 </td></tr>

@@ -437,8 +437,10 @@ func (s *Service) retryBatch(ctx context.Context, site SiteInfo, batch []Message
 
 func (s *Service) composeFormMail(ctx context.Context, lang string, site SiteInfo, batch []Message) (subject, text, htmlBody string, err error) {
 	subject = site.Settings.Subject
-	if subject == "" {
-		subject = DefaultSubject
+	// The stored default is English. When the owner has not written a subject of their own,
+	// the subject follows the language of the e-mail; a subject they wrote stays as it is.
+	if subject == "" || subject == DefaultSubject {
+		subject = s.cats.T(lang, "forms.mail.subject")
 	}
 	subject = strings.ReplaceAll(subject, "{site}", site.Name)
 	data := mail.FormData{Subject: subject, Site: site.Name, Messages: make([]mail.FormMessage, 0, len(batch))}

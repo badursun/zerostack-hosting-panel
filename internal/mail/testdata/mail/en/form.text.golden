@@ -2,22 +2,22 @@ Hello,
 
 A message arrived through the contact form of Example Bakery.
 
-Page: /contact
-Received: 19 December 2026 15:04
-
-name:
+Name:
 Ada Lovelace
 
-email:
+Email:
 ada@example.com
 
-message:
+Message:
 Hello,
 Could I order a cake for Friday?
 
 Thanks!
 
-phone:
+Phone:
 (empty)
+
+Page: /contact
+Received: 19 December 2026 15:04
 
 — ZeroStack

@@ -1891,6 +1891,7 @@
   "forms.settings.desc": "Subject, thank-you page and limits",
   "forms.settings.subject": "Subject of the e-mail",
   "forms.settings.subjectHint": "{site} becomes the name of the site.",
+  "forms.settings.subjectDefault": "New message from {site}",
   "forms.settings.thanks": "Page after sending (optional)",
   "forms.settings.thanksHint": "Only for visitors without JavaScript.",
   "forms.settings.retention": "Keep sent messages",

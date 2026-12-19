@@ -1886,6 +1886,7 @@
   "forms.settings.desc": "Konu, teşekkür sayfası ve sınırlar",
   "forms.settings.subject": "E-postanın konusu",
   "forms.settings.subjectHint": "{site} yerine sitenin adı yazılır.",
+  "forms.settings.subjectDefault": "{site} sitesinden yeni mesaj",
   "forms.settings.thanks": "Gönderince açılacak sayfa (isteğe bağlı)",
   "forms.settings.thanksHint": "Yalnızca JavaScript'i kapalı ziyaretçiler için.",
   "forms.settings.retention": "Giden mesajları sakla",

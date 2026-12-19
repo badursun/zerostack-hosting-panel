@@ -68,3 +68,38 @@ func TestPanelTestMessageUsesFormTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestFormMailDefaultSubjectFollowsLanguage(t *testing.T) {
+	f := newFx(t)
+	enc, size, err := f.svc.encryptFields(testSite, []Field{{Name: "message", Value: "hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := Message{ID: 1, SiteID: testSite, ReceivedAt: f.now.UnixMilli(), FieldsEnc: enc, Size: int64(size), Page: "/contact"}
+	site := SiteInfo{ID: testSite, Name: "Test Site", FormsEnabled: true, Settings: DefaultSettings()}
+	for _, tc := range []struct{ lang, want string }{
+		{"en", "New message from Test Site"},
+		{"tr", "Test Site sitesinden yeni mesaj"},
+	} {
+		subject, text, _, err := f.svc.composeFormMail(context.Background(), tc.lang, site, []Message{msg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if subject != tc.want {
+			t.Errorf("%s default subject = %q, want %q", tc.lang, subject, tc.want)
+		}
+		if tc.lang == "tr" && !strings.Contains(text, "Sayfa: /contact") {
+			t.Errorf("tr text missing page label: %q", text)
+		}
+	}
+	site.Settings.Subject = ""
+	if subject, _, _, err := f.svc.composeFormMail(context.Background(), "tr", site, []Message{msg}); err != nil || subject != "Test Site sitesinden yeni mesaj" {
+		t.Errorf("empty stored subject: %q %v", subject, err)
+	}
+	site.Settings.Subject = "Hello from {site}"
+	for _, lang := range []string{"en", "tr"} {
+		if subject, _, _, err := f.svc.composeFormMail(context.Background(), lang, site, []Message{msg}); err != nil || subject != "Hello from Test Site" {
+			t.Errorf("%s custom subject = %q %v", lang, subject, err)
+		}
+	}
+}
