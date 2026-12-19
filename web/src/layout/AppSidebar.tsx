@@ -1,4 +1,4 @@
-import { ChevronsUpDown, Globe, Languages, LogOut, Mails, Monitor, Moon, Palette, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
+import { ChevronsUpDown, Globe, Languages, LayoutDashboard, LogOut, Mails, Monitor, Moon, Palette, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -43,7 +43,8 @@ export function AppSidebar() {
   const { setOpenMobile } = useSidebar()
   const sites = useSites()
   const nav = [
-    { to: '/', label: t('nav.sites'), icon: Globe, badge: sites.data?.length },
+    { to: '/', label: t('nav.dashboard'), icon: LayoutDashboard },
+    { to: '/sites', label: t('nav.sites'), icon: Globe, badge: sites.data?.length },
     { to: '/audit', label: t('nav.audit'), icon: ScrollText },
     { to: '/mail-log', label: t('nav.mailLog'), icon: Mails },
   ]
@@ -79,13 +80,13 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupLabel>{t('nav.hosting')}</SidebarGroupLabel>
           <SidebarMenu>
-            {nav.slice(0, 1).map((n) => item(n.to, n.label, n.icon, n.badge))}
+            {nav.slice(0, 2).map((n) => item(n.to, n.label, n.icon, n.badge))}
           </SidebarMenu>
         </SidebarGroup>
         <SidebarGroup>
           <SidebarGroupLabel>{t('nav.system')}</SidebarGroupLabel>
           <SidebarMenu>
-            {nav.slice(1).map((n) => item(n.to, n.label, n.icon))}
+            {nav.slice(2).map((n) => item(n.to, n.label, n.icon))}
             {item('/settings', t('nav.settings'), Settings2)}
           </SidebarMenu>
         </SidebarGroup>

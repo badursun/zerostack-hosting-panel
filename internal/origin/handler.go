@@ -61,15 +61,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return
 	}
+	probe := false
+	if snap.probeToken != "" {
+		t := r.Header.Get(manifest.ProbeHeader)
+		probe = t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(snap.probeToken)) == 1
+	}
+	// The panel's own checks and load tests are not visitors.
+	if sw, ok := w.(*statusWriter); ok && ref.site != nil && !probe {
+		sw.site = ref.site.traffic
+	}
 	if ref.redirectTo != "" {
 		redirect(w, r, "https://"+ref.redirectTo+r.URL.RequestURI(), http.StatusMovedPermanently)
 		return
 	}
 	s := ref.site
-	if s != nil && snap.probeToken != "" {
-		if t := r.Header.Get(manifest.ProbeHeader); t != "" && subtle.ConstantTimeCompare([]byte(t), []byte(snap.probeToken)) == 1 {
-			w.Header().Set(manifest.SiteHeader, s.id)
-		}
+	if s != nil && probe {
+		w.Header().Set(manifest.SiteHeader, s.id)
 	}
 	if s != nil {
 		if m := s.maintenance; m != nil {
@@ -112,6 +119,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Retry-After and no-store, built from the manifest and the logo in the content store. The
 // language follows the public pages setting or the visitor's Accept-Language for "auto".
 func (h *Handler) serveHolding(w http.ResponseWriter, r *http.Request, snap *snapshot, s *site, mode string, retryAfter int64) {
+	// Nobody sees the site now, and these answers are no failures of the server.
+	if sw, ok := w.(*statusWriter); ok {
+		sw.site = nil
+	}
 	lang := snap.publicLang
 	vary := false
 	if lang == "auto" {

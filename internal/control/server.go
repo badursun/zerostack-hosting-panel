@@ -234,6 +234,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.formsConnectRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
 	s.routes = append(s.routes, s.formsRoutes()...)
+	s.routes = append(s.routes, s.dashboardRoutes()...)
 	return s, nil
 }
 
@@ -354,7 +355,10 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 		jobsStarted = true
 		go func() {
+			var counting sync.WaitGroup
+			counting.Go(func() { s.countTraffic(jobCtx) })
 			s.jobs.Run(jobCtx)
+			counting.Wait() // the database is closed after this
 			close(jobsDone)
 		}()
 		s.requestReconcile() // repairs routes after a crash without waiting for the schedule

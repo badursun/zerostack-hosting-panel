@@ -691,6 +691,25 @@ export type SiteForms = {
   /** Where messages go now. */
   recipients_effective: string[]
 }
+export type TrafficView = {
+  requests: number
+  bytes: number
+  /** Answers 4xx and 5xx; failures are the 5xx among them. */
+  errors: number
+  failures: number
+  points: { at: number; requests: number; bytes: number }[]
+  busiest: { id: string; name: string; requests: number; bytes: number }[]
+}
+export type LoadPoint = { at: number; cpu: number; mem_used: number; mem_total: number; disk_used: number; disk_total: number }
+export type DashboardEvent = { kind: 'backup_failed' | 'deploy_failed' | 'forms_failed'; at?: number; site_id?: string; name?: string; count?: number }
+export type Dashboard = {
+  sites: { total: number; active: number; suspended: number; maintenance: number }
+  renewals: { ok: number; due_soon: number; expired: number }
+  traffic: { day: TrafficView; week: TrafficView; month: TrafficView }
+  server: { points: LoadPoint[]; jobs: number }
+  ending: { id: string; name: string; domain: string; expires_on: string; days_left: number; owner_told: boolean }[]
+  events: DashboardEvent[]
+}
 export type FormMessageState = 'waiting' | 'sending' | 'sent' | 'failed' | 'quarantine'
 export type FormMessage = {
   id: number

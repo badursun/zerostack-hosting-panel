@@ -40,6 +40,8 @@ export async function signIn(page: Page) {
   await page.getByLabel('Username').fill('admin')
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await page.goto('/sites')
   await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible()
 }
 
