@@ -707,12 +707,12 @@ export type TrafficView = {
   busiest: { id: string; name: string; requests: number; bytes: number }[]
 }
 export type LoadPoint = { at: number; cpu: number; mem_used: number; mem_total: number; disk_used: number; disk_total: number }
-export type DashboardEvent = { kind: 'backup_failed' | 'deploy_failed' | 'forms_failed'; at?: number; site_id?: string; name?: string; count?: number }
+export type DashboardEvent = { kind: 'backup_failed' | 'update_failed' | 'deploy_failed' | 'forms_failed'; at?: number; site_id?: string; name?: string; count?: number }
 export type Dashboard = {
   sites: { total: number; active: number; suspended: number; maintenance: number }
   renewals: { ok: number; due_soon: number; expired: number }
   traffic: { day: TrafficView; week: TrafficView; month: TrafficView }
-  server: { points: LoadPoint[]; jobs: number }
+  server: { points: LoadPoint[]; jobs: number; sites_bytes?: number }
   ending: { id: string; name: string; domain: string; expires_on: string; days_left: number; owner_told: boolean }[]
   events: DashboardEvent[]
 }

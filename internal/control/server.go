@@ -66,6 +66,7 @@ type Server struct {
 	forms        *forms.Service
 	cats         i18n.Catalogs
 	formsTestMu  sync.Mutex
+	sitesBytes   atomic.Int64 // what the files of all sites take up; 0 until it was looked at
 	formsTest    map[string]*windowLimiter
 	mailTest     windowLimiter
 	cf           *cloudflare.Client

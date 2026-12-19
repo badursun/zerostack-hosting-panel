@@ -2042,6 +2042,8 @@
     "one": "{count} form mesajı iletilemedi",
     "other": "{count} form mesajı iletilemedi"
   },
+  "dashboard.server.sites": "Bütün sitelerin dosyaları {size} yer tutuyor.",
+  "dashboard.event.update_failed": "Son güncelleme başarısız oldu",
   "sites.health.label": "Site sağlığı",
   "sites.health.fine": "{count} iyi",
   "sites.health.attention": {
