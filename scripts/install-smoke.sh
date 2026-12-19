@@ -884,6 +884,66 @@ PYTHON
   ok "preview host suggestions stay inside the owner's domain"
 }
 
+check_version_and_ref() { # version rule matches releasesign; compose files follow the image label
+  (cd "$TMP" && python3 - <<'PYTHON'
+import os, tempfile
+import installer
+for text, want in [("0.1.0", "0.1.0"), ("v0.1.0", "0.1.0"), ("1.2.3-rc.4", "1.2.3-rc.4"), ("v0.1.0-rc.10", "0.1.0-rc.10")]:
+    o = installer.parse_args(["--version", text])
+    assert o.version == want and o.image == f"ghcr.io/badursun/zerostack:{want}" and o.ref == f"v{want}", (text, o.version, o.image, o.ref)
+for bad in ["0.1.0-rc.0", "0.1.0-rc.01", "01.2.3", "1.2", "1.2.3-rc.10000", "vv0.1.0"]:
+    try:
+        installer.parse_args(["--version", bad])
+    except SystemExit as e:
+        assert e.code == 1
+    else:
+        raise AssertionError("accepted " + bad)
+
+class Result:
+    def __init__(self, rc, out):
+        self.returncode, self.stdout, self.stderr = rc, out, ""
+
+def fake_docker(label, rc=0):
+    def d(*args, **kwargs):
+        return Result(rc, "" if label is None else label + "\n")
+    return d
+
+orig_docker = installer.docker
+o = installer.Options()
+try:
+    installer.docker = fake_docker("0.1.0-rc.1")
+    assert installer.image_version_ref(o) == "v0.1.0-rc.1"
+    installer.docker = fake_docker("v1.2.3")
+    assert installer.image_version_ref(o) == "v1.2.3"
+    for bad in ["", "edge-abc", "dev", "<no value>", "0.1.0-rc.0", "main"]:
+        installer.docker = fake_docker(bad)
+        assert installer.image_version_ref(o) == "", bad
+    installer.docker = fake_docker(None, rc=1)
+    assert installer.image_version_ref(o) == ""
+finally:
+    installer.docker = orig_docker
+
+d = tempfile.mkdtemp()
+with open(os.path.join(d, installer.INCOMPLETE_MARKER), "w", encoding="utf-8") as f:
+    f.write("project=p\nmode=standalone\nref=v0.1.0-rc.1\n")
+o = installer.Options()
+o.dir, o.version = d, "0.1.0-rc.2"
+try:
+    installer.docker = fake_docker("0.1.0-rc.2")
+    assert installer.resolve_asset_ref(o, True) == "v0.1.0-rc.1", "continuing keeps the first ref"
+    assert installer.resolve_asset_ref(o, False) == "v0.1.0-rc.2", "an explicit version uses its own ref"
+    o.version, o.dir = "", tempfile.mkdtemp()
+    assert installer.resolve_asset_ref(o, False) == "v0.1.0-rc.2", "default install follows the image label"
+    assert installer.resolve_asset_ref(o, True) == "v0.1.0-rc.2", "an old marker without ref follows the image label"
+    installer.docker = fake_docker("dev")
+    assert installer.resolve_asset_ref(o, False) == "main", "non-version images keep main"
+finally:
+    installer.docker = orig_docker
+PYTHON
+  ) || die "version and compose ref selection"
+  ok "version parsing matches releasesign and compose files follow the installed image's version tag"
+}
+
 check_port_helpers() {
   (cd "$TMP" && python3 - <<'PY'
 import errno, socket, time
@@ -1363,6 +1423,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
+check_version_and_ref
 check_port_helpers
 check_one_installation
 check_requirements

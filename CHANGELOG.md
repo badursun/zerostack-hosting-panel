@@ -34,6 +34,9 @@ All notable changes to this project are documented here. The format follows
   socket bound to one address only), before changing anything and in `--check`, and names the program when it can.
   When Docker cannot start the containers it shows the real error with secrets masked and keeps the folder and volumes
   so that running the same command again continues the installation instead of refusing it.
+- The installer takes its compose files from the version of the image it installs (the image's
+  `org.opencontainers.image.version` label, or `main` for a development image), keeps that ref when continuing an
+  unfinished installation, and checks `--version` with the same version rule as the release signing tool.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
   only found in an Account policy.
 - Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.

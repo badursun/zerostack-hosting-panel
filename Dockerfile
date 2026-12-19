@@ -30,6 +30,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags web
 RUN mkdir -p /out/data/control /out/data/content/sites /out/data/releases
 
 FROM gcr.io/distroless/static-debian12:nonroot
+ARG VERSION=dev
+LABEL org.opencontainers.image.version=$VERSION
 COPY --from=build /out/zerostack /usr/local/bin/zerostack
 COPY LICENSE THIRD_PARTY_NOTICES /licenses/
 COPY --from=build --chown=65532:65532 /out/data /var/lib/zerostack
