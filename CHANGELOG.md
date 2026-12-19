@@ -43,6 +43,13 @@ All notable changes to this project are documented here. The format follows
   trap, one-use tokens with renewal, Turnstile, address and quarantine limits); the panel API manages settings, messages, test
   messages, summary and pruning, and delivery batches waiting messages through the mail services with retries, limits, a
   reserved share for reminders and daily quarantine reports.
+- Cloudflare Turnstile setup for forms: the Forms sheet has a Turnstile section that previews and asks before using a
+  shared `ZeroStack N` widget (up to 10 domains a widget, 20 widgets an account; widgets not created by ZeroStack are
+  never changed), or accepts two manual keys tested against Cloudflare. Turning Turnstile off keeps the keys, domain
+  changes and site deletion update the shared widget, and a wrong or missing secret holds messages with a warning in the
+  panel instead of failing silently. The token guide now lists the account-level Turnstile permission and the updated
+  Cloudflare permission names, and checks connected tokens for it. The Cloudflare calls are covered with a fake API;
+  a real Cloudflare account was not tried.
 - Contact form routing: Caddy and Traefik providers send only `/_zerostack/*` on each site domain to the forms listener
   (`ZEROSTACK_FORMS_UPSTREAM`, derived from `ZEROSTACK_ORIGIN_UPSTREAM` when old installations do not set it; `off` removes
   the path route). Preview and panel hosts keep no forms path; Compose, the container image, systemd notes, the installer

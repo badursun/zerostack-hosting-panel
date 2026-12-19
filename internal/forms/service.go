@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -94,9 +95,34 @@ type SiteInfo struct {
 
 // TurnstileAnswer is Cloudflare's siteverify response fields we need.
 type TurnstileAnswer struct {
-	Success  bool
-	Hostname string
+	Success    bool
+	Hostname   string
+	ErrorCodes []string
 }
+
+// SecretInvalid reports whether Cloudflare refused the widget's secret itself rather than the
+// visitor's response.
+func (a TurnstileAnswer) SecretInvalid() bool {
+	for _, c := range a.ErrorCodes {
+		if c == "invalid-input-secret" || c == "missing-input-secret" {
+			return true
+		}
+	}
+	return false
+}
+
+// Failed reports that Cloudflare could not check anything; the visitor is not to blame.
+func (a TurnstileAnswer) Failed() bool {
+	return slices.Contains(a.ErrorCodes, "internal-error")
+}
+
+// Configuration problems stored for the panel's warning.
+const (
+	TurnstileProblemMissingSecret = "missing_secret"
+	TurnstileProblemInvalidSecret = "invalid_secret"
+	TurnstileProblemUnreachable   = "unreachable"
+	TurnstileProblemDomains       = "domains" // the shared widget does not know all domains of the site
+)
 
 // TurnstileVerifier checks a Turnstile response. Tests replace it through Options.
 type TurnstileVerifier func(ctx context.Context, secret, response string) (TurnstileAnswer, error)
@@ -156,16 +182,18 @@ type Service struct {
 	saltDay string
 	salt    []byte
 
-	tokens       *tokenReplay
-	requestAddr  *tokenBuckets
-	requestSite  *tokenBuckets
-	staticAddr   *tokenBuckets
-	messageAddr  *tokenBuckets
-	bodySlots    *addrSlots
-	conc         *concurrency
-	turnstile    TurnstileVerifier
-	turnstileURL string
-	turnstileCli *http.Client
+	tokens          *tokenReplay
+	requestAddr     *tokenBuckets
+	requestSite     *tokenBuckets
+	staticAddr      *tokenBuckets
+	messageAddr     *tokenBuckets
+	bodySlots       *addrSlots
+	conc            *concurrency
+	turnstile       TurnstileVerifier
+	turnstileURL    string
+	turnstileCli    *http.Client
+	issueMu         sync.Mutex
+	turnstileIssues map[string]string
 
 	helper     []byte
 	helperETag string
@@ -228,16 +256,17 @@ func NewService(opts Options) (*Service, error) {
 		cats:      cats, log: opts.Log, now: now, loc: loc, proxies: opts.Proxies,
 		contentDir: opts.ContentDir, secrets: opts.Secrets, mailer: opts.Mailer,
 		onTrial: opts.OnTrial, startedAt: now().UnixMilli(),
-		unavailableErr: opts.Unavailable,
-		siteCache:      map[string]siteCacheEntry{},
-		tokens:         &tokenReplay{used: map[string]int64{}},
-		conc:           newConcurrency(maxRequestsAll, maxRequestsPerSite),
-		bodySlots:      newAddrSlots(bodySlotsAll, bodySlotsAddr),
-		helper:         helper,
-		helperETag:     `"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`,
-		deliverWake:    make(chan struct{}, 1),
-		siteMailState:  map[string]*siteMailBucket{},
-		turnstileURL:   opts.TurnstileURL,
+		unavailableErr:  opts.Unavailable,
+		siteCache:       map[string]siteCacheEntry{},
+		tokens:          &tokenReplay{used: map[string]int64{}},
+		conc:            newConcurrency(maxRequestsAll, maxRequestsPerSite),
+		bodySlots:       newAddrSlots(bodySlotsAll, bodySlotsAddr),
+		helper:          helper,
+		helperETag:      `"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`,
+		deliverWake:     make(chan struct{}, 1),
+		siteMailState:   map[string]*siteMailBucket{},
+		turnstileIssues: map[string]string{},
+		turnstileURL:    opts.TurnstileURL,
 	}
 	clock := func() time.Time { return s.now() }
 	s.requestAddr = newTokenBuckets(maxAddressBurst, addressRefill, maxAddressCap, clock)
@@ -311,13 +340,14 @@ func (s *Service) defaultTurnstileVerify(ctx context.Context, secret, response s
 		return TurnstileAnswer{}, fmt.Errorf("turnstile: HTTP %d", res.StatusCode)
 	}
 	var parsed struct {
-		Success  bool   `json:"success"`
-		Hostname string `json:"hostname"`
+		Success    bool     `json:"success"`
+		Hostname   string   `json:"hostname"`
+		ErrorCodes []string `json:"error-codes"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return TurnstileAnswer{}, err
 	}
-	return TurnstileAnswer{Success: parsed.Success, Hostname: parsed.Hostname}, nil
+	return TurnstileAnswer{Success: parsed.Success, Hostname: parsed.Hostname, ErrorCodes: parsed.ErrorCodes}, nil
 }
 
 func normalizeHost(hostport string) (string, bool) {
@@ -566,4 +596,128 @@ func fieldText(fields []Field) string {
 		b.WriteString(f.Value)
 	}
 	return b.String()
+}
+
+// SetTurnstileURL replaces the siteverify endpoint (tests point it at a local server).
+func (s *Service) SetTurnstileURL(u string) {
+	if u != "" {
+		s.turnstileURL = u
+	}
+}
+
+// Turnstile errors reported by the panel's secret test.
+var (
+	ErrTurnstileSecretInvalid = errors.New("forms: turnstile secret is not accepted")
+	ErrTurnstileUnreachable   = errors.New("forms: turnstile could not be reached")
+)
+
+// VerifyTurnstileSecret asks Cloudflare's siteverify with a dummy response: an invalid secret
+// gives invalid-input-secret, while any other answer shows the secret itself was accepted.
+func (s *Service) VerifyTurnstileSecret(ctx context.Context, secret string) error {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return ErrTurnstileSecretInvalid
+	}
+	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	ans, err := s.defaultTurnstileVerify(vctx, secret, "zerostack-test")
+	if err != nil {
+		return ErrTurnstileUnreachable
+	}
+	if ans.SecretInvalid() {
+		return ErrTurnstileSecretInvalid
+	}
+	return nil
+}
+
+// TurnstileProblem returns the last configuration problem recorded for a site, or "".
+func (s *Service) TurnstileProblem(ctx context.Context, siteID string) (string, error) {
+	if s.store == nil {
+		return "", nil
+	}
+	var problem string
+	err := s.store.R.QueryRowContext(ctx, `SELECT problem FROM form_turnstile_health WHERE site_id = ?`, siteID).Scan(&problem)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return problem, nil
+}
+
+// recordTurnstileIssue saves a configuration problem only when it changed.
+func (s *Service) recordTurnstileIssue(ctx context.Context, siteID, problem string) {
+	if s.store == nil || problem == "" {
+		return
+	}
+	s.issueMu.Lock()
+	defer s.issueMu.Unlock()
+	if s.turnstileIssues[siteID] == problem {
+		return
+	}
+	_, err := s.store.W.ExecContext(context.WithoutCancel(ctx), `INSERT INTO form_turnstile_health (site_id, problem, updated_at) VALUES (?, ?, ?)
+		ON CONFLICT(site_id) DO UPDATE SET problem = excluded.problem, updated_at = excluded.updated_at`, siteID, problem, s.now().UnixMilli())
+	if err == nil {
+		s.turnstileIssues[siteID] = problem
+	}
+}
+
+// SetTurnstileProblem stores a problem that the panel found.
+func (s *Service) SetTurnstileProblem(ctx context.Context, siteID, problem string) {
+	s.recordTurnstileIssue(ctx, siteID, problem)
+}
+
+// goodTurnstileAnswer removes the warning, but not the one about missing domains: an answer for one domain
+// says nothing about the others.
+func (s *Service) goodTurnstileAnswer(ctx context.Context, siteID string) {
+	s.issueMu.Lock()
+	known := s.turnstileIssues[siteID]
+	s.issueMu.Unlock()
+	if known == "" {
+		// Nothing noted since the start: look once what an earlier run left.
+		if p, err := s.TurnstileProblem(ctx, siteID); err != nil || p == TurnstileProblemDomains {
+			return
+		}
+	}
+	if known != TurnstileProblemDomains {
+		s.clearTurnstileIssue(ctx, siteID)
+	}
+}
+
+// ClearTurnstileProblem removes the stored warning after a successful secret test or a
+// settings change.
+func (s *Service) ClearTurnstileProblem(ctx context.Context, siteID string) {
+	s.clearTurnstileIssue(ctx, siteID)
+}
+
+// clearTurnstileIssue removes the warning after a good answer (or after settings changed).
+func (s *Service) clearTurnstileIssue(ctx context.Context, siteID string) {
+	if s.store == nil {
+		return
+	}
+	s.issueMu.Lock()
+	known, seen := s.turnstileIssues[siteID]
+	if !seen {
+		var cur string
+		err := s.store.R.QueryRowContext(ctx, `SELECT problem FROM form_turnstile_health WHERE site_id = ?`, siteID).Scan(&cur)
+		if errors.Is(err, sql.ErrNoRows) {
+			s.turnstileIssues[siteID] = ""
+			s.issueMu.Unlock()
+			return
+		}
+		if err != nil {
+			s.issueMu.Unlock()
+			return
+		}
+		known = cur
+		s.turnstileIssues[siteID] = cur
+	}
+	if known == "" {
+		s.issueMu.Unlock()
+		return
+	}
+	s.turnstileIssues[siteID] = ""
+	s.issueMu.Unlock()
+	_, _ = s.store.W.ExecContext(context.WithoutCancel(ctx), `UPDATE form_turnstile_health SET problem = '', updated_at = ? WHERE site_id = ? AND problem <> ''`, s.now().UnixMilli(), siteID)
 }

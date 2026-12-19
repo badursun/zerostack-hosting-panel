@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Inbox, Link2, Power, Send, SlidersHorizontal } from 'lucide-react'
+import { Inbox, Link2, Power, Send, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
@@ -20,9 +20,10 @@ import { useToast } from '@/ui/toast'
 import { ToolRow } from '@/ui/tool'
 import { ConnectFormsSheet } from './ConnectFormsSheet'
 import { FormMessagesSheet } from './FormMessagesSheet'
+import { TurnstileSheet } from './TurnstileSheet'
 import { useRefreshSite } from './common'
 
-type Part = 'receive' | 'connect' | 'messages' | 'settings' | 'test'
+type Part = 'receive' | 'connect' | 'messages' | 'turnstile' | 'settings' | 'test'
 
 /** One line about the forms of a site, for its tile. */
 export function formsStateText(t: Translate, forms: SiteForms): string {
@@ -68,6 +69,11 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
       )}
       {forms && !query.isError && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+          {forms.turnstile_problem && (
+            <Notice kind="bad">
+              <p>{t(`forms.turnstile.problem.${forms.turnstile_problem}` as 'forms.turnstile.problem.invalid_secret')}</p>
+            </Notice>
+          )}
           {forms.state !== 'off' && forms.state !== 'ready' && (
             <Notice kind="warn">
               <p>{t(`forms.notice.${forms.state}`)}</p>
@@ -103,6 +109,20 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
             }
             onClick={() => setPart('messages')}
           />
+          <ToolRow
+            icon={ShieldCheck}
+            tint="amber"
+            title={t('forms.turnstile.rowTitle')}
+            description={t('forms.turnstile.rowDesc')}
+            state={
+              forms.turnstile_problem
+                ? { kind: 'bad', text: t('forms.turnstile.rowProblem') }
+                : forms.settings.turnstile_site_key
+                  ? { kind: 'ok', text: t('forms.turnstile.rowOn') }
+                  : { kind: 'muted', text: t('forms.turnstile.rowOff') }
+            }
+            onClick={() => setPart('turnstile')}
+          />
           <ToolRow icon={SlidersHorizontal} tint="amber" title={t('forms.settings.title')} description={t('forms.settings.desc')} onClick={() => setPart('settings')} />
           <ToolRow
             icon={Send}
@@ -114,6 +134,7 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
           <ReceiveSheet site={site} forms={forms} open={open && part === 'receive'} onClose={back} />
           <ConnectFormsSheet site={site} open={open && part === 'connect'} onClose={back} />
           <FormMessagesSheet site={site} forms={forms} open={open && part === 'messages'} onClose={back} />
+          <TurnstileSheet site={site} forms={forms} open={open && part === 'turnstile'} onClose={back} />
           <FormSettingsSheet site={site} forms={forms} open={open && part === 'settings'} onClose={back} />
           <ConfirmDialog
             open={open && part === 'test'}

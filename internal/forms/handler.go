@@ -618,6 +618,7 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		}
 		secret, err := s.turnstileSecret(r.Context(), site.ID)
 		if err != nil {
+			s.recordTurnstileIssue(r.Context(), site.ID, TurnstileProblemMissingSecret)
 			if errors.Is(err, secrets.ErrNotFound) {
 				if quarantineReason == "" {
 					quarantineReason = "turnstile_unavailable"
@@ -633,19 +634,28 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 			ans, verr := s.turnstile(vctx, secret, response)
 			cancel()
 			switch {
-			case verr != nil:
+			case verr != nil || ans.Failed():
+				s.recordTurnstileIssue(r.Context(), site.ID, TurnstileProblemUnreachable)
 				if quarantineReason == "" {
 					quarantineReason = "turnstile_unavailable"
 				}
-			case !ans.Success:
-				s.writeError(w, r, site, http.StatusBadRequest, "form.challenge")
-				return
-			default:
+			case ans.Success:
 				ansHost, ok := normalizeHost(ans.Hostname)
-				if !ok || ansHost != host {
+				if !ok || !s.hostBelongsToSite(ansHost, site.ID) {
 					s.writeError(w, r, site, http.StatusBadRequest, "form.challenge")
 					return
 				}
+				s.goodTurnstileAnswer(r.Context(), site.ID)
+			case ans.SecretInvalid():
+				// A wrong widget secret is a configuration problem: keep the message and
+				// warn in the panel instead of refusing every visitor silently.
+				s.recordTurnstileIssue(r.Context(), site.ID, TurnstileProblemInvalidSecret)
+				if quarantineReason == "" {
+					quarantineReason = "turnstile_unavailable"
+				}
+			default:
+				s.writeError(w, r, site, http.StatusBadRequest, "form.challenge")
+				return
 			}
 		}
 	}

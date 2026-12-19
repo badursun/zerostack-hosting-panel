@@ -207,6 +207,7 @@ beforeEach(() => {
           JSON.stringify({
             zone_id: 'z1',
             zone: 'example.com',
+            account_id: 'acc-1',
             zones: 1,
             zone_read: { name: 'zone_read', status: 'ok' },
           }),
