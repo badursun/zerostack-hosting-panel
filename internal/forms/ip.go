@@ -1,9 +1,6 @@
 package forms
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -80,18 +77,4 @@ func dayStart(t time.Time, loc *time.Location) time.Time {
 	}
 	lt := t.In(loc)
 	return time.Date(lt.Year(), lt.Month(), lt.Day(), 0, 0, 0, 0, loc)
-}
-
-// ipHash is a daily HMAC of the visitor's canonical address: useful for counting, useless
-// for finding people once the day's derived key is gone.
-func (s *Service) ipHash(ip netip.Addr, now time.Time) string {
-	if !ip.IsValid() {
-		return ""
-	}
-	day := dayKey(now, s.loc)
-	dayKey := hmac.New(sha256.New, s.ipKey)
-	dayKey.Write([]byte(day))
-	mac := hmac.New(sha256.New, dayKey.Sum(nil))
-	mac.Write([]byte(canonicalIP(ip).String()))
-	return hex.EncodeToString(mac.Sum(nil))
 }

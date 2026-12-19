@@ -155,17 +155,20 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
-	formsStore, err := forms.Open(ctx, FormsDBPath(cfg.DataDir))
-	if err != nil {
-		d.Close()
-		return nil, err
-	}
-	if s.forms, err = forms.NewService(forms.Options{
+	formsStore, formsOpenErr := forms.Open(ctx, FormsDBPath(cfg.DataDir))
+	formsOpts := forms.Options{
 		Store: formsStore, Main: d, MasterKey: key, Cats: cats, Log: log,
 		Loc: cfg.Location, Proxies: proxies, ContentDir: filepath.Join(cfg.DataDir, "content"),
 		Secrets: s.secrets, Mailer: s.mailer, OnTrial: s.onTrial,
-	}); err != nil {
-		formsStore.Close()
+		Unavailable: formsOpenErr,
+	}
+	if formsOpenErr != nil {
+		log.Warn("forms database unavailable; forms will answer 503", "error", formsOpenErr)
+	}
+	if s.forms, err = forms.NewService(formsOpts); err != nil {
+		if formsStore != nil {
+			formsStore.Close()
+		}
 		d.Close()
 		return nil, err
 	}
@@ -229,7 +232,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 
 // Close releases the database.
 func (s *Server) Close() error {
-	return errors.Join(s.forms.Store().Close(), s.db.Close())
+	if s.forms != nil && s.forms.Store() != nil {
+		return errors.Join(s.forms.Store().Close(), s.db.Close())
+	}
+	return s.db.Close()
 }
 
 // FormsDBPath returns the contacts forms database path for a data directory.
@@ -400,14 +406,13 @@ func (s *Server) Run(ctx context.Context) error {
 		errc <- srv.ListenAndServe()
 	}()
 	var formsSrv *http.Server
-	formsErrc := make(chan error, 1)
 	if s.cfg.FormsAddr != "" {
 		formsSrv = &http.Server{
 			Addr:              s.cfg.FormsAddr,
 			Handler:           s.forms.Handler(),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
-			WriteTimeout:      10 * time.Second,
+			WriteTimeout:      20 * time.Second,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    16 << 10,
 			ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
@@ -415,7 +420,12 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 		go func() {
 			s.log.Info("forms listening", "addr", s.cfg.FormsAddr)
-			formsErrc <- formsSrv.ListenAndServe()
+			if err := formsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				// A busy port must not keep the panel from starting; forms answer 503 instead
+				// of the panel being unreachable.
+				s.log.Error("forms listener failed; forms unavailable", "addr", s.cfg.FormsAddr, "error", err)
+				s.forms.SetUnavailable(err)
+			}
 		}()
 	}
 
@@ -425,12 +435,6 @@ loop:
 		select {
 		case runErr = <-errc:
 			break loop
-		case err := <-formsErrc:
-			if err != nil && !errors.Is(err, http.ErrServerClosed) {
-				runErr = err
-				break loop
-			}
-			formsErrc = nil
 		case <-ctx.Done():
 			break loop
 		case <-s.restart:

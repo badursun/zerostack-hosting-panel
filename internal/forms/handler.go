@@ -2,9 +2,7 @@ package forms
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html"
@@ -39,6 +37,21 @@ var reservedFields = map[string]bool{
 func (s *Service) Handler() http.Handler { return http.HandlerFunc(s.servePublic) }
 
 func (s *Service) servePublic(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+
+	if err := s.Unavailable(); err != nil {
+		if wantsJSON(r) {
+			writeFormJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]string{"code": "form.unavailable"}})
+		} else {
+			s.writePage(w, r, SiteInfo{PublicLang: i18n.Source}, http.StatusServiceUnavailable, "forms.error.title", "forms.error.unavailable")
+		}
+		return
+	}
+
 	switch r.URL.Path {
 	case pathHelper, pathToken, pathForm:
 	default:
@@ -61,10 +74,16 @@ func (s *Service) servePublic(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, "GET, HEAD")
 			return
 		}
+		if !s.allowStaticRequest(w, r, site) {
+			return
+		}
 		s.serveHelper(w, r)
 	case pathToken:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
+			return
+		}
+		if !s.allowStaticRequest(w, r, site) {
 			return
 		}
 		s.serveToken(w, r, site)
@@ -75,6 +94,27 @@ func (s *Service) servePublic(w http.ResponseWriter, r *http.Request) {
 		}
 		s.serveSubmit(w, r, site, host)
 	}
+}
+
+// allowStaticRequest applies the token/helper request buckets: an address 30 at once, then
+// 1 every 2 s, plus the shared site bucket. Over the limit: 429 with Retry-After.
+func (s *Service) allowStaticRequest(w http.ResponseWriter, r *http.Request, site SiteInfo) bool {
+	ip := s.visitorIP(r)
+	ipKey := "ip:" + ip.String()
+	if !ip.IsValid() {
+		ipKey = "ip:invalid"
+	}
+	if ok, wait := s.staticAddr.take(ipKey); !ok {
+		writeRetryAfter(w, wait)
+		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
+		return false
+	}
+	if ok, wait := s.requestSite.take("site:" + site.ID); !ok {
+		writeRetryAfter(w, wait)
+		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
+		return false
+	}
+	return true
 }
 
 func methodNotAllowed(w http.ResponseWriter, allow string) {
@@ -88,7 +128,6 @@ func (s *Service) serveHelper(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "text/javascript; charset=utf-8")
 	h.Set("Cache-Control", "public, max-age=3600")
 	h.Set("ETag", s.helperETag)
-	h.Set("X-Content-Type-Options", "nosniff")
 	if matchETag(r.Header.Get("If-None-Match"), s.helperETag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -110,7 +149,6 @@ func matchETag(header, etag string) bool {
 
 func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, site SiteInfo) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	writeFormJSON(w, http.StatusOK, map[string]string{
 		"token":     s.IssueToken(site.ID),
 		"turnstile": site.Settings.TurnstileSiteKey,
@@ -120,7 +158,6 @@ func (s *Service) serveToken(w http.ResponseWriter, r *http.Request, site SiteIn
 func writeFormJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -135,6 +172,20 @@ func (s *Service) writeError(w http.ResponseWriter, r *http.Request, site SiteIn
 		return
 	}
 	s.writePage(w, r, site, status, "forms.error.title", "forms.error."+strings.TrimPrefix(code, "form."))
+}
+
+// writeTokenError answers a refused token. When renewed is non-empty the signature was right
+// for the site and the next token keeps the original "since".
+func (s *Service) writeTokenError(w http.ResponseWriter, r *http.Request, site SiteInfo, renewed string) {
+	if !wantsJSON(r) {
+		s.writeError(w, r, site, http.StatusBadRequest, "form.token")
+		return
+	}
+	body := map[string]any{"error": map[string]string{"code": "form.token"}}
+	if renewed != "" {
+		body["token"] = renewed
+	}
+	writeFormJSON(w, http.StatusBadRequest, body)
 }
 
 const formPageTemplate = `<!doctype html><html lang="{lang}"><head><meta charset="utf-8">` +
@@ -159,7 +210,6 @@ func (s *Service) writePage(w http.ResponseWriter, r *http.Request, site SiteInf
 	h.Set("Content-Language", lang)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	h.Set("Cache-Control", "no-store")
-	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
 		_, _ = io.WriteString(w, body)
@@ -175,7 +225,6 @@ func chooseLang(setting, accept string, langs []string) (string, bool) {
 		}
 		return i18n.Source, false
 	}
-	// "auto": choose the best supported language from Accept-Language.
 	type pref struct {
 		lang  string
 		q     float64
@@ -214,9 +263,7 @@ func chooseLang(setting, accept string, langs []string) (string, bool) {
 			}
 		}
 	}
-	best := ""
-	bestQ := -1.0
-	bestOrder := 0
+	best, bestQ, bestOrder := "", -1.0, 0
 	for _, p := range prefs {
 		if p.q > bestQ || (p.q == bestQ && p.order < bestOrder) {
 			best, bestQ, bestOrder = p.lang, p.q, p.order
@@ -280,7 +327,7 @@ func parseSubmission(w http.ResponseWriter, r *http.Request) (*submission, *pars
 		if utf8.RuneCountInString(name) > MaxFieldNameRunes || utf8.RuneCountInString(value) > MaxFieldValueRunes {
 			return tooLarge()
 		}
-		name = cleanText(name)
+		name = cleanFieldName(name)
 		value = cleanText(value)
 		if reservedFields[name] {
 			if _, seen := sub.reserved[name]; !seen {
@@ -365,6 +412,10 @@ func parseSubmission(w http.ResponseWriter, r *http.Request) (*submission, *pars
 	return sub, nil
 }
 
+func isBidiControl(r rune) bool {
+	return (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
+}
+
 func cleanText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -387,7 +438,7 @@ func cleanText(s string) string {
 			switch {
 			case r == '\t':
 				b.WriteRune(r)
-			case unicode.IsControl(r):
+			case unicode.IsControl(r) || isBidiControl(r):
 				continue
 			default:
 				b.WriteRune(r)
@@ -395,6 +446,60 @@ func cleanText(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// cleanFieldName makes a field name one line and removes control and bidi characters.
+func cleanFieldName(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch {
+		case r == '\r' || r == '\n' || r == '\t':
+			b.WriteByte(' ')
+		case unicode.IsControl(r) || isBidiControl(r):
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// cleanPage keeps only the path on the site: no query, fragment, scheme or other host.
+func cleanPage(raw, siteHost string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" {
+		return "/"
+	}
+	if u.Host != "" {
+		h, ok := normalizeHost(u.Host)
+		if !ok || !strings.EqualFold(h, strings.TrimSuffix(strings.ToLower(siteHost), ".")) {
+			return "/"
+		}
+	}
+	p := u.Path
+	if p == "" || !strings.HasPrefix(p, "/") {
+		return "/"
+	}
+	var b strings.Builder
+	for _, r := range p {
+		if unicode.IsControl(r) || isBidiControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	p = b.String()
+	if p == "" {
+		return "/"
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return truncateRunes(p, 500)
 }
 
 func truncateRunes(s string, max int) string {
@@ -405,32 +510,14 @@ func truncateRunes(s string, max int) string {
 	return string(runes[:max])
 }
 
-var linkRe = regexp.MustCompile(`(?i)(?:https?://|www\.)`)
+var linkRe = regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s]*`)
 
 func countLinks(text string) int {
 	return len(linkRe.FindAllStringIndex(text, -1))
 }
 
 func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteInfo, host string) {
-	release, ok := s.conc.acquire(site.ID)
-	if !ok {
-		s.writeError(w, r, site, http.StatusServiceUnavailable, "form.busy")
-		return
-	}
-	defer release()
-
-	sub, perr := parseSubmission(w, r)
-	if perr != nil {
-		switch perr.code {
-		case "form.too_large":
-			s.writeError(w, r, site, http.StatusRequestEntityTooLarge, perr.code)
-		default:
-			s.writeError(w, r, site, http.StatusBadRequest, perr.code)
-		}
-		return
-	}
-
-	// 2. Origin: foreign origins are refused; null or absent is "no browser".
+	// 2. Origin (headers only, before anything reads a body).
 	noBrowser := false
 	originHeader := strings.TrimSpace(r.Header.Get("Origin"))
 	if originHeader == "" || strings.EqualFold(originHeader, "null") {
@@ -454,7 +541,7 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		ipStr = "invalid"
 	}
 
-	// 4. Request rate limits: address 20 burst then 1/10s; site 60 burst then 1/s.
+	// 4. Request buckets: address 20 burst then 1/10 s; site 60 burst then 1/s.
 	if ok, wait := s.requestAddr.take("ip:" + ipStr); !ok {
 		writeRetryAfter(w, wait)
 		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
@@ -466,10 +553,35 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		return
 	}
 
+	// 5. Body read places: 3 per address, 200 for all. Slow connections only hold these.
+	releaseBody, ok := s.bodySlots.acquire(ipStr)
+	if !ok {
+		s.writeError(w, r, site, http.StatusServiceUnavailable, "form.busy")
+		return
+	}
+	sub, perr := parseSubmission(w, r)
+	releaseBody()
+	if perr != nil {
+		if perr.code == "form.too_large" {
+			s.writeError(w, r, site, http.StatusRequestEntityTooLarge, perr.code)
+		} else {
+			s.writeError(w, r, site, http.StatusBadRequest, perr.code)
+		}
+		return
+	}
+
+	// 6. Work places: 4 per site, 32 for all, taken only now that the body is in hand.
+	releaseWork, ok := s.conc.acquire(site.ID)
+	if !ok {
+		s.writeError(w, r, site, http.StatusServiceUnavailable, "form.busy")
+		return
+	}
+	defer releaseWork()
+
 	now := s.now()
 	nowMs := now.UnixMilli()
 
-	// 5. A filled trap answers "sent", is counted, and stores nothing.
+	// Trap: a filled field answers "sent", is counted, and stores nothing.
 	if trap := sub.reserved["_zs_trap"]; trap != "" {
 		if err := s.recordTrap(r.Context(), site.ID, now); err != nil {
 			s.log.Warn("could not record trap count", "site", site.ID, "error", err)
@@ -478,24 +590,24 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		return
 	}
 
-	// 6. Token: missing means no JavaScript (quarantine); invalid, old, another site's or
-	// already used is refused.
+	// Token: missing means no JavaScript (quarantine); a rightly signed but refused token
+	// gets a renewed one; a forged or other-site token is simply refused.
 	quarantineReason := ""
 	tokenVal := sub.reserved["_zs_token"]
 	if tokenVal == "" {
 		quarantineReason = "no_token"
 	} else {
-		issued, valid := s.ConsumeToken(site.ID, tokenVal)
-		if !valid {
-			s.writeError(w, r, site, http.StatusBadRequest, "form.token")
+		chk := s.ConsumeToken(site.ID, tokenVal)
+		if !chk.OK {
+			s.writeTokenError(w, r, site, chk.Renewed)
 			return
 		}
-		if nowMs-issued < tooFastWindow.Milliseconds() {
+		if nowMs-chk.Since < tooFastWindow.Milliseconds() {
 			quarantineReason = "too_fast"
 		}
 	}
 
-	// 7. Turnstile when the site uses it.
+	// Turnstile when the site uses it.
 	if site.Settings.TurnstileSiteKey != "" {
 		response := sub.reserved["cf-turnstile-response"]
 		if response == "" {
@@ -516,7 +628,7 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 			}
 		} else {
 			vctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			ans, verr := s.turnstile(vctx, secret, response, ipStr)
+			ans, verr := s.turnstile(vctx, secret, response)
 			cancel()
 			switch {
 			case verr != nil:
@@ -536,9 +648,14 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		}
 	}
 
-	ipHash := s.ipHash(ip, now)
+	ipHash, err := s.ipHash(r.Context(), ip, now)
+	if err != nil {
+		s.log.Error("forms address hash failed", "site", site.ID, "error", err)
+		s.writeError(w, r, site, http.StatusServiceUnavailable, "form.unavailable")
+		return
+	}
 
-	// 8. Messages one address may leave: 3 burst then 1/5 min, 10 a day.
+	// Messages one address may leave: 3 burst then 1/5 min, 10 a day.
 	dayStartMs := dayStart(now, s.loc).UnixMilli()
 	var dayCount int
 	if err := s.store.R.QueryRowContext(r.Context(), `SELECT count(*) FROM form_messages WHERE ip_hash = ? AND received_at >= ?`,
@@ -559,10 +676,9 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		return
 	}
 
-	// 9. Quarantine conditions.
+	// Quarantine conditions.
 	text := fieldText(sub.fields)
-	textSum := sha256.Sum256([]byte(text))
-	textHash := hex.EncodeToString(textSum[:])
+	textHash := s.hashText(text)
 	if quarantineReason == "" {
 		switch {
 		case noBrowser:
@@ -582,8 +698,8 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 				break
 			}
 			var siteCount int
-			if err := s.store.R.QueryRowContext(r.Context(), `SELECT count(*) FROM form_messages WHERE site_id = ? AND received_at >= ?`,
-				site.ID, dayStartMs).Scan(&siteCount); err != nil {
+			if err := s.store.R.QueryRowContext(r.Context(), `SELECT count(*) FROM form_messages
+				WHERE site_id = ? AND received_at >= ? AND state != 'quarantine'`, site.ID, dayStartMs).Scan(&siteCount); err != nil {
 				s.log.Error("forms site count lookup failed", "site", site.ID, "error", err)
 				s.writeError(w, r, site, http.StatusServiceUnavailable, "form.unavailable")
 				return
@@ -608,7 +724,7 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 	}
 	msg := Message{
 		SiteID: site.ID, ReceivedAt: nowMs, State: state, Reason: quarantineReason,
-		Page: truncateRunes(sub.reserved["_zs_page"], 500), Size: int64(size),
+		Page: cleanPage(sub.reserved["_zs_page"], host), Size: int64(size),
 		IPHash: ipHash, NextAt: nextAt, TextHash: textHash,
 	}
 	if _, err := s.store.insertMessage(r.Context(), &msg, fieldsEnc); err != nil {

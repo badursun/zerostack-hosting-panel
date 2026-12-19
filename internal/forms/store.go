@@ -23,9 +23,11 @@ var migrationFiles embed.FS
 
 // Storage bounds from P12 §1.
 const (
-	MaxMessagesPerSite = 200
-	MaxBytesPerSite    = 2 << 20
-	MaxBytesAllSites   = 100 << 20
+	MaxMessagesPerSite        = 200
+	MaxBytesPerSite           = 2 << 20
+	MaxBytesAllSites          = 100 << 20
+	MaxQuarantinePerSite      = 100
+	MaxQuarantineBytesPerSite = 1 << 20
 )
 
 // Message states.
@@ -182,38 +184,100 @@ func checksum(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// insertMessage stores one message, enforcing bounds by first removing the oldest sent
-// messages of the site (then all sites) when needed.
+// insertMessage stores one message. Real messages are bounded (200 and 2 MB per site,
+// 100 MB for all): the oldest sent go first, then the oldest in quarantine. Quarantine has
+// its own bound (100 and 1 MB per site); it never removes a real message, and is dropped
+// silently when the total bound is already filled by real messages.
 func (d *Store) insertMessage(ctx context.Context, m *Message, fieldsEnc []byte) (int64, error) {
 	var id int64
+	dropped := false
 	err := d.Tx(ctx, func(tx *sql.Tx) error {
-		for {
-			var siteCount int
-			var siteBytes, totalBytes int64
-			if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0) FROM form_messages WHERE site_id = ?`, m.SiteID).Scan(&siteCount, &siteBytes); err != nil {
-				return err
+		if m.State == StateQuarantine {
+			for {
+				var qCount int
+				var qBytes int64
+				if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0) FROM form_messages
+					WHERE site_id = ? AND state = 'quarantine'`, m.SiteID).Scan(&qCount, &qBytes); err != nil {
+					return err
+				}
+				if qCount+1 <= MaxQuarantinePerSite && qBytes+int64(m.Size) <= MaxQuarantineBytesPerSite {
+					break
+				}
+				removed, err := deleteOneOldest(ctx, tx, "quarantine", `site_id = ?`, m.SiteID)
+				if err != nil {
+					return err
+				}
+				if !removed {
+					return ErrStorageFull
+				}
 			}
-			if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(size), 0) FROM form_messages`).Scan(&totalBytes); err != nil {
-				return err
+			for {
+				var siteCount, totalCount int
+				var siteBytes, totalBytes int64
+				if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0) FROM form_messages WHERE site_id = ?`, m.SiteID).Scan(&siteCount, &siteBytes); err != nil {
+					return err
+				}
+				if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0) FROM form_messages`).Scan(&totalCount, &totalBytes); err != nil {
+					return err
+				}
+				siteOver := siteCount+1 > MaxMessagesPerSite || siteBytes+int64(m.Size) > MaxBytesPerSite
+				globalOver := totalBytes+int64(m.Size) > MaxBytesAllSites
+				if !siteOver && !globalOver {
+					break
+				}
+				var removed bool
+				var err error
+				if siteOver {
+					removed, err = deleteOneOldest(ctx, tx, "quarantine", `site_id = ?`, m.SiteID)
+				} else {
+					removed, err = deleteOneOldest(ctx, tx, "quarantine", `1 = 1`)
+				}
+				if err != nil {
+					return err
+				}
+				if !removed {
+					dropped = true
+					return nil
+				}
 			}
-			siteOver := siteCount+1 > MaxMessagesPerSite || siteBytes+int64(m.Size) > MaxBytesPerSite
-			globalOver := totalBytes+int64(m.Size) > MaxBytesAllSites
-			if !siteOver && !globalOver {
-				break
+		} else {
+			for {
+				var siteCount, totalCount int
+				var siteBytes, totalBytes int64
+				if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0) FROM form_messages WHERE site_id = ?`, m.SiteID).Scan(&siteCount, &siteBytes); err != nil {
+					return err
+				}
+				if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(size), 0) FROM form_messages`).Scan(&totalCount, &totalBytes); err != nil {
+					return err
+				}
+				siteOver := siteCount+1 > MaxMessagesPerSite || siteBytes+int64(m.Size) > MaxBytesPerSite
+				globalOver := totalBytes+int64(m.Size) > MaxBytesAllSites
+				if !siteOver && !globalOver {
+					break
+				}
+				var removed bool
+				var err error
+				if siteOver {
+					removed, err = deleteOneOldest(ctx, tx, "sent", `site_id = ?`, m.SiteID)
+					if err == nil && !removed {
+						removed, err = deleteOneOldest(ctx, tx, "quarantine", `site_id = ?`, m.SiteID)
+					}
+				} else {
+					removed, err = deleteOneOldest(ctx, tx, "sent", `1 = 1`)
+					if err == nil && !removed {
+						removed, err = deleteOneOldest(ctx, tx, "quarantine", `1 = 1`)
+					}
+				}
+				if err != nil {
+					return err
+				}
+				if !removed {
+					return ErrStorageFull
+				}
 			}
-			var removed bool
-			var err error
-			if siteOver {
-				removed, err = deleteOneOldestSent(ctx, tx, `site_id = ?`, m.SiteID)
-			} else {
-				removed, err = deleteOneOldestSent(ctx, tx, `1 = 1`)
-			}
-			if err != nil {
-				return err
-			}
-			if !removed {
-				return ErrStorageFull
-			}
+		}
+		if dropped {
+			return nil
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO form_messages
 			(site_id, received_at, state, reason, page, fields_enc, size, ip_hash, attempts, next_at, sent_at, last_error, text_hash)
@@ -228,9 +292,10 @@ func (d *Store) insertMessage(ctx context.Context, m *Message, fieldsEnc []byte)
 	return id, err
 }
 
-func deleteOneOldestSent(ctx context.Context, tx *sql.Tx, where string, args ...any) (bool, error) {
+func deleteOneOldest(ctx context.Context, tx *sql.Tx, state, where string, args ...any) (bool, error) {
 	res, err := tx.ExecContext(ctx, `DELETE FROM form_messages WHERE id =
-		(SELECT id FROM form_messages WHERE state = 'sent' AND `+where+` ORDER BY received_at, id LIMIT 1)`, args...)
+		(SELECT id FROM form_messages WHERE state = ? AND `+where+` ORDER BY received_at, id LIMIT 1)`,
+		append([]any{state}, args...)...)
 	if err != nil {
 		return false, err
 	}

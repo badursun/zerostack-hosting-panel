@@ -117,6 +117,7 @@ func (f *fx) settings(raw string) {
 	if _, err := f.main.W.Exec(`UPDATE sites SET forms_settings = ? WHERE id = ?`, raw, testSite); err != nil {
 		f.t.Fatal(err)
 	}
+	f.svc.InvalidateSite(testSite)
 }
 
 func (f *fx) enable(host, site string, on bool) {
@@ -128,6 +129,7 @@ func (f *fx) enable(host, site string, on bool) {
 	if _, err := f.main.W.Exec(`UPDATE sites SET forms_enabled = ? WHERE id = ?`, v, site); err != nil {
 		f.t.Fatal(err)
 	}
+	f.svc.InvalidateSite(site)
 }
 
 func (f *fx) do(method, path, body string, edit func(*http.Request)) *httptest.ResponseRecorder {
@@ -624,7 +626,7 @@ func TestTurnstile(t *testing.T) {
 	}
 	var answer TurnstileAnswer
 	var verr error
-	f.svc.turnstile = func(ctx context.Context, secret, response, remoteIP string) (TurnstileAnswer, error) {
+	f.svc.turnstile = func(ctx context.Context, secret, response string) (TurnstileAnswer, error) {
 		return answer, verr
 	}
 	post := func(remote string) *httptest.ResponseRecorder {
@@ -714,12 +716,15 @@ func TestConcurrencyLimits(t *testing.T) {
 	rel3()
 }
 
-func TestConcurrentRequestsOverPerSiteLimitGet503(t *testing.T) {
+func TestSlowBodiesHoldOnlyBodySlots(t *testing.T) {
 	f := newFx(t)
-	start := make(chan struct{}, maxRequestsPerSite)
+	// Four slow bodies from one address: the fourth is refused by the per-address body
+	// limit (3), but work slots stay free and normal requests from other addresses pass.
+	start := make(chan struct{}, bodySlotsAddr)
 	block := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := 0; i < maxRequestsPerSite; i++ {
+	codes := make(chan int, bodySlotsAddr)
+	for i := 0; i < bodySlotsAddr; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -732,18 +737,25 @@ func TestConcurrentRequestsOverPerSiteLimitGet503(t *testing.T) {
 			req.Body = &blockingBody{start: start, block: block}
 			rec := httptest.NewRecorder()
 			f.svc.Handler().ServeHTTP(rec, req)
+			codes <- rec.Code
 		}()
 	}
-	for i := 0; i < maxRequestsPerSite; i++ {
+	for i := 0; i < bodySlotsAddr; i++ {
 		<-start
 	}
-	// One more request is refused at once with 503 busy.
-	rec := f.do(http.MethodPost, "/_zerostack/form", "a=b", func(r *http.Request) { r.RemoteAddr = "203.0.113.91:1" })
+	// Same address gets 503 at once for its 4th slow body.
+	rec := f.do(http.MethodPost, "/_zerostack/form", "a=b", func(r *http.Request) { r.RemoteAddr = "203.0.113.90:1" })
 	if rec.Code != 503 || errCodeOf(rec) != "form.busy" {
-		t.Fatalf("over concurrency: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("4th slow body from same address: %d %s", rec.Code, rec.Body.String())
+	}
+	// Another address is not blocked: work slots were never taken by the slow bodies.
+	rec = f.do(http.MethodPost, "/_zerostack/form", "a=b", func(r *http.Request) { r.RemoteAddr = "203.0.113.91:1" })
+	if rec.Code == 503 {
+		t.Fatalf("other address blocked by slow bodies: %d %s", rec.Code, rec.Body.String())
 	}
 	close(block)
 	wg.Wait()
+	close(codes)
 }
 
 type blockingBody struct {
@@ -763,29 +775,86 @@ func (b *blockingBody) Read(p []byte) (int, error) {
 }
 func (b *blockingBody) Close() error { return nil }
 
-func TestStorageBoundsTrimOldestSentThenRefuse(t *testing.T) {
+func TestStorageBoundsTrimOldestSentThenQuarantine(t *testing.T) {
 	f := newFx(t)
-	// Fill 200 messages with waiting (none sent) -> new message is refused.
+	// Fill 200 messages with waiting (none sent) -> new waiting message is refused.
+	old := f.now.AddDate(0, 0, -3).UnixMilli()
 	for i := 0; i < MaxMessagesPerSite; i++ {
 		if _, err := f.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, fields_enc, size, ip_hash) VALUES (?, ?, 'waiting', x'00', 1, 'ip')`,
-			testSite, f.now.UnixMilli()+int64(i)); err != nil {
+			testSite, old+int64(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	rec := f.do(http.MethodPost, "/_zerostack/form", formBody("message", "overflow"), func(r *http.Request) { r.RemoteAddr = "203.0.113.55:1" })
+	tok := f.token(testSite)
+	f.advance(3 * time.Second)
+	rec := f.do(http.MethodPost, "/_zerostack/form", formBody("message", "overflow", "_zs_token", tok), func(r *http.Request) { r.RemoteAddr = "203.0.113.55:1" })
 	if rec.Code != 503 || errCodeOf(rec) != "form.unavailable" {
 		t.Fatalf("full storage: %d %s", rec.Code, rec.Body.String())
 	}
-	// Mark one oldest message sent: it is removed to make room.
+	// A quarantine message cannot push the real one out: it is dropped, response stays sent.
+	rec = f.do(http.MethodPost, "/_zerostack/form", formBody("message", "suspicious"), func(r *http.Request) { r.RemoteAddr = "203.0.113.56:1" })
+	if rec.Code != 200 || decodeStatus(t, rec) != "sent" {
+		t.Fatalf("quarantine when full: %d %s", rec.Code, rec.Body.String())
+	}
+	msgs := f.messages()
+	if len(msgs) != MaxMessagesPerSite {
+		t.Fatalf("quarantine pushed real messages out: %d", len(msgs))
+	}
+	// Mark one oldest message sent: it is removed to make room for a waiting message.
 	if _, err := f.store.W.Exec(`UPDATE form_messages SET state = 'sent' WHERE id = (SELECT id FROM form_messages ORDER BY id LIMIT 1)`); err != nil {
 		t.Fatal(err)
 	}
-	rec = f.do(http.MethodPost, "/_zerostack/form", formBody("message", "fits"), func(r *http.Request) { r.RemoteAddr = "203.0.113.56:1" })
+	tok = f.token(testSite)
+	f.advance(3 * time.Second)
+	rec = f.do(http.MethodPost, "/_zerostack/form", formBody("message", "fits", "_zs_token", tok), func(r *http.Request) { r.RemoteAddr = "203.0.113.57:1" })
 	if rec.Code != 200 {
 		t.Fatalf("after sent trim: %d %s", rec.Code, rec.Body.String())
 	}
 	if n := len(f.messages()); n != MaxMessagesPerSite {
 		t.Fatalf("count after trim = %d", n)
+	}
+}
+
+func TestQuarantineHasItsOwnBoundAndDoesNotCountForSiteLimit(t *testing.T) {
+	f := newFx(t)
+	for i := 0; i < MaxQuarantinePerSite; i++ {
+		if _, err := f.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, reason, fields_enc, size, ip_hash) VALUES (?, ?, 'quarantine', 'links', x'00', 1, 'ip')`,
+			testSite, f.now.UnixMilli()+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Another quarantine message trims the oldest quarantine, not a real message.
+	if _, err := f.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, fields_enc, size, ip_hash) VALUES (?, ?, 'waiting', x'00', 1, 'ip')`,
+		testSite, f.now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.do(http.MethodPost, "/_zerostack/form", formBody("message", "suspicious"), func(r *http.Request) { r.RemoteAddr = "203.0.113.70:1" })
+	if rec.Code != 200 {
+		t.Fatalf("quarantine insert: %d %s", rec.Code, rec.Body.String())
+	}
+	var qCount, realCount int
+	_ = f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE site_id = ? AND state = 'quarantine'`, testSite).Scan(&qCount)
+	_ = f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE site_id = ? AND state != 'quarantine'`, testSite).Scan(&realCount)
+	if qCount != MaxQuarantinePerSite || realCount != 1 {
+		t.Fatalf("quarantine=%d real=%d", qCount, realCount)
+	}
+	// 50 quarantine messages do not count for the 50 real messages a day limit.
+	f2 := newFx(t)
+	for i := 0; i < 60; i++ {
+		if _, err := f2.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, reason, fields_enc, size, ip_hash) VALUES (?, ?, 'quarantine', 'links', x'00', 1, 'ip')`,
+			testSite, f2.now.UnixMilli()+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tok := f2.token(testSite)
+	f2.advance(3 * time.Second)
+	rec = f2.do(http.MethodPost, "/_zerostack/form", formBody("message", "real", "_zs_token", tok), func(r *http.Request) { r.RemoteAddr = "203.0.113.71:1" })
+	if rec.Code != 200 {
+		t.Fatalf("real after quarantine: %d %s", rec.Code, rec.Body.String())
+	}
+	msgs := f2.messages()
+	if msgs[len(msgs)-1].State != StateWaiting || msgs[len(msgs)-1].Reason != "" {
+		t.Fatalf("quarantine counted for site limit: %+v", msgs[len(msgs)-1])
 	}
 }
 

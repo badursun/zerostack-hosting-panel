@@ -35,23 +35,28 @@ import (
 //go:embed helper.js
 var helperJS []byte
 
-// Public limits from P12 §3.
+// Limits from P12 §3 and the security review decisions.
 const (
 	maxBodyBytes          = 16 << 10
+	bodySlotsAll          = 200
+	bodySlotsAddr         = 3
 	maxRequestsAll        = 32
 	maxRequestsPerSite    = 4
 	maxAddressBurst       = 20
 	addressRefill         = 10 * time.Second
 	maxSiteBurst          = 60
 	siteRefill            = time.Second
+	maxStaticBurst        = 30
+	staticRefill          = 2 * time.Second
 	maxMessageBurst       = 3
 	messageRefill         = 5 * time.Minute
 	maxMessagesPerDay     = 10
-	maxTrapsAddressCap    = 50000
+	maxAddressCap         = 50000
 	tooFastWindow         = 2 * time.Second
 	maxLinks              = 3
 	siteDailyQuarantine   = 50
 	quarantineFillPerHour = 20
+	siteCacheTTL          = 2 * time.Second
 )
 
 // Message is one stored form submission.
@@ -96,7 +101,7 @@ type TurnstileAnswer struct {
 }
 
 // TurnstileVerifier checks a Turnstile response. Tests replace it through Options.
-type TurnstileVerifier func(ctx context.Context, secret, response, remoteIP string) (TurnstileAnswer, error)
+type TurnstileVerifier func(ctx context.Context, secret, response string) (TurnstileAnswer, error)
 
 // Options configures the forms service.
 type Options struct {
@@ -114,6 +119,14 @@ type Options struct {
 	OnTrial         func() bool
 	VerifyTurnstile TurnstileVerifier
 	TurnstileURL    string
+	// Unavailable, when set with a nil Store, makes the listener answer 503 while the rest
+	// of the control plane keeps working (for example a forms.db newer than this build).
+	Unavailable error
+}
+
+type siteCacheEntry struct {
+	info SiteInfo
+	at   time.Time
 }
 
 // Service owns forms storage, the public listener, delivery and panel operations.
@@ -122,7 +135,7 @@ type Service struct {
 	main       *db.DB
 	fieldsKey  []byte
 	tokenKey   []byte
-	ipKey      []byte
+	textKey    []byte
 	cats       i18n.Catalogs
 	log        *slog.Logger
 	now        func() time.Time
@@ -134,10 +147,22 @@ type Service struct {
 	onTrial    func() bool
 	startedAt  int64
 
+	unavailableMu  sync.RWMutex
+	unavailableErr error
+
+	siteCacheMu sync.Mutex
+	siteCache   map[string]siteCacheEntry
+
+	saltMu  sync.Mutex
+	saltDay string
+	salt    []byte
+
 	tokens       *tokenReplay
 	requestAddr  *tokenBuckets
 	requestSite  *tokenBuckets
+	staticAddr   *tokenBuckets
 	messageAddr  *tokenBuckets
+	bodySlots    *addrSlots
 	conc         *concurrency
 	turnstile    TurnstileVerifier
 	turnstileURL string
@@ -153,8 +178,11 @@ type Service struct {
 
 // NewService builds the forms service and derives its purpose keys.
 func NewService(opts Options) (*Service, error) {
-	if opts.Store == nil || opts.Main == nil {
-		return nil, errors.New("forms: store and main database are required")
+	if opts.Main == nil {
+		return nil, errors.New("forms: main database is required")
+	}
+	if opts.Store == nil && opts.Unavailable == nil {
+		return nil, errors.New("forms: store is required")
 	}
 	if len(opts.MasterKey) == 0 {
 		return nil, errors.New("forms: master key is required")
@@ -179,19 +207,23 @@ func NewService(opts Options) (*Service, error) {
 		store: opts.Store, main: opts.Main,
 		fieldsKey: secrets.Derive(opts.MasterKey, "forms-fields"),
 		tokenKey:  secrets.Derive(opts.MasterKey, "forms-token"),
-		ipKey:     secrets.Derive(opts.MasterKey, "forms-ip"),
+		textKey:   secrets.Derive(opts.MasterKey, "forms-text"),
 		cats:      cats, log: opts.Log, now: now, loc: loc, proxies: opts.Proxies,
 		contentDir: opts.ContentDir, secrets: opts.Secrets, mailer: opts.Mailer,
 		onTrial: opts.OnTrial, startedAt: now().UnixMilli(),
-		tokens:       &tokenReplay{used: map[string]int64{}},
-		conc:         newConcurrency(maxRequestsAll, maxRequestsPerSite),
-		helperETag:   `"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`,
-		turnstileURL: opts.TurnstileURL,
+		unavailableErr: opts.Unavailable,
+		siteCache:      map[string]siteCacheEntry{},
+		tokens:         &tokenReplay{used: map[string]int64{}},
+		conc:           newConcurrency(maxRequestsAll, maxRequestsPerSite),
+		bodySlots:      newAddrSlots(bodySlotsAll, bodySlotsAddr),
+		helperETag:     `"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`,
+		turnstileURL:   opts.TurnstileURL,
 	}
 	clock := func() time.Time { return s.now() }
-	s.requestAddr = newTokenBuckets(maxAddressBurst, addressRefill, maxTrapsAddressCap, clock)
+	s.requestAddr = newTokenBuckets(maxAddressBurst, addressRefill, maxAddressCap, clock)
 	s.requestSite = newTokenBuckets(maxSiteBurst, siteRefill, 10000, clock)
-	s.messageAddr = newTokenBuckets(maxMessageBurst, messageRefill, maxTrapsAddressCap, clock)
+	s.staticAddr = newTokenBuckets(maxStaticBurst, staticRefill, maxAddressCap, clock)
+	s.messageAddr = newTokenBuckets(maxMessageBurst, messageRefill, maxAddressCap, clock)
 	if s.log == nil {
 		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -206,8 +238,24 @@ func NewService(opts Options) (*Service, error) {
 	return s, nil
 }
 
-// Store returns the underlying forms database.
+// Store returns the underlying forms database (nil when the service is unavailable).
 func (s *Service) Store() *Store { return s.store }
+
+// SetUnavailable marks the service unavailable; the listener answers 503 and the panel can
+// show why.
+func (s *Service) SetUnavailable(err error) {
+	s.unavailableMu.Lock()
+	s.unavailableErr = err
+	s.unavailableMu.Unlock()
+}
+
+// Unavailable returns the reason forms cannot work, or nil.
+func (s *Service) Unavailable() error {
+	s.unavailableMu.RLock()
+	err := s.unavailableErr
+	s.unavailableMu.RUnlock()
+	return err
+}
 
 // TurnstileSecretName is the encrypted secret name for a site's Turnstile key.
 func TurnstileSecretName(site string) string { return "forms.turnstile." + site }
@@ -222,11 +270,9 @@ func (s *Service) turnstileSecret(ctx context.Context, site string) (string, err
 // Now returns the service clock (used by jobs and tests).
 func (s *Service) Now() time.Time { return s.now() }
 
-func (s *Service) defaultTurnstileVerify(ctx context.Context, secret, response, remoteIP string) (TurnstileAnswer, error) {
-	form := "secret=" + urlQueryEscape(secret) + "&response=" + urlQueryEscape(response)
-	if remoteIP != "" {
-		form += "&remoteip=" + urlQueryEscape(remoteIP)
-	}
+func (s *Service) defaultTurnstileVerify(ctx context.Context, secret, response string) (TurnstileAnswer, error) {
+	// The visitor's address is deliberately not sent to Cloudflare (security review item 9).
+	form := "secret=" + url.QueryEscape(secret) + "&response=" + url.QueryEscape(response)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.turnstileURL, strings.NewReader(form))
 	if err != nil {
 		return TurnstileAnswer{}, err
@@ -253,8 +299,6 @@ func (s *Service) defaultTurnstileVerify(ctx context.Context, secret, response, 
 	}
 	return TurnstileAnswer{Success: parsed.Success, Hostname: parsed.Hostname}, nil
 }
-
-func urlQueryEscape(s string) string { return url.QueryEscape(s) }
 
 func normalizeHost(hostport string) (string, bool) {
 	host := hostport
@@ -346,13 +390,46 @@ func (s *Service) SiteByID(ctx context.Context, id string) (SiteInfo, error) {
 	return si, nil
 }
 
-// lookupSite resolves a request host to an active site with forms on.
+func (s *Service) cachedSite(ctx context.Context, id string) (SiteInfo, error) {
+	now := s.now()
+	s.siteCacheMu.Lock()
+	if e, ok := s.siteCache[id]; ok && now.Sub(e.at) < siteCacheTTL && !now.Before(e.at) {
+		s.siteCacheMu.Unlock()
+		return e.info, nil
+	}
+	s.siteCacheMu.Unlock()
+	si, err := s.SiteByID(ctx, id)
+	if err != nil {
+		return SiteInfo{}, err
+	}
+	s.siteCacheMu.Lock()
+	s.siteCache[id] = siteCacheEntry{info: si, at: now}
+	s.siteCacheMu.Unlock()
+	return si, nil
+}
+
+// InvalidateSite drops the 2-second site settings cache entry for one site.
+func (s *Service) InvalidateSite(id string) {
+	s.siteCacheMu.Lock()
+	delete(s.siteCache, id)
+	s.siteCacheMu.Unlock()
+}
+
+// InvalidateAll drops all cached site settings.
+func (s *Service) InvalidateAll() {
+	s.siteCacheMu.Lock()
+	s.siteCache = map[string]siteCacheEntry{}
+	s.siteCacheMu.Unlock()
+}
+
+// lookupSite resolves a request host to an active site with forms on. Site settings are
+// cached for two seconds so a flood does not reach the panel database.
 func (s *Service) lookupSite(ctx context.Context, hostport string) (SiteInfo, bool) {
 	siteID, ok := s.HostFor(hostport)
 	if !ok {
 		return SiteInfo{}, false
 	}
-	si, err := s.SiteByID(ctx, siteID)
+	si, err := s.cachedSite(ctx, siteID)
 	if err != nil || !si.FormsEnabled || si.State != manifest.StateActive || si.Generation <= 0 {
 		return SiteInfo{}, false
 	}
@@ -360,13 +437,6 @@ func (s *Service) lookupSite(ctx context.Context, hostport string) (SiteInfo, bo
 		si.PublicLang = m.PublicLang
 	}
 	return si, true
-}
-
-// isDeleted reports whether site has been deleted from the panel database.
-func (s *Service) isDeleted(ctx context.Context, id string) bool {
-	var deleted sql.NullInt64
-	err := s.main.R.QueryRowContext(ctx, `SELECT deleted_at FROM sites WHERE id = ?`, id).Scan(&deleted)
-	return err != nil || deleted.Valid
 }
 
 func (s *Service) encryptFields(site string, fields []Field) ([]byte, int, error) {
@@ -411,8 +481,62 @@ func (s *Service) decryptFields(site string, enc []byte) ([]Field, error) {
 	return fields, nil
 }
 
-func (s *Service) ipHashFor(ip netip.Addr) string {
-	return s.ipHash(ip, s.now())
+func (s *Service) ipSalt(ctx context.Context, now time.Time) ([]byte, error) {
+	day := dayKey(now, s.loc)
+	s.saltMu.Lock()
+	defer s.saltMu.Unlock()
+	if s.saltDay == day && len(s.salt) > 0 {
+		return s.salt, nil
+	}
+	var salt []byte
+	err := s.store.R.QueryRowContext(ctx, `SELECT salt FROM form_ip_salts WHERE day = ?`, day).Scan(&salt)
+	if errors.Is(err, sql.ErrNoRows) {
+		salt = make([]byte, 32)
+		if _, rerr := rand.Read(salt); rerr != nil {
+			return nil, rerr
+		}
+		if _, ierr := s.store.W.ExecContext(ctx, `INSERT OR IGNORE INTO form_ip_salts (day, salt, created_at) VALUES (?, ?, ?)`,
+			day, salt, now.UnixMilli()); ierr != nil {
+			return nil, ierr
+		}
+		if err := s.store.R.QueryRowContext(ctx, `SELECT salt FROM form_ip_salts WHERE day = ?`, day).Scan(&salt); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	// Salts from earlier days are no longer needed; delete them as soon as a new day starts.
+	if _, err := s.store.W.ExecContext(ctx, `DELETE FROM form_ip_salts WHERE day < ?`, day); err != nil {
+		return nil, err
+	}
+	s.saltDay, s.salt = day, salt
+	return salt, nil
+}
+
+// ipHash is an HMAC with a random per-day salt kept in forms.db: useful for counting for
+// one day, impossible to undo later.
+func (s *Service) ipHash(ctx context.Context, ip netip.Addr, now time.Time) (string, error) {
+	if !ip.IsValid() {
+		return "", nil
+	}
+	salt, err := s.ipSalt(ctx, now)
+	if err != nil {
+		return "", err
+	}
+	mac := hmacNew(salt)
+	mac.Write([]byte(canonicalIP(ip).String()))
+	return hexEncode(mac.Sum(nil)), nil
+}
+
+// hashText is the HMAC of the message text with its own key (never plain SHA-256).
+func (s *Service) hashText(text string) string {
+	mac := hmacNew(s.textKey)
+	mac.Write([]byte(text))
+	return hexEncode(mac.Sum(nil))
+}
+
+func (s *Service) ipHashFor(ctx context.Context, ip netip.Addr) (string, error) {
+	return s.ipHash(ctx, ip, s.now())
 }
 
 // fieldText returns the concatenated values used for duplicate detection and link counting.
