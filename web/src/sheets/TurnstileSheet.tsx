@@ -230,6 +230,7 @@ function TurnstileBody({
 }) {
   const { t } = useI18n()
   const toast = useToast()
+  const qc = useQueryClient()
   const [siteKey, setSiteKey] = useState(status.site_key)
   const [secret, setSecret] = useState('')
   const [plan, setPlan] = useState<FormsTurnstilePlan | null>(null)
@@ -241,7 +242,12 @@ function TurnstileBody({
 
   const preview = useMutation({
     mutationFn: () => formsTurnstileApi.preview(site.id),
-    onSuccess: (p) => setPlan(p),
+    onSuccess: (p) => {
+      setPlan(p)
+      // The preview may clear an expired intent; refresh the status so a later failed preview
+      // does not fall back to the warning from the sheet was first opened.
+      void qc.invalidateQueries({ queryKey: [...keys.forms(site.id), 'turnstile'] })
+    },
     onError: (err) => {
       setPlan(null)
       setPreviewError(err)
