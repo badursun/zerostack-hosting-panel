@@ -97,6 +97,10 @@ itest: ## Integration tests against real Caddy and Traefik containers (and ZEROS
 	go test -tags integration -count=1 ./internal/proxy/... ./internal/backup
 	go test -tags integration -count=1 -run '^TestFormsAcceptance' ./internal/control
 
+.PHONY: disk-full-test
+disk-full-test: ## Full-disk suspend/delete and GC test on a small Linux tmpfs (needs Linux and mount)
+	scripts/disk-full-test.sh
+
 .PHONY: e2e
 e2e: build ## Browser tests (Playwright) against the real binary
 	$(PNPM) exec playwright test

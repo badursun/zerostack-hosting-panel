@@ -59,6 +59,15 @@ func NewService(d *db.DB, box *secrets.Box, runner *jobs.Runner, cats i18n.Catal
 
 func (s *Service) clock() time.Time { return s.now() }
 
+// SetClock sets the service's time source; nil restores time.Now. Tests use it to pin the
+// current day instead of depending on the wall clock.
+func (s *Service) SetClock(now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
+	s.now = now
+}
+
 // LoadSettings returns the stored mail settings (secrets masked).
 func (s *Service) LoadSettings(ctx context.Context) (Settings, error) {
 	return s.store.Load(ctx)

@@ -125,7 +125,7 @@ func (s *Server) runAuditRetention(ctx context.Context, full bool) (auditRetenti
 	if err != nil {
 		return res, err
 	}
-	cutoffMs := time.Now().UTC().Add(-retention).UnixMilli()
+	cutoffMs := s.nowTime().UTC().Add(-retention).UnixMilli()
 	_, without, err := s.auditRetentionSetting(ctx)
 	if err != nil {
 		return res, err

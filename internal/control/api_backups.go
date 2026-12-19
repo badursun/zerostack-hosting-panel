@@ -141,7 +141,7 @@ func (s *Server) listBackupRuns(w http.ResponseWriter, r *http.Request) {
 // pruneBackupRuns drops old history. The restore points do not depend on it.
 func (s *Server) pruneBackupRuns(ctx context.Context) error {
 	_, err := s.db.W.ExecContext(ctx, `DELETE FROM backup_runs WHERE state != 'running' AND started_at < ?`,
-		time.Now().Add(-backupRunAge).UnixMilli())
+		s.nowTime().Add(-backupRunAge).UnixMilli())
 	return err
 }
 

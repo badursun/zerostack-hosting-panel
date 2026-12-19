@@ -54,6 +54,8 @@ jobs:
           go-version-file: go.mod
       - name: Caddy and Traefik integration tests
         run: make itest
+      - name: Full-disk site delete and garbage collection (tmpfs)
+        run: make disk-full-test
       - name: Update rehearsal (Docker Compose)
         run: make update-rehearsal
       - name: Server-loss recovery rehearsal (Docker Compose + MinIO)
