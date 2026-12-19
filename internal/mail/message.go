@@ -26,6 +26,7 @@ type Message struct {
 	Key       string // stable key for the message (Message-ID local part and idempotency)
 	MessageID string // RFC 5322 Message-ID header, including angle brackets
 	From      string // sender address or "Name <address>"
+	FromName  string // optional display name (e.g. the site name) on top of the provider sender
 	To        string
 	Subject   string
 	Text      string
