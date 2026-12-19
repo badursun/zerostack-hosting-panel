@@ -8,16 +8,16 @@ type FieldProps = React.ComponentProps<typeof Input> & { label: string; hint?: s
 export function Field({ label, hint, error, id, className, ...props }: FieldProps) {
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
   return (
-    <div className={cn('grid gap-1.5', className)}>
+    <div className={cn('grid min-w-0 gap-1.5', className)}>
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} aria-describedby={describedBy} aria-invalid={!!error || undefined} {...props} />
       {hint && (
-        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+        <p id={`${id}-hint`} className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} className="text-destructive text-xs">
+        <p id={`${id}-error`} className="text-destructive text-xs [overflow-wrap:anywhere]">
           {error}
         </p>
       )}
@@ -50,7 +50,7 @@ export function Row({ label, children }: { label: string; children: React.ReactN
   return (
     <div className="flex items-baseline justify-between gap-4 text-sm">
       <span className="text-muted-foreground shrink-0">{label}</span>
-      <span className="min-w-0 text-end break-words">{children}</span>
+      <span className="min-w-0 text-end [overflow-wrap:anywhere]">{children}</span>
     </div>
   )
 }

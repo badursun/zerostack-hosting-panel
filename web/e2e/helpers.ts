@@ -73,3 +73,71 @@ export function watchConsole(page: Page) {
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}\n${e.stack ?? ''}`))
   return problems
 }
+
+/** Reports visible elements sticking out horizontally from the nearest box that should hold them:
+ * a card, a table cell/row, the side menu, a sheet or a dialog. Intentional scroll areas and drag
+ * handles are left alone: the code editor and the side menu's edge rail are skipped, and a table's
+ * own scroll container is a boundary so cells and their contents are still checked against the
+ * cell/row while a wide table may scroll as a whole. */
+function auditOverflowDOM(root?: Element | Document): string[] {
+  const doc = root && root.nodeType === 9 ? (root as Document) : (root?.ownerDocument ?? document)
+  const scope = root && root.nodeType === 1 ? (root as Element) : (doc.documentElement as Element)
+  const SKIP = '[data-testid="monaco"], .monaco-editor, [data-slot="sidebar-rail"]'
+  const BOUNDARY = '[data-slot="table-container"]'
+  const BOX = '[data-slot="card"], [data-slot="table-row"], [data-slot="table-cell"], [data-slot="table-head"], [data-slot="sidebar-inner"], [role="dialog"], [role="alertdialog"], td, th, tr'
+  const label = (el: Element) => {
+    const cls = (el.getAttribute('class') ?? '')
+      .split(/\s+/)
+      .filter((c) => c && !c.includes(':'))
+      .slice(0, 3)
+      .join('.')
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    return `<${el.tagName.toLowerCase()}${cls ? '.' + cls : ''}>${text ? ` "${text}"` : ''}`
+  }
+  const boxLabel = (el: Element) => {
+    const slot = el.getAttribute('data-slot')
+    const role = el.getAttribute('role')
+    return `<${el.tagName.toLowerCase()}${slot ? ` data-slot=${slot}` : ''}${role ? ` role=${role}` : ''}>`
+  }
+  const isVisible = (el: Element) => {
+    const check = (el as Element & { checkVisibility?: (opts: Record<string, boolean>) => boolean }).checkVisibility
+    if (check && !check.call(el, { checkOpacity: false, checkVisibilityCSS: true })) return false
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && r.height > 0
+  }
+  const issues: string[] = []
+  const seen = new Set<string>()
+  for (const el of Array.from(scope.querySelectorAll('*'))) {
+    if (el.closest('[inert]') || el.closest(SKIP) || !isVisible(el)) continue
+    let box: Element | null = null
+    let parent = el.parentElement
+    while (parent) {
+      if (parent.matches(SKIP) || parent.matches(BOUNDARY)) break
+      if (parent.matches(BOX)) {
+        box = parent
+        break
+      }
+      parent = parent.parentElement
+    }
+    if (!box) continue
+    const r = el.getBoundingClientRect()
+    const b = box.getBoundingClientRect()
+    const right = r.right - b.right
+    const left = b.left - r.left
+    if (right > 1 || left > 1) {
+      const message = `${label(el)} sticks out of ${boxLabel(box)} by ${Math.round(Math.max(right, left))}px`
+      if (!seen.has(message)) {
+        seen.add(message)
+        issues.push(message)
+      }
+    }
+  }
+  return issues
+}
+
+/** Fails when a visible element overflows its nearest card, table cell/row, sheet or dialog.
+ * `target` is usually the page, or one open sheet locator for a narrower check. */
+export async function expectNoOverflow(target: Page | Locator, label = 'page'): Promise<void> {
+  const issues = await (target as Locator).evaluate(auditOverflowDOM as (root?: Element | Document) => string[])
+  expect(issues, `${label}: elements outside their box`).toEqual([])
+}
