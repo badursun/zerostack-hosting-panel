@@ -499,3 +499,40 @@ func TestPruneRespectsRetentionAndMinimums(t *testing.T) {
 		t.Fatalf("old salts kept: %d", salts)
 	}
 }
+
+func TestQuarantineReportOnceADay(t *testing.T) {
+	f := newFx(t)
+	m, smtp := f.withMail(t, nil)
+	st, err := m.LoadSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Recipients = []string{"admin@example.com"}
+	if _, err := m.UpdateSettings(context.Background(), st); err != nil {
+		t.Fatal(err)
+	}
+	now := f.now.UnixMilli()
+	for i := 0; i < quarantineFillPerHour; i++ {
+		if _, err := f.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, reason, fields_enc, size, ip_hash)
+			VALUES (?, ?, 'quarantine', 'links', x'', 1, 'ip')`, testSite, now+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent, err := f.svc.SendQuarantineReport(context.Background())
+	if err != nil || !sent {
+		t.Fatalf("first report: sent=%v err=%v", sent, err)
+	}
+	if len(smtp.snapshot()) != 1 {
+		t.Fatalf("mails = %d", len(smtp.snapshot()))
+	}
+	if text, _ := decodeMailParts(smtp.snapshot()[0].data); !strings.Contains(text, "Test Site") || !strings.Contains(text, "20 in one hour") {
+		t.Fatalf("report body: %q", text)
+	}
+	sent, err = f.svc.SendQuarantineReport(context.Background())
+	if err != nil || sent {
+		t.Fatalf("second report same day: sent=%v err=%v", sent, err)
+	}
+	if len(smtp.snapshot()) != 1 {
+		t.Fatalf("reported twice: mails = %d", len(smtp.snapshot()))
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -384,5 +383,3 @@ func (s *Service) Summary(ctx context.Context) ([]SiteSummary, error) {
 	}
 	return out, rows.Err()
 }
-
-func fmtErr(format string, args ...any) error { return fmt.Errorf(format, args...) }

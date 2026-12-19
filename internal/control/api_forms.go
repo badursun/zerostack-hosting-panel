@@ -14,7 +14,11 @@ import (
 )
 
 // JobFormsPrune removes old message text and rows in portions every night.
-const JobFormsPrune = "forms.prune"
+// JobFormsReport mails the admin about a filling quarantine at most once a day.
+const (
+	JobFormsPrune  = "forms.prune"
+	JobFormsReport = "forms.report"
+)
 
 func (s *Server) formsRoutes() []route {
 	return []route{
@@ -383,7 +387,8 @@ func (s *Server) testFormMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "forms.not_ready", map[string]any{"state": state})
 		return
 	}
-	if _, err := s.forms.CreateTestMessage(r.Context(), siteID); err != nil {
+	testMsg, err := s.forms.CreateTestMessage(r.Context(), siteID)
+	if err != nil {
 		s.audited(r, "forms.test", siteID, err, nil)
 		s.writeFormsError(w, r, err)
 		return
@@ -392,10 +397,9 @@ func (s *Server) testFormMessage(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("forms test delivery pass failed", "site", siteID, "error", derr)
 	}
 	// Report the state of the test message as the panel toast needs it.
-	msgs, _, lerr := s.forms.ListMessages(r.Context(), siteID, "", 0, 1)
 	status := "waiting"
-	if lerr == nil && len(msgs) > 0 {
-		status = msgs[0].State
+	if detail, gerr := s.forms.GetMessage(r.Context(), siteID, testMsg.ID); gerr == nil {
+		status = detail.State
 	}
 	var aerr error
 	if status != "sent" {
@@ -429,6 +433,17 @@ func (s *Server) formsSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sites": list})
+}
+
+func (s *Server) formsReportJob(ctx context.Context, _ json.RawMessage) error {
+	sent, err := s.forms.SendQuarantineReport(ctx)
+	if err != nil {
+		return err
+	}
+	if sent {
+		s.log.Info("form quarantine report sent")
+	}
+	return nil
 }
 
 func (s *Server) formsPruneJob(ctx context.Context, _ json.RawMessage) error {

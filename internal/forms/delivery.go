@@ -207,6 +207,7 @@ func (s *Service) DeliverDue(ctx context.Context) (int, error) {
 		return 0, err
 	}
 
+siteLoop:
 	for _, siteID := range siteIDs {
 		if ctx.Err() != nil {
 			return sentMessages, ctx.Err()
@@ -249,7 +250,7 @@ func (s *Service) DeliverDue(ctx context.Context) (int, error) {
 				}
 				break
 			}
-			batchKey := fmt.Sprintf("forms.%s.%d-%d", site.ID, batch[0].ID, batch[len(batch)-1].ID)
+			batchKey := fmt.Sprintf("forms.%s.%d", site.ID, batch[0].ID)
 			msg := mail.Message{
 				Key: batchKey, FromName: site.Name, To: recipients[0], ToAll: recipients,
 				Subject: subject, Text: text, HTML: htmlBody,
@@ -282,7 +283,7 @@ func (s *Service) DeliverDue(ctx context.Context) (int, error) {
 				if err := s.updateBatch(ctx, site, batch, "failed", 0, errText, false); err != nil {
 					return sentMessages, err
 				}
-				return sentMessages, nil
+				continue siteLoop
 			default:
 				errText := res.Error
 				if errText == "" {
@@ -292,7 +293,7 @@ func (s *Service) DeliverDue(ctx context.Context) (int, error) {
 				if err := s.retryBatch(ctx, site, batch, nowAfter, errText); err != nil {
 					return sentMessages, err
 				}
-				return sentMessages, nil
+				continue siteLoop
 			}
 		}
 	}

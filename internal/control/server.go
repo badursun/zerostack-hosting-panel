@@ -281,6 +281,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
 	s.jobs.Register(jobs.Kind{Name: JobEncodingBackfill, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.encodingBackfillJob})
 	s.jobs.Register(jobs.Kind{Name: JobFormsPrune, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.formsPruneJob})
+	s.jobs.Register(jobs.Kind{Name: JobFormsReport, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.formsReportJob})
 	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
 	s.jobs.Register(jobs.Kind{Name: updateCheckJobKind, MaxAttempts: 2, Lease: 5 * time.Minute, Handler: s.updateCheckJob})
 }
@@ -332,8 +333,10 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 // Run serves until ctx is cancelled, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
+	formsCtx, stopForms := context.WithCancel(ctx)
+	defer stopForms()
 	if s.forms != nil {
-		go s.forms.Run(ctx)
+		go s.forms.Run(formsCtx)
 	}
 	// A release on trial must pass its health gate before any write job (backup, schedule,
 	// mail) starts: if the trial is taken back the database returns to the snapshot, and mail
@@ -376,6 +379,7 @@ func (s *Server) Run(ctx context.Context) error {
 			{Kind: mail.JobRetention, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 50}, Location: s.cfg.Location},
 			{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
 			{Kind: JobFormsPrune, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 55}, Location: s.cfg.Location},
+			{Kind: JobFormsReport, Every: time.Hour},
 		}
 		if s.updateMode() != "off" {
 			schedules = append(schedules, jobs.Schedule{Kind: updateCheckJobKind, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 35}, Location: s.cfg.Location})

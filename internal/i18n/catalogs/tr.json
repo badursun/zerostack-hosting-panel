@@ -40,5 +40,8 @@
   "forms.mail.received": "Alındı",
   "forms.mail.messageOf": "Mesaj {index} / {count}",
   "forms.test.name": "Test",
-  "forms.test.message": "Bu, form panelinden gönderilen bir test mesajıdır."
+  "forms.test.message": "Bu, form panelinden gönderilen bir test mesajıdır.",
+  "forms.report.subject": "Form karantina raporu",
+  "forms.report.heading": "Son 24 saatte form karantinası dolan siteler:",
+  "forms.report.site": "- {site} (bir saatte {count})"
 }
