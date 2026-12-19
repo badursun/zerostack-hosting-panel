@@ -5,11 +5,16 @@ package jobs
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -54,12 +59,156 @@ type Runner struct {
 	now     func() time.Time
 	Poll    time.Duration
 	wg      sync.WaitGroup
+
+	// LockDir holds one lock file per live runner (when set), so a new control process can
+	// tell that a job's previous owner is gone instead of waiting out its lease. The runner's
+	// start nonce is stored with each claimed job.
+	LockDir  string
+	nonce    string
+	lockMu   sync.Mutex
+	lockFile *os.File
+	lockPath string
+}
+
+var runnerNonceRe = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
+
+func newRunnerNonce() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err == nil {
+		return hex.EncodeToString(b)
+	}
+	return fmt.Sprintf("%016x%016x", uint64(os.Getpid()), uint64(time.Now().UnixNano()))
 }
 
 // NewRunner creates a runner. Register kinds before Run.
 func NewRunner(w, r *sql.DB, log *slog.Logger) *Runner {
 	return &Runner{w: w, r: r, log: log, kinds: map[string]*Kind{}, running: map[string]int{},
-		wake: make(chan struct{}, 1), now: time.Now, Poll: 2 * time.Second}
+		wake: make(chan struct{}, 1), now: time.Now, Poll: 2 * time.Second, nonce: newRunnerNonce()}
+}
+
+// ensureRunnerLock takes the runner's own lock file once, so other processes can tell that
+// this process is still alive. Without LockDir (some tests) leases still work as before.
+func (rn *Runner) ensureRunnerLock() error {
+	rn.lockMu.Lock()
+	defer rn.lockMu.Unlock()
+	if rn.lockFile != nil || rn.LockDir == "" || !lockFilesSupported {
+		return nil
+	}
+	if err := os.MkdirAll(rn.LockDir, 0o700); err != nil {
+		return err
+	}
+	path := filepath.Join(rn.LockDir, ".jobs-"+rn.nonce+".lock")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	ok, err := tryFlock(f)
+	if err == nil && !ok {
+		err = errors.New("runner lock already held")
+	}
+	if err != nil {
+		f.Close()
+		return err
+	}
+	_ = f.Truncate(0)
+	_, _ = f.WriteString(fmt.Sprintf("%d\n", os.Getpid()))
+	rn.lockFile, rn.lockPath = f, path
+	return nil
+}
+
+// Close releases this runner's lock file. Jobs already requeued by shutdown are not affected.
+func (rn *Runner) Close() error {
+	rn.lockMu.Lock()
+	defer rn.lockMu.Unlock()
+	var err error
+	if rn.lockFile != nil {
+		err = errors.Join(unlockFlock(rn.lockFile), rn.lockFile.Close())
+		if rmErr := os.Remove(rn.lockPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			err = errors.Join(err, rmErr)
+		}
+		rn.lockFile, rn.lockPath = nil, ""
+	}
+	return err
+}
+
+// recoverOrphans immediately requeues jobs left running by a previous process whose lock file
+// is no longer held. A lock that is still held (the old process is alive, for example during
+// an update overlap) is left alone, so the same job is never run twice; jobs with no owner
+// column value from older versions keep the lease-expiry behaviour.
+func (rn *Runner) recoverOrphans(ctx context.Context) error {
+	if !lockFilesSupported || rn.LockDir == "" {
+		return nil
+	}
+	rows, err := rn.r.QueryContext(ctx, `SELECT DISTINCT runner FROM jobs
+		WHERE state = 'running' AND runner <> '' AND runner <> ?`, rn.nonce)
+	if err != nil {
+		return err
+	}
+	var owners []string
+	for rows.Next() {
+		var owner string
+		if err := rows.Scan(&owner); err != nil {
+			rows.Close()
+			return err
+		}
+		if runnerNonceRe.MatchString(owner) {
+			owners = append(owners, owner)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	var recovered int64
+	for _, owner := range owners {
+		path := filepath.Join(rn.LockDir, ".jobs-"+owner+".lock")
+		f, err := os.OpenFile(path, os.O_RDWR, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // cannot prove the owner is gone; let the lease expire
+		}
+		if err != nil {
+			continue
+		}
+		ok, lerr := tryFlock(f)
+		if lerr == nil && ok {
+			_ = unlockFlock(f)
+			_ = f.Close()
+			res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
+				WHERE state = 'running' AND runner = ?`, rn.now().UnixMilli(), owner)
+			if uerr == nil {
+				if n, _ := res.RowsAffected(); n > 0 {
+					recovered += n
+					_ = os.Remove(path)
+				}
+			}
+		} else {
+			_ = f.Close()
+		}
+	}
+	// Stale lock files without running jobs are safe to remove when their lock is free.
+	if entries, err := os.ReadDir(rn.LockDir); err == nil {
+		for _, e := range entries {
+			name := e.Name()
+			if !strings.HasPrefix(name, ".jobs-") || !strings.HasSuffix(name, ".lock") {
+				continue
+			}
+			owner := strings.TrimSuffix(strings.TrimPrefix(name, ".jobs-"), ".lock")
+			if owner == rn.nonce || !runnerNonceRe.MatchString(owner) {
+				continue
+			}
+			path := filepath.Join(rn.LockDir, name)
+			if f, err := os.OpenFile(path, os.O_RDWR, 0); err == nil {
+				if ok, lerr := tryFlock(f); lerr == nil && ok {
+					_ = unlockFlock(f)
+					_ = os.Remove(path)
+				}
+				_ = f.Close()
+			}
+		}
+	}
+	if recovered > 0 && rn.log != nil {
+		rn.log.Warn("recovered jobs left running by a previous process", "count", recovered)
+	}
+	return nil
 }
 
 // Register adds a job kind.
@@ -132,10 +281,10 @@ func (rn *Runner) claim(ctx context.Context) (*Kind, int64, json.RawMessage, err
 		}
 		var id int64
 		var payload string
-		err := rn.w.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?
+		err := rn.w.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, runner = ?
 			WHERE id = (SELECT id FROM jobs WHERE kind = ? AND run_after <= ? AND
 				(state = 'queued' OR (state = 'running' AND lease_until < ?)) ORDER BY run_after, id LIMIT 1)
-			RETURNING id, payload`, now+k.Lease.Milliseconds(), name, now, now).Scan(&id, &payload)
+			RETURNING id, payload`, now+k.Lease.Milliseconds(), rn.nonce, name, now, now).Scan(&id, &payload)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -174,8 +323,8 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 			case <-jctx.Done():
 				return
 			case <-t.C:
-				rn.w.ExecContext(context.WithoutCancel(jctx), `UPDATE jobs SET lease_until = ? WHERE id = ? AND state = 'running'`,
-					rn.now().Add(k.Lease).UnixMilli(), id)
+				rn.w.ExecContext(context.WithoutCancel(jctx), `UPDATE jobs SET lease_until = ? WHERE id = ? AND state = 'running' AND runner = ?`,
+					rn.now().Add(k.Lease).UnixMilli(), id, rn.nonce)
 			}
 		}
 	}()
@@ -190,11 +339,15 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 	cancel()
 	bg := context.WithoutCancel(ctx)
 	if err == nil {
-		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'done', lease_until = NULL, last_error = '', finished_at = ? WHERE id = ?`, rn.now().UnixMilli(), id)
+		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'done', lease_until = NULL, runner = '', last_error = '', finished_at = ? WHERE id = ? AND runner = ?`,
+			rn.now().UnixMilli(), id, rn.nonce)
 		return
 	}
 	if ctx.Err() != nil {
-		// Shutting down: leave the job for the next start (its lease will expire).
+		// Shutting down gracefully: put the job back for the next process at once. If this
+		// update cannot run, the lease expires and the next start recovers it.
+		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
+			WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, rn.nonce)
 		return
 	}
 	var attempts, maxAttempts int
@@ -206,16 +359,23 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 	var perm permanent
 	if errors.As(err, &perm) || attempts >= maxAttempts {
 		rn.log.Error("job failed", "kind", k.Name, "id", id, "attempts", attempts, "error", msg)
-		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = ?, finished_at = ? WHERE id = ?`, msg, rn.now().UnixMilli(), id)
+		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ? WHERE id = ? AND runner = ?`,
+			msg, rn.now().UnixMilli(), id, rn.nonce)
 		return
 	}
 	rn.log.Warn("job will be retried", "kind", k.Name, "id", id, "attempt", attempts, "error", msg)
-	rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, last_error = ?, run_after = ? WHERE id = ?`,
-		msg, rn.now().Add(backoff(attempts)).UnixMilli(), id)
+	rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', last_error = ?, run_after = ? WHERE id = ? AND runner = ?`,
+		msg, rn.now().Add(backoff(attempts)).UnixMilli(), id, rn.nonce)
 }
 
 // RunOnce claims and runs ready jobs until none is left (used by tests and at startup).
 func (rn *Runner) RunOnce(ctx context.Context) error {
+	if err := rn.ensureRunnerLock(); err != nil && rn.log != nil {
+		rn.log.Warn("runner lock unavailable", "error", err)
+	}
+	if err := rn.recoverOrphans(ctx); err != nil && ctx.Err() == nil && rn.log != nil {
+		rn.log.Warn("orphan job recovery failed", "error", err)
+	}
 	for {
 		k, id, payload, err := rn.claim(ctx)
 		if err != nil || k == nil {
@@ -227,6 +387,12 @@ func (rn *Runner) RunOnce(ctx context.Context) error {
 
 // Run processes jobs until ctx is cancelled, then waits for running handlers.
 func (rn *Runner) Run(ctx context.Context) {
+	if err := rn.ensureRunnerLock(); err != nil && rn.log != nil {
+		rn.log.Warn("runner lock unavailable", "error", err)
+	}
+	if err := rn.recoverOrphans(ctx); err != nil && ctx.Err() == nil && rn.log != nil {
+		rn.log.Warn("orphan job recovery failed", "error", err)
+	}
 	t := time.NewTicker(rn.Poll)
 	defer t.Stop()
 	for {

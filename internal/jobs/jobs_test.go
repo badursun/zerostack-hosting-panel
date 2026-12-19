@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -130,4 +131,162 @@ func TestScheduleNext(t *testing.T) {
 	if !at.Equal(time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC)) {
 		t.Fatalf("every: %v", at)
 	}
+}
+
+func TestOrphanedJobRecoveredImmediatelyWhenOwnerIsGone(t *testing.T) {
+	rn, d, now := newRunner(t)
+	rn.LockDir = t.TempDir()
+	ctx := context.Background()
+	const old = "0123456789abcdef0123456789abcdef"
+	oldLock := filepath.Join(rn.LockDir, ".jobs-"+old+".lock")
+	if err := os.WriteFile(oldLock, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var runs atomic.Int32
+	rn.Register(Kind{Name: "once", Lease: 10 * time.Minute, Handler: func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		return nil
+	}})
+	id, err := rn.Enqueue(ctx, "once", "", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`UPDATE jobs SET state = 'running', attempts = 1, lease_until = ?, runner = ? WHERE id = ?`,
+		now.Add(10*time.Minute).UnixMilli(), old, id); err != nil {
+		t.Fatal(err)
+	}
+	// The old process died: its lock file is no longer held. The next start recovers the
+	// lease immediately instead of waiting ten minutes.
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("orphan ran %d times, want 1", runs.Load())
+	}
+	if j, _ := rn.Get(ctx, id); j.State != "done" || j.Attempts != 2 {
+		t.Fatalf("recovered job: %+v", j)
+	}
+	if _, err := os.Stat(oldLock); !os.IsNotExist(err) {
+		t.Fatalf("dead owner lock file was kept: %v", err)
+	}
+	t.Cleanup(func() { _ = rn.Close() })
+}
+
+func TestLiveOwnerJobIsNotReclaimedOrRunTwice(t *testing.T) {
+	rn, d, now := newRunner(t)
+	rn.LockDir = t.TempDir()
+	ctx := context.Background()
+	const old = "abcdef0123456789abcdef0123456789"
+	oldLock := filepath.Join(rn.LockDir, ".jobs-"+old+".lock")
+	lock, err := os.OpenFile(oldLock, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := tryFlock(lock)
+	if err != nil || !ok {
+		t.Fatalf("old owner lock: %v %v", ok, err)
+	}
+	closed := false
+	releaseOld := func() {
+		if !closed {
+			closed = true
+			_ = unlockFlock(lock)
+			_ = lock.Close()
+		}
+	}
+	defer releaseOld()
+	var runs atomic.Int32
+	rn.Register(Kind{Name: "once", Lease: 10 * time.Minute, Handler: func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		return nil
+	}})
+	id, _ := rn.Enqueue(ctx, "once", "", nil, time.Time{})
+	if _, err := d.W.Exec(`UPDATE jobs SET state = 'running', attempts = 1, lease_until = ?, runner = ? WHERE id = ?`,
+		now.Add(10*time.Minute).UnixMilli(), old, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 0 {
+		t.Fatal("job of a live owner ran again")
+	}
+	if j, _ := rn.Get(ctx, id); j.State != "running" || j.Attempts != 1 {
+		t.Fatalf("live job changed: %+v", j)
+	}
+	// Once the old process is gone (its lock released), the next recovery takes the job once.
+	releaseOld()
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("job after owner died ran %d times, want 1", runs.Load())
+	}
+	t.Cleanup(func() { _ = rn.Close() })
+}
+
+func TestTwoRunnersDoNotRunTheSameJob(t *testing.T) {
+	rnA, d, _ := newRunner(t)
+	lockDir := t.TempDir()
+	rnA.LockDir = lockDir
+	rnB := NewRunner(d.W, d.R, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	rnB.now = rnA.now
+	rnB.LockDir = lockDir
+	ctx := context.Background()
+	var runs atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	handler := func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		started <- struct{}{}
+		<-release
+		return nil
+	}
+	rnA.Register(Kind{Name: "once", Lease: time.Minute, Handler: handler})
+	rnB.Register(Kind{Name: "once", Lease: time.Minute, Handler: handler})
+	id, err := rnA.Enqueue(ctx, "once", "", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		rnA.Run(runCtx)
+		close(done)
+	}()
+	t.Cleanup(cancel)
+	<-started
+	// A second runner starts while the first is still executing: it must leave the live job
+	// alone, even though it is running and has a lease.
+	if err := rnB.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("job ran %d times while first runner was active", runs.Load())
+	}
+	if j, _ := rnA.Get(ctx, id); j.State != "running" {
+		t.Fatalf("job state while running: %+v", j)
+	}
+	close(release)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		j, _ := rnA.Get(ctx, id)
+		if j.State == "done" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job did not finish: %+v", j)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if err := rnB.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("same job ran %d times, want 1", runs.Load())
+	}
+	_ = rnA.Close()
+	_ = rnB.Close()
 }

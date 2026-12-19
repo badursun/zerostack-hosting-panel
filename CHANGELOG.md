@@ -25,6 +25,10 @@ All notable changes to this project are documented here. The format follows
   Control and admin restore hold a shared lock on the directory while they use it; cleanup takes an exclusive lock
   and skips the directory while another process is alive, then removes the leftovers on the next start after it
   exits. Symbolic links are not followed.
+- A control restart during a backup no longer leaves the job shown as running for ten minutes: each runner stores a
+  start nonce with its claimed jobs and holds a lock file; startup immediately requeues jobs whose previous owner is
+  gone, skips jobs whose owner is still alive during an update overlap, and a graceful shutdown requeues its own
+  running jobs. The same job never runs twice.
 - Analysis no longer reports the panel's own form paths (`/_zerostack/form`, its helper script and token path) as
   missing links on a site's pages. When forms are off, it says that the form cannot be sent and where to turn them on;
   invented panel paths and real missing files are still listed.

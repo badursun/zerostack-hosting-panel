@@ -163,6 +163,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		restart:            make(chan struct{}),
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
+	s.jobs.LockDir = filepath.Join(cfg.DataDir, "control", "run")
 	s.updatePreflight = s.runUpdatePreflight
 	if keys, err := update.EmbeddedKeys(); err != nil {
 		s.updateKeyErr = err
@@ -281,6 +282,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 // Close releases the database and process-wide locks.
 func (s *Server) Close() error {
 	var errs []error
+	if s.jobs != nil {
+		errs = append(errs, s.jobs.Close())
+	}
 	if s.tempLock != nil {
 		errs = append(errs, s.tempLock.Close())
 	}
