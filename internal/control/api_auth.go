@@ -133,7 +133,7 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.auth.CreateAdmin(r.Context(), req.Username, req.Password); err != nil {
-		writeError(w, http.StatusConflict, "setup.already_done", nil)
+		s.writeAdminCreateError(w, r, err)
 		return
 	}
 	if req.Language != "" {
@@ -154,6 +154,14 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 type passwordChange struct {
 	Current string `json:"current_password"`
 	New     string `json:"new_password"`
+}
+
+func (s *Server) writeAdminCreateError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, auth.ErrAdminExists) {
+		writeError(w, http.StatusConflict, "setup.already_done", nil)
+		return
+	}
+	s.writeInternal(w, r, err)
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
