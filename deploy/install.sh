@@ -361,11 +361,11 @@ def port_netstat_listening(port):
         if len(parts) < 6 or not parts[0].startswith("tcp") or parts[5] != "LISTEN":
             continue
         local = parts[3]
-        sep = "." if platform.system() == "Darwin" else ":"
-        try:
-            local_port = int(local.rsplit(sep, 1)[1])
-        except (IndexError, ValueError):
-            continue
+        local_port = None
+        for sep in (".", ":"):
+            if sep in local and local.rsplit(sep, 1)[1].isdigit():
+                local_port = int(local.rsplit(sep, 1)[1])
+                break
         if local_port == int(port):
             return True
     return False

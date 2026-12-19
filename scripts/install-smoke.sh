@@ -925,6 +925,22 @@ client.close()
 listener.close()
 time.sleep(0.1)
 assert installer.port_busy(tw_port) is False, "a port with only TIME_WAIT left is not a listener"
+orig_system = installer.platform.system
+orig_which = installer.shutil.which
+orig_run = installer.run
+class Netstat:
+    returncode = 0
+    stdout = "tcp4       0      0  127.0.0.1.443        *.*                    LISTEN     0      0      0      0\n"
+    stderr = ""
+installer.platform.system = lambda: "FreeBSD"
+installer.shutil.which = lambda name: "/usr/bin/netstat" if name == "netstat" else None
+installer.run = lambda *args, **kwargs: Netstat()
+try:
+    assert installer.port_netstat_listening(443) is True, "FreeBSD netstat keeps a dot before the port"
+finally:
+    installer.platform.system = orig_system
+    installer.shutil.which = orig_which
+    installer.run = orig_run
 PY
   ) || die "port detection helpers"
   ok "a privileged port that cannot be bound without root is not reported as busy, and TIME_WAIT is not busy"
