@@ -50,6 +50,8 @@ func (c *counters) add(status int) {
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	bytes  int64
+	site   *traffic // set by the handler when the request is for a site and counts
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -63,17 +65,24 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
-	return w.ResponseWriter.Write(b)
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += int64(n)
+	return n, err
 }
 
 func (w *statusWriter) ReadFrom(r io.Reader) (int64, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
+	var n int64
+	var err error
 	if rf, ok := w.ResponseWriter.(io.ReaderFrom); ok {
-		return rf.ReadFrom(r)
+		n, err = rf.ReadFrom(r)
+	} else {
+		n, err = io.Copy(w.ResponseWriter, r)
 	}
-	return io.Copy(w.ResponseWriter, r)
+	w.bytes += n
+	return n, err
 }
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -87,6 +96,7 @@ type Server struct {
 	reloadMu   sync.Mutex // serializes Reload and DropCache
 	lastStat   os.FileInfo
 	badSerial  string
+	run        string // names this start, for the traffic counters
 	active     *inflight
 	open       openConns
 
@@ -101,7 +111,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: log, contentDir: filepath.Join(cfg.DataDir, "content"), active: newInflight()}
+	s := &Server{cfg: cfg, log: log, contentDir: filepath.Join(cfg.DataDir, "content"), active: newInflight(), run: newRun()}
 	s.h = &Handler{pages: newPages(cats), log: log}
 	return s, nil
 }
@@ -120,6 +130,9 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 			sw.status = http.StatusOK
 		}
 		s.h.counts.add(sw.status)
+		if sw.site != nil {
+			sw.site.add(sw.status, sw.bytes)
+		}
 		if sample > 0 && rand.Float64() < sample {
 			s.log.Info("request", "method", r.Method, "host", r.Host, "path", r.URL.Path,
 				"status", sw.status, "duration_ms", time.Since(start).Milliseconds())
@@ -171,10 +184,12 @@ func (s *Server) reload(force, dropIndexCache bool) {
 		return
 	}
 	prev := s.h.snap.Load()
+	cached := prev
 	if dropIndexCache {
-		prev = nil
+		cached = nil
 	}
-	snap := buildSnapshot(prev, m, s.h.files, s.log)
+	snap := buildSnapshot(cached, m, s.h.files, s.log)
+	keepTraffic(prev, snap)
 	s.h.snap.Store(snap)
 	s.log.Info("manifest loaded", "serial", snap.serial, "sites", snap.sites, "hosts", len(snap.hosts))
 }
@@ -289,6 +304,7 @@ func (s *Server) adminHandler() http.Handler {
 			"cpu_seconds": cpu, "rss_bytes": rss,
 		})
 	})
+	mux.HandleFunc("GET /traffic", s.serveTraffic)
 	mux.HandleFunc("POST /cache/drop", func(w http.ResponseWriter, _ *http.Request) {
 		s.DropCache()
 		w.Header().Set("Content-Type", "application/json")

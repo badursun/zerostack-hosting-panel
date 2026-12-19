@@ -22,6 +22,7 @@ type site struct {
 	folded      func() *content.Folded // built when a path is first not found as it is written
 	maintenance *manifest.Maintenance
 	holding     *holding.Page // nil: use the installation default
+	traffic     *traffic
 }
 
 type hostRef struct {
