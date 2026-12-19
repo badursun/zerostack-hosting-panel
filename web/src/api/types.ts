@@ -465,6 +465,9 @@ export type PerformanceAnalysis = {
   missing_references: { from: string; target: string; path: string }[]
   /** The file exists in another spelling of upper and lower case; visitors are redirected. Absent in older results. */
   case_links?: { from: string; target: string; actual: string }[]
+  /** Text files in another encoding than UTF-8, and pages that say UTF-8 but are not. Absent in older results. */
+  encodings?: { path: string; encoding: string }[]
+  wrong_charset?: string[]
   missing_charset: string[]
   mixed_content: { from: string; url: string }[]
   absolute_links: { from: string; url: string; host: string; self: boolean }[]

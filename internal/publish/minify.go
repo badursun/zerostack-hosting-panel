@@ -22,6 +22,7 @@ import (
 	"github.com/tdewolff/minify/v2/html"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/textenc"
 )
 
 // Code minification (ADR-0020): HTML, CSS and JavaScript get a smaller served copy. Source
@@ -177,8 +178,9 @@ func minifyCode(kind textKind, src []byte) (out []byte, err error) {
 
 // evaluateMinify returns the smaller copy and the Brotli sizes of source and result, or
 // why the file is left alone. Only files that are smaller after Brotli are minified.
-func evaluateMinify(kind textKind, src []byte, quality int) (out []byte, reason string, beforeBr, afterBr int64) {
-	if !utf8.Valid(src) {
+func evaluateMinify(kind textKind, contentType string, src []byte, quality int) (out []byte, reason string, beforeBr, afterBr int64) {
+	// A page in another encoding can be plain ASCII, with letters as &#351;: the minifiers write UTF-8.
+	if charset := textenc.CharsetFromType(contentType); charset != "" && charset != "utf-8" || !utf8.Valid(src) {
 		return nil, MinifyEncoding, 0, 0
 	}
 	out, err := minifyCode(kind, src)
@@ -284,7 +286,7 @@ func (p *Publisher) PlanMinify(ctx context.Context, site string) (MinifyPlan, er
 		if err != nil {
 			return plan, err
 		}
-		out, reason, beforeBr, afterBr := evaluateMinify(kind, src, OptimizeBrotliQuality)
+		out, reason, beforeBr, afterBr := evaluateMinify(kind, e.Type, src, OptimizeBrotliQuality)
 		if reason != "" {
 			file.Reason = reason
 			file.Before, file.After = int64(len(src)), int64(len(src))
@@ -458,7 +460,7 @@ func (p *Publisher) SetMinify(ctx context.Context, site string, generation int64
 			if rerr != nil {
 				return res, rerr
 			}
-			out, reason, beforeBr, afterBr := evaluateMinify(minifyCandidate(path), src, OptimizeBrotliQuality)
+			out, reason, beforeBr, afterBr := evaluateMinify(minifyCandidate(path), e.Type, src, OptimizeBrotliQuality)
 			if reason == "" {
 				file := filepath.Join(tmp, fmt.Sprintf("%d", i))
 				if werr := os.WriteFile(file, out, 0o600); werr != nil {
@@ -615,7 +617,7 @@ func (p *Publisher) minifyEntry(reader *content.Reader, site string, kind textKi
 	if err != nil {
 		return nil, err
 	}
-	out, reason, _, _ := evaluateMinify(kind, src, p.BrotliQuality)
+	out, reason, _, _ := evaluateMinify(kind, e.Type, src, p.BrotliQuality)
 	if reason != "" {
 		return nil, nil
 	}

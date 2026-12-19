@@ -10,6 +10,8 @@ export type FindingId =
   | 'oversizedImages'
   | 'missingReferences'
   | 'caseLinks'
+  | 'wrongCharset'
+  | 'encodings'
   | 'missingCharset'
   | 'mixedContent'
   | 'absoluteLinks'
@@ -30,7 +32,9 @@ const kinds: Record<FindingId, { level: FindingLevel; place?: 'files' | 'redirec
   largeImages: { level: 'warn', place: 'files' },
   oversizedImages: { level: 'warn', place: 'files' },
   missingCharset: { level: 'warn', place: 'files' },
+  wrongCharset: { level: 'bad', place: 'files' },
   caseLinks: { level: 'info', place: 'files' },
+  encodings: { level: 'info' },
   compressible: { level: 'info' },
   unfingerprinted: { level: 'info' },
   absoluteLinks: { level: 'info' },
@@ -118,6 +122,18 @@ export function analysisFindings(t: Translate, lang: Language, a: PerformanceAna
       title: t('performance.item.reference', { from: item.from, target: item.target }),
       detail: item.actual,
     })),
+  )
+  push(
+    'wrongCharset',
+    'performance.finding.wrongCharset',
+    'performance.fix.wrongCharset',
+    (a.wrong_charset ?? []).map((path) => ({ key: path, title: path })),
+  )
+  push(
+    'encodings',
+    'performance.finding.encodings',
+    'performance.fix.encodings',
+    (a.encodings ?? []).map((item) => ({ key: item.path, title: item.path, detail: item.encoding })),
   )
   push(
     'missingCharset',
