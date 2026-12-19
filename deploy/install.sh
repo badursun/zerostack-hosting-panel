@@ -14,7 +14,7 @@
 # Options, after "bash -s --":
 #   --domain NAME         address of the panel; its DNS must point to this machine
 #   --dir PATH            where the configuration goes (default /opt/zerostack)
-#   --version X.Y.Z       version to install (default: the latest release)
+#   --version X.Y.Z[-rc.N] version to install (default: the latest release)
 #   --ip ADDRESS          public address of this machine (default: found out locally)
 #   --source PATH         take the files from a checkout instead of downloading them
 #   --yes                 do not ask
@@ -72,6 +72,8 @@ REPO = "badursun/zerostack-hosting-panel"
 IMAGE_NAME = "ghcr.io/badursun/zerostack"
 DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+# Same version rule as tools/releasesign (without the leading v).
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(-rc\.[1-9][0-9]{0,3})?$")
 PANEL_ROUTE_ID = "zero-panel"
 PANEL_ROUTE_FILE = "zero-panel.yml"
 # Left in the installation folder until the stack is healthy for the first time, so running the
@@ -415,6 +417,7 @@ class Options:
         self.entrypoint = None
         self.cert_resolver = None  # None = detect; "" = no resolver
         self.preview_host = None   # None = default
+        self.asset_ref = ""        # tag ref for the compose files; set from the image version label
         self.http_port = int(os.environ.get("ZEROSTACK_HTTP_PORT") or 80)
         self.https_port = int(os.environ.get("ZEROSTACK_HTTPS_PORT") or 443)
 
@@ -428,6 +431,8 @@ class Options:
 
     @property
     def ref(self):
+        if self.asset_ref:
+            return self.asset_ref
         return f"v{self.version}" if self.version else "main"
 
 
@@ -465,8 +470,9 @@ def parse_args(argv):
             continue
         die(f"unknown option {arg}")
     if o.version:
-        o.version = o.version.lstrip("v")
-        if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$", o.version):
+        if o.version.startswith("v"):
+            o.version = o.version[1:]
+        if not VERSION_RE.match(o.version):
             die(f'"{o.version}" is not a version')
     if o.proxy:
         o.proxy = o.proxy.lower()
@@ -1592,6 +1598,47 @@ def fetch_asset(rel, o, dest):
             raise Fail(f"could not download {rel} ({o.ref})")
 
 
+def marker_ref(dir_path):
+    try:
+        with open(os.path.join(dir_path, INCOMPLETE_MARKER), encoding="utf-8") as f:
+            for line in f:
+                key, sep, value = line.strip().partition("=")
+                if sep and key == "ref":
+                    return value
+    except OSError:
+        pass
+    return ""
+
+
+def image_version_ref(o):
+    """Tag ref of the installed image's org.opencontainers.image.version label; "" when not a version."""
+    p = docker("image", "inspect", "--format", '{{ index .Config.Labels "org.opencontainers.image.version" }}', o.image)
+    if p.returncode != 0:
+        return ""
+    value = (p.stdout or "").strip()
+    if value.startswith("v"):
+        value = value[1:]
+    if not VERSION_RE.match(value):
+        return ""
+    return "v" + value
+
+
+def valid_asset_ref(ref):
+    if ref == "main":
+        return True
+    return ref.startswith("v") and VERSION_RE.match(ref[1:]) is not None
+
+
+def resolve_asset_ref(o, continuing):
+    if continuing:
+        stored = marker_ref(o.dir)
+        if stored and valid_asset_ref(stored):
+            return stored
+    if o.version:
+        return f"v{o.version}"
+    return image_version_ref(o) or "main"
+
+
 def write_env_file(path, lines):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -1765,6 +1812,12 @@ def install(o, d, preview):
         else:
             os.makedirs(dir_path, mode=0o700, exist_ok=False)
             undo.append(lambda: shutil.rmtree(dir_path, ignore_errors=True))
+        if not os.environ.get("ZEROSTACK_IMAGE"):
+            with Working("Getting the image", "Image is here"):
+                p = docker("pull", "-q", o.image)
+                if p.returncode != 0:
+                    raise Fail(f"could not get {o.image}")
+        o.asset_ref = resolve_asset_ref(o, continuing)
         if d["mode"] == "standalone":
             fetch_asset("deploy/compose/standalone/compose.yml", o, os.path.join(dir_path, "compose.yml"))
             fetch_asset("deploy/compose/standalone/Caddyfile", o, os.path.join(dir_path, "Caddyfile"))
@@ -1775,11 +1828,6 @@ def install(o, d, preview):
             fetch_asset("deploy/compose/caddy/compose.yml", o, os.path.join(dir_path, "compose.yml"))
         os.chmod(os.path.join(dir_path, "compose.yml"), 0o644)
 
-        if not os.environ.get("ZEROSTACK_IMAGE"):
-            with Working("Getting the image", "Image is here"):
-                p = docker("pull", "-q", o.image)
-                if p.returncode != 0:
-                    raise Fail(f"could not get {o.image}")
         key = existing_env_value(dir_path, "ZEROSTACK_SECRET_KEY") if continuing else ""
         if len(key) < 40:
             with Working("Making the secret key", "Secret key made"):
@@ -1843,7 +1891,7 @@ def install(o, d, preview):
             done(f"Panel address added to {d['mode'].capitalize()}")
         marker = os.path.join(dir_path, INCOMPLETE_MARKER)
         with open(marker, "w", encoding="utf-8") as f:
-            f.write(f"project={o.project}\nmode={d['mode']}\n")
+            f.write(f"project={o.project}\nmode={d['mode']}\nref={o.ref}\n")
         os.chmod(marker, 0o600)
         undo.clear()
         try:

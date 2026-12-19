@@ -1974,7 +1974,7 @@
   "forms.turnstile.cloudflare.apply": "Use this widget",
   "forms.turnstile.cloudflare.confirmTitle": "Use Turnstile widget {widget}?",
   "forms.turnstile.cloudflare.confirmDesc": "{widget} will serve: {domains}",
-  "forms.turnstile.cloudflare.shared": "Widgets named “ZeroStack 1”, “ZeroStack 2” … are shared by up to 10 domains. Widgets ZeroStack did not create are never changed.",
+  "forms.turnstile.cloudflare.shared": "Widgets named “ZeroStack 1”, “ZeroStack 2” … (with a short suffix for this installation) are shared by up to 10 domains. Widgets ZeroStack did not create are never changed.",
   "forms.turnstile.cloudflare.notReady": "Turnstile cannot be set up with the connected account right now: {reason}",
   "forms.turnstile.cloudflare.connect": "Open Cloudflare settings",
   "forms.turnstile.cloudflare.none": "Connect a Cloudflare account to set up Turnstile in one step.",
@@ -2128,6 +2128,7 @@
   "dashboard.server.sites": "The files of all sites take up {size}.",
   "dashboard.event.update_failed": "The last update failed",
   "forms.turnstile.problem.domains": "The widget at Cloudflare does not know all domains of this site, so visitors there cannot send the form. Set it up with Cloudflare again.",
+  "forms.turnstile.orphanWarning": "A Turnstile widget from an earlier attempt may have been left behind in Cloudflare. If you see an extra widget there, remove it.",
   "sites.health.label": "Site health",
   "sites.health.fine": "{count} fine",
   "sites.health.attention": {

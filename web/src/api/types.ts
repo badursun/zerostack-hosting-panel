@@ -765,6 +765,7 @@ export type SiteFormsTurnstile = {
   site_key: string
   secret_set: boolean
   problem: string
+  orphan_warning?: boolean
   assignment?: FormsTurnstileAssignment
   cloudflare: FormsTurnstileCloudflare
 }
@@ -780,5 +781,6 @@ export type FormsTurnstilePlan = {
   new_domains: string[]
   added_domains: string[]
   removed_domains: string[]
+  orphan_warning?: boolean
 }
 

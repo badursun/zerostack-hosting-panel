@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows
   active sessions list at once.
 - Audit log rows show the action and its target apart, including for copying and screen readers. Site state changes
   say what happened (suspended, resumed, maintenance started or ended) instead of a generic state change.
+- If Cloudflare created a Turnstile widget but its answer was lost or saving it failed, a retry made a second
+  “ZeroStack” widget and left the first one orphaned. The intended widget name and a random marker for this
+  installation are saved before creating; a retry adopts only one exact match, gets its secret with GET (rotating
+  it if needed) and warns when an earlier attempt may have left a widget behind.
 - The Turnstile sheet kept working silently on “Preview setup” and “Use this widget”: both buttons now show what
   they are doing, ignore a second click, keep the plan area, and show errors in place. Applying keeps the sheet open
   with the widget and domains, and the sheet says when forms are off with a shortcut to turn them on.
@@ -38,6 +42,9 @@ All notable changes to this project are documented here. The format follows
   socket bound to one address only), before changing anything and in `--check`, and names the program when it can.
   When Docker cannot start the containers it shows the real error with secrets masked and keeps the folder and volumes
   so that running the same command again continues the installation instead of refusing it.
+- The installer takes its compose files from the version of the image it installs (the image's
+  `org.opencontainers.image.version` label, or `main` for a development image), keeps that ref when continuing an
+  unfinished installation, and checks `--version` with the same version rule as the release signing tool.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
   only found in an Account policy.
 - Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.
