@@ -42,8 +42,12 @@ Kendi sunucusunda statik site barındıran kişilerin dört günlük sorununu ç
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="assets/screenshots/site-summary-tr.webp" alt="acme.example.com için site özeti: site önizlemesi, alan adları ve SSL, abonelik, formlar ve e-posta, bekletme sayfası, dosyalar, yönlendirmeler ve sürümler" width="440"><br><sub>Site özeti</sub></td>
-    <td align="center" width="50%"><img src="assets/screenshots/forms-turnstile-tr.webp" alt="acme.example.com için Turnstile koruması sayfası yeni bir Cloudflare widget’ını ve alan adını önizliyor; kayıtlı gizli anahtar boş alanında görünüyor" width="440"><br><sub>Formlar ve Turnstile</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/login-tr.webp" alt="ZeroStack logosu, kullanıcı adı ve parola alanları ile dil seçiciyi gösteren ZeroStack giriş ekranı" width="440"><br><sub>Giriş</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/site-summary-tr.webp" alt="acme.example.com için site özeti: site önizlemesi, yayında alan adı ve SSL, Cloudflare, abonelik, formlar ve e-posta, bekletme sayfası, dosyalar, yönlendirmeler, sürümler ve performans" width="440"><br><sub>Site özeti</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/screenshots/file-manager-tr.webp" alt="acme.example.com için css, images ve js klasörleri ile about.html ve index.html dosyalarını listeleyen dosya yöneticisi" width="440"><br><sub>Dosya yöneticisi</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/forms-turnstile-tr.webp" alt="acme.example.com için Turnstile koruması sayfası yeni bir Cloudflare widget’ını ve alan adını şimdi–sonra olarak önizliyor" width="440"><br><sub>Formlar ve Turnstile</sub></td>
   </tr>
 </table>
 

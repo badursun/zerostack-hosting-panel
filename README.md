@@ -42,8 +42,12 @@ It solves four everyday problems for people who host static sites on their own s
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="assets/screenshots/site-summary-en.webp" alt="Site summary for acme.example.com showing the site preview, domains and SSL, subscription, forms and e-mail, holding page, files, redirects and releases" width="440"><br><sub>Site summary</sub></td>
-    <td align="center" width="50%"><img src="assets/screenshots/forms-turnstile-en.webp" alt="Turnstile protection sheet for acme.example.com previewing a new Cloudflare widget and its domain, with the saved secret key shown on its empty field" width="440"><br><sub>Forms and Turnstile</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/login-en.webp" alt="ZeroStack sign-in screen with the ZeroStack logo, username and password fields, and a language switch" width="440"><br><sub>Sign in</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/site-summary-en.webp" alt="Site summary for acme.example.com showing the site preview, live domain and SSL, Cloudflare, subscription, forms and e-mail, holding page, files, redirects, releases and performance" width="440"><br><sub>Site summary</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/screenshots/file-manager-en.webp" alt="File manager listing the css, images and js folders plus about.html and index.html for acme.example.com" width="440"><br><sub>File manager</sub></td>
+    <td align="center" width="50%"><img src="assets/screenshots/forms-turnstile-en.webp" alt="Turnstile protection sheet for acme.example.com previewing a new Cloudflare widget and its domain before and after" width="440"><br><sub>Forms and Turnstile</sub></td>
   </tr>
 </table>
 
