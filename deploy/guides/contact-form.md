@@ -51,6 +51,6 @@ run first. For your own script the form fires `zerostack:sent` and `zerostack:fa
 
 - Without JavaScript the form works too, but its messages are held back for you to look at.
 - Messages that come quickly one after the other arrive together in one e-mail.
-- Messages are stored encrypted until they are sent and deleted after the time set for the site.
+- Messages are stored encrypted until they are sent and deleted after the time set for the site. They are not in the backups.
 - A page with a Content-Security-Policy needs `script-src 'self'; connect-src 'self'; form-action 'self'`, and with Turnstile also
   `https://challenges.cloudflare.com` in `script-src` and `frame-src`.
