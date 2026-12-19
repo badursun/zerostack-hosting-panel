@@ -81,7 +81,7 @@ export function HealthStrip() {
   return (
     <section
       aria-label={t('sites.health.label')}
-      className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-y py-1.5 text-sm"
+      className="bg-card flex flex-wrap items-center gap-x-2 gap-y-1 border px-2 py-1.5 text-sm"
     >
       <button type="button" aria-pressed={active === 'fine'} className={segment(active === 'fine')} onClick={() => go('fine')}>
         <HealthSign status="ok" />

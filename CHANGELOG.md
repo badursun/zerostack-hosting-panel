@@ -32,7 +32,9 @@ All notable changes to this project are documented here. The format follows
   30, 7 and 1 day before the end date and once after it, in English or Turkish, from the name of the site.
 - An overview as the first page: sites and subscriptions, traffic of 24 hours, 7 and 30 days, the load of the server, what
   ends next and what needs a look. Requests and bytes are counted for each site, never addresses or pages.
-- Health of all sites (P13 §3, ADR-0023): a narrow strip and a sign with one short reason for every site, built only from stored checks (domain, last analysis, forms, backups) without asking a site. Migration 0021 stores the baseline for the daily e-mail, which is off by default and only warns when a site got worse. `GET /api/health/sites` answers the summary and the list with status/reason filters and paging; `POST /api/health/check` queues Check now as one job that checks active sites one after another, with a pause and a time limit each, and queues the existing analysis jobs. Suspended and maintenance sites stay grey and are not counted as problems. The site list shows each sign and reason, filters by `?show=fine|attention|neutral` and pages twenty sites at a time; `web/src/ui/health-strip.tsx` is ready for the overview.
+- The health of all sites at a glance: how many are fine and how many need a look, with a sign and one short reason for
+  each site. It uses what is already known and asks no site; "Check now" looks at the domains one after another. If
+  switched on, an e-mail tells you once a day which sites got worse.
 - Forms and e-mail, for every site: switch forms on, choose who gets the messages, connect the forms of a site to the
   panel, read, send or delete messages, and send a test message.
 - A helper for contact forms, served at `/_zerostack/form-helper.js`: one script line and `data-zerostack-form` send a form

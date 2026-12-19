@@ -26,7 +26,7 @@ beforeEach(() => {
     ending: [{ id: 's_1', name: 'Alpha', domain: 'alpha.example.com', expires_on: '2026-12-01', days_left: -3, owner_told: true }],
     events: [{ kind: 'forms_failed', site_id: 's_1', name: 'Alpha', count: 2 }],
   }
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(path === '/api/dashboard' ? answer : path.startsWith('/api/sites/s_1/extend') ? { extension: { from: '2026-12-01', to: '2027-12-01' } } : path === '/api/sites' ? { sites: [site] } : { accounts: [] }), { headers: { 'Content-Type': 'application/json' } })))
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(path === '/api/dashboard' ? answer : path.startsWith('/api/sites/s_1/extend') ? { extension: { from: '2026-12-01', to: '2027-12-01' } } : path === '/api/sites' ? { sites: [site] } : path === '/api/health/sites' ? { summary: { total: 4, fine: 1, attention: 2, neutral: 1, red: 1, yellow: 1 }, sites: [], checking: false } : { accounts: [] }), { headers: { 'Content-Type': 'application/json' } })))
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -48,6 +48,7 @@ it('shows the numbers, leads to the filtered list and changes the period', async
   show()
   expect(await screen.findByRole('link', { name: /End within 30 days/ })).toHaveAttribute('href', '/sites?show=due_soon')
   expect(screen.getByText('2 active · 1 suspended · 1 in maintenance')).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: /2 need a look/ })).toBeInTheDocument()
   expect(within(screen.getByRole('table', { name: 'Traffic' })).getAllByRole('row')).toHaveLength(25)
   expect(screen.getByText('4.2%')).toBeInTheDocument()
   expect(screen.getByText('95%')).toBeInTheDocument()

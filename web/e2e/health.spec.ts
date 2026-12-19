@@ -40,12 +40,11 @@ test('site health signs, list filter, check now and daily mail setting', async (
   await createSite(suspendedName, suspendedDomain, true)
 
   // Check now queues the existing checks for active sites; the suspended site stays grey.
-  const queued = await page.evaluate(async () => {
-    const info = (await (await fetch('/api/session')).json()) as { csrf_token?: string }
-    const r = await fetch('/api/health/check', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': info.csrf_token ?? '' }, body: '{}' })
-    return r.status
-  })
-  expect(queued).toBe(202)
+  await page.goto('/')
+  const strip = page.getByRole('region', { name: 'Site health' })
+  const queued = page.waitForResponse((r) => r.url().endsWith('/api/health/check'))
+  await strip.getByRole('button', { name: 'Check now' }).click()
+  expect((await queued).status()).toBe(202)
   await expect
     .poll(
       async () =>
@@ -58,8 +57,11 @@ test('site health signs, list filter, check now and daily mail setting', async (
     )
     .toBe('red:domain_unreachable')
 
-  // The attention filter leads to the active site and shows one short reason.
-  await page.goto('/sites?show=attention')
+  // The strip on the overview leads to the sites that need a look, each with one short reason.
+  await expect(strip.getByRole('button', { name: 'Check now' })).toBeEnabled({ timeout: 20_000 })
+  await page.screenshot({ path: info.outputPath('00-overview.png'), animations: 'disabled' })
+  await strip.getByRole('button', { name: /needs? a look/ }).click()
+  await expect(page).toHaveURL(/\/sites\?show=attention$/)
   await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(suspendedName).filter({ visible: true })).toHaveCount(0)
   await expect(page.getByText('Domain does not reach the site').filter({ visible: true }).first()).toBeVisible()
