@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -196,10 +197,9 @@ func TestObjectFileSyncFailurePreventsPublication(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		files[fmt.Sprintf("file-%02d.txt", i)] = fmt.Sprintf("unique content %d", i)
 	}
-	calls := 0
+	var calls atomic.Int32
 	f.p.store.FileSync = func(file *os.File) error {
-		calls++
-		if calls == 5 {
+		if calls.Add(1) == 5 {
 			return syscall.EIO
 		}
 		return file.Sync()
