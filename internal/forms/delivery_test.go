@@ -337,20 +337,19 @@ func TestDeliveryRetriesThenSucceedsAndExhausts(t *testing.T) {
 		t.Fatalf("after retry: state=%s attempts=%d mails=%d", state, attempts, len(smtp.snapshot()))
 	}
 
-	// Always failing from now on: after the 6 retry delays the message is failed.
+	// Always failing from now on: after the last retry delay the message is failed.
 	f2 := newFx(t)
 	_, _ = f2.withMail(t, func(int) string { return "transient" })
 	id2 := f2.addWaiting(t, nil)
-	delays := []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 12 * time.Hour, 24 * time.Hour}
-	for i := 0; i < 7; i++ {
+	for i := range len(retryDelays) + 1 {
 		_, _ = f2.svc.DeliverDue(context.Background())
 		state, attempts, _, _ := f2.msgState(id2)
-		if i < 6 {
+		if i < len(retryDelays) {
 			if state != StateWaiting || attempts != i+1 {
 				t.Fatalf("attempt %d: state=%s attempts=%d", i+1, state, attempts)
 			}
-			f2.advance(delays[i])
-		} else if state != StateFailed || attempts != 7 {
+			f2.advance(retryDelays[i])
+		} else if state != StateFailed || attempts != len(retryDelays)+1 {
 			t.Fatalf("exhausted: state=%s attempts=%d", state, attempts)
 		}
 	}

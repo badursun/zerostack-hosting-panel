@@ -21,8 +21,11 @@ const (
 	reservedPercent  = 20
 )
 
+// Almost two days. The steps stay short enough that a message does not wait much longer once a service that
+// was down for hours works again.
 var retryDelays = []time.Duration{
-	time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 12 * time.Hour, 24 * time.Hour,
+	time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 4 * time.Hour, 4 * time.Hour, 4 * time.Hour,
+	8 * time.Hour, 8 * time.Hour, 12 * time.Hour,
 }
 
 type siteMailBucket struct {

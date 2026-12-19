@@ -51,6 +51,6 @@ Kendi betiğiniz için form `zerostack:sent` ve `zerostack:failed` olaylarını 
 
 - Form JavaScript kapalıyken de çalışır, ama mesajları sizin bakmanız için bekletilir.
 - Arka arkaya hızlı gelen mesajlar tek e-postada birlikte gelir.
-- Mesajlar gönderilene kadar şifreli saklanır, site için seçtiğiniz süre dolunca silinir.
+- Mesajlar gönderilene kadar şifreli saklanır, site için seçtiğiniz süre dolunca silinir. Yedeklere girmezler.
 - Content-Security-Policy kullanan sayfada `script-src 'self'; connect-src 'self'; form-action 'self'` gerekir; Turnstile
   açıksa `script-src` ve `frame-src` içine `https://challenges.cloudflare.com` da eklenir.
