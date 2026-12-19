@@ -24,8 +24,7 @@ BUILD_IMAGE=1
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
   BUILD_IMAGE=0
 fi
-# MinIO no longer publishes its own image on Docker Hub; this pinned image runs the same MinIO
-# server release and speaks the real S3 protocol.
+# See scripts/recovery-rehearsal.sh about this image.
 MINIO_IMAGE=${ZEROSTACK_MINIO_IMAGE:-alpine/minio:RELEASE.2025-10-15T17-29-55Z@sha256:cf23643a6cf9ce159c57643ceb88279e431262282428c9e0bf3a7ef1a97e84b4}
 UPDATE_IMAGE=${ZEROSTACK_UPDATE_IMAGE:-caddy:2.10}
 PANEL_HOST=localhost
@@ -258,8 +257,6 @@ ZEROSTACK_HTTPS_PORT=$HTTPS_PORT
 ZEROSTACK_CADDY_OPTION=local_certs
 ZEROSTACK_UPDATE_MODE=in-app
 ZEROSTACK_UPDATE_URL=http://updatefake:8080
-ZEROSTACK_ORIGIN_ADMIN_ADDR=0.0.0.0:8091
-ZEROSTACK_ORIGIN_ADMIN_URL=http://origin:8091
 ZEROSTACK_BACKUP_TIME=03:00
 ZEROSTACK_LOG_FORMAT=text
 ZEROSTACK_LOG_LEVEL=info

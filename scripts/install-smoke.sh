@@ -229,6 +229,28 @@ site_form_helper_serves() {
   esac
 }
 
+traffic_is_counted() {
+  panel -b "$CUR_DIR/cookies" "https://$PANEL_HOST/api/dashboard" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+sys.exit(0 if d["traffic"]["week"]["requests"] > 0 else 1)'
+}
+
+# The requests to the site are in the panel: control reaches the counters of origin, which are in no network
+# that others share.
+check_traffic() { # check_traffic <label>
+  local label=$1 before
+  before=$(started_at control)
+  dc restart control >/dev/null 2>&1 # it reads them at its start, then once a minute
+  wait_restarted_healthy control "$before" 60
+  wait_until "[$label] requests in the panel" 30 traffic_is_counted
+  if [ -n "${CUR_NETWORK:-}" ] && docker run --rm --network "$CUR_NETWORK" caddy:2.10 \
+    wget -q -T 3 -O /dev/null http://zerostack-origin:8091/traffic >/dev/null 2>&1; then
+    die "[$label] the counters of origin are open to the network of the web server"
+  fi
+  ok "[$label] requests are counted in the panel, and the counters are private"
+}
+
 enable_forms_and_check() { # enable_forms_and_check <label> <site id> <csrf>
   local label=$1 siteid=$2 csrf=$3 code
   code=$(panel -X PUT -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $csrf" \
@@ -237,6 +259,7 @@ enable_forms_and_check() { # enable_forms_and_check <label> <site id> <csrf>
   [ "$code" = 200 ] || die "[$label] enabling forms returned HTTP $code: $(cat "$CUR_DIR/forms.json" 2>/dev/null || true)"
   wait_until "[$label] /_zerostack/form-helper.js through proxy" 60 site_form_helper_serves
   ok "[$label] form helper served through the proxy at /_zerostack/form-helper.js"
+  check_traffic "$label"
 }
 
 panel() {

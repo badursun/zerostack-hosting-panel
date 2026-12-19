@@ -48,6 +48,7 @@ services:
       ZEROSTACK_CADDY_ADMIN: http://caddy:2019
       ZEROSTACK_CADDY_SERVER: srv0
       ZEROSTACK_ORIGIN_UPSTREAM: http://origin:8081
+      ZEROSTACK_ORIGIN_ADMIN_URL: http://origin:8091
       ZEROSTACK_FORMS_UPSTREAM: http://control:8082
       ZEROSTACK_PROBE_ADDR: caddy:443
       # Only the containers of this network reach the panel directly, and of them only Caddy does.
@@ -69,6 +70,9 @@ services:
   origin:
     <<: *zerostack
     command: ["origin"]
+    environment:
+      # The counters of origin, for control. Only the containers of this installation are in its network.
+      ZEROSTACK_ORIGIN_ADMIN_ADDR: 0.0.0.0:8091
     volumes:
       # nocopy: only control fills the new volumes, or both at once get in each other's way.
       - content:/var/lib/zerostack/content:ro,nocopy

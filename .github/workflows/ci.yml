@@ -58,6 +58,8 @@ jobs:
         run: make update-rehearsal
       - name: Server-loss recovery rehearsal (Docker Compose + MinIO)
         run: make recovery-rehearsal
+      - name: Writing paths of the panel (Docker Compose + MinIO)
+        run: make e2e-compose
 
   install:
     name: install
