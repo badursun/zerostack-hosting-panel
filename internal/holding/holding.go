@@ -245,9 +245,9 @@ func Render(o RenderOptions) []byte {
 	b.WriteString(`</title><style>`)
 	b.WriteString(holdingCSS)
 	b.WriteString(`</style></head><body><main>`)
-	if o.Page.Template == TemplateLogo && strings.HasPrefix(o.LogoDataURI, "data:image/") {
+	if o.Page.Template == TemplateLogo && strings.HasPrefix(o.LogoDataURI, "data:image/") && !strings.ContainsAny(o.LogoDataURI, "\"<>&") {
 		b.WriteString(`<img class="logo" src="`)
-		b.WriteString(esc(o.LogoDataURI))
+		b.WriteString(o.LogoDataURI) // base64 made by DataURI; nothing to escape
 		b.WriteString(`" alt="">`)
 	}
 	b.WriteString(`<h1>`)

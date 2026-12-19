@@ -17,11 +17,6 @@ function originPost(host: string, path: string): Promise<{ status: number }> {
   })
 }
 
-function localDateTime(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
 test('holding pages: default, own page with logo, maintenance and suspended page', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
   test.setTimeout(180_000)
@@ -85,8 +80,14 @@ test('holding pages: default, own page with logo, maintenance and suspended page
 
   // Maintenance with an end: origin answers 503 with the custom page, Retry-After and no-store;
   // a form post is refused.
-  await holding.getByLabel('End (optional)').fill(localDateTime(new Date(Date.now() + 3 * 60 * 60_000)))
+  // Tomorrow at 18:00, chosen in the calendar of the panel.
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60_000)
+  await holding.getByLabel('End (optional)').click()
+  const calendar = page.locator('.date-popover')
+  if (tomorrow.getDate() === 1) await calendar.getByRole('button', { name: /next month/i }).click()
+  await calendar.getByRole('button', { name: new RegExp(`\\b${tomorrow.toLocaleString('en', { month: 'long' })} ${tomorrow.getDate()}(st|nd|rd|th)?,`) }).click()
   await holding.getByRole('button', { name: 'Start maintenance' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Start maintenance' }).click()
   await expect(page.getByText('Maintenance started.').last()).toBeVisible()
   await expect(holding.getByText(/Maintenance ends/)).toBeVisible()
   await expectOrigin(

@@ -60,6 +60,15 @@ type Site struct {
 	Maintenance *Maintenance `json:"maintenance,omitempty"`
 }
 
+// Open reports whether visitors get the site: it is active, or its maintenance has ended and the
+// manifest was not written again since.
+func (s Site) Open(now time.Time) bool {
+	if s.Maintenance != nil {
+		return s.Maintenance.Until != nil && !now.Before(*s.Maintenance.Until)
+	}
+	return s.State == StateActive
+}
+
 // Host maps a request host to a site; RedirectTo, if set, makes the host answer every request
 // with a 301 to the same path on that host (e.g. www alias → primary domain).
 type Host struct {
@@ -114,14 +123,8 @@ func (m *Manifest) Validate() error {
 	if m.Version != Version && m.Version != Version-1 || m.Version < 1 {
 		errs = append(errs, fmt.Errorf("unsupported manifest version %d", m.Version))
 	}
-	if m.Holding != nil {
-		if _, err := holding.NormalizePage(m.Holding.Page); err != nil {
-			errs = append(errs, fmt.Errorf("holding page: %w", err))
-		}
-		if _, err := holding.NormalizeContact(m.Holding.Contact); err != nil {
-			errs = append(errs, fmt.Errorf("holding contact: %w", err))
-		}
-	}
+	// The holding pages are not judged here: origin refuses an invalid manifest as a whole, and a page
+	// from a newer release must not keep the sites from being updated. It is escaped when shown.
 	for id, s := range m.Sites {
 		if !content.ValidSiteID(id) {
 			errs = append(errs, fmt.Errorf("invalid site id %q", id))
@@ -131,11 +134,6 @@ func (m *Manifest) Validate() error {
 		}
 		if s.Index <= 0 {
 			errs = append(errs, fmt.Errorf("site %s: invalid index generation %d", id, s.Index))
-		}
-		if s.Holding != nil {
-			if _, err := holding.NormalizePage(*s.Holding); err != nil {
-				errs = append(errs, fmt.Errorf("site %s holding page: %w", id, err))
-			}
 		}
 		if s.Maintenance != nil && s.State != StateSuspended {
 			errs = append(errs, fmt.Errorf("site %s: maintenance requires state %q", id, StateSuspended))

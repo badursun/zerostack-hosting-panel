@@ -34,6 +34,11 @@ import type {
   Redirect,
   Release,
   Report,
+  FormsPlan,
+  FormMessage,
+  FormMessageDetail,
+  FormMessagePage,
+  SiteForms,
   SessionView,
   Site,
   SiteHolding,
@@ -56,6 +61,8 @@ export const keys = {
   performance: (siteId: string) => ['performance', siteId] as const,
   holding: (siteId: string) => ['sites', siteId, 'holding'] as const,
   update: ['update'] as const,
+  forms: (siteId: string) => ['forms', siteId] as const,
+  formMessages: (siteId: string) => ['forms', siteId, 'messages'] as const,
 }
 
 export function useSites() {
@@ -260,6 +267,24 @@ export function useCloudflareProtection(siteId: string | null, enabled = true) {
     enabled: !!siteId && enabled,
     staleTime: 0,
   })
+}
+
+export function useSiteForms(siteId: string, enabled = true) {
+  return useQuery({ queryKey: keys.forms(siteId), queryFn: () => formsApi.get(siteId), enabled })
+}
+
+export const formsApi = {
+  get: (siteId: string) => api<SiteForms>('GET', `/api/sites/${enc(siteId)}/forms`),
+  save: (siteId: string, body: { enabled?: boolean; settings?: Partial<SiteForms['settings']> }) => api<SiteForms>('PUT', `/api/sites/${enc(siteId)}/forms`, body),
+  test: (siteId: string) => api<{ status: FormMessage['state'] }>('POST', `/api/sites/${enc(siteId)}/forms/test`, {}),
+  messages: (siteId: string, query: URLSearchParams) => api<FormMessagePage>('GET', `/api/sites/${enc(siteId)}/forms/messages?${query}`),
+  message: (siteId: string, id: number) => api<{ message: FormMessageDetail }>('GET', `/api/sites/${enc(siteId)}/forms/messages/${id}`).then((r) => r.message),
+  send: (siteId: string, id: number) => api('POST', `/api/sites/${enc(siteId)}/forms/messages/${id}/send`, {}),
+  remove: (siteId: string, id: number) => api('DELETE', `/api/sites/${enc(siteId)}/forms/messages/${id}`),
+  removeAll: (siteId: string, state: FormMessage['state']) => api<{ deleted: number }>('POST', `/api/sites/${enc(siteId)}/forms/messages/delete`, { state }),
+  plan: (siteId: string) => api<FormsPlan>('GET', `/api/sites/${enc(siteId)}/forms/connect`),
+  connect: (siteId: string, generation: number, forms: { path: string; index: number }[]) =>
+    api<{ connected: number }>('POST', `/api/sites/${enc(siteId)}/forms/connect`, { generation, forms }),
 }
 
 export const performanceApi = {

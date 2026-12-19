@@ -70,3 +70,6 @@ Updates, backups and recovery: [Running ZeroStack](../../OPERATIONS.md).
   `docker compose run --rm caddy rm -f /config/caddy/autosave.json && docker compose up -d --force-recreate`.
   ZeroStack puts the sites' routes back when it starts.
 - **Stop:** `docker compose down` keeps all data. The data is in the Docker volumes `zerostack_*`.
+
+ZeroStack routes `/_zerostack/*` on each site domain to the forms listener in the `control` container through its own Caddy
+(`ZEROSTACK_FORMS_UPSTREAM`, set in `compose.yml` to `http://control:8082`); the panel host has no forms path.

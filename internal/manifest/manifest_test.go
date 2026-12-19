@@ -106,7 +106,7 @@ func TestHoldingAndMaintenanceStayOldOriginCompatible(t *testing.T) {
 	}
 	bad = valid()
 	bad.Holding = &Holding{Page: holding.Page{Template: "other"}}
-	if err := bad.Validate(); err == nil {
-		t.Fatal("invalid holding template accepted")
+	if err := bad.Validate(); err != nil {
+		t.Fatal("a holding page from a newer release stops the manifest")
 	}
 }

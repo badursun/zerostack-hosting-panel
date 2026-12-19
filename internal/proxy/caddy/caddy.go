@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
@@ -23,7 +24,10 @@ type Provider struct {
 	Admin    string // e.g. http://caddy:2019
 	Server   string // HTTP server name in Caddy's config, e.g. srv0
 	Upstream string // origin dial address, host:port
-	Client   *http.Client
+	// FormsUpstream is the forms listener dial address (host:port or URL). Empty keeps the
+	// route as a direct origin route; set it to route /_zerostack/* to forms instead.
+	FormsUpstream string
+	Client        *http.Client
 }
 
 // New validates the settings.
@@ -35,17 +39,42 @@ func New(admin, server, upstream string) (*Provider, error) {
 	if server == "" || strings.ContainsAny(server, "/?#") {
 		return nil, fmt.Errorf("ZEROSTACK_CADDY_SERVER is required")
 	}
-	if strings.Contains(upstream, "://") {
-		upstream = strings.SplitN(upstream, "://", 2)[1]
-	}
-	upstream = strings.TrimSuffix(upstream, "/")
-	if upstream == "" || !strings.Contains(upstream, ":") {
+	upstream, err = dialTarget(upstream)
+	if err != nil {
 		return nil, fmt.Errorf("origin upstream must be host:port, got %q", upstream)
 	}
 	return &Provider{Admin: strings.TrimSuffix(admin, "/"), Server: server, Upstream: upstream,
 		// Caddy closes admin connections when it reloads its configuration, which every change
 		// does; a reused keep-alive connection would fail with EOF.
 		Client: &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}}, nil
+}
+
+func dialTarget(raw string) (string, error) {
+	if strings.Contains(raw, "://") {
+		raw = strings.SplitN(raw, "://", 2)[1]
+	}
+	raw = strings.TrimSuffix(raw, "/")
+	if raw == "" || !strings.Contains(raw, ":") {
+		return "", fmt.Errorf("not host:port")
+	}
+	return raw, nil
+}
+
+func (p *Provider) formsTarget() (string, error) {
+	raw := strings.TrimSpace(p.FormsUpstream)
+	if raw == "" {
+		return "", nil
+	}
+	dial, err := dialTarget(raw)
+	if err != nil {
+		return "", fmt.Errorf("forms upstream must be host:port or URL, got %q", p.FormsUpstream)
+	}
+	return dial, nil
+}
+
+func (p *Provider) formsDial() string {
+	dial, _ := p.formsTarget()
+	return dial
 }
 
 func (p *Provider) Name() string { return "caddy" }
@@ -58,12 +87,41 @@ type route struct {
 }
 
 func (p *Provider) build(r proxy.Route) route {
+	forms := p.formsDial()
+	if forms == "" || r.Site == proxy.PreviewSite || r.NoForms {
+		return route{
+			ID:    r.ID(),
+			Match: []map[string]any{{"host": r.Domains}},
+			Handle: []map[string]any{{
+				"handler":   "reverse_proxy",
+				"upstreams": []map[string]any{{"dial": p.Upstream}},
+			}},
+			Terminal: true,
+		}
+	}
+	// Only /_zerostack/* goes to the forms listener; every other path stays on the origin.
+	// The forms route is first and terminal, so the catch-all origin handle never sees it.
 	return route{
 		ID:    r.ID(),
 		Match: []map[string]any{{"host": r.Domains}},
 		Handle: []map[string]any{{
-			"handler":   "reverse_proxy",
-			"upstreams": []map[string]any{{"dial": p.Upstream}},
+			"handler": "subroute",
+			"routes": []map[string]any{
+				{
+					"match": []map[string]any{{"path": []string{proxy.FormsPathPrefix + "*"}}},
+					"handle": []map[string]any{{
+						"handler":   "reverse_proxy",
+						"upstreams": []map[string]any{{"dial": forms}},
+					}},
+					"terminal": true,
+				},
+				{
+					"handle": []map[string]any{{
+						"handler":   "reverse_proxy",
+						"upstreams": []map[string]any{{"dial": p.Upstream}},
+					}},
+				},
+			},
 		}},
 		Terminal: true,
 	}
@@ -133,12 +191,48 @@ func hostsOf(r route) []string {
 	return hosts
 }
 
+func jsonNormalize(v any) any {
+	b, _ := json.Marshal(v)
+	var out any
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+func jsonSubset(want, have any) bool {
+	switch w := want.(type) {
+	case map[string]any:
+		h, ok := have.(map[string]any)
+		if !ok {
+			return false
+		}
+		for k, wv := range w {
+			hv, exists := h[k]
+			if !exists || !jsonSubset(wv, hv) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		h, ok := have.([]any)
+		if !ok || len(h) != len(w) {
+			return false
+		}
+		for i := range w {
+			if !jsonSubset(w[i], h[i]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return reflect.DeepEqual(want, have)
+	}
+}
+
 func (p *Provider) matches(have route, want route) bool {
-	if !proxy.SameDomains(hostsOf(have), hostsOf(want)) || len(have.Handle) != 1 {
+	if !proxy.SameDomains(hostsOf(have), hostsOf(want)) {
 		return false
 	}
-	raw, _ := json.Marshal(have.Handle[0]["upstreams"])
-	return strings.Contains(string(raw), `"`+p.Upstream+`"`)
+	return jsonSubset(jsonNormalize(want.Handle), jsonNormalize(have.Handle))
 }
 
 const (
@@ -214,6 +308,9 @@ func (p *Provider) setCert(ctx context.Context, site string, c proxy.Certificate
 
 // Apply creates, updates and removes ZeroStack's routes and certificates only.
 func (p *Provider) Apply(ctx context.Context, desired []proxy.Route) error {
+	if _, err := p.formsTarget(); err != nil {
+		return err
+	}
 	current, err := p.ourRoutes(ctx)
 	if err != nil {
 		return err
@@ -293,6 +390,9 @@ func (p *Provider) Apply(ctx context.Context, desired []proxy.Route) error {
 
 // Inspect checks that the site's route exists with the right hosts and upstream.
 func (p *Provider) Inspect(ctx context.Context, r proxy.Route) (bool, error) {
+	if _, err := p.formsTarget(); err != nil {
+		return false, err
+	}
 	code, body, err := p.do(ctx, http.MethodGet, "/id/"+r.ID(), nil)
 	if err != nil {
 		return false, err

@@ -231,6 +231,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.cloudflareRoutes()...)
 	s.routes = append(s.routes, s.perfRoutes()...)
 	s.routes = append(s.routes, s.updateRoutes()...)
+	s.routes = append(s.routes, s.formsConnectRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
 	s.routes = append(s.routes, s.formsRoutes()...)
 	return s, nil
@@ -310,6 +311,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /hooks/git/{id}", s.gitWebhook)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
+	})
+	// The forms listener is a separate port; no forms path exists on the panel host.
+	mux.HandleFunc("/_zerostack/", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
 	})
 	ui := webui.Handler(s.pageCSP)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

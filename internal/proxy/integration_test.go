@@ -57,6 +57,28 @@ func originStub(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
+// formsStub plays the forms listener; its body echoes the host and forwarded address headers.
+func formsStub(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_zerostack/close" {
+			w.Header().Set("Connection", "close")
+			w.Header().Set("Retry-After", "2")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, "busy")
+			return
+		}
+		fmt.Fprintf(w, "forms:%s xff=%s cf=%s path=%s", r.Host, r.Header.Get("X-Forwarded-For"), r.Header.Get("CF-Connecting-IP"), r.URL.Path)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
 func freePort(t *testing.T) int {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -113,6 +135,88 @@ func through(addr, host string) (int, string) {
 	return res.StatusCode, string(b)
 }
 
+// throughPath sends one GET for host and path through the proxy, with optional extra headers.
+func throughPath(addr, host, path string, headers map[string]string) (int, string) {
+	c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, n, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, n, addr)
+		},
+		TLSClientConfig: &tlsConfigInsecure,
+	}}
+	req, _ := http.NewRequest(http.MethodGet, "https://"+host+path, nil)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
+// formsChecks verifies the forms path routing and forwarded headers through a real proxy.
+func formsChecks(t *testing.T, addr, siteHost, previewHost string) {
+	t.Helper()
+	forms := func() (int, string) { return throughPath(addr, siteHost, "/_zerostack/form-helper.js", nil) }
+	origin := func() (int, string) { return throughPath(addr, siteHost, "/index.html", nil) }
+	if code, body := origin(); code != 200 || !strings.HasPrefix(body, "origin:") {
+		t.Fatalf("origin path: %d %q", code, body)
+	}
+	if code, body := forms(); code != 200 || !strings.HasPrefix(body, "forms:"+siteHost) || !strings.Contains(body, "path=/_zerostack/form-helper.js") {
+		t.Fatalf("forms path: %d %q", code, body)
+	}
+	if code, body := throughPath(addr, siteHost, "/_zerostack/form/token", nil); code != 200 || !strings.HasPrefix(body, "forms:") {
+		t.Fatalf("nested forms path: %d %q", code, body)
+	}
+	if code, body := throughPath(addr, siteHost, "/other/_zerostack/x", nil); code != 200 || !strings.HasPrefix(body, "origin:") {
+		t.Fatalf("non-prefix path went to forms: %d %q", code, body)
+	}
+	// Preview host must stay on origin for the same path.
+	if code, body := throughPath(addr, previewHost, "/_zerostack/form-helper.js", nil); code != 200 || !strings.HasPrefix(body, "origin:") {
+		t.Fatalf("preview host routed to forms: %d %q", code, body)
+	}
+	// A forged X-Forwarded-For must not become the address the forms listener sees; the real
+	// peer address is the right-most hop and Cloudflare's header is passed through intact.
+	code, body := throughPath(addr, siteHost, "/_zerostack/form-helper.js", map[string]string{
+		"X-Forwarded-For":  "198.51.100.99",
+		"CF-Connecting-IP": "203.0.113.200",
+	})
+	if code != 200 {
+		t.Fatalf("forged headers request: %d %q", code, body)
+	}
+	xff := ""
+	if i := strings.Index(body, "xff="); i >= 0 {
+		rest := body[i+4:]
+		xff, _, _ = strings.Cut(rest, " cf=")
+	}
+	if xff == "" {
+		t.Fatalf("proxy sent no X-Forwarded-For: %q", body)
+	}
+	if xff == "198.51.100.99" {
+		t.Fatalf("forged X-Forwarded-For passed as the only hop: %q", body)
+	}
+	hops := strings.Split(xff, ",")
+	lastHop := strings.TrimSpace(hops[len(hops)-1])
+	if lastHop == "198.51.100.99" {
+		t.Fatalf("forged X-Forwarded-For is the right-most hop: %q", body)
+	}
+	if _, err := netip.ParseAddr(lastHop); err != nil {
+		t.Fatalf("proxy X-Forwarded-For right-most hop is not an address: %q", body)
+	}
+	if !strings.Contains(body, "cf=203.0.113.200") {
+		t.Fatalf("CF-Connecting-IP was not passed through: %q", body)
+	}
+	// An upstream response carrying Connection: close is relayed without breaking the proxy.
+	if code, body := throughPath(addr, siteHost, "/_zerostack/close", nil); code != http.StatusTooManyRequests || body != "busy" {
+		t.Fatalf("Connection: close response: %d %q", code, body)
+	}
+	if code, body := forms(); code != 200 || !strings.HasPrefix(body, "forms:") {
+		t.Fatalf("request after Connection: close failed: %d %q", code, body)
+	}
+}
+
 func checker(addr string, roots *x509.CertPool) *proxy.Checker {
 	c := proxy.NewChecker([]netip.Addr{publicIP}, addr, roots, token)
 	c.LookupIP = func(context.Context, string) ([]netip.Addr, error) { return []netip.Addr{publicIP}, nil }
@@ -122,8 +226,10 @@ func checker(addr string, roots *x509.CertPool) *proxy.Checker {
 func TestCaddy(t *testing.T) {
 	requireDocker(t)
 	originPort := originStub(t)
+	formsPort := formsStub(t)
 	adminPort, httpsPort := freePort(t), freePort(t)
 	upstream := fmt.Sprintf("host.docker.internal:%d", originPort)
+	formsURL := fmt.Sprintf("http://host.docker.internal:%d", formsPort)
 	cfg := map[string]any{
 		"admin": map[string]any{"listen": "0.0.0.0:2019", "origins": []string{fmt.Sprintf("127.0.0.1:%d", adminPort)}},
 		"apps": map[string]any{
@@ -171,21 +277,52 @@ func TestCaddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.FormsUpstream = formsURL
 	ctx := context.Background()
 	httpsAddr := fmt.Sprintf("127.0.0.1:%d", httpsPort)
 	route := proxy.Route{Site: "s_alpha", Domains: []string{"alpha.example.com", "www.alpha.example.com"}}
-	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}}); err != nil {
+	preview := proxy.Route{Site: proxy.PreviewSite, Domains: []string{"p.example.com"}}
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := p.Inspect(ctx, route); !ok || err != nil {
 		t.Fatalf("inspect: %v %v", ok, err)
 	}
-	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}}); err != nil {
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
 		t.Fatalf("idempotent apply: %v", err)
 	}
 	eventually(t, "alpha routed", 20*time.Second, func() bool {
 		code, body := through(httpsAddr, "alpha.example.com")
 		return code == 200 && body == "origin:alpha.example.com"
+	})
+	eventually(t, "forms path routed", 20*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "alpha.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "forms:alpha.example.com")
+	})
+	eventually(t, "preview routed", 30*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "p.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "origin:")
+	})
+	formsChecks(t, httpsAddr, "alpha.example.com", "p.example.com")
+	// Turning forms off removes the forms path again; turning it back restores it.
+	p.FormsUpstream = ""
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "forms path removed", 20*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "alpha.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "origin:")
+	})
+	if ok, err := p.Inspect(ctx, route); !ok || err != nil {
+		t.Fatalf("inspect after disabling forms: %v %v", ok, err)
+	}
+	p.FormsUpstream = formsURL
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "forms path restored", 20*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "alpha.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "forms:alpha.example.com")
 	})
 	if code, body := through(httpsAddr, "app.example.org"); body != "third-party app" {
 		t.Fatalf("third-party route broken: %d %q", code, body)
@@ -256,9 +393,11 @@ func TestCaddy(t *testing.T) {
 func TestTraefik(t *testing.T) {
 	requireDocker(t)
 	originPort := originStub(t)
+	formsPort := formsStub(t)
 	apiPort, httpsPort := freePort(t), freePort(t)
 	dir := t.TempDir()
 	upstream := fmt.Sprintf("http://host.docker.internal:%d", originPort)
+	formsURL := fmt.Sprintf("http://host.docker.internal:%d", formsPort)
 	third := fmt.Sprintf("http:\n  routers:\n    other-app:\n      rule: \"Host(`app.example.org`)\"\n      entryPoints: [websecure]\n      service: other-app\n      tls: {}\n  services:\n    other-app:\n      loadBalancer:\n        servers:\n          - url: %q\n", upstream)
 	os.WriteFile(filepath.Join(dir, "other-app.yml"), []byte(third), 0o644)
 
@@ -282,15 +421,50 @@ func TestTraefik(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.FormsUpstream = formsURL
 	ctx := context.Background()
+	// Many domains make the site's own rule long; the forms path must still win.
 	route := proxy.Route{Site: "s_alpha", Domains: []string{"alpha.example.com", "www.alpha.example.com"}}
-	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}}); err != nil {
+	for i := range 8 {
+		route.Domains = append(route.Domains, fmt.Sprintf("another-name-%d.alpha.example.com", i))
+	}
+	preview := proxy.Route{Site: proxy.PreviewSite, Domains: []string{"p.example.com"}}
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "router loaded", 30*time.Second, func() bool { ok, _ := p.Inspect(ctx, route); return ok })
 	eventually(t, "alpha routed", 20*time.Second, func() bool {
 		code, body := through(httpsAddr, "www.alpha.example.com")
 		return code == 200 && body == "origin:www.alpha.example.com"
+	})
+	eventually(t, "forms path routed", 20*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "alpha.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "forms:alpha.example.com")
+	})
+	eventually(t, "preview routed", 30*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "p.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "origin:")
+	})
+	formsChecks(t, httpsAddr, "alpha.example.com", "p.example.com")
+	// Turning forms off removes the forms router and service; turning it back restores them.
+	p.FormsUpstream = ""
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "forms path removed", 20*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "alpha.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "origin:")
+	})
+	if ok, err := p.Inspect(ctx, route); !ok || err != nil {
+		t.Fatalf("inspect after disabling forms: %v %v", ok, err)
+	}
+	p.FormsUpstream = formsURL
+	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "forms path restored", 20*time.Second, func() bool {
+		code, body := throughPath(httpsAddr, "alpha.example.com", "/_zerostack/form-helper.js", nil)
+		return code == 200 && strings.HasPrefix(body, "forms:alpha.example.com")
 	})
 	if code, body := through(httpsAddr, "app.example.org"); code != 200 || body != "origin:app.example.org" {
 		t.Fatalf("third-party router broken: %d %q", code, body)

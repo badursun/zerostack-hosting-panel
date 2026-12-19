@@ -19,9 +19,20 @@ import (
 
 // newProvider builds the configured proxy provider.
 func newProvider(cfg *config.Config) (proxy.Provider, error) {
+	formsUpstream := strings.TrimSpace(cfg.FormsUpstream)
+	if strings.EqualFold(formsUpstream, "off") {
+		formsUpstream = ""
+	} else if formsUpstream == "" {
+		formsUpstream = proxy.FormsUpstreamFromOrigin(cfg.OriginUpstream)
+	}
 	switch cfg.Proxy {
 	case "caddy":
-		return caddy.New(cfg.CaddyAdmin, cfg.CaddyServer, cfg.OriginUpstream)
+		p, err := caddy.New(cfg.CaddyAdmin, cfg.CaddyServer, cfg.OriginUpstream)
+		if err != nil {
+			return nil, err
+		}
+		p.FormsUpstream = formsUpstream
+		return p, nil
 	case "traefik":
 		var eps []string
 		for e := range strings.SplitSeq(cfg.TraefikEntryPoints, ",") {
@@ -29,7 +40,12 @@ func newProvider(cfg *config.Config) (proxy.Provider, error) {
 				eps = append(eps, e)
 			}
 		}
-		return traefik.New(cfg.TraefikDir, eps, cfg.TraefikCertResolver, cfg.OriginUpstream, cfg.TraefikAPI)
+		p, err := traefik.New(cfg.TraefikDir, eps, cfg.TraefikCertResolver, cfg.OriginUpstream, cfg.TraefikAPI)
+		if err != nil {
+			return nil, err
+		}
+		p.FormsUpstream = formsUpstream
+		return p, nil
 	default:
 		return proxy.None{}, nil
 	}
@@ -62,7 +78,7 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.W.QueryContext(ctx, `SELECT d.site_id, d.domain FROM site_domains d JOIN sites s ON s.id = d.site_id
+	rows, err := s.db.W.QueryContext(ctx, `SELECT d.site_id, d.domain, s.forms_enabled FROM site_domains d JOIN sites s ON s.id = d.site_id
 		WHERE s.deleted_at IS NULL AND s.current_generation > 0 ORDER BY d.site_id, d.is_primary DESC, d.domain`)
 	if err != nil {
 		return nil, err
@@ -71,11 +87,12 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 	var out []proxy.Route
 	for rows.Next() {
 		var site, domain string
-		if err := rows.Scan(&site, &domain); err != nil {
+		var formsEnabled int
+		if err := rows.Scan(&site, &domain, &formsEnabled); err != nil {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].Site != site {
-			out = append(out, proxy.Route{Site: site, Cert: certs[site]})
+			out = append(out, proxy.Route{Site: site, Cert: certs[site], NoForms: formsEnabled == 0})
 		}
 		out[len(out)-1].Domains = append(out[len(out)-1].Domains, domain)
 	}
@@ -84,7 +101,7 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 	}
 	// The preview host routes to origin like a site (ADR-0010).
 	if s.cfg.PreviewHost != "" {
-		out = append(out, proxy.Route{Site: proxy.PreviewSite, Domains: []string{s.cfg.PreviewHost}})
+		out = append(out, proxy.Route{Site: proxy.PreviewSite, Domains: []string{s.cfg.PreviewHost}, NoForms: true})
 	}
 	return out, nil
 }

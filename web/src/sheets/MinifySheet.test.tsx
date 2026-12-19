@@ -189,5 +189,5 @@ it('says so when no file gets smaller after Brotli', async () => {
   renderSheet()
   const s = await openMinify()
   expect(await s.findByText('No file gets smaller after Brotli. Minification is on for later uploads.')).toBeInTheDocument()
-  expect(s.getByRole('region', { name: 'Left as they are' })).toHaveTextContent('Not smaller after Brotli2')
+  expect(s.getByRole('region', { name: 'Left as they are' })).toHaveTextContent('Already small enough2')
 })

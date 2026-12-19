@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Power } from 'lucide-react'
+import { Power, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { keys, siteApi } from '@/api/hooks'
 import type { HoldingPage, Site, SiteHolding } from '@/api/types'
@@ -10,12 +11,20 @@ import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { formatDateTime } from '@/lib/format'
 import { holdingPreviewMode } from '@/lib/holding'
-import { ErrorAlert, Field, Section } from '@/ui/form'
+import { ConfirmDialog } from '@/ui/confirm'
+import { DatePicker } from '@/ui/date-picker'
+import { ErrorAlert, Section } from '@/ui/form'
 import { Notice } from '@/ui/notice'
+import { Select } from '@/ui/select'
 import { StateBadge } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { HoldingPageFields, HoldingPreview } from './HoldingPageFields'
 import { useRefreshSite } from './common'
+
+const times = Array.from({ length: 48 }, (_, i) => {
+  const value = `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`
+  return { value, label: value }
+})
 
 /** A site's holding page (default or its own), a preview, and the maintenance switch with an
  * optional end. Suspending and resuming stay in Subscription. */
@@ -48,7 +57,12 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
   const refresh = useRefreshSite(site.id)
   const [useDefault, setUseDefault] = useState(holding.use_default)
   const [page, setPage] = useState<HoldingPage>(holding.page)
-  const [end, setEnd] = useState('')
+  // No day: until it is ended by hand.
+  const [day, setDay] = useState('')
+  const [time, setTime] = useState('18:00')
+  const [starting, setStarting] = useState(false)
+  const end = day ? new Date(`${day}T${time}`) : null
+  const [past, setPast] = useState(false) // found when it is started, gone when the end is changed
 
   const savePage = useMutation({
     mutationFn: () => siteApi.setHolding(site.id, useDefault ? { use_default: true } : { use_default: false, page }),
@@ -59,22 +73,12 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
       toast(t('site.holding.saved'))
     },
   })
-  const startMaintenance = useMutation({
-    mutationFn: () => {
-      let until: string | undefined
-      if (end.trim()) {
-        const d = new Date(end)
-        if (Number.isNaN(d.getTime())) return Promise.reject(new Error('invalid date'))
-        until = d.toISOString()
-      }
-      return siteApi.setState(site.id, 'maintenance', until)
-    },
-    onSuccess: async () => {
-      setEnd('')
-      await refresh()
-      toast(t('state.maintenanceStarted'))
-    },
-  })
+  async function startMaintenance() {
+    await siteApi.setState(site.id, 'maintenance', end?.toISOString())
+    setDay('')
+    await refresh()
+    toast(t('state.maintenanceStarted'))
+  }
   const endMaintenance = useMutation({
     mutationFn: () => siteApi.setState(site.id, 'active'),
     onSuccess: async () => {
@@ -94,38 +98,51 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
           </div>
           <StateBadge state={site.state} />
         </div>
-        <ErrorAlert
-          message={
-            startMaintenance.isError
-              ? errorMessage(t, startMaintenance.error)
-              : endMaintenance.isError
-                ? errorMessage(t, endMaintenance.error)
-                : ''
-          }
-        />
+        <ErrorAlert message={endMaintenance.isError ? errorMessage(t, endMaintenance.error) : ''} />
         {site.state === 'active' && (
           <form
             className="grid gap-3"
             onSubmit={(e) => {
               e.preventDefault()
-              startMaintenance.mutate()
+              const tooLate = end !== null && end.getTime() <= Date.now()
+              setPast(tooLate)
+              setStarting(!tooLate)
             }}
           >
-            <Field
-              id="maintenance-until"
-              type="datetime-local"
-              label={t('site.maintenance.until')}
-              hint={t('site.maintenance.untilHint')}
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-              disabled={startMaintenance.isPending}
-            />
-            <Button type="submit" className="w-fit max-sm:w-full" disabled={startMaintenance.isPending}>
+            <div className="grid gap-1.5">
+              <Label htmlFor="maintenance-day">{t('site.maintenance.until')}</Label>
+              <div className="flex gap-2">
+                <DatePicker id="maintenance-day" className="min-w-0 flex-1" value={day} onChange={(d) => (setDay(d), setPast(false))} aria-describedby="maintenance-hint" />
+                {day && <Select className="w-28" aria-label={t('site.maintenance.time')} value={time} onChange={(v) => (setTime(v), setPast(false))} options={times} />}
+                {day && (
+                  <Button type="button" variant="ghost" size="icon" aria-label={t('site.maintenance.clear')} onClick={() => (setDay(''), setPast(false))}>
+                    <X aria-hidden="true" />
+                  </Button>
+                )}
+              </div>
+              <p id="maintenance-hint" className={past ? 'text-destructive text-xs' : 'text-muted-foreground text-xs'}>
+                {past ? t('errors.site.invalid_maintenance_until') : t('site.maintenance.untilHint')}
+              </p>
+            </div>
+            <Button type="submit" className="w-fit max-sm:w-full">
               <Power aria-hidden="true" />
               {t('site.maintenance.start')}
             </Button>
           </form>
         )}
+        <ConfirmDialog
+          open={starting}
+          onOpenChange={setStarting}
+          title={t('site.maintenance.start')}
+          description={
+            <>
+              <p>{t('site.maintenance.startExplain')}</p>
+              <p>{end ? t('site.maintenance.endsAt', { date: formatDateTime(lang, end.toISOString()) }) : t('site.maintenance.noEnd')}</p>
+            </>
+          }
+          confirmLabel={t('site.maintenance.start')}
+          onConfirm={startMaintenance}
+        />
         {site.state === 'maintenance' && (
           <div className="grid gap-3">
             <p className="text-sm">

@@ -353,8 +353,9 @@ func (p *Publisher) CurrentIndex(ctx context.Context, site string) (*content.Ind
 func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error {
 	p.manifestMu.Lock()
 	defer p.manifestMu.Unlock()
+	// A logo that cannot be written is missing on its page; it must not stop the sites from being published.
 	if err := p.materializeLogos(ctx); err != nil {
-		return err
+		p.log.Warn("holding page logos could not be written", "error", err)
 	}
 	defaultPage, contact, err := p.defaultHolding(ctx)
 	if err != nil {

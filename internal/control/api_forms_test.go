@@ -24,6 +24,10 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 	}
 
 	// Defaults: forms off, settings defaults, counts zero, empty lists not null.
+	// Forms paths do not exist on the panel host.
+	if rec := e.do(req{method: "GET", path: "/_zerostack/form/token"}); rec.Code != http.StatusNotFound {
+		t.Fatalf("panel host answered a forms path: %d %s", rec.Code, rec.Body.String())
+	}
 	rec := e.do(authed("GET", "/api/sites/"+siteID+"/forms", ""))
 	if rec.Code != 200 {
 		t.Fatalf("get forms: %d %s", rec.Code, rec.Body.String())

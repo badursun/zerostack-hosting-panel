@@ -219,6 +219,26 @@ site_serves() {
 
 panel_healthy() { [ "$(panel_code /api/health)" = 200 ]; }
 
+site_form_helper_serves() {
+  local body
+  body=$(curl -s --noproxy '*' --max-time 5 --cacert "$CA_CERT" \
+    --connect-to "$SITE_HOST:443:127.0.0.1:$HTTPS_PORT" "https://$SITE_HOST/_zerostack/form-helper.js" 2>/dev/null || true)
+  case "$body" in
+    *"/_zerostack/form/token"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+enable_forms_and_check() { # enable_forms_and_check <label> <site id> <csrf>
+  local label=$1 siteid=$2 csrf=$3 code
+  code=$(panel -X PUT -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $csrf" \
+    -H 'Content-Type: application/json' -d '{"enabled":true}' \
+    -o "$CUR_DIR/forms.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites/$siteid/forms" || true)
+  [ "$code" = 200 ] || die "[$label] enabling forms returned HTTP $code: $(cat "$CUR_DIR/forms.json" 2>/dev/null || true)"
+  wait_until "[$label] /_zerostack/form-helper.js through proxy" 60 site_form_helper_serves
+  ok "[$label] form helper served through the proxy at /_zerostack/form-helper.js"
+}
+
 panel() {
   curl -sS --noproxy '*' --cacert "$CA_CERT" \
     --connect-to "$PANEL_HOST:443:127.0.0.1:$HTTPS_PORT" "$@"
@@ -403,6 +423,7 @@ run_example() { # run_example <caddy|traefik>
 
   wait_until "site HTTPS through $proxy" 120 site_serves
   ok "[$proxy] site fetched through proxy over HTTPS with the local CA"
+  enable_forms_and_check "$proxy" "$SITE_ID" "$CSRF"
 
   local old_control old_origin
   old_control=$(started_at control)
@@ -479,8 +500,10 @@ run_installer() {
     -F "name=Install Smoke" -F "domain=$SITE_HOST" -F "expires_on=2030-01-01" -F "file=@$TMP/site.zip" \
     -o "$CUR_DIR/site.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites" || true)
   [ "$code" = 201 ] || die "[$proxy] create site returned HTTP $code"
+  SITE_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["site"]["id"])' "$CUR_DIR/site.json")
   wait_until "site HTTPS through its own Caddy" 60 site_serves
   ok "[$proxy] site published and served over HTTPS"
+  enable_forms_and_check "$proxy" "$SITE_ID" "$CSRF"
 
   # The sites stay reachable when the web server restarts, without waiting for ZeroStack.
   dc stop control >/dev/null 2>&1
@@ -632,8 +655,10 @@ exercise_existing_install() { # exercise_existing_install <name> <installer outp
     -F "name=Install Smoke" -F "domain=$SITE_HOST" -F "expires_on=2030-01-01" -F "file=@$TMP/site.zip" \
     -o "$CUR_DIR/site.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites" || true)
   [ "$code" = 201 ] || die "[$name] create site returned HTTP $code: $(cat "$CUR_DIR/site.json" 2>/dev/null || true)"
+  SITE_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["site"]["id"])' "$CUR_DIR/site.json")
   wait_until "[$name] site HTTPS through existing proxy" 120 site_serves
   ok "[$name] admin and site reachable through the existing proxy over HTTPS"
+  enable_forms_and_check "$name" "$SITE_ID" "$CSRF"
 }
 
 write_existing_traefik_config() { # write_existing_traefik_config <fixture dir> <directory|filename|resolver>
