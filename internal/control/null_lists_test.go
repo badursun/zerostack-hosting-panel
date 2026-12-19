@@ -246,6 +246,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/" + siteID + "/files",
 		"/api/sites/" + siteID + "/files/text?path=/index.html",
 		"/api/sites/" + siteID + "/releases",
+		"/api/sites/" + siteID + "/holding",
 		"/api/sites/" + siteID + "/thumbnail",
 		"/api/sites/" + siteID + "/source",
 		"/api/sites/" + siteID + "/notifications",
@@ -308,10 +309,12 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/update": true, "/api/onboarding/checks": true,
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
+		"/api/sites/{id}/holding": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",
 		"/api/audit/archives/{name}": "binary archive download",
+		"/api/holding/preview":       "HTML holding page preview",
 	}
 	for _, rt := range e.s.routes {
 		if rt.method != http.MethodGet {

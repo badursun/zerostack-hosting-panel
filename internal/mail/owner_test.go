@@ -2,9 +2,12 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 )
 
 func (e *testEnv) setOwner(id, email string, notice bool) {
@@ -235,6 +238,71 @@ func TestOwnerMailDoesNotNameTheSoftware(t *testing.T) {
 			if err != nil || strings.Contains(subject+text+html, "ZeroStack") || !strings.Contains(html, "Bakery") {
 				t.Errorf("%s/%s: %v", lang, name, err)
 			}
+		}
+	}
+}
+
+func TestOwnerNoticeUsesCustomerContactDetails(t *testing.T) {
+	f := &fakeResend{}
+	e, _ := setupResendEnv(t, f, resendSettings("admin@example.com"))
+	contact := holding.Contact{Name: "Cedar & Co", Phone: "+1 555 0100", Email: "hello@example.com", Website: "https://example.com"}
+	raw, _ := json.Marshal(contact)
+	if _, err := e.db.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('contact_details', ?, 0)`, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-25")
+	e.setOwner("s_1", "owner@example.com", true)
+	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	if _, err := e.svc.PlanReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.jobs.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	idx := -1
+	for i, r := range f.recips {
+		if r == "owner@example.com" {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		t.Fatalf("no owner mail sent: recips=%v", f.recips)
+	}
+	text := f.texts[idx]
+	for _, want := range []string{"Cedar & Co", "+1 555 0100", "hello@example.com", "https://example.com"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("owner mail lacks contact %q: %q", want, text)
+		}
+	}
+	if strings.Contains(strings.ToLower(text), "panel") {
+		t.Errorf("owner mail leaked panel text: %q", text)
+	}
+	if strings.Contains(text, "person who manages your hosting") {
+		t.Errorf("owner mail kept the generic wording despite contact details: %q", text)
+	}
+}
+
+func TestOwnerTemplateContactDetailsAreEscaped(t *testing.T) {
+	data := OwnerRenewalData{Site: "Alpha", Domain: "alpha.example.com", Expires: "25 December 2026", DaysLeft: 7,
+		Contact: holding.Contact{Name: "Cedar & Co <b>", Phone: "+1 555 0100", Email: "hello@example.com", Website: "https://example.com"}}
+	for _, lang := range []string{"en", "tr"} {
+		_, text, html, err := RenderTemplate(lang, tplOwner7, data)
+		if err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		for _, want := range []string{"Cedar & Co <b>", "+1 555 0100", "hello@example.com", "https://example.com"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s plain text lacks %q: %q", lang, want, text)
+			}
+		}
+		if strings.Contains(html, "<b>") || !strings.Contains(html, "Cedar &amp; Co &lt;b&gt;") || !strings.Contains(html, "hello@example.com") || !strings.Contains(html, "555 0100") {
+			t.Errorf("%s html not escaped or missing contact: %s", lang, html)
+		}
+		if strings.Contains(html, "person who manages your hosting") {
+			t.Errorf("%s html kept generic wording: %s", lang, html)
 		}
 	}
 }

@@ -400,19 +400,30 @@ func (m *Manager) backupSite(ctx context.Context, reader *content.Reader, work, 
 	if err != nil {
 		return sb, 0, err
 	}
-	var ownerEmail, formsSettings string
-	var ownerNotice, formsEnabled int
-	if err := m.DB.W.QueryRowContext(ctx, `SELECT owner_email, owner_notice, forms_enabled, forms_settings FROM sites WHERE id = ?`, id).
-		Scan(&ownerEmail, &ownerNotice, &formsEnabled, &formsSettings); err != nil {
+	var ownerEmail, formsSettings, baseState, holdingPage string
+	var ownerNotice, formsEnabled, maintenance int
+	var maintenanceUntil int64
+	if err := m.DB.W.QueryRowContext(ctx, `SELECT owner_email, owner_notice, forms_enabled, forms_settings, state, maintenance, maintenance_until, holding_page FROM sites WHERE id = ?`, id).
+		Scan(&ownerEmail, &ownerNotice, &formsEnabled, &formsSettings, &baseState, &maintenance, &maintenanceUntil, &holdingPage); err != nil {
 		return sb, 0, err
 	}
 	if strings.TrimSpace(formsSettings) == "" {
 		formsSettings = "{}"
 	}
+	maintenanceActive := maintenance != 0 && (maintenanceUntil == 0 || m.now().UnixMilli() < maintenanceUntil)
+	until := ""
+	if maintenanceActive && maintenanceUntil > 0 {
+		until = time.UnixMilli(maintenanceUntil).UTC().Format(time.RFC3339)
+	}
+	holdingRaw := json.RawMessage(nil)
+	if strings.TrimSpace(holdingPage) != "" {
+		holdingRaw = json.RawMessage(holdingPage)
+	}
 	sb = SiteBackup{ID: id, Fingerprint: publish.Fingerprint(p.Index.Files), Files: len(p.Index.Files), Dirs: p.Index.Dirs,
-		SiteMeta: publish.SiteMeta{Name: p.Site.Name, State: p.Site.State, OpensOn: p.Site.OpensOn, ExpiresOn: p.Site.ExpiresOn,
+		SiteMeta: publish.SiteMeta{Name: p.Site.Name, State: baseState, OpensOn: p.Site.OpensOn, ExpiresOn: p.Site.ExpiresOn,
 			Domains: []publish.DomainInput{}, Redirects: redirects, MinifyEnabled: minifyEnabled, MinifyKeep: minifyKeep,
-			OwnerEmail: ownerEmail, OwnerNotice: ownerNotice != 0, FormsEnabled: formsEnabled != 0, FormsSettings: json.RawMessage(formsSettings)}}
+			OwnerEmail: ownerEmail, OwnerNotice: ownerNotice != 0, FormsEnabled: formsEnabled != 0, FormsSettings: json.RawMessage(formsSettings),
+			Maintenance: maintenanceActive, MaintenanceUntil: until, HoldingPage: holdingRaw}}
 	for _, d := range p.Site.Domains {
 		sb.Domains = append(sb.Domains, publish.DomainInput{Name: d.Name, Primary: d.Primary, Redirect: d.Redirect})
 	}

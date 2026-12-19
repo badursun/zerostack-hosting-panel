@@ -2,21 +2,26 @@ package origin
 
 import (
 	"encoding/hex"
+	"io"
 	"log/slog"
+	"os"
 	"sync"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 )
 
 // site is one published site as origin serves it. Immutable once built.
 type site struct {
-	id        string
-	state     string
-	gen       int64
-	index     *content.Index // nil if no valid generation could be loaded
-	redirects map[string]content.Redirect
-	folded    func() *content.Folded // built when a path is first not found as it is written
+	id          string
+	state       string
+	gen         int64
+	index       *content.Index // nil if no valid generation could be loaded
+	redirects   map[string]content.Redirect
+	folded      func() *content.Folded // built when a path is first not found as it is written
+	maintenance *manifest.Maintenance
+	holding     *holding.Page // nil: use the installation default
 }
 
 type hostRef struct {
@@ -26,11 +31,14 @@ type hostRef struct {
 
 // snapshot is everything a request needs, swapped atomically on manifest change.
 type snapshot struct {
-	serial     int64
-	publicLang string
-	probeToken string
-	hosts      map[string]hostRef
-	sites      int
+	serial      int64
+	publicLang  string
+	probeToken  string
+	hosts       map[string]hostRef
+	sites       int
+	holdingPage holding.Page
+	contact     holding.Contact
+	logos       map[string]string // logo hash → data URI (empty when unavailable)
 	// Preview host (ADR-0010): sites by id, served to holders of a signed cookie.
 	previewHost string
 	previewKey  []byte
@@ -39,10 +47,11 @@ type snapshot struct {
 }
 
 // emptySnapshot serves 404 for everything (no manifest yet: fail closed).
-var emptySnapshot = &snapshot{hosts: map[string]hostRef{}, publicLang: "en"}
+var emptySnapshot = &snapshot{hosts: map[string]hostRef{}, publicLang: "en", holdingPage: holding.Page{Template: holding.TemplatePlain}, logos: map[string]string{}}
 
 type indexLoader interface {
 	LoadIndex(site string, generation int64) (*content.Index, error)
+	OpenObject(site string, e *content.Entry) (*os.File, error)
 }
 
 // buildSnapshot turns a manifest into a snapshot, reusing already-loaded indexes from prev.
@@ -59,7 +68,7 @@ func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log
 	}
 	sites := make(map[string]*site, len(m.Sites))
 	for id, ms := range m.Sites {
-		s := &site{id: id, state: ms.State, gen: ms.Index}
+		s := &site{id: id, state: ms.State, gen: ms.Index, maintenance: ms.Maintenance, holding: ms.Holding}
 		if old, ok := previous[id]; ok && old.gen == ms.Index && old.index != nil {
 			s.index, s.redirects, s.folded = old.index, old.redirects, old.folded
 		} else if ix, err := loader.LoadIndex(id, ms.Index); err == nil {
@@ -79,7 +88,48 @@ func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log
 		lang = "en"
 	}
 	key, _ := hex.DecodeString(m.PreviewKey)
-	snap := &snapshot{serial: m.Serial, publicLang: lang, probeToken: m.ProbeToken, previewHost: m.PreviewHost, previewKey: key, panelOrigin: m.PanelOrigin, siteByID: sites, hosts: make(map[string]hostRef, len(m.Hosts)), sites: len(sites)}
+	holdingPage := holding.Page{Template: holding.TemplatePlain}
+	var contact holding.Contact
+	if m.Holding != nil {
+		holdingPage, contact = m.Holding.Page, m.Holding.Contact
+	}
+	snap := &snapshot{serial: m.Serial, publicLang: lang, probeToken: m.ProbeToken, previewHost: m.PreviewHost, previewKey: key,
+		panelOrigin: m.PanelOrigin, siteByID: sites, hosts: make(map[string]hostRef, len(m.Hosts)), sites: len(sites),
+		holdingPage: holdingPage, contact: contact, logos: map[string]string{}}
+	loadLogo := func(l *holding.Logo) {
+		if l == nil {
+			return
+		}
+		if _, seen := snap.logos[l.SHA256]; seen {
+			return
+		}
+		snap.logos[l.SHA256] = ""
+		f, err := loader.OpenObject(holding.StoreSite, &content.Entry{SHA256: l.SHA256, Size: l.Size, Type: l.Type})
+		if err != nil {
+			log.Warn("holding logo unavailable", "sha256", l.SHA256, "error", err)
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(f, holding.MaxLogoBytes+1))
+		f.Close()
+		if err != nil || int64(len(data)) != l.Size {
+			log.Warn("holding logo unreadable", "sha256", l.SHA256, "error", err)
+			return
+		}
+		uri, err := holding.DataURI(*l, data)
+		if err != nil {
+			log.Warn("holding logo invalid", "sha256", l.SHA256, "error", err)
+			return
+		}
+		snap.logos[l.SHA256] = uri
+	}
+	if m.Holding != nil {
+		loadLogo(m.Holding.Page.Logo)
+	}
+	for _, ms := range m.Sites {
+		if ms.Holding != nil {
+			loadLogo(ms.Holding.Logo)
+		}
+	}
 	for h, target := range m.Hosts {
 		snap.hosts[h] = hostRef{site: sites[target.Site], redirectTo: target.RedirectTo}
 	}

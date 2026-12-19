@@ -32,6 +32,7 @@
 <tr><td class="pad text" style="padding:8px 32px 0;font-size:22px;line-height:30px;font-weight:700;color:#18181b;">{{template "title" .}}</td></tr>
 <tr><td class="pad text" style="padding:12px 32px 0;font-size:16px;line-height:24px;color:#18181b;">{{template "message" .}}</td></tr>
 {{template "details" .}}
+{{template "contact" .}}
 <tr><td class="pad muted line" style="padding:16px 32px 24px;border-top:1px solid #e4e4e7;font-size:13px;line-height:20px;color:#71717a;">{{t "mail.ownerFooter"}}</td></tr>
 </table>
 </td></tr>
@@ -49,3 +50,8 @@
 {{define "sites"}}<tr><td class="pad" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 {{range .Sites}}<tr><td class="line value" style="padding:12px 12px 12px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;vertical-align:top;">{{.Site}}<br><span class="muted" style="font-size:13px;font-weight:400;color:#71717a;">{{.Domain}}</span></td><td class="line value" align="right" style="padding:12px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;vertical-align:top;">{{template "when" .}}<br><span class="muted" style="font-size:13px;font-weight:400;color:#71717a;">{{.Expires}}</span></td></tr>
 {{end}}</table></td></tr>{{end}}
+{{define "contact"}}{{if or .Contact.Phone .Contact.Email .Contact.Website}}<tr><td class="pad" style="padding:16px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+{{if .Contact.Phone}}{{template "row-start"}}{{t "mail.label.phone"}}{{template "row-value"}}{{.Contact.Phone}}{{template "row-end"}}{{end}}
+{{if .Contact.Email}}{{template "row-start"}}{{t "mail.label.email"}}{{template "row-value"}}{{.Contact.Email}}{{template "row-end"}}{{end}}
+{{if .Contact.Website}}{{template "row-start"}}{{t "mail.label.website"}}{{template "row-value"}}{{.Contact.Website}}{{template "row-end"}}{{end}}
+</table></td></tr>{{end}}{{end}}
