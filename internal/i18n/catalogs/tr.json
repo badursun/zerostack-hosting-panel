@@ -34,5 +34,6 @@
   "forms.error.origin": "Bu form bu sayfadan gönderilemez.",
   "forms.error.challenge": "Güvenlik denetimi geçilemedi. Lütfen tekrar deneyin.",
   "forms.error.busy": "Form şu anda yoğun. Lütfen biraz sonra tekrar deneyin.",
-  "forms.error.unavailable": "Lütfen doğrudan bizi arayın veya yazın."
+  "forms.error.unavailable": "Lütfen doğrudan bizi arayın veya yazın.",
+  "mail.ownerFooter": "Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız."
 }

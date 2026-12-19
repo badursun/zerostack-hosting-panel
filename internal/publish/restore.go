@@ -137,6 +137,14 @@ func (p *Publisher) checkMeta(ctx context.Context, id string, m *SiteMeta, allow
 	if m.State != manifest.StateActive && m.State != manifest.StateSuspended {
 		return refuse("site.invalid_state", nil)
 	}
+	ownerEmail, err := normalizeOwnerEmail(m.OwnerEmail)
+	if err != nil {
+		return err
+	}
+	m.OwnerEmail = ownerEmail
+	if m.OwnerNotice && ownerEmail == "" {
+		return refuse("site.owner_email_required", nil)
+	}
 	if _, _, err := parseDates(m.OpensOn, m.ExpiresOn); err != nil {
 		return err
 	}

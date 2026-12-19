@@ -34,5 +34,6 @@
   "forms.error.origin": "This form cannot be sent from this page.",
   "forms.error.challenge": "The security check did not pass. Please try again.",
   "forms.error.busy": "The form is busy. Please try again in a moment.",
-  "forms.error.unavailable": "Please call or write to us directly."
+  "forms.error.unavailable": "Please call or write to us directly.",
+  "mail.ownerFooter": "You receive this e-mail because your address is kept for this website."
 }

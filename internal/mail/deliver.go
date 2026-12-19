@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	netmail "net/mail"
+	"strings"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/sites"
@@ -43,6 +45,8 @@ type messageRow struct {
 	SiteDomain      string
 	SiteExpires     string
 	SiteDeleted     bool
+	OwnerEmail      string
+	OwnerNotice     bool
 }
 
 type attemptRow struct {
@@ -64,10 +68,12 @@ func (s *Service) loadMessage(ctx context.Context, id int64) (messageRow, error)
 	var siteID sql.NullString
 	var siteName, siteExpires sql.NullString
 	var siteDeleted sql.NullInt64
+	var ownerEmail sql.NullString
+	var ownerNotice sql.NullInt64
 	var siteDomain string
 	err := s.db.R.QueryRowContext(ctx, `SELECT m.id, m.event_id, m.recipient, m.subject, m.state, m.last_error,
 		e.key, e.threshold, e.period_expires_on, e.payload, e.site_id,
-		s.id, s.name, s.expires_on, s.deleted_at,
+		s.id, s.name, s.expires_on, s.deleted_at, s.owner_email, s.owner_notice,
 		coalesce((SELECT d.domain FROM site_domains d WHERE d.site_id = s.id ORDER BY d.is_primary DESC, d.domain LIMIT 1), '')
 		FROM mail_messages m
 		JOIN notification_events e ON e.id = m.event_id
@@ -75,7 +81,7 @@ func (s *Service) loadMessage(ctx context.Context, id int64) (messageRow, error)
 		WHERE m.id = ?`, id).Scan(
 		&m.ID, &m.EventID, &m.Recipient, &m.Subject, &m.State, &m.LastError,
 		&m.EventKey, &m.Threshold, &m.PeriodExpiresOn, &m.Payload, &m.SiteID,
-		&siteID, &siteName, &siteExpires, &siteDeleted, &siteDomain)
+		&siteID, &siteName, &siteExpires, &siteDeleted, &ownerEmail, &ownerNotice, &siteDomain)
 	if err != nil {
 		return m, err
 	}
@@ -83,6 +89,8 @@ func (s *Service) loadMessage(ctx context.Context, id int64) (messageRow, error)
 	m.SiteName = siteName.String
 	m.SiteExpires = siteExpires.String
 	m.SiteDeleted = siteDeleted.Valid
+	m.OwnerEmail = ownerEmail.String
+	m.OwnerNotice = ownerNotice.Int64 != 0
 	m.SiteDomain = siteDomain
 	return m, nil
 }
@@ -286,6 +294,25 @@ func (s *Service) renderForMessage(ctx context.Context, msg *messageRow, st Sett
 		return "", "", "", "", err
 	}
 	days := sites.Today(s.clock(), s.loc).DaysUntil(exp)
+	if isOwnerEventKey(msg.EventKey) {
+		if !msg.OwnerNotice || !strings.EqualFold(strings.TrimSpace(msg.OwnerEmail), strings.TrimSpace(msg.Recipient)) {
+			return "", "", "", "site owner notice is off or address changed", nil
+		}
+		data := OwnerRenewalData{
+			Site: msg.SiteName, Domain: msg.SiteDomain, Expires: formatDateLocalized(lang, msg.PeriodExpiresOn),
+			DaysLeft: days, DaysAgo: max(0, -days),
+		}
+		name := OwnerTemplateName(msg.Threshold)
+		if name == "" {
+			return "", "", "", "unknown owner notice template", nil
+		}
+		if msg.Threshold != "expired" && days < 0 {
+			name = tplOwnerExpired
+			data.DaysLeft, data.DaysAgo = days, -days
+		}
+		subject, text, html, err = RenderTemplate(lang, name, data)
+		return subject, text, html, "", err
+	}
 	data := RenewalData{
 		Site: msg.SiteName, Domain: msg.SiteDomain, Expires: formatDateLocalized(lang, msg.PeriodExpiresOn),
 		DaysLeft: days, DaysAgo: max(0, -days), PanelURL: s.panelBase,
@@ -533,8 +560,12 @@ func (s *Service) Deliver(ctx context.Context, messageID int64, attemptNo int) e
 	}
 
 	key := MessageKey(msg.EventKey, msg.Recipient)
+	from := s.senderFor(st, provider.Name())
+	if isOwnerEventKey(msg.EventKey) {
+		from = senderWithSiteName(from, msg.SiteName)
+	}
 	message := Message{
-		Key: key, MessageID: s.messageID(key), From: s.senderFor(st, provider.Name()),
+		Key: key, MessageID: s.messageID(key), From: from,
 		To: msg.Recipient, Subject: subject, Text: text, HTML: html, Helo: s.panelHost,
 	}
 	priorUnknown := hasUnknownOutcome(attempts)
@@ -793,4 +824,18 @@ func (s *Service) RunRetention(ctx context.Context, _ json.RawMessage) error {
 		s.logf(slog.LevelInfo, "mail log retention pruned events", "events", n, "retention_days", st.RetentionDays)
 	}
 	return err
+}
+
+// senderWithSiteName keeps the panel's sender address and shows the site name instead of any
+// configured panel display name, for messages sent to the owner of a site.
+func senderWithSiteName(from, site string) string {
+	site = strings.TrimSpace(site)
+	if site == "" {
+		return from
+	}
+	a, err := netmail.ParseAddress(from)
+	if err != nil || a.Address == "" {
+		return from
+	}
+	return (&netmail.Address{Name: site, Address: a.Address}).String()
 }
