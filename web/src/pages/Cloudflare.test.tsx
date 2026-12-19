@@ -210,7 +210,7 @@ it('guides to the token, connects when it is pasted and then checks its permissi
   expect(guide).toHaveTextContent('Config Rules → Edit')
   expect(guide).toHaveTextContent('Bot Management → Edit')
   expect(guide).toHaveTextContent('Turnstile → Edit')
-  expect(s.getByText('For Turnstile choose “+ Add more” again, then “Account” and add:')).toBeInTheDocument()
+  expect(s.getByText('Turnstile is not in the Zone policy. Add an Account policy, choose your account and set:')).toBeInTheDocument()
 
   fireEvent.paste(s.getByLabelText('API token'), { clipboardData: { getData: () => ' tok-pasted\n' } })
   expect(await s.findByText('2 permissions are missing')).toBeInTheDocument()

@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- The installer refuses a second ZeroStack on a server, whatever folder or project name it is given, and says where
+  the first one is. Two on the same web server would remove each other's routes.
+- The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
+  only found in an Account policy.
+- Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.
 - With Docker, big sorts, updates and new indexes failed with an I/O error once there was enough data, because the
   container has no place for temporary files.
 - Connecting backup storage in the panel failed on a Docker Compose installation with "read-only file system",

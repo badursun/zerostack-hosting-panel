@@ -32,6 +32,9 @@ less install.sh
 sudo bash install.sh --domain panel.example.com
 ```
 
+A server has one ZeroStack; one panel manages all sites. The installer stops when it finds another one, running or
+stopped, and says where it is.
+
 `--version 0.1.0` installs a certain version, `--dir` another folder, `--yes` does not ask, and
 `--check` only prints the findings and plan without changing anything. For an existing Docker proxy
 use `--proxy traefik|caddy`, `--network NAME`, `--dynamic-dir PATH`, `--entrypoint NAME`,

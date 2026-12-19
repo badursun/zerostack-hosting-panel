@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
 type fakeTurnstileWidget struct {
@@ -652,5 +653,29 @@ func TestCloudflareTurnstilePermissionCheck(t *testing.T) {
 	rec = cfPost(e, cookie, csrf, "/api/cloudflare/accounts/cf_test/check/turnstile_edit", `{"zone_id":"z1","zone":"example.com","account_id":"acc-1"}`)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"status":"missing"`) {
 		t.Fatalf("turnstile permission missing: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFormsTurnstileForADomainThatIsNotAtCloudflare(t *testing.T) {
+	e := newEnv(t)
+	fake, srv := newFakeTurnstileCF(t)
+	setupCFAccount(t, e, srv.URL)
+	cookie, csrf := e.login()
+	site := createZipSite(t, e, cookie, csrf, "Elsewhere", "www.example.net", map[string]string{"index.html": "<h1>x</h1>"})
+	setUpTurnstile(t, e, cookie, csrf, site, "ZeroStack 1")
+	if w, _ := fake.widget("0xNEW1"); len(w.Domains) != 1 || w.Domains[0] != "www.example.net" {
+		t.Fatalf("widget: %+v", w)
+	}
+
+	// The zone could be in an account that cannot be read: nothing is guessed then.
+	zones := []cfZoneRef{{AccountID: "cf_a"}}
+	if _, ok := turnstileZone(publish.Site{}, zones, nil, []cfAccountProblem{{AccountID: "cf_b"}}); ok {
+		t.Error("guessed although an account has a problem")
+	}
+	if _, ok := turnstileZone(publish.Site{}, zones, []string{"zone_read"}, nil); ok {
+		t.Error("guessed although a permission is missing")
+	}
+	if _, ok := turnstileZone(publish.Site{}, nil, nil, nil); ok {
+		t.Error("an account without zones")
 	}
 }

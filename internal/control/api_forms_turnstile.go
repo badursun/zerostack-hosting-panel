@@ -150,6 +150,19 @@ func siteDomainNames(site publish.Site) []string {
 	return out
 }
 
+// turnstileZone tells which Cloudflare account serves the site: the one with its zone, or else the first
+// connected one, because a widget also works for domains that are not at Cloudflare. While an account cannot be
+// read nothing is guessed, the zone could be there.
+func turnstileZone(site publish.Site, zones []cfZoneRef, missing []string, problems []cfAccountProblem) (cfZoneRef, bool) {
+	if z, ok := selectTurnstileZone(site, zones); ok {
+		return z, true
+	}
+	if len(zones) == 0 || len(missing) > 0 || len(problems) > 0 {
+		return cfZoneRef{}, false
+	}
+	return zones[0], true
+}
+
 // selectTurnstileZone finds the connected Cloudflare zone that owns one of the site's
 // domains (the primary first).
 func selectTurnstileZone(site publish.Site, zones []cfZoneRef) (cfZoneRef, bool) {
@@ -194,7 +207,7 @@ func (s *Server) turnstileAccountStatus(ctx context.Context, site publish.Site) 
 	}
 	st.Configured = true
 	zones, missing, problems := s.collectCFZones(ctx, accounts)
-	z, ok := selectTurnstileZone(site, zones)
+	z, ok := turnstileZone(site, zones, missing, problems)
 	if !ok {
 		if len(missing) > 0 {
 			st.MissingPermissions = missing
@@ -389,9 +402,9 @@ func (s *Server) buildTurnstilePlan(ctx context.Context, site publish.Site) (for
 	}
 	// Find the Cloudflare account id from the matching zone (fallback to the local row id for
 	// test doubles whose zones omit account).
-	zones, _, _ := s.collectCFZones(ctx, accounts)
+	zones, missing, problems := s.collectCFZones(ctx, accounts)
 	cfAccountID := acct.ID
-	if z, ok := selectTurnstileZone(site, zones); ok && z.Zone.Account.ID != "" {
+	if z, ok := turnstileZone(site, zones, missing, problems); ok && z.Zone.Account.ID != "" {
 		cfAccountID = z.Zone.Account.ID
 	}
 	widgets, err := s.cf.ListTurnstileWidgets(ctx, acct.Token, cfAccountID)

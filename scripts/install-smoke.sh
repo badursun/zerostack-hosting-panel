@@ -515,7 +515,21 @@ run_installer() {
 
   if installer --domain "$PANEL_HOST" --yes >"$TMP/refused.log" 2>&1; then die "[$proxy] installed over an installation"; fi
   [ -f "$CUR_DIR/.env" ] || die "[$proxy] a second run touched the installation"
-  ok "[$proxy] a second run changes nothing"
+  # Another folder, project, address and port do not make room for a second one, running or stopped.
+  second() { # second <what>
+    if COMPOSE_PROJECT_NAME="$CUR_PROJECT-second" ZEROSTACK_IMAGE="$IMAGE" ZEROSTACK_HTTP_PORT="$(free_port)" ZEROSTACK_HTTPS_PORT="$(free_port)" \
+      bash -s -- --source "$ROOT" --dir "$TMP/second" --ip 203.0.113.10 --domain second.example.com --yes <"$ROOT/deploy/install.sh" >"$TMP/refused.log" 2>&1; then
+      die "[$proxy] installed a second ZeroStack next to $1"
+    fi
+    grep -q "already on this server" "$TMP/refused.log" && grep -q "Panel: https://$PANEL_HOST" "$TMP/refused.log" \
+      || die "[$proxy] did not say where ZeroStack is ($1): $(cat "$TMP/refused.log")"
+    [ ! -e "$TMP/second" ] || die "[$proxy] a refused second installation left a folder"
+    [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$CUR_PROJECT-second")" ] || die "[$proxy] a refused second installation left containers"
+  }
+  second "a running one"
+  dc stop >/dev/null 2>&1
+  second "a stopped one"
+  ok "[$proxy] a second run changes nothing, and a second ZeroStack is refused"
   CA_CERT=$old_ca
   cleanup_instance
   ok "[$proxy] instance cleaned up"
@@ -624,6 +638,31 @@ assert warn("panel.example.com", "a.b.example.com") != ""
 PYTHON
   ) || die "preview host suggestions"
   ok "preview host suggestions stay inside the owner's domain"
+}
+
+check_one_installation() { # what counts as ZeroStack being here
+  (cd "$TMP" && python3 - <<'PYTHON'
+import os, tempfile
+import installer
+def box(cmd, env, running=True, **labels):
+    return {"Name": "/x", "State": {"Running": running}, "Config": {"Cmd": cmd, "Env": env, "Labels": labels}}
+here = tempfile.mkdtemp()
+installer.DEFAULT_DIR, installer.SYSTEMD_SIGNS = here, (os.path.join(here, "unit"),)
+find = installer.existing_installation
+data = "ZEROSTACK_DATA_DIR=/var/lib/zerostack"
+assert find([]) == [] and find([box(["caddy", "run"], ["A=b"]), box(None, None)]) == []
+assert find([box(["version"], [data])]) == []
+assert "Panel: https://panel.example.com" in find([box(["control"], [data, "ZEROSTACK_PANEL_HOST=panel.example.com"])])
+assert "stopped" in find([box(["origin"], [data], running=False)])[0]
+open(os.path.join(here, "compose.yml"), "w").close()
+assert find([]) == []
+open(os.path.join(here, ".env"), "w").close()
+assert here in find([])[0]
+open(os.path.join(here, "unit"), "w").close()
+assert "systemd" in find([])[0]
+PYTHON
+  ) || die "recognising an installation"
+  ok "an installation is recognised in Docker, with systemd and by its folder"
 }
 
 check_requirements() { # everything that is missing is said at once, before any question
@@ -1015,6 +1054,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
+check_one_installation
 check_requirements
 
 for proxy in ${SMOKE_ONLY:-caddy traefik standalone existing-traefik existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx}; do
