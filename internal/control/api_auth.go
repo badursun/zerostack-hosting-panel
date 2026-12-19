@@ -174,7 +174,8 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	if s.auth.Authenticate(r.Context(), a.Username, req.Current) != nil {
 		s.limiter.Failure(ip)
 		s.record(r, "auth.password_change", "", audit.Failed, nil)
-		writeError(w, http.StatusUnauthorized, "auth.invalid_credentials", nil)
+		// Not 401: 401 means "no session or it ended" to the panel client, which signs out.
+		writeError(w, http.StatusUnprocessableEntity, "auth.invalid_current_password", nil)
 		return
 	}
 	if err := s.auth.SetPassword(r.Context(), req.New); err != nil {

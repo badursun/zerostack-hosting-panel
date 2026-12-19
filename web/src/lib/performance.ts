@@ -9,6 +9,7 @@ export type FindingId =
   | 'largeImages'
   | 'oversizedImages'
   | 'missingReferences'
+  | 'formsDisabled'
   | 'caseLinks'
   | 'wrongCharset'
   | 'encodings'
@@ -26,6 +27,7 @@ export type Finding = { id: FindingId; level: FindingLevel; place?: 'files' | 'r
 
 const kinds: Record<FindingId, { level: FindingLevel; place?: 'files' | 'redirects' }> = {
   missingReferences: { level: 'bad', place: 'files' },
+  formsDisabled: { level: 'bad', place: 'files' },
   mixedContent: { level: 'bad', place: 'files' },
   aspLinks: { level: 'bad', place: 'redirects' },
   largeFiles: { level: 'warn', place: 'files' },
@@ -108,6 +110,16 @@ export function analysisFindings(t: Translate, lang: Language, a: PerformanceAna
     'performance.finding.missingReferences',
     'performance.fix.missingReferences',
     a.missing_references.map((item) => ({
+      key: `${item.from}|${item.target}|${item.path}`,
+      title: t('performance.item.reference', { from: item.from, target: item.target }),
+      detail: item.path,
+    })),
+  )
+  push(
+    'formsDisabled',
+    'performance.finding.formsDisabled',
+    'performance.fix.formsDisabled',
+    (a.forms_disabled ?? []).map((item) => ({
       key: `${item.from}|${item.target}|${item.path}`,
       title: t('performance.item.reference', { from: item.from, target: item.target }),
       detail: item.path,

@@ -9,7 +9,7 @@ import type { AuditEntry } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey, Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
-import { auditActionLabel, readAuditFilters, writeAuditFilters, type AuditFiltersValue } from '@/lib/audit'
+import { auditEntryActionLabel, auditStateBefore, readAuditFilters, writeAuditFilters, type AuditFiltersValue } from '@/lib/audit'
 import { useDebounced } from '@/lib/debounce'
 import { formatDateTime } from '@/lib/format'
 import { usePages } from '@/lib/pages'
@@ -133,6 +133,7 @@ export function AuditPage() {
   const audit = useAudit(query)
   const pages = usePages(audit, JSON.stringify(query))
   const entries = pages.page?.entries ?? []
+  const stateBefore = auditStateBefore(entries)
   const active =
     filters.action !== '' ||
     filters.result !== '' ||
@@ -177,11 +178,19 @@ export function AuditPage() {
                       <li key={e.id} className="grid gap-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:items-baseline sm:gap-3">
                         <span className="text-muted-foreground whitespace-nowrap">{formatDateTime(lang, e.at)}</span>
                         <span className="min-w-0">
-                          <span className="font-medium">
-                            {auditActionLabel(t, e.action)}
-                            {target && <span className="text-muted-foreground ms-2 font-normal break-all">{target}</span>}
-                            {path && <span className="text-muted-foreground ms-2 font-normal break-all">{path}</span>}
-                          </span>
+                          <span className="font-medium">{auditEntryActionLabel(t, e, stateBefore.get(e.id))}</span>
+                          {target && (
+                            <>
+                              <span className="text-muted-foreground font-normal"> · </span>
+                              <span className="text-muted-foreground font-normal break-all">{target}</span>
+                            </>
+                          )}
+                          {path && (
+                            <>
+                              <span className="text-muted-foreground font-normal"> · </span>
+                              <span className="text-muted-foreground font-normal break-all">{path}</span>
+                            </>
+                          )}
                           <AuditDetails entry={e} />
                         </span>
                         <span className={cn('text-xs', e.result === 'ok' ? 'text-muted-foreground' : 'text-destructive')}>

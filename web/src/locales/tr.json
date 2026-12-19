@@ -34,6 +34,7 @@
   "errors.generic": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
   "errors.network": "Panele ulaşılamıyor. Bağlantınızı kontrol edin.",
   "errors.auth.invalid_credentials": "Kullanıcı adı veya parola hatalı.",
+  "errors.auth.invalid_current_password": "Mevcut parola hatalı.",
   "errors.auth.rate_limited": {
     "one": "Çok fazla deneme. {retry_after} saniye sonra tekrar deneyin.",
     "other": "Çok fazla deneme. {retry_after} saniye sonra tekrar deneyin."
@@ -229,6 +230,10 @@
   "audit.action.site.delete": "Siteyi sil",
   "audit.action.site.extend": "Barındırma süresini uzat",
   "audit.action.site.state": "Siteyi kapat, aç veya bakıma al",
+  "audit.action.site.state.suspended": "Askıya alındı",
+  "audit.action.site.state.resumed": "Açıldı",
+  "audit.action.site.state.maintenance": "Bakıma alındı",
+  "audit.action.site.state.maintenanceEnded": "Bakım bitti",
   "audit.action.site.replace_content": "Site içeriğini değiştir",
   "audit.action.site.redirects": "Yönlendirmeleri güncelle",
   "audit.action.site.rollback": "Sürümü geri al",
@@ -1142,6 +1147,8 @@
   "performance.fix.oversizedImages": "Sayfada gösterildiği boyuta küçültün.",
   "performance.finding.missingReferences": "Olmayan dosyalara bağlantılar",
   "performance.fix.missingReferences": "Eksik dosyayı yükleyin veya bağlantıyı düzeltin.",
+  "performance.finding.formsDisabled": "Formlar kapalı: bu form gönderilemez",
+  "performance.fix.formsDisabled": "Ziyaretçiler bu formu gönderebilsin diye Formlar ve e-posta bölümünden formları açın.",
   "performance.finding.caseLinks": "Büyük/küçük harfi farklı bağlantılar",
   "performance.fix.caseLinks": "Çalışıyorlar: ziyaretçi doğru dosyaya yönlendirilir. Düzeltirseniz bu fazladan adım kalkar.",
   "performance.finding.wrongCharset": "Kodlamasını yanlış yazan sayfalar",

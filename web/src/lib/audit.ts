@@ -7,6 +7,35 @@ export function auditActionLabel(t: Translate, action: string): string {
   return label === key ? action : label
 }
 
+type AuditStateEntry = { id: number; action: string; target: string; result: string; details?: Record<string, unknown> }
+
+/** The state a site was in before each successful state action on the loaded page, oldest first. */
+export function auditStateBefore(entries: readonly AuditStateEntry[]): Map<number, string> {
+  const last = new Map<string, string>()
+  const before = new Map<number, string>()
+  for (const entry of entries.toSorted((a, b) => a.id - b.id)) {
+    if (entry.action !== 'site.state') continue
+    const previous = last.get(entry.target)
+    if (previous) before.set(entry.id, previous)
+    const state = typeof entry.details?.state === 'string' ? entry.details.state : ''
+    if (entry.result === 'ok' && state) last.set(entry.target, state)
+  }
+  return before
+}
+
+/** The action label for one entry; state changes use their real name (resume vs end maintenance). */
+export function auditEntryActionLabel(t: Translate, entry: AuditStateEntry, stateBefore?: string): string {
+  if (entry.action === 'site.state') {
+    const state = typeof entry.details?.state === 'string' ? entry.details.state : ''
+    if (state === 'suspended') return t('audit.action.site.state.suspended')
+    if (state === 'maintenance') return t('audit.action.site.state.maintenance')
+    if (state === 'active') {
+      return stateBefore === 'maintenance' ? t('audit.action.site.state.maintenanceEnded') : t('audit.action.site.state.resumed')
+    }
+  }
+  return auditActionLabel(t, entry.action)
+}
+
 /** The actions the control handlers write, grouped for the filter menu. The key is also the
  * bare group name the API accepts as an action filter. */
 export const auditActionGroups: { key: string; label: MessageKey; actions: readonly string[] }[] = [

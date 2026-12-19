@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { CircleArrowUp, DatabaseBackup, GitBranch, Mail, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { useSessions, useSystem } from '@/api/hooks'
 import { useSession } from '@/auth/session'
 import { errorMessage } from '@/i18n/errors'
@@ -185,10 +185,12 @@ function PasswordForm() {
   const { t } = useI18n()
   const toast = useToast()
   const { reload } = useSession()
+  const qc = useQueryClient()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState('')
+  const [currentError, setCurrentError] = useState('')
   const change = useMutation({
     mutationFn: () => api('POST', '/api/account/password', { current_password: current, new_password: next }),
     onSuccess: async () => {
@@ -196,10 +198,20 @@ function PasswordForm() {
       setNext('')
       setRepeat('')
       setError('')
+      setCurrentError('')
       await reload()
+      await qc.invalidateQueries({ queryKey: ['sessions'] })
       toast(t('settings.password.changed'))
     },
-    onError: (e) => setError(errorMessage(t, e)),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === 'auth.invalid_current_password') {
+        setError('')
+        setCurrentError(errorMessage(t, e))
+        return
+      }
+      setCurrentError('')
+      setError(errorMessage(t, e))
+    },
   })
   return (
     <SettingsCard title={t('settings.password')} description={t('settings.password.hint')}>
@@ -215,7 +227,7 @@ function PasswordForm() {
         }}
       >
         <ErrorAlert message={error} />
-        <Field id="current" type="password" autoComplete="current-password" label={t('settings.password.current')} required value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <Field id="current" type="password" autoComplete="current-password" label={t('settings.password.current')} required value={current} error={currentError} onChange={(e) => { setCurrent(e.target.value); if (currentError) setCurrentError('') }} />
         <Field id="next" type="password" autoComplete="new-password" minLength={12} label={t('settings.password.new')} hint={t('setup.passwordHint', { min: 12 })} required value={next} onChange={(e) => setNext(e.target.value)} />
         <Field id="repeat" type="password" autoComplete="new-password" label={t('setup.repeat')} required value={repeat} onChange={(e) => setRepeat(e.target.value)} />
         <div>

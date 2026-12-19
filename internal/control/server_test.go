@@ -376,8 +376,12 @@ func TestPasswordChangeEndsSessions(t *testing.T) {
 	c2, _ := e.login()
 	rec := e.do(req{method: "POST", path: "/api/account/password", origin: origin, cookie: c1, csrf: csrf1,
 		body: `{"current_password":"wrong password 1","new_password":"another long password"}`})
-	if rec.Code != 401 {
-		t.Fatalf("wrong current password: %d", rec.Code)
+	if rec.Code != 422 || errCode(t, rec) != "auth.invalid_current_password" {
+		t.Fatalf("wrong current password: %d %s", rec.Code, rec.Body.String())
+	}
+	// A wrong current password is a field error, not the end of the session.
+	if rec := e.do(req{method: "GET", path: "/api/audit", cookie: c1}); rec.Code != 200 {
+		t.Fatalf("session ended by a wrong current password: %d", rec.Code)
 	}
 	rec = e.do(req{method: "POST", path: "/api/account/password", origin: origin, cookie: c1, csrf: csrf1,
 		body: `{"current_password":"` + password + `","new_password":"another long password"}`})
@@ -392,6 +396,32 @@ func TestPasswordChangeEndsSessions(t *testing.T) {
 	}
 	if rec := e.do(req{method: "GET", path: "/api/audit", cookie: fresh}); rec.Code != 200 {
 		t.Fatalf("new session: %d", rec.Code)
+	}
+}
+
+func TestPasswordChangeWrongCurrentKeepsLimiterAndAudit(t *testing.T) {
+	e := newEnv(t)
+	c, csrf := e.login()
+	wrong := `{"current_password":"wrong password 1","new_password":"another long password"}`
+	for i := 0; i < 5; i++ {
+		rec := e.do(req{method: "POST", path: "/api/account/password", origin: origin, cookie: c, csrf: csrf, body: wrong})
+		if rec.Code != 422 || errCode(t, rec) != "auth.invalid_current_password" {
+			t.Fatalf("attempt %d: %d %s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := e.do(req{method: "POST", path: "/api/account/password", origin: origin, cookie: c, csrf: csrf, body: wrong}); rec.Code != 429 {
+		t.Fatalf("sixth attempt not rate limited: %d %s", rec.Code, rec.Body.String())
+	}
+	var failed int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'auth.password_change' AND result = 'failed'`).Scan(&failed); err != nil {
+		t.Fatal(err)
+	}
+	if failed != 5 {
+		t.Fatalf("failed password changes in audit log = %d, want 5", failed)
+	}
+	// The session survives both the wrong attempts and the lockout.
+	if rec := e.do(req{method: "GET", path: "/api/audit", cookie: c}); rec.Code != 200 {
+		t.Fatalf("session after failed attempts: %d", rec.Code)
 	}
 }
 

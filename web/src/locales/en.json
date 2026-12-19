@@ -34,6 +34,7 @@
   "errors.generic": "Something went wrong. Please try again.",
   "errors.network": "The panel cannot be reached. Check your connection.",
   "errors.auth.invalid_credentials": "Wrong username or password.",
+  "errors.auth.invalid_current_password": "The current password is wrong.",
   "errors.auth.rate_limited": {
     "one": "Too many attempts. Try again in {retry_after} second.",
     "other": "Too many attempts. Try again in {retry_after} seconds."
@@ -229,6 +230,10 @@
   "audit.action.site.delete": "Delete site",
   "audit.action.site.extend": "Extend hosting",
   "audit.action.site.state": "Suspend, resume or put a site in maintenance",
+  "audit.action.site.state.suspended": "Site suspended",
+  "audit.action.site.state.resumed": "Site resumed",
+  "audit.action.site.state.maintenance": "Maintenance started",
+  "audit.action.site.state.maintenanceEnded": "Maintenance ended",
   "audit.action.site.replace_content": "Replace site content",
   "audit.action.site.redirects": "Update redirects",
   "audit.action.site.rollback": "Roll back a release",
@@ -1147,6 +1152,8 @@
   "performance.fix.oversizedImages": "Shrink them to the size shown on the page.",
   "performance.finding.missingReferences": "Links to missing files",
   "performance.fix.missingReferences": "Upload the missing file or correct the link.",
+  "performance.finding.formsDisabled": "Forms are off: this form cannot be sent",
+  "performance.fix.formsDisabled": "Turn forms on under Forms and e-mail so visitors can send this form.",
   "performance.finding.caseLinks": "Links in another upper or lower case",
   "performance.fix.caseLinks": "They work: visitors are sent on to the right file. Correct them to save that step.",
   "performance.finding.wrongCharset": "Pages that name the wrong encoding",

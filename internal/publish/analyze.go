@@ -38,6 +38,7 @@ type Analysis struct {
 	LargeImages           []AssetRef            `json:"large_images"`
 	OversizedImages       []ImageAsset          `json:"oversized_images"`
 	MissingReferences     []ReferenceProblem    `json:"missing_references"`
+	FormsDisabled         []ReferenceProblem    `json:"forms_disabled"`
 	CaseLinks             []CaseProblem         `json:"case_links"`
 	MissingCharset        []string              `json:"missing_charset"`
 	Encodings             []EncodingFile        `json:"encodings"`
@@ -117,11 +118,22 @@ const (
 )
 
 var (
-	htmlAttrRe  = regexp.MustCompile(`(?i)\s(?:src|href|poster|data-src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
-	srcsetRe    = regexp.MustCompile(`(?i)\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	cssURLRe    = regexp.MustCompile(`(?i)url\(\s*["']?([^"')]+)["']?\s*\)`)
-	metaCharset = regexp.MustCompile(`(?i)<meta[^>]+charset\s*=`)
+	htmlAttrRe   = regexp.MustCompile(`(?i)\s(?:src|href|poster|data-src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
+	formActionRe = regexp.MustCompile(`(?i)<form\b[^>]*\saction\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
+	srcsetRe     = regexp.MustCompile(`(?i)\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	cssURLRe     = regexp.MustCompile(`(?i)url\(\s*["']?([^"')]+)["']?\s*\)`)
+	metaCharset  = regexp.MustCompile(`(?i)<meta[^>]+charset\s*=`)
 )
+
+// Known paths of the panel's own contact form listener. They are served by ZeroStack when
+// forms are on, not files of the site, so the file map must not treat them as missing links.
+func isFormPath(resolved string) bool {
+	switch resolved {
+	case "/_zerostack/form-helper.js", "/_zerostack/form", "/_zerostack/form/token":
+		return true
+	}
+	return false
+}
 
 // transferBytes is the total transfer size assuming brotli, then gzip, then identity.
 func transferBytes(files map[string]*content.Entry) int64 {
@@ -155,6 +167,10 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	if ix == nil {
 		return Analysis{}, ErrNotFound
 	}
+	var formsEnabled int
+	if err := p.db.R.QueryRowContext(ctx, `SELECT forms_enabled FROM sites WHERE id = ? AND deleted_at IS NULL`, site).Scan(&formsEnabled); err != nil {
+		return Analysis{}, err
+	}
 	reader, err := content.OpenReader(p.contentDir)
 	if err != nil {
 		return Analysis{}, err
@@ -171,6 +187,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		LargeImages:           []AssetRef{},
 		OversizedImages:       []ImageAsset{},
 		MissingReferences:     []ReferenceProblem{},
+		FormsDisabled:         []ReferenceProblem{},
 		CaseLinks:             []CaseProblem{},
 		MissingCharset:        []string{},
 		Encodings:             []EncodingFile{},
@@ -186,6 +203,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	folded := content.Fold(ix)
 	paths := slices.Sorted(maps.Keys(ix.Files))
 	seenMissing := map[string]bool{}
+	seenForm := map[string]bool{}
 	seenURL := map[string]bool{}
 	seenASP := map[string]bool{}
 	for _, pth := range paths {
@@ -292,6 +310,16 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			if !ok {
 				continue
 			}
+			if isFormPath(resolved) {
+				if formsEnabled == 0 {
+					key := pth + "\x00" + raw
+					if !seenForm[key] {
+						seenForm[key] = true
+						a.FormsDisabled = appendCapped(a.FormsDisabled, ReferenceProblem{From: pth, Target: raw, Path: resolved})
+					}
+				}
+				continue
+			}
 			actual := folded.File(resolved)
 			if f := ix.Files[resolved]; f == nil && ix.Files[actual] != nil {
 				files.use(pth, actual)
@@ -393,6 +421,10 @@ func scanReferences(text []byte, isHTML, isCSS bool) []string {
 	var out []string
 	if isHTML {
 		for _, m := range htmlAttrRe.FindAllSubmatch(text, -1) {
+			v := firstNonNil(m[1], m[2], m[3])
+			out = append(out, string(v))
+		}
+		for _, m := range formActionRe.FindAllSubmatch(text, -1) {
 			v := firstNonNil(m[1], m[2], m[3])
 			out = append(out, string(v))
 		}
