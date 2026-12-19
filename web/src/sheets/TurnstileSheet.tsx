@@ -139,8 +139,8 @@ function TurnstileBody({
   })
   const apply = useMutation({
     mutationFn: (confirm: string) => formsTurnstileApi.apply(site.id, confirm),
+    // The plan stays: the dialog still names it while it closes.
     onSuccess: async () => {
-      setPlan(null)
       setConfirmApply(false)
       toast(t('forms.turnstile.enabled'))
       await refresh()
@@ -148,7 +148,6 @@ function TurnstileBody({
     },
     onError: (err) => {
       setConfirmApply(false)
-      setPlan(null)
       toast(cloudflareErrorText(t, err), 'error')
     },
   })

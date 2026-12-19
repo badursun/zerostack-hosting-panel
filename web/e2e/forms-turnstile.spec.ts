@@ -81,6 +81,7 @@ test('turnstile: set up a shared widget with Cloudflare, then enter manual keys 
     const plan = sheet.getByRole('region', { name: 'What will change' })
     await expect(plan).toContainText('ZeroStack 1')
     await expect(plan).toContainText(`Added: ${domain}`)
+    await page.screenshot({ path: info.outputPath('turnstile-plan.png'), animations: 'disabled' })
     await sheet.getByRole('button', { name: 'Use this widget' }).click()
     const confirm = page.getByRole('alertdialog')
     await expect(confirm.getByText('Use Turnstile widget ZeroStack 1?')).toBeVisible()
