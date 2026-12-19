@@ -78,6 +78,9 @@ func restore(args []string, stdout, stderr io.Writer) int {
 		return publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log)
 	})
 	incomplete := errors.Is(err, backup.ErrIncomplete)
+	if errors.Is(err, backup.ErrForeign) {
+		return fail(fmt.Errorf("the restore points in this storage were made with another ZEROSTACK_SECRET_KEY; put the old installation's key in .env (backup.wrong_key)"))
+	}
 	if err != nil && !incomplete {
 		return fail(err)
 	}

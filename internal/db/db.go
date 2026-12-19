@@ -33,10 +33,12 @@ type DB struct {
 	Path string
 }
 
+// dsn keeps temporary data in memory: the container has a read-only root and no temporary folder, and a big
+// sort or update would end with an I/O error there.
 func dsn(path string, readOnly bool) string {
-	q := "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+	q := "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_txlock=immediate"
 	if readOnly {
-		q = "mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+		q = "mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=temp_store(MEMORY)"
 	}
 	return "file:" + filepath.ToSlash(path) + "?" + q
 }
