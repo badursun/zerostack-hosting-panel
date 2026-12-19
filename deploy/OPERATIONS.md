@@ -67,6 +67,10 @@ command says so and needs `--restore-database`, which loses what was changed sin
 Connect the storage in Settings > Backups (Cloudflare R2, Amazon S3, MinIO and others). A backup is made every
 night; the newest three restore points are kept. Single sites are restored in the panel.
 
+**Messages from contact forms are not in the backups.** They are personal and are deleted after the time set for the
+site, which a copy elsewhere would undo. Those already sent are in the mailbox of the receiver; those still waiting or
+held back are lost with the server. The settings of the forms are in the backups.
+
 ### After losing the server
 
 Install ZeroStack on the new server, but before the first start put the **old** `ZEROSTACK_SECRET_KEY` and the
