@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"html"
 	"net/http"
 	"slices"
 	"strconv"
@@ -495,8 +494,6 @@ func (s *Server) healthDailyJob(ctx context.Context, _ json.RawMessage) error {
 		return nil
 	}
 	lang := mail.ResolveLanguage(st.Language, s.publicPagesLanguage(ctx), s.cats)
-	subject := s.cats.T(lang, "health.mail.subject")
-	heading := s.cats.T(lang, "health.mail.heading")
 	lineTpl := s.cats.T(lang, "health.mail.site")
 	reasonText := func(h siteHealth) string {
 		if h.Reason == "" {
@@ -504,16 +501,6 @@ func (s *Server) healthDailyJob(ctx context.Context, _ json.RawMessage) error {
 		}
 		return s.cats.T(lang, "health.reason."+h.Reason)
 	}
-	var tb, hb strings.Builder
-	tb.WriteString(heading + "\n\n")
-	hb.WriteString("<p>" + html.EscapeString(heading) + "</p><ul>")
-	for _, h := range worsened {
-		line := strings.NewReplacer("{site}", h.Name, "{domain}", h.Domain, "{reason}", reasonText(h)).Replace(lineTpl)
-		tb.WriteString(line + "\n")
-		hb.WriteString("<li>" + html.EscapeString(line) + "</li>")
-	}
-	hb.WriteString("</ul>")
-	htmlBody := `<!doctype html><html lang="` + html.EscapeString(lang) + `"><head><meta charset="utf-8"></head><body>` + hb.String() + `</body></html>`
 	recipients := make([]string, 0, len(st.Recipients))
 	for _, r := range st.Recipients {
 		if r = strings.TrimSpace(r); r != "" {
@@ -523,9 +510,20 @@ func (s *Server) healthDailyJob(ctx context.Context, _ json.RawMessage) error {
 	if len(recipients) == 0 {
 		return s.saveHealthBaseline(ctx, rows)
 	}
+	sites := make([]mail.HealthDailySite, 0, len(worsened))
+	lines := make([]string, 0, len(worsened))
+	for _, h := range worsened {
+		reason := reasonText(h)
+		lines = append(lines, strings.NewReplacer("{site}", h.Name, "{domain}", h.Domain, "{reason}", reason).Replace(lineTpl))
+		sites = append(sites, mail.HealthDailySite{Site: h.Name, Domain: h.Domain, Reason: reason})
+	}
+	subject, text, htmlBody, err := mail.RenderTemplate(lang, mail.TemplateHealthDaily, mail.HealthDailyData{Sites: sites, Lines: lines})
+	if err != nil {
+		return err
+	}
 	res, err := s.mailer.SendNow(ctx, mail.Message{
 		Key: "health-daily." + day, FromName: "ZeroStack", To: recipients[0], ToAll: recipients,
-		Subject: subject, Text: strings.TrimSpace(tb.String()), HTML: htmlBody,
+		Subject: subject, Text: strings.TrimSpace(text), HTML: htmlBody,
 	})
 	if err != nil {
 		s.log.Warn("health daily mail failed", "error", err)

@@ -230,13 +230,25 @@ func TestOwnerIsNotToldAboutAnOldEnd(t *testing.T) {
 	}
 }
 
-// The owner of a site knows the site, not the software that serves it.
+// The owner of a site may see the ZeroStack mark and wordmark in the header, but the copy still
+// does not name the software and there is no panel address or link: the customer cannot sign in
+// to the panel. The brand appears only once, as live text beside the mark image (alt="").
 func TestOwnerMailDoesNotNameTheSoftware(t *testing.T) {
 	for _, lang := range []string{"en", "tr"} {
 		for _, name := range []string{tplOwner30, tplOwner7, tplOwner1, tplOwnerExpired} {
 			subject, text, html, err := RenderTemplate(lang, name, OwnerRenewalData{Site: "Bakery", Domain: "bakery.example.com", Expires: "x", DaysLeft: 7, DaysAgo: 2})
-			if err != nil || strings.Contains(subject+text+html, "ZeroStack") || !strings.Contains(html, "Bakery") {
+			if err != nil || !strings.Contains(html, "Bakery") {
 				t.Errorf("%s/%s: %v", lang, name, err)
+				continue
+			}
+			if strings.Contains(subject+text, "ZeroStack") || strings.Contains(strings.ToLower(subject+text), "zerostack") {
+				t.Errorf("%s/%s: copy names the software: subject=%q text=%q", lang, name, subject, text)
+			}
+			if strings.Count(html, "ZeroStack") != 1 || !strings.Contains(html, `alt=""`) || strings.Contains(html, `alt="ZeroStack"`) {
+				t.Errorf("%s/%s: the brand should appear only once, as live text beside the empty-alt mark", lang, name)
+			}
+			if strings.Count(html, "<img ") != 1 || !strings.Contains(html, `src="cid:`+MailLogoContentID+`"`) {
+				t.Errorf("%s/%s: missing the single inline logo image", lang, name)
 			}
 		}
 	}

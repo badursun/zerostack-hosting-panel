@@ -35,8 +35,9 @@ func TestFormTemplateEscapesVisitorInput(t *testing.T) {
 		if !strings.Contains(subject, "New message from Example Bakery") {
 			t.Fatalf("%s: subject lost its text: %q", lang, subject)
 		}
-		if strings.Contains(html, "<script") || strings.Contains(html, "<img") || strings.Contains(html, "<b>") {
-			t.Fatalf("%s: visitor markup reached the HTML body: %s", lang, html)
+		if strings.Contains(html, "<script") || strings.Contains(html, "<b>") || strings.Contains(html, "<img src=x") ||
+			strings.Count(html, "<img ") != 1 || !strings.Contains(html, `src="cid:`+MailLogoContentID+`"`) {
+			t.Fatalf("%s: visitor markup reached the HTML body or the logo is missing: %s", lang, html)
 		}
 		if strings.Contains(html, "<a ") || strings.Contains(html, "href=") {
 			t.Fatalf("%s: HTML body contains a link or anchor: %s", lang, html)
