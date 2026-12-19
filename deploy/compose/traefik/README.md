@@ -4,6 +4,12 @@ ZeroStack writes one file per site, `zerostack-<site id>.yml`, plus `zerostack-o
 into a directory that Traefik's file provider watches. Files are written atomically; files
 without the `zerostack-` prefix are never touched. Traefik keeps handling TLS and ACME.
 
+To remove ZeroStack, stop `control`, run
+`docker compose run --rm --no-deps control admin remove-routes` (it lists and asks first; add
+`--yes` for scripts), then `docker compose down`. It removes only `zero-panel.yml` and ZeroStack's
+`zerostack-*.yml` files after checking their contents; see
+[Removing ZeroStack](../../OPERATIONS.md#removing-zerostack).
+
 ## Automatic setup with Docker
 
 When Traefik runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
