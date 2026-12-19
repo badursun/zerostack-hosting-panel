@@ -1,0 +1,7 @@
+Merhaba,
+
+{{.Site}} ({{.Domain}}) adlı sitenin barındırma süresi {{.Expires}} tarihinde doluyor ({{.DaysLeft}} gün kaldı).
+
+Sitenin yayında kalmasını istiyorsanız lütfen barındırmanızı yöneten kişiyle iletişime geçin.
+
+— ZeroStack

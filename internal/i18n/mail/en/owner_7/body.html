@@ -1,0 +1,5 @@
+{{define "tone"}}#2563eb{{end}}
+{{define "title"}}Expires in {{.DaysLeft}} {{if eq .DaysLeft 1}}day{{else}}days{{end}}{{end}}
+{{define "message"}}The website <strong>{{.Site}}</strong> expires soon. Please contact the person who manages your hosting if you want to keep it online.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

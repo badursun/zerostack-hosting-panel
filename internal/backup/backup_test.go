@@ -540,3 +540,41 @@ func TestSignatureVectors(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupCarriesOwnerAndFormsFields(t *testing.T) {
+	f := newFx(t)
+	id := f.site("owner.example.com", "A1")
+	const settings = `{"recipients":["owner@example.com"],"retention_days":7}`
+	if _, err := f.d.W.Exec(`UPDATE sites SET owner_email = ?, owner_notice = 1, forms_enabled = 1, forms_settings = ? WHERE id = ?`,
+		"owner@example.com", settings, id); err != nil {
+		t.Fatal(err)
+	}
+	f.backup()
+	ids, err := f.m.SnapshotIDs(ctx)
+	if err != nil || len(ids) == 0 {
+		t.Fatalf("snapshots: %v %v", ids, err)
+	}
+	snap, err := f.m.Snapshot(ctx, ids[0])
+	if err != nil || len(snap.Sites) != 1 {
+		t.Fatalf("snapshot: %+v %v", snap, err)
+	}
+	meta := snap.Sites[0].SiteMeta
+	if meta.OwnerEmail != "owner@example.com" || !meta.OwnerNotice || !meta.FormsEnabled || string(meta.FormsSettings) != settings {
+		t.Fatalf("snapshot metadata: %+v", meta)
+	}
+	if _, err := f.d.W.Exec(`UPDATE sites SET owner_email = '', owner_notice = 0, forms_enabled = 0, forms_settings = '{}' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.m.Restore(ctx, ids[0], []string{id}, true); err != nil || res[0].Err != nil {
+		t.Fatalf("restore: %+v %v", res, err)
+	}
+	var owner, gotSettings string
+	var notice, enabled int
+	if err := f.d.R.QueryRow(`SELECT owner_email, owner_notice, forms_enabled, forms_settings FROM sites WHERE id = ?`, id).
+		Scan(&owner, &notice, &enabled, &gotSettings); err != nil {
+		t.Fatal(err)
+	}
+	if owner != "owner@example.com" || notice != 1 || enabled != 1 || gotSettings != settings {
+		t.Fatalf("restored metadata: %q %d %d %q", owner, notice, enabled, gotSettings)
+	}
+}

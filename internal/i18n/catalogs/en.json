@@ -24,5 +24,6 @@
   "mail.footer": "You receive this e-mail because your address is set for reminders in the ZeroStack panel.",
   "mail.label.site": "Site",
   "mail.label.domain": "Address",
-  "mail.label.expires": "End date"
+  "mail.label.expires": "End date",
+  "mail.ownerFooter": "You receive this e-mail because the owner of this website asked to be notified before its hosting ends."
 }

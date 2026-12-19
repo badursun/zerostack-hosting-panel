@@ -1761,5 +1761,15 @@
   "minify.reason.not_smaller": "Not smaller after Brotli",
   "minify.reason.chosen": "You left it out",
   "minify.reason.unknown": "Could not be minified",
-  "minify.state.on": "On"
+  "minify.state.on": "On",
+  "errors.site.invalid_owner_email": "Enter a valid e-mail address.",
+  "errors.site.owner_email_required": "Enter the site owner's e-mail address or turn the notice off.",
+  "new.ownerEmail": "Owner e-mail (optional)",
+  "new.ownerEmailHint": "Used only for the expiry notice; can be changed in Subscription.",
+  "subscription.owner": "Owner notice",
+  "subscription.ownerEmail": "Site owner's e-mail",
+  "subscription.ownerEmailHint": "Used only for the expiry notice.",
+  "subscription.ownerNotice": "Send the expiry notice to the site owner",
+  "subscription.ownerNoticeHint": "30, 7 and 1 day before the end date and once after it.",
+  "subscription.saveOwner": "Save owner settings"
 }

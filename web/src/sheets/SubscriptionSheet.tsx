@@ -10,10 +10,11 @@ import { keys, siteApi } from '@/api/hooks'
 import type { Site, SiteNotifications } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { isEmail } from '@/lib/email'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { DatePicker } from '@/ui/date-picker'
-import { ErrorAlert, Section } from '@/ui/form'
+import { ErrorAlert, Field, Section } from '@/ui/form'
 import { RenewalBadge, StateBadge, Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { DeleteDialog, ExtendDialog, StateDialog } from './ActionSheets'
@@ -80,6 +81,8 @@ function Subscription({ site }: { site: Site }) {
       </div>
 
       <Dates key={site.expires_on + site.opens_on} site={site} />
+
+      <OwnerNotice key={site.id} site={site} />
 
       <Reminders site={site} />
 
@@ -204,3 +207,67 @@ function Dates({ site }: { site: Site }) {
     </Section>
   )
 }
+
+function OwnerNotice({ site }: { site: Site }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const refresh = useRefreshSite(site.id)
+  const [email, setEmail] = useState(site.owner_email ?? '')
+  const [notice, setNotice] = useState(site.owner_notice ?? false)
+  const save = useMutation({
+    mutationFn: () => siteApi.update(site.id, { owner_email: email.trim(), owner_notice: notice }),
+    onSuccess: async () => {
+      await refresh()
+      toast(t('common.saved'))
+    },
+  })
+  const trimmed = email.trim()
+  const error = trimmed !== '' && !isEmail(trimmed)
+    ? t('errors.site.invalid_owner_email')
+    : notice && trimmed === ''
+      ? t('errors.site.owner_email_required')
+      : ''
+  const changed = trimmed !== (site.owner_email ?? '') || notice !== (site.owner_notice ?? false)
+  return (
+    <Section title={t('subscription.owner')}>
+      <form
+        className="grid gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (error) return
+          save.mutate()
+        }}
+      >
+        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        <Field
+          id="owner-email"
+          type="email"
+          autoComplete="email"
+          label={t('subscription.ownerEmail')}
+          hint={t('subscription.ownerEmailHint')}
+          error={error}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          disabled={save.isPending}
+        />
+        <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="accent-primary mt-0.5 size-5 shrink-0"
+            checked={notice}
+            onChange={(e) => setNotice(e.target.checked)}
+            disabled={save.isPending}
+          />
+          <span>
+            {t('subscription.ownerNotice')}
+            <span className="text-muted-foreground block text-xs">{t('subscription.ownerNoticeHint')}</span>
+          </span>
+        </label>
+        <Button type="submit" variant="outline" className="w-fit max-sm:w-full" disabled={!changed || save.isPending}>
+          {t('subscription.saveOwner')}
+        </Button>
+      </form>
+    </Section>
+  )
+}
+

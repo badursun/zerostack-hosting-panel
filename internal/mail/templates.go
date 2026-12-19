@@ -20,6 +20,10 @@ const (
 	tplRenewalExpired = "renewal_expired"
 	tplRenewalDigest  = "renewal_digest"
 	tplTest           = "test"
+	tplOwner30        = "owner_30"
+	tplOwner7         = "owner_7"
+	tplOwner1         = "owner_1"
+	tplOwnerExpired   = "owner_expired"
 )
 
 // TemplateName maps an event threshold to its template folder.
@@ -37,6 +41,31 @@ func TemplateName(threshold string) string {
 		return tplRenewalDigest
 	}
 	return ""
+}
+
+// OwnerTemplateName maps an event threshold to the owner notice template folder.
+func OwnerTemplateName(threshold string) string {
+	switch threshold {
+	case "30":
+		return tplOwner30
+	case "7":
+		return tplOwner7
+	case "1":
+		return tplOwner1
+	case "expired":
+		return tplOwnerExpired
+	}
+	return ""
+}
+
+// OwnerRenewalData is what the customer-facing expiry notice receives. It deliberately has no
+// panel address or other internal information.
+type OwnerRenewalData struct {
+	Site     string
+	Domain   string
+	Expires  string
+	DaysLeft int
+	DaysAgo  int
 }
 
 // RenewalData is what a single-site reminder template receives.
@@ -117,8 +146,13 @@ func RenderTemplate(lang, name string, data any) (subject, text, html string, er
 	if err != nil {
 		return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
 	}
-	// body.html only defines the words of one e-mail; the shared layout draws it.
-	layout, err := fs.ReadFile(i18n.MailFS(), "layout.html")
+	// body.html only defines the words of one e-mail; the shared layout draws it. Owner notices
+	// use a layout without the panel button or any panel address.
+	layoutFile := "layout.html"
+	if strings.HasPrefix(name, "owner_") {
+		layoutFile = "layout-owner.html"
+	}
+	layout, err := fs.ReadFile(i18n.MailFS(), layoutFile)
 	if err != nil {
 		return "", "", "", fmt.Errorf("mail layout: %w", err)
 	}
