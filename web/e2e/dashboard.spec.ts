@@ -41,7 +41,7 @@ test('overview: real numbers, then a busy month in every size', async ({ page },
   await page.goto('/')
   await expect(page.getByText('The last backup failed')).toBeVisible()
   for (const period of ['24 hours', '7 days', '30 days']) {
-    await page.getByRole('button', { name: period }).click()
+    await page.getByRole('button', { name: period, exact: true }).click()
     const bars = page.locator('[data-bar]')
     await bars.nth(Math.floor((await bars.count()) / 2)).hover()
     await page.screenshot({ path: info.outputPath(`${period.replace(' ', '-')}.png`), fullPage: true, animations: 'disabled' })

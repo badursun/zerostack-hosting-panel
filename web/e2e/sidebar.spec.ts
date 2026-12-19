@@ -21,7 +21,7 @@ test('side menu: the week, the busiest sites and the services, in every size', a
             busiest: ['Acme', 'A site with a rather long name for a small menu', 'Bakery', 'Fourth'].map((name, i) => ({ id: `s_${i}`, name, requests: 912345 / (i + 1), bytes: 1, days: [3, 5, 4, 8, 6, 9, 7].map((n) => n * (i + 1)) })),
           },
         },
-        heat: Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d === 6 && h > 15 ? -1 : h < 3 ? 0 : Math.round(Math.max(0, 900 * Math.sin((h - 4) / 6) + 60 * d))))),
+        heat: Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (__, h) => (d === 6 && h > 15 ? -1 : h < 3 ? 0 : Math.round(Math.max(0, 900 * Math.sin((h - 4) / 6) + 60 * d))))),
         connections: [{ kind: 'cloudflare', state: 'ok' }, { kind: 'backups', state: 'problem' }, { kind: 'mail', state: 'off' }],
       },
     })

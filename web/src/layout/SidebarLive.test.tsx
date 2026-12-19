@@ -11,7 +11,7 @@ let answer: Dashboard
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
   const none: TrafficView = { requests: 0, bytes: 0, errors: 0, failures: 0, points: [], busiest: [] }
-  const heat: number[][] = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d === 6 && h > 10 ? -1 : 0)))
+  const heat: number[][] = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (__, h) => (d === 6 && h > 10 ? -1 : 0)))
   heat[6]![10] = 1234
   answer = {
     sites: { total: 4, active: 4, suspended: 0, maintenance: 0 },
