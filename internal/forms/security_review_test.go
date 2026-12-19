@@ -179,7 +179,7 @@ func TestLinkCountHashAndDailySalt(t *testing.T) {
 	if f.svc.hashText("same text") == hex.EncodeToString(sum[:]) {
 		t.Fatal("text hash is plain SHA-256")
 	}
-	if f.svc.hashText("same text") != f.svc.hashText("same text") {
+	if first, again := f.svc.hashText("same text"), f.svc.hashText("same text"); first != again {
 		t.Fatal("text hash is not deterministic")
 	}
 	ctx := context.Background()

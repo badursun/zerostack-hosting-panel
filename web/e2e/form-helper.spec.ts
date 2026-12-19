@@ -14,6 +14,7 @@ type Fake = {
   sends: Send[]
   state: {
     turnstileKey: string
+    noTokens?: boolean
     queue: { status: number; body: unknown }[]
     gate: Promise<void> | null
   }
@@ -98,6 +99,11 @@ async function startFake(): Promise<Fake> {
       return
     }
     if (req.method === 'GET' && url.pathname === '/_zerostack/form/token') {
+      if (state.noTokens) {
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '2' })
+        res.end(JSON.stringify({ error: { code: 'form.busy' } }))
+        return
+      }
       tokenCount++
       const token = `token-${tokenCount}`
       tokens.push(token)
@@ -315,6 +321,25 @@ test('people do not meet the trap, programs that fill in everything do', async (
   await page.getByRole('button', { name: 'Send' }).click()
   await expect.poll(() => fake.sends.length).toBe(1)
   expect(fake.sends[0]?.fields._zs_trap).toBe('spam@example.com')
+})
+
+test('a message is sent without a token when none can be had', async ({ page }) => {
+  fake.state.noTokens = true
+  await page.goto(fake.url)
+  await fillForm(page)
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status')).toHaveText('Your message has been sent.')
+  expect(fake.sends[0]?.fields._zs_token).toBe('')
+})
+
+test('waits once when the site is busy', async ({ page }) => {
+  await page.goto(fake.url)
+  await expect.poll(() => fake.tokens.length).toBe(1)
+  fake.state.queue.push({ status: 429, body: { error: { code: 'form.busy' } } })
+  await fillForm(page)
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status')).toHaveText('Your message has been sent.')
+  expect(fake.sends.map((send) => send.fields._zs_token)).toEqual(['token-1', 'token-1'])
 })
 
 test('runs after the site own validation and respects defaultPrevented', async ({ page }) => {

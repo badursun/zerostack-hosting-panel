@@ -96,8 +96,9 @@ func (s *Service) servePublic(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// allowStaticRequest applies the token/helper request buckets: an address 30 at once, then
-// 1 every 2 s, plus the shared site bucket. Over the limit: 429 with Retry-After.
+// allowStaticRequest limits the token and the helper by address only: 30 at once, then 1 every
+// 2 s. Both are answered from memory. A limit shared by the site would let a few addresses that
+// ask all the time keep the token from every visitor. Over the limit: 429 with Retry-After.
 func (s *Service) allowStaticRequest(w http.ResponseWriter, r *http.Request, site SiteInfo) bool {
 	ip := s.visitorIP(r)
 	ipKey := "ip:" + ip.String()
@@ -105,11 +106,6 @@ func (s *Service) allowStaticRequest(w http.ResponseWriter, r *http.Request, sit
 		ipKey = "ip:invalid"
 	}
 	if ok, wait := s.staticAddr.take(ipKey); !ok {
-		writeRetryAfter(w, wait)
-		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
-		return false
-	}
-	if ok, wait := s.requestSite.take("site:" + site.ID); !ok {
 		writeRetryAfter(w, wait)
 		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
 		return false
@@ -517,6 +513,10 @@ func countLinks(text string) int {
 }
 
 func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteInfo, host string) {
+	// Answers given before the body is read close the connection. Otherwise the server waits for the
+	// rest of the body first, and a slow sender is held instead of refused.
+	w.Header().Set("Connection", "close")
+
 	// 2. Origin (headers only, before anything reads a body).
 	noBrowser := false
 	originHeader := strings.TrimSpace(r.Header.Get("Origin"))
@@ -541,7 +541,8 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		ipStr = "invalid"
 	}
 
-	// 4. Request buckets: address 20 burst then 1/10 s; site 60 burst then 1/s.
+	// 4. Request buckets: address 6 burst then 1/min; site 120 burst then 20/s. The address is tight so
+	// that an attack from some hundred addresses uses itself up and leaves the site to its visitors.
 	if ok, wait := s.requestAddr.take("ip:" + ipStr); !ok {
 		writeRetryAfter(w, wait)
 		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
@@ -569,6 +570,7 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		}
 		return
 	}
+	w.Header().Del("Connection")
 
 	// 6. Work places: 4 per site, 32 for all, taken only now that the body is in hand.
 	releaseWork, ok := s.conc.acquire(site.ID)
