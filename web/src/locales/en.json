@@ -1758,7 +1758,7 @@
   "minify.reason.encoding": "Not UTF-8; its letters could be damaged",
   "minify.reason.syntax": "Syntax error; left alone",
   "minify.reason.too_large": "Larger than 5 MB",
-  "minify.reason.not_smaller": "Not smaller after Brotli",
+  "minify.reason.not_smaller": "Already small enough",
   "minify.reason.chosen": "You left it out",
   "minify.reason.unknown": "Could not be minified",
   "minify.state.on": "On",
@@ -1771,5 +1771,34 @@
   "subscription.ownerEmailHint": "Form messages go there too.",
   "subscription.ownerNotice": "Send the expiry notice to the site owner",
   "subscription.ownerNoticeHint": "30, 7 and 1 day before the end date and once after it.",
-  "subscription.saveOwner": "Save owner settings"
+  "subscription.saveOwner": "Save owner settings",
+  "release.reason.forms": "Forms connected",
+  "errors.forms.not_found": "The form is not there any more or cannot be connected.",
+  "forms.connect.title": "Connect forms",
+  "forms.connect.planning": "Looking for forms…",
+  "forms.connect.planningHint": "Only reads the pages.",
+  "forms.connect.hint": "Chosen forms are sent by ZeroStack as an e-mail. Nothing else in the pages changes.",
+  "forms.connect.none": "The pages have no forms.",
+  "forms.connect.forms": "Forms",
+  "forms.connect.where": "{path}, line {line}",
+  "forms.connect.fields": "Fields: {fields}",
+  "forms.connect.now": "Now: {tag}",
+  "forms.connect.then": "Then: {tag}",
+  "forms.connect.state.broken": "Goes to {target}, which is not there",
+  "forms.connect.state.no_target": "Goes nowhere",
+  "forms.connect.state.external": "Goes to {target}",
+  "forms.connect.state.works": "Works, goes to {target}",
+  "forms.connect.state.connected": "Connected",
+  "forms.connect.reason.password": "Has a password; stays as it is",
+  "forms.connect.reason.files": "Sends files; that is not possible",
+  "forms.connect.reason.base": "The page has a <base> address; change it by hand",
+  "forms.connect.startNone": "Connect",
+  "forms.connect.start": {
+    "one": "Connect {count} form",
+    "other": "Connect {count} forms"
+  },
+  "forms.connect.done": {
+    "one": "{count} form connected.",
+    "other": "{count} forms connected."
+  }
 }

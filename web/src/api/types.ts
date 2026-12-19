@@ -649,3 +649,18 @@ export type UpdateInfo = {
   rollback: UpdateRollback
   job: UpdateJob
 }
+
+/** A form in a page of the site; `after` is its tag once connected, empty when that cannot be. */
+export type FoundForm = {
+  path: string
+  index: number
+  line: number
+  state: 'broken' | 'no_target' | 'external' | 'works' | 'connected'
+  target: string
+  fields: string[]
+  suggested: boolean
+  reason?: 'password' | 'files' | 'base'
+  before: string
+  after: string
+}
+export type FormsPlan = { generation: number; forms: FoundForm[] }

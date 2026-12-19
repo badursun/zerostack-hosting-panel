@@ -1753,7 +1753,7 @@
   "minify.reason.encoding": "UTF-8 değil; harfleri bozulabilir",
   "minify.reason.syntax": "Sözdizimi hatası; dokunulmadı",
   "minify.reason.too_large": "5 MB’tan büyük",
-  "minify.reason.not_smaller": "Brotli sonrası küçülmüyor",
+  "minify.reason.not_smaller": "Zaten yeterince küçük",
   "minify.reason.chosen": "Siz dışarıda bıraktınız",
   "minify.reason.unknown": "Küçültülemedi",
   "minify.state.on": "Açık",
@@ -1766,5 +1766,34 @@
   "subscription.ownerEmailHint": "Form mesajları da buraya gider.",
   "subscription.ownerNotice": "Site sahibine süre bildirimi gönder",
   "subscription.ownerNoticeHint": "Bitiş tarihinden 30, 7 ve 1 gün önce ve bir kez de sonrasında.",
-  "subscription.saveOwner": "Sahip ayarlarını kaydet"
+  "subscription.saveOwner": "Sahip ayarlarını kaydet",
+  "release.reason.forms": "Formlar bağlandı",
+  "errors.forms.not_found": "Form artık yok ya da bağlanamıyor.",
+  "forms.connect.title": "Formları bağla",
+  "forms.connect.planning": "Formlar aranıyor…",
+  "forms.connect.planningHint": "Yalnızca sayfaları okur.",
+  "forms.connect.hint": "Seçilen formları ZeroStack e-postayla iletir. Sayfalarda başka bir şey değişmez.",
+  "forms.connect.none": "Sayfalarda form yok.",
+  "forms.connect.forms": "Formlar",
+  "forms.connect.where": "{path}, satır {line}",
+  "forms.connect.fields": "Alanlar: {fields}",
+  "forms.connect.now": "Şimdi: {tag}",
+  "forms.connect.then": "Sonra: {tag}",
+  "forms.connect.state.broken": "{target} adresine gidiyor, orada bir şey yok",
+  "forms.connect.state.no_target": "Hiçbir yere gitmiyor",
+  "forms.connect.state.external": "{target} adresine gidiyor",
+  "forms.connect.state.works": "Çalışıyor, {target} adresine gidiyor",
+  "forms.connect.state.connected": "Bağlı",
+  "forms.connect.reason.password": "Parola alanı var; olduğu gibi kalır",
+  "forms.connect.reason.files": "Dosya gönderiyor; bu desteklenmiyor",
+  "forms.connect.reason.base": "Sayfada <base> adresi var; elle değiştirin",
+  "forms.connect.startNone": "Bağla",
+  "forms.connect.start": {
+    "one": "{count} formu bağla",
+    "other": "{count} formu bağla"
+  },
+  "forms.connect.done": {
+    "one": "{count} form bağlandı.",
+    "other": "{count} form bağlandı."
+  }
 }

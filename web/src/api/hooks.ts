@@ -30,6 +30,7 @@ import type {
   Redirect,
   Release,
   Report,
+  FormsPlan,
   SessionView,
   Site,
   SystemInfo,
@@ -250,6 +251,12 @@ export function useCloudflareProtection(siteId: string | null, enabled = true) {
     enabled: !!siteId && enabled,
     staleTime: 0,
   })
+}
+
+export const formsApi = {
+  plan: (siteId: string) => api<FormsPlan>('GET', `/api/sites/${enc(siteId)}/forms/connect`),
+  connect: (siteId: string, generation: number, forms: { path: string; index: number }[]) =>
+    api<{ connected: number }>('POST', `/api/sites/${enc(siteId)}/forms/connect`, { generation, forms }),
 }
 
 export const performanceApi = {
