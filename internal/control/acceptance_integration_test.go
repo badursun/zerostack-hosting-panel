@@ -600,7 +600,7 @@ func accProxyAcceptance(t *testing.T, kind string) {
 	runCtx, cancel := context.WithCancel(context.Background())
 	runDone := make(chan error, 1)
 	go func() { runDone <- e.s.Run(runCtx) }()
-	defer func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		select {
 		case err := <-runDone:
@@ -610,7 +610,8 @@ func accProxyAcceptance(t *testing.T, kind string) {
 		case <-time.After(10 * time.Second):
 			t.Errorf("control Run did not stop")
 		}
-	}()
+	})
+	defer stop()
 
 	addr := fmt.Sprintf("127.0.0.1:%d", httpsPort)
 	// The site's forms path reaches the forms listener through the real proxy.
@@ -796,5 +797,8 @@ func accProxyAcceptance(t *testing.T, kind string) {
 	if smtp.count() != 1 {
 		t.Fatalf("unexpected extra mails: %d", smtp.count())
 	}
+	// Two installations on one web server remove each other's routes when they bring them in line, every ten
+	// minutes. The first one ends before the second begins.
+	stop()
 	accSlowBodyPhase(t, kind, addr, adminPort, apiPort, dynDir, originPort)
 }
