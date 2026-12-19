@@ -6,12 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"time"
-)
 
-// tempOrphanAge protects temporary entries another process may still be using (an admin
-// restore sharing the volume, or an update self-check). Older leftovers are safe to remove.
-const tempOrphanAge = time.Hour
+	"github.com/badursun/zerostack-hosting-panel/internal/fslock"
+)
 
 // tempOrphanPatterns are the exact temporary names this program creates in control/tmp.
 var tempOrphanPatterns = []*regexp.Regexp{
@@ -38,32 +35,43 @@ func isTempOrphanName(name string) bool {
 	return false
 }
 
-// cleanupTempOrphans removes stale temporary files and directories left in control/tmp by an
-// interrupted process. Only the top-level entries whose names match our temporary patterns,
-// only regular files or directories, and only when older than age; symbolic links are neither
-// followed nor removed, and nothing outside the directory can be reached.
-func cleanupTempOrphans(dataDir string, now time.Time, age time.Duration) ([]string, error) {
+// cleanupTempOrphans removes temporary files and directories left in control/tmp by an
+// interrupted process. It first takes an exclusive lock on the temp directory itself; a
+// process that uses the directory (control or an admin command) holds a shared lock for as
+// long as it runs, so the cleanup skips the whole directory while anyone is alive and removes
+// leftovers as soon as the last holder is gone (a crashed process releases its lock at once).
+// Only top-level entries whose names match our temporary patterns and only regular files or
+// directories are touched; symbolic links are neither followed nor removed, and nothing
+// outside the directory can be reached.
+func cleanupTempOrphans(dataDir string) (removed []string, busy bool, err error) {
+	if !fslock.Supported {
+		return nil, false, nil
+	}
 	dir := filepath.Join(dataDir, "control", "tmp")
 	st, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if !st.IsDir() {
-		return nil, nil
+	if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+		return nil, false, nil
 	}
+	lock, ok, err := fslock.TryExclusivePath(dir)
+	if err != nil || !ok {
+		return nil, !ok && err == nil, err
+	}
+	defer lock.Close()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer root.Close()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var removed []string
 	var errs []error
 	for _, e := range entries {
 		name := e.Name()
@@ -82,14 +90,11 @@ func cleanupTempOrphans(dataDir string, now time.Time, age time.Duration) ([]str
 		if mode&os.ModeSymlink != 0 || (!mode.IsRegular() && !mode.IsDir()) {
 			continue
 		}
-		if now.Sub(info.ModTime()) < age {
-			continue
-		}
 		if err := root.RemoveAll(name); err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		removed = append(removed, filepath.Join(dir, name))
 	}
-	return removed, errors.Join(errs...)
+	return removed, false, errors.Join(errs...)
 }

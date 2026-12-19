@@ -4,7 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/fslock"
 )
 
 func TestCleanupTempOrphans(t *testing.T) {
@@ -13,9 +14,6 @@ func TestCleanupTempOrphans(t *testing.T) {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	old := now.Add(-2 * time.Hour)
-
 	mk := func(name string, dir bool) string {
 		path := filepath.Join(tmp, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -30,9 +28,6 @@ func TestCleanupTempOrphans(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(path, old, old); err != nil {
-			t.Fatal(err)
-		}
 		return path
 	}
 	var remove []string
@@ -41,11 +36,6 @@ func TestCleanupTempOrphans(t *testing.T) {
 	}
 	for _, name := range []string{"minify-1", "backup-1", "restore-1", "manifest-1", "audit-download-1", "audit-archive-1", "images-1", "recover-1"} {
 		remove = append(remove, mk(name, true))
-	}
-	// Recent entries may belong to another process that is still using them.
-	recent := filepath.Join(tmp, "upload-999.zip")
-	if err := os.WriteFile(recent, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
 	}
 	// Unrelated names, nested entries and symbolic links must never be touched.
 	keep := []string{
@@ -65,14 +55,11 @@ func TestCleanupTempOrphans(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(link, old, old); err != nil {
-		t.Fatal(err)
-	}
-	keep = append(keep, recent, outside, target, link)
+	keep = append(keep, outside, target, link)
 
-	removed, err := cleanupTempOrphans(dataDir, now, time.Hour)
-	if err != nil {
-		t.Fatal(err)
+	removed, busy, err := cleanupTempOrphans(dataDir)
+	if err != nil || busy {
+		t.Fatalf("cleanup: removed=%v busy=%v err=%v", removed, busy, err)
 	}
 	if len(removed) != len(remove) {
 		t.Fatalf("removed %d entries, want %d: %v", len(removed), len(remove), removed)
@@ -87,9 +74,48 @@ func TestCleanupTempOrphans(t *testing.T) {
 			t.Errorf("%s was removed or changed: %v", p, err)
 		}
 	}
-	// A missing directory and a non-directory tmp path are harmless.
-	if _, err := cleanupTempOrphans(filepath.Join(dataDir, "none"), now, time.Hour); err != nil {
+	// A missing directory is harmless.
+	if _, _, err := cleanupTempOrphans(filepath.Join(dataDir, "none")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCleanupTempOrphansRespectsLiveTempLock(t *testing.T) {
+	dataDir := t.TempDir()
+	tmp := filepath.Join(dataDir, "control", "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(tmp, "restore-123")
+	if err := os.Mkdir(stale, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stale, "part"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// While another process uses control/tmp it holds a shared lock; even an old leftover
+	// must stay untouched.
+	live, err := fslock.LockShared(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed, busy, err := cleanupTempOrphans(dataDir)
+	if err != nil || !busy || len(removed) != 0 {
+		t.Fatalf("cleanup while temp is in use: removed=%v busy=%v err=%v", removed, busy, err)
+	}
+	if _, err := os.Stat(stale); err != nil {
+		t.Fatalf("leftover removed while a process held the shared lock: %v", err)
+	}
+	// The lock disappears when its holder dies/closes; the next start cleans the leftover.
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
+	}
+	removed, busy, err = cleanupTempOrphans(dataDir)
+	if err != nil || busy || len(removed) != 1 {
+		t.Fatalf("cleanup after holder closed: removed=%v busy=%v err=%v", removed, busy, err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale directory still exists: %v", err)
 	}
 }
 
@@ -103,18 +129,15 @@ func TestCleanupTempOrphansDoesNotFollowTmpSymlink(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(file, time.Now().Add(-2*time.Hour), time.Now().Add(-2*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.MkdirAll(filepath.Join(dataDir, "control"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(real, filepath.Join(dataDir, "control", "tmp")); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := cleanupTempOrphans(dataDir, time.Now(), time.Hour)
-	if err != nil || len(removed) != 0 {
-		t.Fatalf("cleanup through symlinked tmp: removed=%v err=%v", removed, err)
+	removed, busy, err := cleanupTempOrphans(dataDir)
+	if err != nil || busy || len(removed) != 0 {
+		t.Fatalf("cleanup through symlinked tmp: removed=%v busy=%v err=%v", removed, busy, err)
 	}
 	if _, err := os.Stat(file); err != nil {
 		t.Fatal("file outside a symlinked tmp was touched")

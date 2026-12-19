@@ -14,14 +14,17 @@ All notable changes to this project are documented here. The format follows
 - When the server disk is full, every write path (ZIP and file uploads, the file editor, publishing and replacing a
   site, WebP conversion, minification, Git/URL sources and SQLite writes) now answers HTTP 507 with the single
   `disk_full` code and an English/Turkish message saying to free space; failed writes remove their partial temporary
-  files. Signing in, deleting a suspended site and the cleanup jobs keep working on a full disk so the way to free
-  space stays open.
+  files. Signing in, deleting a suspended site and the cleanup jobs keep working on a full disk via a reserved file
+  sized from the current manifest (twice its size plus WAL room, at least 512 KB, capped at 32 MB); deleting a
+  suspended site frees its files within a few minutes when garbage collection runs, and the message says so.
 - A ZIP with `?` or `#` in a file name was accepted by archive validation and then failed with HTTP 500 when the
   content index refused the path. The archive check now uses the same URL-path rule and refuses such a name with 422
   naming the entry, before any site folder is created.
 - Temporary files and directories left in `control/tmp` by an interrupted upload, Git/URL import, backup, image or
-  minify run are removed when control starts, matching only the known temporary names, regular files/directories and
-  entries older than an hour; symbolic links are not followed, so another process using the directory is not harmed.
+  minify run are removed when control starts, matching only the known temporary names and regular files/directories.
+  Control and admin restore hold a shared lock on the directory while they use it; cleanup takes an exclusive lock
+  and skips the directory while another process is alive, then removes the leftovers on the next start after it
+  exits. Symbolic links are not followed.
 - Analysis no longer reports the panel's own form paths (`/_zerostack/form`, its helper script and token path) as
   missing links on a site's pages. When forms are off, it says that the form cannot be sent and where to turn them on;
   invented panel paths and real missing files are still listed.

@@ -353,7 +353,7 @@
     "other": "{count} sessions ended."
   },
   "errors.internal": "Something went wrong on the server.",
-  "errors.disk_full": "The server has no free disk space. Free some space on the server (for example delete files you no longer need or old backups), then try again.",
+  "errors.disk_full": "The server has no free disk space. Free some space on the server (for example delete files you no longer need or old backups; deleting a suspended site frees its files within a few minutes), then try again.",
   "errors.request.content_type": "The request had an unexpected format.",
   "errors.request.too_large": "The request is too large.",
   "errors.request.invalid_json": "The request could not be read.",

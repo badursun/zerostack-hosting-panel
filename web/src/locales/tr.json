@@ -353,7 +353,7 @@
     "other": "{count} oturum kapatıldı."
   },
   "errors.internal": "Sunucuda bir sorun oluştu.",
-  "errors.disk_full": "Sunucuda boş disk alanı kalmadı. Sunucuda yer açın (örneğin artık kullanmadığınız dosyaları veya eski yedekleri silin), sonra tekrar deneyin.",
+  "errors.disk_full": "Sunucuda boş disk alanı kalmadı. Sunucuda yer açın (örneğin artık kullanmadığınız dosyaları veya eski yedekleri silin; askıdaki bir siteyi silerseniz dosyaları birkaç dakika içinde silinir), sonra tekrar deneyin.",
   "errors.request.content_type": "İstek beklenmeyen biçimdeydi.",
   "errors.request.too_large": "İstek çok büyük.",
   "errors.request.invalid_json": "İstek okunamadı.",

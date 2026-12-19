@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 	"github.com/badursun/zerostack-hosting-panel/internal/forms"
+	"github.com/badursun/zerostack-hosting-panel/internal/fslock"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/mail"
@@ -99,6 +101,7 @@ type Server struct {
 	restartOnce        sync.Once
 	restoreActive      atomic.Bool // a backup restore is running; update waits/refuses
 	reserve            *spaceReserve
+	tempLock           *os.File // shared lock on control/tmp while this process runs
 }
 
 type route struct {
@@ -117,10 +120,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, fmt.Errorf("ZEROSTACK_TRUSTED_PROXIES: %w", err)
 	}
-	if removed, err := cleanupTempOrphans(cfg.DataDir, time.Now(), tempOrphanAge); err != nil {
+	if removed, busy, err := cleanupTempOrphans(cfg.DataDir); err != nil {
 		if log != nil {
 			log.Warn("some stale temporary files could not be removed", "error", err)
 		}
+	} else if busy && log != nil {
+		log.Info("temporary directory is in use by another process; leftover files are kept for a later start")
 	} else if len(removed) > 0 && log != nil {
 		log.Info("removed stale temporary files", "count", len(removed))
 	}
@@ -219,6 +224,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.registerJobs()
 	s.pub.OnChange = func(siteID string) {
+		s.reserve.adjust()
 		if s.forms != nil {
 			s.forms.InvalidateAll()
 		}
@@ -242,6 +248,18 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		log.Warn("no administrator exists: open the panel and use this one-time setup token (valid 30 minutes), "+
 			"or run `zerostack admin create`", "setup_code", s.setup.Value())
 	}
+	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		if log != nil {
+			log.Warn("temporary directory cannot be prepared", "path", tmpDir, "error", err)
+		}
+	} else if lock, err := fslock.LockShared(tmpDir); err != nil {
+		if log != nil {
+			log.Warn("temporary directory lock unavailable", "path", tmpDir, "error", err)
+		}
+	} else {
+		s.tempLock = lock
+	}
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
 	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
@@ -260,12 +278,17 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	return s, nil
 }
 
-// Close releases the database.
+// Close releases the database and process-wide locks.
 func (s *Server) Close() error {
-	if s.forms != nil && s.forms.Store() != nil {
-		return errors.Join(s.forms.Store().Close(), s.db.Close())
+	var errs []error
+	if s.tempLock != nil {
+		errs = append(errs, s.tempLock.Close())
 	}
-	return s.db.Close()
+	if s.forms != nil && s.forms.Store() != nil {
+		errs = append(errs, s.forms.Store().Close())
+	}
+	errs = append(errs, s.db.Close())
+	return errors.Join(errs...)
 }
 
 // FormsDBPath returns the contacts forms database path for a data directory.
