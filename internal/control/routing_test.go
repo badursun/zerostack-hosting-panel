@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
@@ -26,8 +27,17 @@ func TestReconcileWithTraefikFiles(t *testing.T) {
 	}
 	var id, state, tls, dns string
 	e.s.db.R.QueryRow(`SELECT site_id, proxy_state, tls_state, dns_state FROM site_domains WHERE domain = 'a.example.com'`).Scan(&id, &state, &tls, &dns)
-	if _, err := os.Stat(filepath.Join(dir, "zerostack-"+id+".yml")); err != nil {
+	routeFile := filepath.Join(dir, "zerostack-"+id+".yml")
+	if _, err := os.Stat(routeFile); err != nil {
 		t.Fatalf("route file missing: %v", err)
+	}
+	// An old installation without ZEROSTACK_FORMS_UPSTREAM derives the forms upstream
+	// (zerostack-origin:8081 -> zerostack-control:8082) and gets the forms path router.
+	if raw, _ := os.ReadFile(routeFile); !strings.Contains(string(raw), "zerostack-forms-"+id) || !strings.Contains(string(raw), "PathPrefix(`/_zerostack/`)") {
+		t.Fatalf("forms router missing from derived route: %s", raw)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "zerostack-origin.yml")); !strings.Contains(string(raw), "zerostack-control:8082") {
+		t.Fatalf("forms service missing from derived service file: %s", raw)
 	}
 	if state != "applied" || tls != "not_checked" {
 		t.Fatalf("states: proxy=%s tls=%s dns=%s", state, tls, dns)

@@ -25,6 +25,7 @@ services:
       ZEROSTACK_TRAEFIK_ENTRYPOINTS: ${ZEROSTACK_TRAEFIK_ENTRYPOINTS:-websecure}
       ZEROSTACK_TRAEFIK_CERT_RESOLVER: ${ZEROSTACK_TRAEFIK_CERT_RESOLVER:-}
       ZEROSTACK_ORIGIN_UPSTREAM: http://zerostack-origin:8081
+      ZEROSTACK_FORMS_UPSTREAM: http://zerostack-control:8082
       ZEROSTACK_PROBE_ADDR: ${ZEROSTACK_PROBE_ADDR:-traefik:443}
     volumes:
       - control:/var/lib/zerostack/control

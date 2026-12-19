@@ -28,11 +28,17 @@ type Provider struct {
 	EntryPoints  []string // e.g. ["websecure"]
 	CertResolver string   // ACME resolver name; empty when certificates come from elsewhere
 	Upstream     string   // origin URL, e.g. http://zerostack-origin:8081
-	API          string   // optional Traefik API base URL for inspection
-	Client       *http.Client
+	// FormsUpstream is the forms listener URL, e.g. http://zerostack-control:8082. Empty keeps
+	// the site route as origin only; set it to route /_zerostack/* to the forms service.
+	FormsUpstream string
+	API           string // optional Traefik API base URL for inspection
+	Client        *http.Client
 }
 
-const serviceName = "zerostack-origin"
+const (
+	serviceName      = "zerostack-origin"
+	formsServiceName = "zerostack-forms"
+)
 
 var (
 	nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
@@ -80,26 +86,67 @@ func rule(domains []string) string {
 	return strings.Join(parts, " || ")
 }
 
-func (p *Provider) routerConfig(r proxy.Route) ([]byte, error) {
-	router := map[string]any{
-		"rule":        rule(r.Domains),
-		"entryPoints": p.EntryPoints,
-		"service":     serviceName,
-	}
+func (p *Provider) routerTLS() map[string]any {
 	if p.CertResolver != "" {
-		router["tls"] = map[string]any{"certResolver": p.CertResolver}
-	} else {
-		router["tls"] = map[string]any{}
+		return map[string]any{"certResolver": p.CertResolver}
 	}
-	return json.MarshalIndent(map[string]any{"http": map[string]any{"routers": map[string]any{r.ID(): router}}}, "", "  ")
+	return map[string]any{}
+}
+
+func (p *Provider) formsURL() (string, error) {
+	raw := strings.TrimSpace(p.FormsUpstream)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
+		return "", fmt.Errorf("forms upstream must be a URL like http://zerostack-control:8082, got %q", p.FormsUpstream)
+	}
+	return strings.TrimSuffix(raw, "/"), nil
+}
+
+func (p *Provider) routerConfig(r proxy.Route) ([]byte, error) {
+	routers := map[string]any{
+		r.ID(): map[string]any{
+			"rule":        rule(r.Domains),
+			"entryPoints": p.EntryPoints,
+			"service":     serviceName,
+			"tls":         p.routerTLS(),
+		},
+	}
+	forms, err := p.formsURL()
+	if err != nil {
+		return nil, err
+	}
+	if forms != "" && r.Site != proxy.PreviewSite {
+		// The forms router matches only /_zerostack/* on this site's domains; the site router
+		// keeps handling every other path. The explicit priority wins over the host rule.
+		routers["zerostack-forms-"+r.Site] = map[string]any{
+			"rule":        "(" + rule(r.Domains) + ") && PathPrefix(`" + proxy.FormsPathPrefix + "`)",
+			"entryPoints": p.EntryPoints,
+			"service":     formsServiceName,
+			"priority":    100,
+			"tls":         p.routerTLS(),
+		}
+	}
+	return json.MarshalIndent(map[string]any{"http": map[string]any{"routers": routers}}, "", "  ")
 }
 
 func (p *Provider) serviceConfig() ([]byte, error) {
-	return json.MarshalIndent(map[string]any{"http": map[string]any{"services": map[string]any{
-		serviceName: map[string]any{"loadBalancer": map[string]any{
-			"servers": []map[string]string{{"url": p.Upstream}}, "passHostHeader": true,
-		}},
-	}}}, "", "  ")
+	lb := func(upstream string) map[string]any {
+		return map[string]any{"loadBalancer": map[string]any{
+			"servers": []map[string]string{{"url": upstream}}, "passHostHeader": true,
+		}}
+	}
+	services := map[string]any{serviceName: lb(p.Upstream)}
+	forms, err := p.formsURL()
+	if err != nil {
+		return nil, err
+	}
+	if forms != "" {
+		services[formsServiceName] = lb(forms)
+	}
+	return json.MarshalIndent(map[string]any{"http": map[string]any{"services": services}}, "", "  ")
 }
 
 func (p *Provider) path(site string) string { return filepath.Join(p.Dir, "zerostack-"+site+".yml") }
@@ -127,6 +174,9 @@ func (p *Provider) certPath(site string) string {
 
 // Apply writes the service file, one file per desired site, and removes stale site files.
 func (p *Provider) Apply(_ context.Context, desired []proxy.Route) error {
+	if _, err := p.formsURL(); err != nil {
+		return err
+	}
 	svc, err := p.serviceConfig()
 	if err != nil {
 		return err

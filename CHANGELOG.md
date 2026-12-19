@@ -38,6 +38,10 @@ All notable changes to this project are documented here. The format follows
   trap, one-use tokens with renewal, Turnstile, address and quarantine limits); the panel API manages settings, messages, test
   messages, summary and pruning, and delivery batches waiting messages through the mail services with retries, limits, a
   reserved share for reminders and daily quarantine reports.
+- Contact form routing: Caddy and Traefik providers send only `/_zerostack/*` on each site domain to the forms listener
+  (`ZEROSTACK_FORMS_UPSTREAM`, derived from `ZEROSTACK_ORIGIN_UPSTREAM` when old installations do not set it; `off` removes
+  the path route). Preview and panel hosts keep no forms path; Compose, the container image, systemd notes, the installer
+  smoke test and the e2e server expose and verify the forms listener.
 - Code minification (P8 extension, ADR-0020): HTML, CSS and JavaScript can be served as smaller copies per site, off by default. Source files never change and stay the objects for the editor, downloads, Git, backups and analysis. `GET /api/sites/{id}/minify/plan` lists files with reasons and Brotli 11 before/after; `PUT /api/sites/{id}/minify` enables or disables it as a queued job with WebP-style progress lines and chosen files left out. Origin serves the optional `serve` object with its own ETag, Content-Length, Range and encodings; GC, backup/restore, rollback, Optimize and load tests handle it, and an older origin ignores the field and serves the source. esbuild Transform handles JS/CSS (no bundling or target lowering, licence comments kept); tdewolff/minify handles HTML keeping document tags, end tags, quotes, default attributes, special comments, inline spacing and inline scripts/styles as written. Files with syntax errors, an integrity checksum, over 5 MB or not smaller after Brotli are left alone. Enabling or turning off is a release.
 - First steps after an installation: the one-time code and a password, whether the server has what it needs, then
   e-mail, Cloudflare and backups, each of which can wait. They can be opened again from the settings.

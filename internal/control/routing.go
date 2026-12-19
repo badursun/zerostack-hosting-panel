@@ -19,9 +19,20 @@ import (
 
 // newProvider builds the configured proxy provider.
 func newProvider(cfg *config.Config) (proxy.Provider, error) {
+	formsUpstream := strings.TrimSpace(cfg.FormsUpstream)
+	if strings.EqualFold(formsUpstream, "off") {
+		formsUpstream = ""
+	} else if formsUpstream == "" {
+		formsUpstream = proxy.FormsUpstreamFromOrigin(cfg.OriginUpstream)
+	}
 	switch cfg.Proxy {
 	case "caddy":
-		return caddy.New(cfg.CaddyAdmin, cfg.CaddyServer, cfg.OriginUpstream)
+		p, err := caddy.New(cfg.CaddyAdmin, cfg.CaddyServer, cfg.OriginUpstream)
+		if err != nil {
+			return nil, err
+		}
+		p.FormsUpstream = formsUpstream
+		return p, nil
 	case "traefik":
 		var eps []string
 		for e := range strings.SplitSeq(cfg.TraefikEntryPoints, ",") {
@@ -29,7 +40,12 @@ func newProvider(cfg *config.Config) (proxy.Provider, error) {
 				eps = append(eps, e)
 			}
 		}
-		return traefik.New(cfg.TraefikDir, eps, cfg.TraefikCertResolver, cfg.OriginUpstream, cfg.TraefikAPI)
+		p, err := traefik.New(cfg.TraefikDir, eps, cfg.TraefikCertResolver, cfg.OriginUpstream, cfg.TraefikAPI)
+		if err != nil {
+			return nil, err
+		}
+		p.FormsUpstream = formsUpstream
+		return p, nil
 	default:
 		return proxy.None{}, nil
 	}

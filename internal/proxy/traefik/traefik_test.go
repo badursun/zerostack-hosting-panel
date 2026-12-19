@@ -121,3 +121,73 @@ func TestCertificateFile(t *testing.T) {
 		t.Fatal("certificate file kept")
 	}
 }
+
+func TestFormsRouterAndCleanup(t *testing.T) {
+	dir := t.TempDir()
+	p, err := New(dir, []string{"websecure"}, "le", "http://zerostack-origin:8081", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.FormsUpstream = "http://zerostack-control:8082"
+	ctx := context.Background()
+	alpha := proxy.Route{Site: "s_a", Domains: []string{"a.example.com", "www.a.example.com"}}
+	preview := proxy.Route{Site: proxy.PreviewSite, Domains: []string{"p.example.com"}}
+	if err := p.Apply(ctx, []proxy.Route{alpha, preview}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(path string) map[string]any {
+		b, err := os.ReadFile(filepath.Join(dir, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	cfg := read("zerostack-s_a.yml")
+	routers := cfg["http"].(map[string]any)["routers"].(map[string]any)
+	formsRouter, ok := routers["zerostack-forms-s_a"].(map[string]any)
+	if !ok {
+		t.Fatalf("no forms router: %v", routers)
+	}
+	wantRule := "(Host(`a.example.com`) || Host(`www.a.example.com`)) && PathPrefix(`/_zerostack/`)"
+	if formsRouter["rule"] != wantRule || formsRouter["service"] != "zerostack-forms" || formsRouter["priority"].(float64) != 100 {
+		t.Fatalf("forms router: %+v", formsRouter)
+	}
+	svc := read("zerostack-origin.yml")["http"].(map[string]any)["services"].(map[string]any)
+	servers := svc["zerostack-forms"].(map[string]any)["loadBalancer"].(map[string]any)["servers"].([]any)
+	if servers[0].(map[string]any)["url"] != "http://zerostack-control:8082" {
+		t.Fatalf("forms service: %v", svc)
+	}
+	previewCfg := read("zerostack-s_preview.yml")
+	previewRouters := previewCfg["http"].(map[string]any)["routers"].(map[string]any)
+	if _, exists := previewRouters["zerostack-forms-s_preview"]; exists {
+		t.Fatal("preview got a forms router")
+	}
+	if ok, err := p.Inspect(ctx, alpha); !ok || err != nil {
+		t.Fatalf("inspect forms: %v %v", ok, err)
+	}
+	// Turning forms off removes the forms router and service, and Inspect notices the change.
+	p.FormsUpstream = ""
+	if ok, _ := p.Inspect(ctx, alpha); ok {
+		t.Fatal("old forms file still matches after forms disabled")
+	}
+	if err := p.Apply(ctx, []proxy.Route{alpha, preview}); err != nil {
+		t.Fatal(err)
+	}
+	routers = read("zerostack-s_a.yml")["http"].(map[string]any)["routers"].(map[string]any)
+	if _, exists := routers["zerostack-forms-s_a"]; exists {
+		t.Fatal("forms router left after disable")
+	}
+	svc = read("zerostack-origin.yml")["http"].(map[string]any)["services"].(map[string]any)
+	if _, exists := svc["zerostack-forms"]; exists {
+		t.Fatal("forms service left after disable")
+	}
+	p.FormsUpstream = "http://zerostack-control:8082"
+	p.FormsUpstream = "not a url"
+	if err := p.Apply(ctx, nil); err == nil {
+		t.Fatal("invalid forms upstream accepted")
+	}
+}

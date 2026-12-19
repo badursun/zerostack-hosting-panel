@@ -311,6 +311,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 	})
+	// The forms listener is a separate port; no forms path exists on the panel host.
+	mux.HandleFunc("/_zerostack/", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
 	ui := webui.Handler(s.pageCSP)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
