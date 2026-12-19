@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -136,4 +137,28 @@ func TestDashboard(t *testing.T) {
 	if rec := e.do(req{method: "GET", path: "/api/dashboard"}); rec.Code != 401 {
 		t.Errorf("without signing in: %d", rec.Code)
 	}
+}
+
+// The numbers of a real Linux machine; elsewhere only the disk can be read.
+func TestHostLoadOnLinux(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	first, ticks := readHostLoad(t.TempDir(), cpuTimes{})
+	if first.MemTotal < 64<<20 || first.MemUsed <= 0 || first.MemUsed >= first.MemTotal || ticks.total == 0 {
+		t.Fatalf("%+v, ticks %+v", first, ticks)
+	}
+	// Work until the machine has counted some ticks, so that there is something to compare.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		l, now := readHostLoad(t.TempDir(), ticks)
+		if now.total-ticks.total < 20 {
+			continue
+		}
+		if l.CPU <= 0 || l.CPU > 100 {
+			t.Fatalf("processor %v%% from %+v to %+v", l.CPU, ticks, now)
+		}
+		t.Logf("processor %.1f%%, memory %d of %d MB, disk %d of %d GB", l.CPU, l.MemUsed>>20, l.MemTotal>>20, l.DiskUsed>>30, l.DiskTotal>>30)
+		return
+	}
+	t.Fatal("the processor time did not move")
 }
