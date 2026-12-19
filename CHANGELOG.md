@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- The installer shows the Traefik dynamic directory's original owner, group and mode in its plan before changing only
+  its owner to UID 65532, keeps the group so existing group writers stay able to write, warns when a non-root owner or
+  POSIX ACL could lose access, saves the original values in `/opt/zerostack/traefik-dir-owner`, and the removal guide
+  restores them after `docker compose down`.
 - When the server disk is full, every write path (ZIP and file uploads, the file editor, publishing and replacing a
   site, WebP conversion, minification, Git/URL sources and SQLite writes) now answers HTTP 507 with the single
   `disk_full` code and an English/Turkish message saying to free space; failed writes remove their partial temporary
