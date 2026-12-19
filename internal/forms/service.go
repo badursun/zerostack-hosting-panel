@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
@@ -188,6 +189,7 @@ type Service struct {
 	staticAddr      *tokenBuckets
 	messageAddr     *tokenBuckets
 	bodySlots       *addrSlots
+	bodyReads       atomic.Int64
 	conc            *concurrency
 	turnstile       TurnstileVerifier
 	turnstileURL    string

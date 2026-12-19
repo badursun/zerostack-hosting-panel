@@ -560,8 +560,10 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		s.writeError(w, r, site, http.StatusServiceUnavailable, "form.busy")
 		return
 	}
+	s.bodyReads.Add(1)
 	sub, perr := parseSubmission(w, r)
 	releaseBody()
+	s.bodyReads.Add(-1)
 	if perr != nil {
 		if perr.code == "form.too_large" {
 			s.writeError(w, r, site, http.StatusRequestEntityTooLarge, perr.code)

@@ -94,6 +94,7 @@ check: hygiene go-check web-check notices-check ## Everything CI runs
 .PHONY: itest
 itest: ## Integration tests against real Caddy and Traefik containers (and ZEROSTACK_TEST_S3_* storage, if set) (needs Docker)
 	go test -tags integration -count=1 ./internal/proxy/... ./internal/backup
+	go test -tags integration -count=1 -run '^TestFormsAcceptance' ./internal/control
 
 .PHONY: e2e
 e2e: build ## Browser tests (Playwright) against the real binary
