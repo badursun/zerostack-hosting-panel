@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { CalendarCheck, CalendarClock, CalendarX, ChevronRight, CircleCheck, DatabaseBackup, GitBranch, Globe, Mail, Plus, type LucideIcon } from 'lucide-react'
+import { CalendarCheck, CalendarClock, CalendarPlus, CalendarX, ChevronRight, CircleArrowUp, CircleCheck, DatabaseBackup, GitBranch, Globe, Mail, Plus, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useCloudflareAccounts, useDashboard } from '@/api/hooks'
+import { useCloudflareAccounts, useDashboard, useSites } from '@/api/hooks'
 import type { Dashboard, DashboardEvent, LoadPoint } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { Language } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDate, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ExtendDialog } from '@/sheets/ActionSheets'
 import { BarChart, ShareLine } from '@/ui/charts'
 import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
@@ -207,8 +208,8 @@ function Traffic({ data }: { data: Dashboard }) {
 }
 
 function Server({ data }: { data: Dashboard }) {
-  const { t } = useI18n()
-  const { points, jobs } = data.server
+  const { t, lang } = useI18n()
+  const { points, jobs, sites_bytes: size } = data.server
   const last = points.at(-1)
   return (
     <Panel title={t('dashboard.server')} action={jobs > 0 && <Status kind="info">{t('dashboard.server.jobs', { count: jobs })}</Status>}>
@@ -219,6 +220,7 @@ function Server({ data }: { data: Dashboard }) {
           {points.some((p) => p.cpu >= 0) && <Meter label={t('dashboard.server.cpu')} points={points} share={(p) => (p.cpu >= 0 ? p.cpu : null)} />}
           {last.mem_total > 0 && <Meter label={t('dashboard.server.memory')} points={points} share={(p) => (p.mem_total > 0 ? (p.mem_used / p.mem_total) * 100 : null)} amount={(p) => [p.mem_used, p.mem_total]} />}
           {last.disk_total > 0 && <Meter label={t('dashboard.server.disk')} points={points} share={(p) => (p.disk_total > 0 ? (p.disk_used / p.disk_total) * 100 : null)} amount={(p) => [p.disk_used, p.disk_total]} />}
+          {!!size && <p className="text-muted-foreground text-xs">{t('dashboard.server.sites', { size: formatBytes(lang, size) })}</p>}
           {last.mem_total === 0 && <p className="text-muted-foreground text-xs">{t('dashboard.server.unknown')}</p>}
         </div>
       )}
@@ -254,12 +256,16 @@ function Meter({ label, points, share, amount }: { label: string; points: LoadPo
 function Ending({ data }: { data: Dashboard }) {
   const { t, lang } = useI18n()
   const { open } = useSheetNav()
+  const sites = useSites().data
+  const [extending, setExtending] = useState<string | null>(null)
+  const site = sites?.find((s) => s.id === extending)
   return (
     <Panel title={t('dashboard.ending')}>
+      {site && <ExtendDialog site={site} open onOpenChange={(o) => !o && setExtending(null)} />}
       <ul className="divide-y border-t">
         {data.ending.map((s) => (
-          <li key={s.id}>
-            <button type="button" onClick={() => open({ site: s.id, panel: 'subscription' })} className="hover:bg-accent/60 focus-visible:ring-ring/50 flex w-full items-center gap-3 py-2.5 text-start text-sm outline-none focus-visible:ring-[3px]">
+          <li key={s.id} className="flex items-center gap-1">
+            <button type="button" onClick={() => open({ site: s.id, panel: 'subscription' })} className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-3 py-2.5 text-start text-sm outline-none focus-visible:ring-[3px]">
               <span className="grid min-w-0 flex-1">
                 <span className="truncate font-medium">{s.name}</span>
                 <span className="text-muted-foreground truncate text-xs">
@@ -272,6 +278,11 @@ function Ending({ data }: { data: Dashboard }) {
               </span>
               <ChevronRight aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
             </button>
+            {s.days_left <= 30 && (
+              <Button type="button" variant="outline" size="icon" aria-label={`${t('site.extend')}: ${s.name}`} title={t('site.extend')} onClick={() => setExtending(s.id)}>
+                <CalendarPlus aria-hidden="true" />
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -279,7 +290,7 @@ function Ending({ data }: { data: Dashboard }) {
   )
 }
 
-const eventIcon: Record<DashboardEvent['kind'], LucideIcon> = { backup_failed: DatabaseBackup, deploy_failed: GitBranch, forms_failed: Mail }
+const eventIcon: Record<DashboardEvent['kind'], LucideIcon> = { backup_failed: DatabaseBackup, update_failed: CircleArrowUp, deploy_failed: GitBranch, forms_failed: Mail }
 
 function Events({ events }: { events: DashboardEvent[] }) {
   const { t, lang } = useI18n()
@@ -287,6 +298,7 @@ function Events({ events }: { events: DashboardEvent[] }) {
   const navigate = useNavigate()
   const go = (e: DashboardEvent) => {
     if (e.kind === 'backup_failed') void navigate('/settings/backups')
+    else if (e.kind === 'update_failed') void navigate('/settings/update')
     else open({ site: e.site_id!, panel: e.kind === 'forms_failed' ? 'forms' : 'git' })
   }
   return (
