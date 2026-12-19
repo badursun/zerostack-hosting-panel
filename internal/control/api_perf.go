@@ -502,6 +502,19 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view := performanceView{Pending: map[string]bool{}, Failed: map[string]bool{}}
+	// The jobs before their results: one that ends in between then shows as running, and the panel asks
+	// again. The other way round it would show neither.
+	needle := `%"site_id":"` + id + `"%`
+	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest, JobImages, JobMinify} {
+		var state string
+		err := s.db.R.QueryRowContext(ctx, `SELECT state FROM jobs WHERE kind = ? AND payload LIKE ? ORDER BY id DESC LIMIT 1`, kind, needle).Scan(&state)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		view.Pending[kind] = state == "queued" || state == "running"
+		view.Failed[kind] = state == "failed"
+	}
 	var at int64
 	var raw string
 	err := s.db.R.QueryRowContext(ctx, `SELECT analyzed_at, result FROM site_analysis WHERE site_id = ?`, id).Scan(&at, &raw)
@@ -588,17 +601,6 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		s.writeDomainError(w, r, err)
 		return
-	}
-	needle := `%"site_id":"` + id + `"%`
-	for _, kind := range []string{JobAnalyze, JobOptimize, JobLoadtest, JobImages, JobMinify} {
-		var state string
-		err := s.db.R.QueryRowContext(ctx, `SELECT state FROM jobs WHERE kind = ? AND payload LIKE ? ORDER BY id DESC LIMIT 1`, kind, needle).Scan(&state)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			s.writeDomainError(w, r, err)
-			return
-		}
-		view.Pending[kind] = state == "queued" || state == "running"
-		view.Failed[kind] = state == "failed"
 	}
 	writeJSON(w, http.StatusOK, view)
 }
