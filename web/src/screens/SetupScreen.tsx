@@ -10,7 +10,7 @@ import { Field } from './Field'
 const MIN_PASSWORD = 12
 
 export function SetupScreen() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const { setup } = useSession()
   const [token, setToken] = useState('')
   const [username, setUsername] = useState('admin')
@@ -28,7 +28,7 @@ export function SetupScreen() {
     setBusy(true)
     setError('')
     try {
-      await setup(token.trim(), username, password)
+      await setup(token.trim(), username, password, lang)
     } catch (err) {
       setError(errorMessage(t, err))
     } finally {

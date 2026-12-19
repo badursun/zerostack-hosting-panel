@@ -219,7 +219,7 @@ type sourceRow struct {
 
 func (s *Server) loadSource(ctx context.Context, id string) (*sourceRow, error) {
 	var row sourceRow
-	err := s.db.W.QueryRowContext(ctx, `SELECT repo, branch, subdir, auto_deploy, host_key, coalesce(account_id, '') FROM site_sources WHERE site_id = ?`, id).
+	err := s.db.R.QueryRowContext(ctx, `SELECT repo, branch, subdir, auto_deploy, host_key, coalesce(account_id, '') FROM site_sources WHERE site_id = ?`, id).
 		Scan(&row.Repo, &row.Branch, &row.Subdir, &row.AutoDeploy, &row.HostKey, &row.AccountID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -242,7 +242,7 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 	}
 	v := sourceView{WebhookURL: s.panelBase() + "/hooks/git/" + id}
 	var lastAt sql.NullInt64
-	err := s.db.W.QueryRowContext(r.Context(), `SELECT repo, branch, subdir, auto_deploy, last_commit, last_deploy_at, last_error, coalesce(account_id, '')
+	err := s.db.R.QueryRowContext(r.Context(), `SELECT repo, branch, subdir, auto_deploy, last_commit, last_deploy_at, last_error, coalesce(account_id, '')
 		FROM site_sources WHERE site_id = ?`, id).Scan(&v.Repo, &v.Branch, &v.Subdir, &v.AutoDeploy, &v.LastCommit, &lastAt, &v.LastError, &v.AccountID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

@@ -396,6 +396,37 @@ func TestAuditRetentionArchivesAndDownload(t *testing.T) {
 	}
 }
 
+func TestAuditRetentionArchivesLateOldRowInTimeOrder(t *testing.T) {
+	e, store := storageEnv(t)
+	_, _ = e.login()
+	ctx := context.Background()
+	// The second row is inserted later but has an older timestamp. The archive stream is
+	// ordered by (at, id), so it ends with the smaller id; the delete bound and the archive
+	// name must still cover both rows by their lowest and highest ids.
+	newer := recordAudit(t, e, time.Date(2020, 1, 20, 10, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_newer", audit.OK, nil)
+	older := recordAudit(t, e, time.Date(2020, 1, 10, 10, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "site.create", "s_older", audit.OK, nil)
+	if newer >= older {
+		t.Fatalf("ids newer=%d older=%d", newer, older)
+	}
+	res, err := e.s.runAuditRetention(ctx, true)
+	if err != nil {
+		t.Fatalf("retention: %v", err)
+	}
+	if res.Archived != 2 || res.Deleted != 2 {
+		t.Fatalf("retention result: %+v", res)
+	}
+	want := fmt.Sprintf("zs/audit/2020-01-%d-%d.jsonl.gz.enc", newer, older)
+	keys := store.Keys("zs/audit/")
+	if len(keys) != 1 || keys[0] != want {
+		t.Fatalf("archive keys %v, want [%s]", keys, want)
+	}
+	var left int
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE id IN (?, ?)`, newer, older).Scan(&left)
+	if left != 0 {
+		t.Fatalf("rows left after archive: %d", left)
+	}
+}
+
 func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
 	e, store := storageEnv(t)
 	_, _ = e.login()

@@ -15,7 +15,7 @@ type SessionValue = {
   loadError: boolean
   reload: () => Promise<void>
   login: (username: string, password: string) => Promise<void>
-  setup: (token: string, username: string, password: string) => Promise<void>
+  setup: (token: string, username: string, password: string, language: string) => Promise<void>
   /** Opens the first steps again, or ends them. */
   setOnboarding: (open: boolean) => Promise<void>
   logout: () => Promise<void>
@@ -62,8 +62,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       loadError,
       reload,
       login: async (username, password) => apply(await api('POST', '/api/session', { username, password })),
-      setup: async (token, username, password) =>
-        apply(await api('POST', '/api/setup', { token, username, password })),
+      setup: async (token, username, password, language) =>
+        apply(await api('POST', '/api/setup', { token, username, password, language })),
       setOnboarding: async (open) => {
         await api('PUT', '/api/onboarding', { open })
         setSession((s) => (s ? { ...s, onboarding: open } : s))

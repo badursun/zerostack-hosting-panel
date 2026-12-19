@@ -27,7 +27,7 @@ import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
-import { useRefreshSite } from './common'
+import { invalidateSites, useRefreshSite } from './common'
 import { CloudflareSitePanel } from './CloudflarePanel'
 import { DomainState } from './DomainSetup'
 
@@ -68,7 +68,7 @@ function Domains({ site }: { site: Site }) {
   }
   const show = (r: { site: Site }) => {
     qc.setQueryData(keys.site(site.id), r.site)
-    void qc.invalidateQueries({ queryKey: keys.sites, exact: true })
+    void invalidateSites(qc)
   }
   const check = useMutation({
     mutationFn: () => siteApi.checkDomains(site.id),

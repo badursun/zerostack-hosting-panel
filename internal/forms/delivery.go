@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
-	"html"
+	"slices"
 	"strings"
 	"time"
 
@@ -201,27 +201,45 @@ func (s *Service) DeliverDue(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	now := s.now()
-	rows, err := s.store.R.QueryContext(ctx, `SELECT site_id FROM form_messages
-		WHERE state = 'waiting' AND next_at <= ? GROUP BY site_id ORDER BY min(received_at), site_id`, now.UnixMilli())
+	// The due index walks waiting messages in next_at order; group by site in Go instead of
+	// asking SQLite for a temp GROUP BY/ORDER BY B-tree over all due rows.
+	rows, err := s.store.R.QueryContext(ctx, `SELECT site_id, received_at FROM form_messages
+		WHERE state = 'waiting' AND next_at <= ?`, now.UnixMilli())
 	if err != nil {
 		return 0, err
 	}
-	var siteIDs []string
+	firstDue := map[string]int64{}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var at int64
+		if err := rows.Scan(&id, &at); err != nil {
 			rows.Close()
 			return 0, err
 		}
-		siteIDs = append(siteIDs, id)
+		if cur, ok := firstDue[id]; !ok || at < cur {
+			firstDue[id] = at
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	if len(siteIDs) == 0 {
+	if len(firstDue) == 0 {
 		return 0, nil
 	}
+	siteIDs := make([]string, 0, len(firstDue))
+	for id := range firstDue {
+		siteIDs = append(siteIDs, id)
+	}
+	slices.SortFunc(siteIDs, func(a, b string) int {
+		if firstDue[a] != firstDue[b] {
+			if firstDue[a] < firstDue[b] {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
 	st, err := s.mailer.LoadSettings(ctx)
 	if err != nil {
 		return 0, err
@@ -340,8 +358,11 @@ func (s *Service) publicLang() string {
 // dueBatch returns the messages of the next mail. Messages that failed together are tried again together
 // and without newer ones, so that the mail is the same one.
 func (s *Service) dueBatch(ctx context.Context, siteID string, nowMs int64) ([]Message, error) {
+	// next_at has no index prefix matching received_at order; use the site/state/received_at
+	// index so the oldest due messages come out without a temporary sort.
 	rows, err := s.store.R.QueryContext(ctx, `SELECT id, site_id, received_at, state, reason, page, fields_enc, size, ip_hash, attempts, next_at, sent_at, last_error, text_hash
-		FROM form_messages WHERE site_id = ? AND state = 'waiting' AND next_at <= ?
+		FROM form_messages INDEXED BY form_messages_site_state_received
+		WHERE site_id = ? AND state = 'waiting' AND next_at <= ?
 		ORDER BY received_at, id LIMIT 200`, siteID, nowMs)
 	if err != nil {
 		return nil, err
@@ -438,50 +459,43 @@ func (s *Service) retryBatch(ctx context.Context, site SiteInfo, batch []Message
 
 func (s *Service) composeFormMail(ctx context.Context, lang string, site SiteInfo, batch []Message) (subject, text, htmlBody string, err error) {
 	subject = site.Settings.Subject
-	if subject == "" {
-		subject = DefaultSubject
+	// The stored default is English. When the owner has not written a subject of their own,
+	// the subject follows the language of the e-mail; a subject they wrote stays as it is.
+	if subject == "" || subject == DefaultSubject {
+		subject = s.cats.T(lang, "forms.mail.subject")
 	}
 	subject = strings.ReplaceAll(subject, "{site}", site.Name)
-	labelPage := s.cats.T(lang, "forms.mail.page")
-	labelReceived := s.cats.T(lang, "forms.mail.received")
-	var tb, hb strings.Builder
+	data := mail.FormData{Subject: subject, Site: site.Name, Messages: make([]mail.FormMessage, 0, len(batch))}
 	for i, m := range batch {
 		fields, ferr := s.Fields(m)
 		if ferr != nil {
 			return "", "", "", ferr
 		}
-		title := strings.NewReplacer(
-			"{index}", fmt.Sprintf("%d", i+1),
-			"{count}", fmt.Sprintf("%d", len(batch)),
-		).Replace(s.cats.T(lang, "forms.mail.messageOf"))
-		received := time.UnixMilli(m.ReceivedAt).In(s.loc).Format("2006-01-02 15:04")
-		if i > 0 {
-			tb.WriteString("\n----------\n\n")
+		msg := mail.FormMessage{Page: m.Page, Received: formatFormReceived(lang, time.UnixMilli(m.ReceivedAt).In(s.loc))}
+		if len(batch) > 1 {
+			msg.Title = strings.NewReplacer(
+				"{index}", fmt.Sprintf("%d", i+1),
+				"{count}", fmt.Sprintf("%d", len(batch)),
+			).Replace(s.cats.T(lang, "forms.mail.messageOf"))
 		}
-		fmt.Fprintf(&tb, "%s\n", title)
-		if m.Page != "" {
-			fmt.Fprintf(&tb, "%s: %s\n", labelPage, m.Page)
-		}
-		fmt.Fprintf(&tb, "%s: %s\n\n", labelReceived, received)
-		if i > 0 {
-			hb.WriteString("<hr>")
-		}
-		fmt.Fprintf(&hb, "<div><p><strong>%s</strong></p>", html.EscapeString(title))
-		if m.Page != "" {
-			fmt.Fprintf(&hb, "<p>%s: %s</p>", html.EscapeString(labelPage), html.EscapeString(m.Page))
-		}
-		fmt.Fprintf(&hb, "<p>%s: %s</p>", html.EscapeString(labelReceived), html.EscapeString(received))
 		for _, f := range fields {
-			fmt.Fprintf(&tb, "%s:\n%s\n\n", f.Name, f.Value)
-			escaped := html.EscapeString(f.Value)
-			escaped = strings.ReplaceAll(escaped, "\r\n", "\n")
-			escaped = strings.ReplaceAll(escaped, "\n", "<br>")
-			fmt.Fprintf(&hb, "<p><strong>%s</strong><br>%s</p>", html.EscapeString(f.Name), escaped)
+			value := f.Value
+			if strings.TrimSpace(value) == "" {
+				value = ""
+			}
+			msg.Fields = append(msg.Fields, mail.FormField{Name: f.Name, Value: value})
 		}
-		hb.WriteString("</div>")
+		data.Messages = append(data.Messages, msg)
 	}
-	// No links are turned into anchors: message values are escaped plain text in HTML.
-	htmlBody = `<!doctype html><html lang="` + html.EscapeString(lang) + `"><head><meta charset="utf-8"></head><body>` +
-		`<h2>` + html.EscapeString(site.Name) + `</h2>` + hb.String() + `</body></html>`
-	return strings.TrimSpace(subject), strings.TrimSpace(tb.String()), htmlBody, nil
+	subject, text, htmlBody, err = mail.RenderTemplate(lang, mail.TemplateForm, data)
+	if err != nil {
+		return "", "", "", err
+	}
+	return subject, text, htmlBody, nil
+}
+
+// formatFormReceived shows a message time in the business time zone, with the month name of
+// the language the mail is written in.
+func formatFormReceived(lang string, t time.Time) string {
+	return i18n.FormatDate(lang, t.Year(), int(t.Month()), t.Day()) + " " + t.Format("15:04")
 }

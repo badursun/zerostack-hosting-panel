@@ -37,7 +37,7 @@ func (p *Publisher) defaultHolding(ctx context.Context) (holding.Page, holding.C
 	contact := holding.Contact{}
 	read := func(key string) (string, error) {
 		var v string
-		err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+		err := p.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
@@ -107,7 +107,7 @@ func (p *Publisher) HoldingLogoData(ctx context.Context, ref holding.Logo) ([]by
 	var typ string
 	var size int64
 	var data []byte
-	err := p.db.W.QueryRowContext(ctx, `SELECT type, size, data FROM holding_logos WHERE sha256 = ?`, ref.SHA256).Scan(&typ, &size, &data)
+	err := p.db.R.QueryRowContext(ctx, `SELECT type, size, data FROM holding_logos WHERE sha256 = ?`, ref.SHA256).Scan(&typ, &size, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &holding.Error{Code: "holding.logo_missing"}
 	}
@@ -173,7 +173,7 @@ func (p *Publisher) GetSiteHolding(ctx context.Context, id string) (SiteHolding,
 		return SiteHolding{}, err
 	}
 	var raw string
-	if err := p.db.W.QueryRowContext(ctx, `SELECT holding_page FROM sites WHERE id = ? AND deleted_at IS NULL`, id).Scan(&raw); err != nil {
+	if err := p.db.R.QueryRowContext(ctx, `SELECT holding_page FROM sites WHERE id = ? AND deleted_at IS NULL`, id).Scan(&raw); err != nil {
 		return SiteHolding{}, err
 	}
 	if strings.TrimSpace(raw) == "" {

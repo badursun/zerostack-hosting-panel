@@ -268,7 +268,12 @@ func TestQueryPlansUseIndexes(t *testing.T) {
 		{"exact action", sel + ` WHERE 1=1 AND action = ? AND id < ? ORDER BY id DESC LIMIT ?`, []any{"site.create", 1000, 50}, "audit_log_action_id"},
 		{"group", sel + ` WHERE 1=1 AND action_group = ? AND id < ? ORDER BY id DESC LIMIT ?`, []any{"site", 1000, 50}, "audit_log_group_id"},
 		{"site", sel + ` WHERE 1=1 AND target = ? AND id < ? ORDER BY id DESC LIMIT ?`, []any{"s_1", 1000, 50}, "audit_log_target_id"},
-		{"date range", sel + ` WHERE 1=1 AND at >= ? AND at < ? AND id < ? ORDER BY id DESC LIMIT ?`, []any{int64(1), int64(2), 1000, 50}, "audit_log_at_id"},
+		{"date range", sel + ` NOT INDEXED WHERE 1=1 AND at >= ? AND at < ? AND id < ? ORDER BY id DESC LIMIT ?`, []any{int64(1), int64(2), 1000, 50}, "INTEGER PRIMARY KEY"},
+		{"date range with filter", sel + ` WHERE 1=1 AND action = ? AND at >= ? AND at < ? AND id < ? ORDER BY id DESC LIMIT ?`, []any{"site.create", int64(1), int64(2), 1000, 50}, "audit_log_action_id"},
+		{"stream range", sel + ` WHERE at >= ? AND at < ? ORDER BY at ASC, id ASC`, []any{int64(1), int64(2)}, "audit_log_at_id"},
+		{"expired months", `SELECT at FROM audit_log WHERE at < ? ORDER BY at`, []any{int64(2)}, "audit_log_at_id"},
+		{"delete range", `SELECT id FROM audit_log WHERE at >= ? AND at < ? AND id <= ? ORDER BY at, id LIMIT ?`, []any{int64(1), int64(2), int64(100), 50}, "audit_log_at_id"},
+		{"delete before", `SELECT id FROM audit_log WHERE at < ? ORDER BY id LIMIT ?`, []any{int64(2), 50}, "audit_log"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -276,6 +281,53 @@ func TestQueryPlansUseIndexes(t *testing.T) {
 			if !strings.Contains(plan, tc.want) {
 				t.Errorf("plan does not use %q:\n%s", tc.want, plan)
 			}
+			if strings.Contains(plan, "TEMP B-TREE") {
+				t.Errorf("plan uses a temporary sort:\n%s", plan)
+			}
 		})
+	}
+}
+
+func TestStreamRangeFollowsTimeOrder(t *testing.T) {
+	l := testLog(t)
+	ctx := context.Background()
+	t1 := time.Date(2020, 1, 20, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2020, 1, 10, 10, 0, 0, 0, time.UTC)
+	first := rec(t, l, t1, "admin", "192.0.2.1", "auth.login", "", OK)
+	second := rec(t, l, t2, "admin", "192.0.2.1", "auth.login", "", OK)
+	rec(t, l, time.Date(2020, 2, 1, 0, 0, 0, 0, time.UTC), "admin", "192.0.2.1", "auth.login", "", OK)
+	var streamed []int64
+	err := l.StreamRange(ctx, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(),
+		time.Date(2020, 2, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), func(e Entry) error {
+			streamed = append(streamed, e.ID)
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(streamed) != 2 || streamed[0] != second || streamed[1] != first {
+		t.Fatalf("streamed ids %v, want [%d %d] in time order", streamed, second, first)
+	}
+}
+
+func TestAuditDateRangeListReadsWithoutTempSort(t *testing.T) {
+	l := testLog(t)
+	ctx := context.Background()
+	base := time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC)
+	for i := 0; i < 5; i++ {
+		rec(t, l, base.Add(time.Duration(i)*time.Hour), "admin", "192.0.2.1", "auth.login", "", OK)
+	}
+	entries, _, err := l.List(ctx, Filter{FromMs: base.Add(time.Hour).UnixMilli(), ToMs: base.Add(4 * time.Hour).UnixMilli(), Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].ID <= entries[1].ID {
+		t.Fatalf("date range page: %+v", entries)
+	}
+	cond, args, _ := where(Filter{FromMs: 1, ToMs: 2}, true)
+	cond = strings.TrimPrefix(cond, " AND ")
+	plan := explain(t, l, auditColumns+" FROM "+auditTable(Filter{FromMs: 1, ToMs: 2})+" WHERE 1=1 AND "+cond+" ORDER BY id DESC LIMIT ?", append(args, 50)...)
+	if strings.Contains(plan, "TEMP B-TREE") {
+		t.Fatalf("date range list built a temp sort:\n%s", plan)
 	}
 }

@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   wide screens.
 - With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
   the load test stayed empty.
+- Creating, deleting or changing a site refreshes the start page and the health of all sites at once; until now the
+  overview could show old counts for up to a minute after a new site.
+- The first setup saves the language the panel is in as the language of public pages and e-mails. Existing
+  installations keep their setting.
 - The installer refuses a second ZeroStack on a server, whatever folder or project name it is given, and says where
   the first one is. Two on the same web server would remove each other's routes.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
@@ -19,6 +23,14 @@ All notable changes to this project are documented here. The format follows
 - Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.
 - With Docker, big sorts, updates and new indexes failed with an I/O error once there was enough data, because the
   container has no place for temporary files.
+- Queries over the growing tables (audit list and archive, mail log, traffic, forms and the start page) now keep their
+  order from an index or walk a primary key instead of building a temporary sort over the whole range. Archiving a
+  month of 1,000,000 audit rows in a container limited to 512 MB peaked at about 68 MB.
+- The start page, side menu and other read-only panel pages no longer wait for the single writer connection while a
+  backup copies the database, so they answer during a running backup.
+- The hour-by-hour request heat map of the side menu dropped the first half hour of the first day on a business time
+  zone that is half an hour away from UTC (for example Asia/Kolkata). That hour bucket is now included; columns can
+  be shifted by up to 30 minutes.
 - Connecting backup storage in the panel failed on a Docker Compose installation with "read-only file system",
   because the connection test wrote a temporary file into the container. The test object now stays in memory.
 - Restoring from the command line with another `ZEROSTACK_SECRET_KEY` only printed `backup.wrong_key`; it now says
@@ -54,7 +66,12 @@ All notable changes to this project are documented here. The format follows
   each site. It uses what is already known and asks no site; "Check now" looks at the domains one after another. If
   switched on, an e-mail tells you once a day which sites got worse.
 - Forms and e-mail, for every site: switch forms on, choose who gets the messages, connect the forms of a site to the
-  panel, read, send or delete messages, and send a test message.
+  panel, read, send or delete messages, and send a test message. When the pages have no form to connect, "Add manually"
+  comes forward with the short code to copy and three steps.
+- Messages from contact forms arrive as e-mails in the same layout as renewal reminders: first the fields and the
+  message, then the page and time, in English or Turkish. Field names are shown as labels, visitor text stays plain and
+  links in it are not clickable. When you have not written a subject of your own, the default subject follows the
+  language of the e-mail; a subject you wrote stays as it is.
 - A helper for contact forms, served at `/_zerostack/form-helper.js`: one script line and `data-zerostack-form` send a form
   without reloading the page, keep what was typed when it fails, and need no other service. Short guides in
   `deploy/guides`, English and Turkish.

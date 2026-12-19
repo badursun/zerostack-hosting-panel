@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Inbox, Link2, Power, Send, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,10 +20,11 @@ import { useToast } from '@/ui/toast'
 import { ToolRow } from '@/ui/tool'
 import { ConnectFormsSheet } from './ConnectFormsSheet'
 import { FormMessagesSheet } from './FormMessagesSheet'
+import { ManualFormsRow, ManualFormsSheet } from './ManualFormsSheet'
 import { TurnstileSheet } from './TurnstileSheet'
 import { useRefreshSite } from './common'
 
-type Part = 'receive' | 'connect' | 'messages' | 'turnstile' | 'settings' | 'test'
+type Part = 'receive' | 'connect' | 'manual' | 'messages' | 'turnstile' | 'settings' | 'test'
 
 /** One line about the forms of a site, for its tile. */
 export function formsStateText(t: Translate, forms: SiteForms): string {
@@ -40,6 +41,8 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
   const qc = useQueryClient()
   const query = useSiteForms(site.id, open)
   const forms = query.data
+  const plan = useQuery({ queryKey: ['forms-plan', site.id], queryFn: () => formsApi.plan(site.id), enabled: open, staleTime: 0, refetchOnWindowFocus: false })
+  const manualProminent = plan.isSuccess && !(plan.data?.forms ?? []).some((f) => f.after !== '' || f.state === 'connected')
   const [part, setPart] = useState<Part | null>(null)
   const back = () => setPart(null)
   const close = () => {
@@ -84,6 +87,7 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
               )}
             </Notice>
           )}
+          {manualProminent && <ManualFormsRow prominent onClick={() => setPart('manual')} />}
           <ToolRow
             icon={Power}
             tint="emerald"
@@ -93,6 +97,7 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
             onClick={() => setPart('receive')}
           />
           <ToolRow icon={Link2} tint="violet" title={t('forms.connect.title')} description={t('forms.connect.desc')} onClick={() => setPart('connect')} />
+          {!manualProminent && <ManualFormsRow prominent={false} onClick={() => setPart('manual')} />}
           <ToolRow
             icon={Inbox}
             tint="blue"
@@ -133,6 +138,7 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
           />
           <ReceiveSheet site={site} forms={forms} open={open && part === 'receive'} onClose={back} />
           <ConnectFormsSheet site={site} open={open && part === 'connect'} onClose={back} />
+          <ManualFormsSheet open={open && part === 'manual'} onClose={back} />
           <FormMessagesSheet site={site} forms={forms} open={open && part === 'messages'} onClose={back} />
           <TurnstileSheet site={site} forms={forms} open={open && part === 'turnstile'} onClose={back} />
           <FormSettingsSheet site={site} forms={forms} open={open && part === 'settings'} onClose={back} />
@@ -236,6 +242,9 @@ function editable({ settings }: SiteForms) {
   return rest
 }
 
+/** The stored English default: an unchanged subject follows the e-mail language on the server. */
+const DEFAULT_SUBJECT = 'New message from {site}'
+
 function FormSettingsSheet({ site, forms, open, onClose }: PartProps) {
   return open ? <FormSettings site={site} forms={forms} onClose={onClose} /> : null
 }
@@ -243,7 +252,8 @@ function FormSettingsSheet({ site, forms, open, onClose }: PartProps) {
 function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const { t } = useI18n()
   const old = forms.settings
-  const [subject, setSubject] = useState(old.subject)
+  const oldSubject = old.subject === '' || old.subject === DEFAULT_SUBJECT ? '' : old.subject
+  const [subject, setSubject] = useState(oldSubject)
   const [thanks, setThanks] = useState(old.thanks_path)
   const [retention, setRetention] = useState(String(old.retention_days))
   const [perHour, setPerHour] = useState(String(old.mails_per_hour))
@@ -252,7 +262,7 @@ function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const wrongNumber = number < 1 || number > 60 ? t('errors.forms.invalid_mails_per_hour') : ''
   const path = thanks.trim()
   const wrongPath = path !== '' && (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) ? t('errors.forms.invalid_thanks_path') : ''
-  const changed = subject.trim() !== old.subject || path !== old.thanks_path || Number(retention) !== old.retention_days || number !== old.mails_per_hour
+  const changed = subject.trim() !== oldSubject || path !== old.thanks_path || Number(retention) !== old.retention_days || number !== old.mails_per_hour
   const ok = changed && !wrongNumber && !wrongPath
   return (
     <StackableSheet open onOpenChange={(o) => !o && onClose()} title={t('forms.settings.title')} size="md" busy={save.isPending} footer={<SaveButton form="forms-settings" disabled={!ok || save.isPending} />}>
@@ -268,7 +278,15 @@ function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
         }}
       >
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
-        <Field id="forms-subject" label={t('forms.settings.subject')} hint={t('forms.settings.subjectHint', { site: '{site}' })} maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} />
+        <Field
+          id="forms-subject"
+          label={t('forms.settings.subject')}
+          hint={t('forms.settings.subjectHint', { site: '{site}' })}
+          placeholder={t('forms.settings.subjectDefault', { site: '{site}' })}
+          maxLength={200}
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+        />
         <Field
           id="forms-thanks"
           label={t('forms.settings.thanks')}

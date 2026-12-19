@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	netmail "net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -688,25 +689,29 @@ func (s *Service) RecoverPending(ctx context.Context) (int, error) {
 		}
 	}
 
-	// 2. Messages that still need a job or a final state.
-	rows, err = s.db.R.QueryContext(ctx, `SELECT id FROM mail_messages WHERE state IN ('queued', 'sending') ORDER BY id`)
-	if err != nil {
-		return changed, err
-	}
+	// 2. Messages that still need a job or a final state. Each state is read in id order
+	// from its own index range; the small merged list is sorted in Go, avoiding a temp sort.
 	var pending []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+	for _, state := range []string{"queued", "sending"} {
+		rows, err = s.db.R.QueryContext(ctx, `SELECT id FROM mail_messages WHERE state = ? ORDER BY id`, state)
+		if err != nil {
+			return changed, err
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return changed, err
+			}
+			pending = append(pending, id)
+		}
+		if err := rows.Err(); err != nil {
 			rows.Close()
 			return changed, err
 		}
-		pending = append(pending, id)
-	}
-	if err := rows.Err(); err != nil {
 		rows.Close()
-		return changed, err
 	}
-	rows.Close()
+	slices.Sort(pending)
 	for _, id := range pending {
 		if _, active := s.active.Load(id); active {
 			continue

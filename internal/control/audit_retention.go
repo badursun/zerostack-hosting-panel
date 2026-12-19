@@ -37,7 +37,7 @@ var auditDeleteBatch = 1000
 var auditAllowedDays = []int{30, 90, 180, 365}
 
 // auditArchiveName is the file name of an encrypted audit archive:
-// YYYY-MM-<first entry id>-<last entry id>.jsonl.gz.enc
+// YYYY-MM-<lowest entry id>-<highest entry id>.jsonl.gz.enc
 var auditArchiveName = regexp.MustCompile(`^(\d{4}-\d{2})-(\d+)-(\d+)\.jsonl\.gz\.enc$`)
 
 func validAuditArchiveName(name string) bool {
@@ -234,16 +234,21 @@ func (s *Server) archiveAuditMonth(ctx context.Context, m *backup.Manager, month
 	}
 	gz := gzip.NewWriter(enc)
 	bw := bufio.NewWriterSize(gz, 64<<10)
-	var firstID, lastID int64
+	// The stream is ordered by (at, id), not by id alone: rows inserted late with an old
+	// timestamp can have a higher id than rows with a newer timestamp. Track the lowest and
+	// highest ids so the archive name and the delete bound cover every streamed row.
+	var minID, maxID int64
 	streamErr := s.audit.StreamRange(ctx, fromMs, toMs, func(e audit.Entry) error {
 		line, err := json.Marshal(e)
 		if err != nil {
 			return err
 		}
-		if firstID == 0 {
-			firstID = e.ID
+		if minID == 0 || e.ID < minID {
+			minID = e.ID
 		}
-		lastID = e.ID
+		if e.ID > maxID {
+			maxID = e.ID
+		}
 		archived++
 		if _, err := bw.Write(line); err != nil {
 			return err
@@ -263,12 +268,12 @@ func (s *Server) archiveAuditMonth(ctx context.Context, m *backup.Manager, month
 		return 0, 0, err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	name := fmt.Sprintf("%s-%d-%d.jsonl.gz.enc", month, firstID, lastID)
+	name := fmt.Sprintf("%s-%d-%d.jsonl.gz.enc", month, minID, maxID)
 	key := m.Prefix + "/audit/" + name
 	if err := s.verifyAuditUpload(ctx, m, key, encPath, sum, st.Size()); err != nil {
 		return archived, 0, err
 	}
-	n, err := s.audit.DeleteRangeUpTo(ctx, fromMs, toMs, lastID, auditDeleteBatch)
+	n, err := s.audit.DeleteRangeUpTo(ctx, fromMs, toMs, maxID, auditDeleteBatch)
 	return archived, n, err
 }
 

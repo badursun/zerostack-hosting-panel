@@ -195,23 +195,51 @@ func (s *Server) fillTraffic(ctx context.Context, v *trafficView, table, column 
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	rows, err = s.db.R.QueryContext(ctx, `SELECT site_id, sum(requests) AS n, sum(bytes) FROM `+table+` WHERE `+column+` >= ?
-		GROUP BY site_id ORDER BY n DESC, site_id`, from)
+	rows, err = s.db.R.QueryContext(ctx, `SELECT site_id, requests, bytes FROM `+table+` WHERE `+column+` >= ?`, from)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	for rows.Next() && len(v.Busiest) < dashboardBusiest {
-		var b busySite
-		if err := rows.Scan(&b.ID, &b.Requests, &b.Bytes); err != nil {
+	busy := map[string]*busySite{}
+	for rows.Next() {
+		var id string
+		var requests, bytes int64
+		if err := rows.Scan(&id, &requests, &bytes); err != nil {
 			return err
 		}
-		if name, ok := names[b.ID]; ok { // a deleted site counts in the sums only
-			b.Name = name
-			v.Busiest = append(v.Busiest, b)
+		name, ok := names[id]
+		if !ok {
+			continue // a deleted site counts in the sums only
 		}
+		b := busy[id]
+		if b == nil {
+			b = &busySite{ID: id, Name: name}
+			busy[id] = b
+		}
+		b.Requests += requests
+		b.Bytes += bytes
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	all := make([]busySite, 0, len(busy))
+	for _, b := range busy {
+		all = append(all, *b)
+	}
+	slices.SortFunc(all, func(a, b busySite) int {
+		if a.Requests != b.Requests {
+			if a.Requests > b.Requests {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	if len(all) > dashboardBusiest {
+		all = all[:dashboardBusiest]
+	}
+	v.Busiest = append(v.Busiest, all...)
+	return nil
 }
 
 func (s *Server) trafficHours(ctx context.Context, now time.Time, names map[string]string) (trafficView, error) {
@@ -299,7 +327,13 @@ func (s *Server) trafficHeat(ctx context.Context, now time.Time) ([][]int64, err
 		if err := rows.Scan(&hour, &n); err != nil {
 			return nil, err
 		}
-		t := time.Unix(hour*3600, 0).In(s.cfg.Location)
+		// traffic_hours stores UTC hours. In a zone that is half an hour away from UTC
+		// (Asia/Kolkata, +05:30) the bucket containing local midnight starts at 23:30 the
+		// day before; labelling it by its start would drop that bucket and lose the first
+		// half hour of the first day. Label buckets by their midpoint instead: the first
+		// bucket stays in its day and the 24 columns are shifted by up to 30 minutes, which
+		// is accepted.
+		t := time.Unix(hour*3600+1800, 0).In(s.cfg.Location)
 		// An hour that the clock shows twice in autumn is added up.
 		if i, ok := at[t.Format(time.DateOnly)]; ok && heat[i][t.Hour()] >= 0 {
 			heat[i][t.Hour()] += n
@@ -342,7 +376,7 @@ func (s *Server) connections(ctx context.Context, now time.Time) ([]connection, 
 		return nil, err
 	}
 	st, mailErr := s.mailer.LoadSettings(ctx)
-	message, err := last(`SELECT state FROM mail_messages WHERE state IN ('sent', 'failed', 'uncertain') ORDER BY updated_at DESC, id DESC LIMIT 1`)
+	message, err := last(`SELECT state FROM mail_messages INDEXED BY mail_messages_updated WHERE state IN ('sent', 'failed', 'uncertain') ORDER BY updated_at DESC, id DESC LIMIT 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -405,8 +439,9 @@ func (s *Server) dashboardEvents(ctx context.Context, names map[string]string) (
 	// The newest update, unless it was only a wrong password. Looked for in a month of the audit log.
 	var result string
 	var at int64
-	err = s.db.R.QueryRowContext(ctx, `SELECT result, at FROM audit_log WHERE at >= ? AND action = 'update.apply'
-		AND details NOT LIKE '%"invalid_password"%' ORDER BY at DESC, id DESC LIMIT 1`, time.Now().AddDate(0, -1, 0).UnixMilli()).Scan(&result, &at)
+	err = s.db.R.QueryRowContext(ctx, `SELECT result, at FROM audit_log INDEXED BY audit_log_at_id
+		WHERE at >= ? AND action = 'update.apply' AND details NOT LIKE '%"invalid_password"%'
+		ORDER BY at DESC, id DESC LIMIT 1`, time.Now().AddDate(0, -1, 0).UnixMilli()).Scan(&result, &at)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}

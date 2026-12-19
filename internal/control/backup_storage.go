@@ -50,7 +50,7 @@ func (s *Server) backupStorage(ctx context.Context) (storageSettings, string, er
 	}
 	var st storageSettings
 	var raw string
-	err := s.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, storageSetting).Scan(&raw)
+	err := s.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, storageSetting).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, "", nil
 	}

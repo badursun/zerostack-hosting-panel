@@ -15,6 +15,7 @@ import { Indicator } from '@/ui/indicator'
 import { Notice } from '@/ui/notice'
 import { useToast } from '@/ui/toast'
 import { CloudflareDnsFix } from './CloudflareDnsFix'
+import { invalidateSites } from './common'
 
 /** After a site was created: whether its domain reaches this server, what is missing for that, and
  * its certificate. The check starts by itself. */
@@ -27,7 +28,7 @@ export function DomainSetup({ site: created }: { site: Site }) {
   const domain = site.domains.find((d) => d.primary) ?? site.domains[0]
   const show = (r: { site: Site }) => {
     qc.setQueryData(keys.site(created.id), r.site)
-    void qc.invalidateQueries({ queryKey: keys.sites, exact: true })
+    void invalidateSites(qc)
   }
   const check = useMutation({ mutationFn: () => siteApi.checkDomains(created.id), onSuccess: show })
   const retry = useMutation({ mutationFn: (name: string) => siteApi.retryCertificate(created.id, name), onSuccess: show })

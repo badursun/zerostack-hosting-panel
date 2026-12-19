@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
-import { keys } from '@/api/hooks'
 import type { BackupSite, BackupSnapshot, RestoreResult } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey } from '@/i18n/i18n'
@@ -12,6 +11,7 @@ import { formatBytes, formatDate, formatDateTime, snapshotTime } from '@/lib/for
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
 import { Status } from '@/ui/status'
+import { invalidateSites } from './common'
 
 type I18n = ReturnType<typeof useI18n>
 
@@ -170,7 +170,7 @@ export function RestoreSheet({ snapshot, onClose }: { snapshot: string | null; o
               setResults(r.results)
               // Keep failed sites ticked so retrying does not mean selecting them again.
               setChosen(r.results.filter((x) => !x.ok).map((x) => x.site))
-              await Promise.all([qc.invalidateQueries({ queryKey: keys.sites }), qc.invalidateQueries({ queryKey: ['backups'] })])
+              await Promise.all([invalidateSites(qc, true), qc.invalidateQueries({ queryKey: ['backups'] })])
             }}
           />
         </div>

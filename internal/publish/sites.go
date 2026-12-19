@@ -128,7 +128,7 @@ func (p *Publisher) FreeDomain(ctx context.Context, raw string) (string, error) 
 
 func (p *Publisher) domainTaken(ctx context.Context, domain, exceptSite string) (bool, error) {
 	var site string
-	err := p.db.W.QueryRowContext(ctx, `SELECT site_id FROM site_domains WHERE domain = ?`, domain).Scan(&site)
+	err := p.db.R.QueryRowContext(ctx, `SELECT site_id FROM site_domains WHERE domain = ?`, domain).Scan(&site)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -268,7 +268,7 @@ func (p *Publisher) Get(ctx context.Context, id string) (Site, error) {
 }
 
 func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Site, error) {
-	rows, err := p.db.W.QueryContext(ctx, `SELECT id, name, state, opens_on, expires_on, current_generation, source_fingerprint, created_at, updated_at, owner_email, owner_notice, maintenance, maintenance_until
+	rows, err := p.db.R.QueryContext(ctx, `SELECT id, name, state, opens_on, expires_on, current_generation, source_fingerprint, created_at, updated_at, owner_email, owner_notice, maintenance, maintenance_until
 		FROM sites WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -301,7 +301,7 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 	if len(out) == 0 {
 		return out, nil
 	}
-	drows, err := p.db.W.QueryContext(ctx, `SELECT domain, site_id, is_primary, redirect, proxy_state, tls_state, dns_state, dns_detail,
+	drows, err := p.db.R.QueryContext(ctx, `SELECT domain, site_id, is_primary, redirect, proxy_state, tls_state, dns_state, dns_detail,
 		tls_expires_at, tls_issuer, checked_at, last_error FROM site_domains ORDER BY is_primary DESC, domain`)
 	if err != nil {
 		return nil, err

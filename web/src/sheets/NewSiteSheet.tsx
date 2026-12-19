@@ -21,6 +21,7 @@ import { Steps } from '@/ui/steps'
 import { DomainSetup } from './DomainSetup'
 import { NewSiteDns, type DnsApproval } from './NewSiteDns'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
+import { invalidateSites } from './common'
 import { Progress, ReportView, SourcePicker, type SourceKind } from './upload'
 
 // Name → Domain → Expiry → ZIP → Create. The opening date is today unless changed.
@@ -108,7 +109,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
         }
       }
       setResult(r)
-      await qc.invalidateQueries({ queryKey: keys.sites })
+      await invalidateSites(qc)
       void qc.invalidateQueries({ queryKey: ['cloudflare'] })
     } catch (err) {
       setError(err)

@@ -20,6 +20,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IMAGE=${ZEROSTACK_IMAGE:-zerostack:install-smoke}
 PANEL_HOST=panel.example.com
 SITE_HOST=smoke.example.com
+PREVIEW_HOST=panel-preview.example.com
 SITE_MARKER=install-smoke-site-ok
 ADMIN_USER=admin
 ADMIN_PASSWORD="install smoke password 12345"
@@ -135,8 +136,8 @@ generate_certs() {
       -subj "/CN=ZeroStack Install Smoke CA" >/dev/null 2>&1
     openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr \
       -subj "/CN=$PANEL_HOST" >/dev/null 2>&1
-    printf 'subjectAltName=DNS:%s,DNS:%s\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
-      "$PANEL_HOST" "$SITE_HOST" > ext.cnf
+    printf 'subjectAltName=DNS:%s,DNS:%s,DNS:%s,DNS:%s\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
+      "$PANEL_HOST" "$SITE_HOST" "$PREVIEW_HOST" "p.$PANEL_HOST" > ext.cnf
     openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
       -out server.crt -days 2 -sha256 -extfile ext.cnf >/dev/null 2>&1
   )
@@ -260,6 +261,61 @@ enable_forms_and_check() { # enable_forms_and_check <label> <site id> <csrf>
   wait_until "[$label] /_zerostack/form-helper.js through proxy" 60 site_form_helper_serves
   ok "[$label] form helper served through the proxy at /_zerostack/form-helper.js"
   check_traffic "$label"
+}
+
+preview_host_from_env() {
+  sed -n 's/^ZEROSTACK_PREVIEW_HOST=//p' "$CUR_DIR/.env" | head -n 1
+}
+
+preview_ok() { # preview_ok <preview host> <url> <cookie jar>
+  local host=$1 url=$2 jar=$3 body
+  body=$(curl -sS -L --noproxy '*' --max-time 10 --cacert "$CA_CERT" \
+    --connect-to "$host:443:127.0.0.1:$HTTPS_PORT" -c "$jar" -b "$jar" "$url" 2>/dev/null || true)
+  case "$body" in
+    *"$SITE_MARKER"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+check_preview() { # check_preview <label> <site id> <csrf>
+  local label=$1 siteid=$2 csrf=$3 host code url jar="$CUR_DIR/preview-cookies" bad_url bad_code
+  host=$(preview_host_from_env)
+  [ -n "$host" ] && [ "$host" != off ] || die "[$label] preview host is not enabled in .env"
+  code=$(panel -X POST -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $csrf" \
+    -H 'Content-Type: application/json' -d '{}' -o "$CUR_DIR/preview.json" -w '%{http_code}' \
+    "https://$PANEL_HOST/api/sites/$siteid/preview" || true)
+  [ "$code" = 200 ] || die "[$label] creating a preview link returned HTTP $code: $(cat "$CUR_DIR/preview.json" 2>/dev/null || true)"
+  url=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("url",""))' "$CUR_DIR/preview.json")
+  [ -n "$url" ] || die "[$label] preview response has no url: $(cat "$CUR_DIR/preview.json" 2>/dev/null || true)"
+  rm -f "$jar"
+  wait_until "[$label] preview link opens through proxy" 30 preview_ok "$host" "$url" "$jar"
+  rm -f "$jar"
+  bad_code=$(curl -sS -o "$CUR_DIR/preview-unsigned.html" -w '%{http_code}' --noproxy '*' --max-time 10 --cacert "$CA_CERT" \
+    --connect-to "$host:443:127.0.0.1:$HTTPS_PORT" "https://$host/" 2>/dev/null || true)
+  [ "$bad_code" = 404 ] || die "[$label] preview host without a signed link answered HTTP $bad_code"
+  if grep -q "$SITE_MARKER" "$CUR_DIR/preview-unsigned.html" 2>/dev/null; then
+    die "[$label] preview host served the site without a signed link"
+  fi
+  bad_url=$(python3 - "$url" <<'PY'
+import sys
+from urllib.parse import urlsplit, urlunsplit
+u = urlsplit(sys.argv[1])
+parts = u.path.split("/")
+for i in range(len(parts) - 1, -1, -1):
+    if parts[i]:
+        seg = parts[i]
+        parts[i] = seg[:-1] + ("A" if seg[-1] != "A" else "B")
+        break
+print(urlunsplit((u.scheme, u.netloc, "/".join(parts), u.query, u.fragment)))
+PY
+)
+  bad_code=$(curl -sS -o "$CUR_DIR/preview-tampered.html" -w '%{http_code}' --noproxy '*' --max-time 10 --cacert "$CA_CERT" \
+    --connect-to "$host:443:127.0.0.1:$HTTPS_PORT" "$bad_url" 2>/dev/null || true)
+  [ "$bad_code" = 404 ] || die "[$label] tampered preview link answered HTTP $bad_code"
+  if grep -q "$SITE_MARKER" "$CUR_DIR/preview-tampered.html" 2>/dev/null; then
+    die "[$label] tampered preview link served the site"
+  fi
+  ok "[$label] preview link opens through the proxy over HTTPS; unsigned and tampered links are refused"
 }
 
 panel() {
@@ -527,6 +583,7 @@ run_installer() {
   wait_until "site HTTPS through its own Caddy" 60 site_serves
   ok "[$proxy] site published and served over HTTPS"
   enable_forms_and_check "$proxy" "$SITE_ID" "$CSRF"
+  check_preview "$proxy" "$SITE_ID" "$CSRF"
 
   # The sites stay reachable when the web server restarts, without waiting for ZeroStack.
   dc stop control >/dev/null 2>&1
@@ -859,6 +916,7 @@ run_existing_traefik() {
   ok "[existing-traefik] installed with existing proxy untouched (start time unchanged) and conflicting control container present"
 
   exercise_existing_install existing-traefik "$out"
+  check_preview existing-traefik "$SITE_ID" "$CSRF"
   cleanup_instance
 }
 
