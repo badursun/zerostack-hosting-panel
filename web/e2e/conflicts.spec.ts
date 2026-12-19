@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { password as e2ePassword, signIn, siteZip } from './helpers'
+import { startS3 } from './s3'
 
 async function createSite(page: Page, name: string, domain: string): Promise<string> {
   await page.getByRole('button', { name: 'New site' }).first().click()
@@ -113,6 +114,82 @@ test('domains: a stale tab keeps its typed address and adds it on top', async ({
     })
     .toEqual([`first.${domain}`, `second.${domain}`, domain].sort())
   await other.close()
+})
+
+test('backup storage: a stale save reloads the complete overview without breaking the page', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'desktop', 'two tabs are checked on desktop')
+  test.setTimeout(120_000)
+  const s3 = await startS3()
+  try {
+    await signIn(page)
+    await page.goto('/settings/backups')
+    await page.getByRole('button', { name: 'Connect storage' }).click()
+    await page.getByLabel('Address (S3 API)').fill(`${s3.url}/bkt`)
+    await page.getByLabel('Access Key ID').fill('key')
+    await page.getByLabel('Secret Access Key').fill('e2e-storage-secret')
+    await page.getByRole('button', { name: 'Test and connect' }).click()
+    await expect(page.getByText('Storage connected.')).toBeVisible()
+
+    const other = await context.newPage()
+    await other.goto('/settings/backups')
+    await expect(other.getByRole('button', { name: 'Change', exact: true })).toBeVisible()
+    await other.getByRole('button', { name: 'Change', exact: true }).click()
+    const form = other.getByRole('dialog', { name: 'Change' })
+
+    // The first tab changes the folder while the second tab's form still holds the old one.
+    const token = await csrf(page)
+    const changed = await page.evaluate(async (t) => {
+      const current = (await (await fetch('/api/backups', { credentials: 'same-origin' })).json()) as {
+        storage_version?: string
+        storage?: { endpoint: string; bucket: string; region: string; access_key: string }
+      }
+      const st = current.storage
+      const res = await fetch('/api/backups/storage', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': t },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          version: current.storage_version ?? '',
+          endpoint: st?.endpoint ?? '',
+          bucket: st?.bucket ?? '',
+          region: st?.region ?? '',
+          prefix: 'newer',
+          access_key: st?.access_key ?? 'key',
+          secret_key: '',
+        }),
+      })
+      return res.status
+    }, token)
+    expect(changed).toBe(200)
+
+    const stale = other.waitForResponse((r) => r.url().endsWith('/api/backups/storage') && r.request().method() === 'PUT')
+    await form.getByRole('button', { name: 'Test and connect' }).click()
+    expect((await stale).status()).toBe(409)
+    await expect(form.getByRole('alert').filter({ hasText: 'Changed elsewhere' })).toBeVisible()
+    await expect(form.getByRole('listitem').filter({ hasText: 'newer' })).toBeVisible()
+    await form.getByRole('button', { name: 'Load the newer version' }).click()
+    // The cached overview is replaced with the complete current state; the page stays alive
+    // and shows the newer folder instead of failing on missing runs/snapshots.
+    await expect(other.getByRole('dialog', { name: 'Change' })).toBeVisible()
+    await other.getByRole('dialog', { name: 'Change' }).getByRole('button', { name: 'Cancel' }).click()
+    await expect(other.getByText('newer').first()).toBeVisible()
+    await expect(other.getByText('Back up now')).toBeVisible()
+  } finally {
+    const token = await csrf(page).catch(() => '')
+    await page
+      .evaluate(async (t) => {
+        const current = (await (await fetch('/api/backups', { credentials: 'same-origin' })).json()) as { configured?: boolean; storage_version?: string }
+        if (!current.configured) return
+        await fetch('/api/backups/storage', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': t },
+          credentials: 'same-origin',
+          body: JSON.stringify({ version: current.storage_version ?? '' }),
+        })
+      }, token)
+      .catch(() => undefined)
+    s3.stop()
+  }
 })
 
 test('editor: a session that ends elsewhere hides the text and restores the draft after signing in again', async ({ page, browser }, info) => {

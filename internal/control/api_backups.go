@@ -65,19 +65,17 @@ type backupRun struct {
 	Errors        []backup.SiteError `json:"errors"`
 }
 
-// listBackups shows the storage, the last runs and the restore points. Storage being down is
-// part of the answer, not an error: the runs are still worth seeing.
-func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
-	st, source, err := s.backupStorage(r.Context())
+// backupsOverview is the complete overview shown by GET /api/backups and carried by a storage
+// version conflict, so the UI can replace its cached overview with either one.
+func (s *Server) backupsOverview(ctx context.Context) (map[string]any, error) {
+	st, source, err := s.backupStorage(ctx)
 	if err != nil {
-		s.writeDomainError(w, r, err)
-		return
+		return nil, err
 	}
 	// Only the last run: the history has its own pages.
-	runs, err := s.backupRuns(r.Context(), "", 0, 1)
+	runs, err := s.backupRuns(ctx, "", 0, 1)
 	if err != nil {
-		s.writeDomainError(w, r, err)
-		return
+		return nil, err
 	}
 	m := s.backups.Load()
 	out := map[string]any{"configured": m != nil, "keep": backup.Keep, "runs": runs, "snapshots": []string{}, "time": s.cfg.BackupTime, "source": source,
@@ -85,7 +83,7 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 	if m != nil {
 		st.SecretKey = "" // write-only
 		out["storage"] = st
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		if ids, err := m.SnapshotIDs(ctx); err != nil {
 			s.log.Warn("backup storage not reachable", "error", err)
@@ -93,6 +91,17 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		} else if ids != nil {
 			out["snapshots"] = ids
 		}
+	}
+	return out, nil
+}
+
+// listBackups shows the storage, the last runs and the restore points. Storage being down is
+// part of the answer, not an error: the runs are still worth seeing.
+func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
+	out, err := s.backupsOverview(r.Context())
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }

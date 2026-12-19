@@ -56,19 +56,12 @@ func storageVersion(st storageSettings) string {
 	}{st.Endpoint, st.Region, st.Bucket, st.Prefix, st.AccessKey, st.SecretKey})
 }
 
-// backupStorageConflict answers a stale storage save with the current storage view.
+// writeBackupStorageConflict answers a stale storage save with the complete current overview.
 func (s *Server) writeBackupStorageConflict(w http.ResponseWriter, r *http.Request) {
-	cur, source, err := s.backupStorage(r.Context())
+	current, err := s.backupsOverview(r.Context())
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
-	}
-	public := cur
-	public.SecretKey = ""
-	current := map[string]any{"configured": public.Endpoint != "", "source": source, "storage": nil,
-		"storage_version": storageVersion(cur)}
-	if public.Endpoint != "" {
-		current["storage"] = public
 	}
 	writeConflict(w, current)
 }
@@ -233,12 +226,8 @@ func (s *Server) connectStorage(ctx context.Context, in *storageSettings, versio
 	if err != nil {
 		return err
 	}
-	// The setting update is one transaction and re-checks the stored value it replaces.
-	// The secret write cannot share the transaction (the box has its own writer), so it is
-	// done first: a failed setting write leaves the old target with the old secret unused.
-	if err := s.secrets.Set(ctx, storageSecret, in.SecretKey); err != nil {
-		return err
-	}
+	// The setting and its secret update in one transaction; the stored value is checked again
+	// inside it so a concurrent change cannot be overwritten.
 	if err := s.db.Tx(ctx, func(tx *sql.Tx) error {
 		var nowRaw sql.NullString
 		if err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, storageSetting).Scan(&nowRaw); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -246,6 +235,9 @@ func (s *Server) connectStorage(ctx context.Context, in *storageSettings, versio
 		}
 		if nowRaw.String != expectedRaw {
 			return errStorageStale
+		}
+		if err := s.secrets.SetTx(ctx, tx, storageSecret, in.SecretKey); err != nil {
+			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, storageSetting, string(raw), time.Now().UnixMilli())
@@ -305,13 +297,15 @@ func (s *Server) deleteBackupStorage(w http.ResponseWriter, r *http.Request) {
 			if nowRaw.String != expectedRaw {
 				return errStorageStale
 			}
-			_, err := tx.ExecContext(r.Context(), `DELETE FROM settings WHERE key = ?`, storageSetting)
-			return err
+			if _, err := tx.ExecContext(r.Context(), `DELETE FROM settings WHERE key = ?`, storageSetting); err != nil {
+				return err
+			}
+			return s.secrets.DeleteTx(r.Context(), tx, storageSecret)
 		}); err != nil {
 			return err
 		}
 		s.backups.Store(nil)
-		return s.secrets.Delete(r.Context(), storageSecret)
+		return nil
 	}()
 	s.audited(r, "backup.storage_removed", "", err, nil)
 	if err != nil {

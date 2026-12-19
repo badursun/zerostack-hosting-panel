@@ -11,6 +11,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/revision"
+	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
 
 // Counts are the numbers the panel shows for one site's forms.
@@ -60,71 +61,36 @@ func (s *Service) requireStore() error {
 	return nil
 }
 
-// UpdateSiteForms saves the forms switch and settings for a site.
-func (s *Service) UpdateSiteForms(ctx context.Context, siteID string, enabled *bool, settings *Settings, turnstileSecret *string) (SiteInfo, error) {
-	if err := s.requireStore(); err != nil {
-		return SiteInfo{}, err
-	}
-	cur, err := s.SiteByID(ctx, siteID)
-	if err != nil {
-		return SiteInfo{}, err
-	}
-	nextEnabled := cur.FormsEnabled
-	if enabled != nil {
-		nextEnabled = *enabled
-	}
-	nextSettings := cur.Settings
-	if settings != nil {
-		norm, verr := ValidateSettings(*settings)
-		if verr != nil {
-			return SiteInfo{}, verr
-		}
-		nextSettings = norm
-	}
-	raw, err := json.Marshal(nextSettings)
-	if err != nil {
-		return SiteInfo{}, err
-	}
-	secretChanged := false
-	if turnstileSecret != nil {
-		if sec := strings.TrimSpace(*turnstileSecret); sec != "" {
-			if s.secrets == nil {
-				return SiteInfo{}, errors.New("forms: secrets box is not configured")
-			}
-			if err := s.secrets.Set(ctx, TurnstileSecretName(siteID), sec); err != nil {
-				return SiteInfo{}, err
-			}
-			secretChanged = true
+// SiteVersion identifies a site's forms state including its stored Turnstile secret.
+func (s *Service) SiteVersion(ctx context.Context, site SiteInfo) string {
+	secretHash := ""
+	if s.secrets != nil {
+		if v, err := s.secrets.Get(ctx, TurnstileSecretName(site.ID)); err == nil {
+			secretHash = TurnstileSecretFingerprint(v)
 		}
 	}
-	enabledInt := 0
-	if nextEnabled {
-		enabledInt = 1
-	}
-	res, err := s.main.W.ExecContext(ctx, `UPDATE sites SET forms_enabled = ?, forms_settings = ?, updated_at = ?
-		WHERE id = ? AND deleted_at IS NULL`, enabledInt, string(raw), s.now().UnixMilli(), siteID)
-	if err != nil {
-		return SiteInfo{}, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return SiteInfo{}, refusal("site.not_found")
-	}
-	s.InvalidateSite(siteID)
-	if secretChanged || nextSettings.TurnstileSiteKey != cur.Settings.TurnstileSiteKey {
-		s.clearTurnstileIssue(ctx, siteID)
-	}
-	return s.SiteByID(ctx, siteID)
+	return FormsVersionWithSecret(site.FormsEnabled, site.Settings, secretHash)
 }
 
-// UpdateSiteFormsVersion saves the forms switch and settings only when the caller read the
-// same version. The comparison and the update share one write transaction so two concurrent
-// saves cannot both win; a missing or stale version is refused with a conflict.
+// UpdateSiteForms saves the forms switch and settings for trusted internal callers.
+func (s *Service) UpdateSiteForms(ctx context.Context, siteID string, enabled *bool, settings *Settings, turnstileSecret *string) (SiteInfo, error) {
+	return s.updateSiteForms(ctx, siteID, "", false, enabled, settings, turnstileSecret)
+}
+
+// UpdateSiteFormsVersion saves the forms switch, settings and Turnstile secret only when the
+// caller read the same version. Settings and secret share one transaction, so a failed write
+// leaves both as they were and two concurrent saves cannot both win.
 func (s *Service) UpdateSiteFormsVersion(ctx context.Context, siteID, version string, enabled *bool, settings *Settings, turnstileSecret *string) (SiteInfo, error) {
+	return s.updateSiteForms(ctx, siteID, version, true, enabled, settings, turnstileSecret)
+}
+
+func (s *Service) updateSiteForms(ctx context.Context, siteID, version string, check bool, enabled *bool, settings *Settings, turnstileSecret *string) (SiteInfo, error) {
 	if err := s.requireStore(); err != nil {
 		return SiteInfo{}, err
 	}
 	var nextSettings Settings
 	var prevTurnstileKey string
+	secretChanged := false
 	err := s.main.Tx(ctx, func(tx *sql.Tx) error {
 		var curEnabled int
 		var raw sql.NullString
@@ -143,9 +109,21 @@ func (s *Service) UpdateSiteFormsVersion(ctx context.Context, siteID, version st
 				return err
 			}
 		}
-		curVersion := FormsVersion(curEnabled != 0, curSettings)
-		if version == "" || version != curVersion {
-			return refusal(revision.ConflictCode)
+		if check {
+			curSecretHash := ""
+			if s.secrets != nil {
+				v, serr := s.secrets.GetTx(ctx, tx, TurnstileSecretName(siteID))
+				if serr != nil && !errors.Is(serr, secrets.ErrNotFound) {
+					return serr
+				}
+				if serr == nil {
+					curSecretHash = TurnstileSecretFingerprint(v)
+				}
+			}
+			curVersion := FormsVersionWithSecret(curEnabled != 0, curSettings, curSecretHash)
+			if version == "" || version != curVersion {
+				return refusal(revision.ConflictCode)
+			}
 		}
 		nextEnabled := curEnabled != 0
 		if enabled != nil {
@@ -175,23 +153,22 @@ func (s *Service) UpdateSiteFormsVersion(ctx context.Context, siteID, version st
 		if n, _ := res.RowsAffected(); n == 0 {
 			return refusal("site.not_found")
 		}
+		if turnstileSecret != nil {
+			if sec := strings.TrimSpace(*turnstileSecret); sec != "" {
+				if s.secrets == nil {
+					return errors.New("forms: secrets box is not configured")
+				}
+				if err := s.secrets.SetTx(ctx, tx, TurnstileSecretName(siteID), sec); err != nil {
+					return err
+				}
+				secretChanged = true
+			}
+		}
 		prevTurnstileKey = curSettings.TurnstileSiteKey
 		return nil
 	})
 	if err != nil {
 		return SiteInfo{}, err
-	}
-	secretChanged := false
-	if turnstileSecret != nil {
-		if sec := strings.TrimSpace(*turnstileSecret); sec != "" {
-			if s.secrets == nil {
-				return SiteInfo{}, errors.New("forms: secrets box is not configured")
-			}
-			if err := s.secrets.Set(ctx, TurnstileSecretName(siteID), sec); err != nil {
-				return SiteInfo{}, err
-			}
-			secretChanged = true
-		}
 	}
 	s.InvalidateSite(siteID)
 	if secretChanged || nextSettings.TurnstileSiteKey != prevTurnstileKey {

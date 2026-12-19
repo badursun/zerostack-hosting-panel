@@ -72,8 +72,26 @@ func NewBox(master []byte, w, r *sql.DB) *Box {
 	return &Box{key: Derive(master, "secrets"), keyID: KeyID(master), w: w, r: r}
 }
 
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Set encrypts value under name (the name is bound as associated data).
 func (b *Box) Set(ctx context.Context, name, value string) error {
+	return b.setWith(ctx, b.w, name, value)
+}
+
+// SetTx encrypts and writes value inside the caller's transaction, so the secret and the
+// settings row it belongs to commit or roll back together.
+func (b *Box) SetTx(ctx context.Context, tx *sql.Tx, name, value string) error {
+	return b.setWith(ctx, tx, name, value)
+}
+
+func (b *Box) setWith(ctx context.Context, q execer, name, value string) error {
 	aead, err := chacha20poly1305.NewX(b.key)
 	if err != nil {
 		return err
@@ -81,7 +99,7 @@ func (b *Box) Set(ctx context.Context, name, value string) error {
 	nonce := make([]byte, aead.NonceSize())
 	rand.Read(nonce)
 	ct := aead.Seal(nil, nonce, []byte(value), []byte(name))
-	_, err = b.w.ExecContext(ctx, `INSERT INTO secrets (name, key_id, nonce, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)
+	_, err = q.ExecContext(ctx, `INSERT INTO secrets (name, key_id, nonce, ciphertext, updated_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(name) DO UPDATE SET key_id = excluded.key_id, nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`,
 		name, b.keyID, nonce, ct, time.Now().UnixMilli())
 	return err
@@ -89,9 +107,18 @@ func (b *Box) Set(ctx context.Context, name, value string) error {
 
 // Get decrypts the secret stored under name.
 func (b *Box) Get(ctx context.Context, name string) (string, error) {
+	return b.getWith(ctx, b.r, name)
+}
+
+// GetTx decrypts the secret stored under name through the caller's transaction.
+func (b *Box) GetTx(ctx context.Context, tx *sql.Tx, name string) (string, error) {
+	return b.getWith(ctx, tx, name)
+}
+
+func (b *Box) getWith(ctx context.Context, q rowQuerier, name string) (string, error) {
 	var keyID string
 	var nonce, ct []byte
-	err := b.r.QueryRowContext(ctx, `SELECT key_id, nonce, ciphertext FROM secrets WHERE name = ?`, name).Scan(&keyID, &nonce, &ct)
+	err := q.QueryRowContext(ctx, `SELECT key_id, nonce, ciphertext FROM secrets WHERE name = ?`, name).Scan(&keyID, &nonce, &ct)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -123,5 +150,11 @@ func Hint(value string) string {
 // Delete removes a secret.
 func (b *Box) Delete(ctx context.Context, name string) error {
 	_, err := b.w.ExecContext(ctx, `DELETE FROM secrets WHERE name = ?`, name)
+	return err
+}
+
+// DeleteTx removes a secret inside the caller's transaction.
+func (b *Box) DeleteTx(ctx context.Context, tx *sql.Tx, name string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM secrets WHERE name = ?`, name)
 	return err
 }

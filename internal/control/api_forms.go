@@ -124,7 +124,7 @@ func (s *Server) formsView(r *http.Request, siteID string) (map[string]any, erro
 		"owner_email":          site.OwnerEmail,
 		"recipients_effective": s.forms.Recipients(site),
 		"turnstile_problem":    problem,
-		"version":              forms.FormsVersion(site.FormsEnabled, site.Settings),
+		"version":              s.forms.SiteVersion(r.Context(), site),
 	}, nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/forms"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/s3fake"
 )
@@ -54,7 +55,7 @@ func expectOneWinnerAndConflict(t *testing.T, okStatus int, a, b *httptest.Respo
 	return winner
 }
 
-func expectConflict(t *testing.T, rec *httptest.ResponseRecorder) {
+func expectConflict(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "version.conflict" {
 		t.Fatalf("want 409 version.conflict: %d %s", rec.Code, rec.Body.String())
@@ -63,6 +64,7 @@ func expectConflict(t *testing.T, rec *httptest.ResponseRecorder) {
 	if body["current"] == nil {
 		t.Fatalf("conflict has no current state: %s", rec.Body.String())
 	}
+	return body
 }
 
 func TestVersionConflictSiteDetails(t *testing.T) {
@@ -267,8 +269,14 @@ func TestVersionConflictBackupStorage(t *testing.T) {
 	}
 	a, b := concurrentPair(t, func(i int) *httptest.ResponseRecorder { return put(i, version) })
 	expectOneWinnerAndConflict(t, 200, a, b)
-	expectConflict(t, e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin,
+	conflict := expectConflict(t, e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin,
 		body: strings.Replace(good, "PREFIX", "nover", 1)}))
+	overview, _ := conflict["current"].(map[string]any)
+	for _, key := range []string{"configured", "keep", "runs", "snapshots", "time", "source", "storage", "storage_version"} {
+		if _, ok := overview[key]; !ok {
+			t.Fatalf("storage conflict current lacks %q: %v", key, overview)
+		}
+	}
 	// A stale disconnect must not remove the newer storage.
 	old := e.storageVersion(t, cookie)
 	current := e.getJSONMap(t, cookie, "/api/backups")["storage"].(map[string]any)
@@ -388,5 +396,95 @@ func TestVersionConflictStorageDeleteCurrent(t *testing.T) {
 	if rec := e.do(req{method: "DELETE", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin,
 		body: withVersion("{}", "version", e.storageVersion(t, cookie))}); rec.Code != 200 {
 		t.Fatalf("disconnect storage: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestVersionConflictFormsSecret(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	id := createZipSite(t, e, cookie, csrf, "Secret", "secret-version.example.com", map[string]string{"index.html": "<h1>x</h1>"})
+	version := e.formsVersion(t, cookie, id)
+	put := func(i int, version string) *httptest.ResponseRecorder {
+		secret := []string{"secret-one-123", "secret-two-456"}[i]
+		return e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin,
+			body: withVersion(`{"settings":{"recipients":[],"turnstile_site_key":"0xKEY","turnstile_secret":"`+secret+`"}}`, "version", version)})
+	}
+	a, b := concurrentPair(t, func(i int) *httptest.ResponseRecorder { return put(i, version) })
+	winner := expectOneWinnerAndConflict(t, 200, a, b)
+	want := "secret-two-456"
+	if winner == a {
+		want = "secret-one-123"
+	}
+	got, err := e.s.secrets.Get(context.Background(), forms.TurnstileSecretName(id))
+	if err != nil || got != want {
+		t.Fatalf("stored secret = %q, %v; want winner %q", got, err, want)
+	}
+	// A save without a secret still conflicts when another tab changed the stored secret.
+	old := e.formsVersion(t, cookie, id)
+	nextIdx := 1
+	if winner != a {
+		nextIdx = 0
+	}
+	if rec := put(nextIdx, old); rec.Code != 200 {
+		t.Fatalf("change stored secret: %d %s", rec.Code, rec.Body.String())
+	}
+	conflict := expectConflict(t, e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(`{"enabled":true}`, "version", old)}))
+	if cur, _ := conflict["current"].(map[string]any); cur["version"] == old || cur["version"] == "" {
+		t.Fatalf("conflict did not carry the new secret version: %v", cur)
+	}
+}
+
+func TestFormsSecretFailureRollsBackSettings(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	id := createZipSite(t, e, cookie, csrf, "Rollback", "rollback-version.example.com", map[string]string{"index.html": "<h1>x</h1>"})
+	oldVersion := e.formsVersion(t, cookie, id)
+	if _, err := e.s.db.W.Exec(`CREATE TRIGGER fail_secret_insert BEFORE INSERT ON secrets BEGIN SELECT RAISE(ABORT, 'forced secret failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(`{"enabled":true,"settings":{"recipients":[],"subject":"Changed {site}","thanks_path":"","retention_days":30,"mails_per_hour":10,"turnstile_site_key":"0xKEY","turnstile_secret":"new-secret"}}`, "version", oldVersion)})
+	if rec.Code == 200 {
+		t.Fatalf("secret write failure reported success: %s", rec.Body.String())
+	}
+	if _, err := e.s.db.W.Exec(`DROP TRIGGER fail_secret_insert`); err != nil {
+		t.Fatal(err)
+	}
+	view := e.getJSONMap(t, cookie, "/api/sites/"+id+"/forms")
+	settings, _ := view["settings"].(map[string]any)
+	if view["version"] != oldVersion || view["enabled"] != false || settings["subject"] != forms.DefaultSubject || settings["turnstile_secret_set"] != false {
+		t.Fatalf("failed secret write left half a change: %v", view)
+	}
+	// The same version is still current, so a retry succeeds.
+	retry := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(`{"enabled":true,"settings":{"recipients":[],"subject":"Changed {site}","thanks_path":"","retention_days":30,"mails_per_hour":10,"turnstile_site_key":"0xKEY","turnstile_secret":"new-secret"}}`, "version", oldVersion)})
+	if retry.Code != 200 {
+		t.Fatalf("retry after rollback: %d %s", retry.Code, retry.Body.String())
+	}
+}
+
+func TestBackupStorageSecretFailureRollsBack(t *testing.T) {
+	s3 := s3fake.New(t, time.Now)
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	oldVersion := e.storageVersion(t, cookie)
+	body := `{"endpoint":"` + s3.URL + `/` + s3fake.Bucket + `","bucket":"","region":"","access_key":"key","secret_key":"secret","prefix":"one"}`
+	if _, err := e.s.db.W.Exec(`CREATE TRIGGER fail_secret_insert BEFORE INSERT ON secrets BEGIN SELECT RAISE(ABORT, 'forced secret failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(body, "version", oldVersion)})
+	if rec.Code == 200 {
+		t.Fatalf("secret write failure connected storage: %s", rec.Body.String())
+	}
+	if _, err := e.s.db.W.Exec(`DROP TRIGGER fail_secret_insert`); err != nil {
+		t.Fatal(err)
+	}
+	view := e.getJSONMap(t, cookie, "/api/backups")
+	if view["configured"] != false || view["storage_version"] != oldVersion {
+		t.Fatalf("failed storage write left half a change: %v", view)
+	}
+	if rec := e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(body, "version", oldVersion)}); rec.Code != 200 {
+		t.Fatalf("retry after rollback: %d %s", rec.Code, rec.Body.String())
 	}
 }
