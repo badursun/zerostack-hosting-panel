@@ -49,8 +49,18 @@ func TestFormsAcceptanceRealProxies(t *testing.T) {
 	}
 }
 
-// The same private networks and loopback the compose files trust, not every address.
-const accTrustedProxies = "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128"
+// Each web server has a network of documentation addresses and a fixed address in it. Visitors come from
+// the gateway of that network, which is not trusted.
+var accNetworks = map[string]struct{ subnet, proxy string }{
+	"caddy":   {"198.51.100.0/24", "198.51.100.2"},
+	"traefik": {"203.0.113.0/24", "203.0.113.2"},
+}
+
+// accTrustedProxies are the private networks and loopback that the compose files trust, and the one address
+// of the web server. On Linux its requests come from that address, on macOS Docker passes them on from loopback.
+func accTrustedProxies(kind string) string {
+	return "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128," + accNetworks[kind].proxy + "/32"
+}
 
 func accRequireDocker(t *testing.T) {
 	t.Helper()
@@ -358,7 +368,7 @@ func accSlowBodyPhase(t *testing.T, kind, addr string, adminPort, apiPort int, d
 		}
 		c.OriginUpstream = fmt.Sprintf("http://host.docker.internal:%d", originPort)
 		c.FormsUpstream = fmt.Sprintf("http://host.docker.internal:%d", formsPort)
-		c.TrustedProxies = accTrustedProxies
+		c.TrustedProxies = accTrustedProxies(kind)
 		c.UpdateMode = "off"
 	})
 	ctx := context.Background()
@@ -459,14 +469,10 @@ func accProxyAcceptance(t *testing.T, kind string) {
 	// A visitor outside the private networks must reach the proxy from an untrusted
 	// documentation address, as a public visitor does.
 	networkName := "zs-forms-net-" + kind + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	subnet := "198.51.100.0/24"
-	if kind == "traefik" {
-		subnet = "203.0.113.0/24"
-	}
-	accDocker(t, "network", "create", "--driver", "bridge", "--subnet", subnet, networkName)
+	accDocker(t, "network", "create", "--driver", "bridge", "--subnet", accNetworks[kind].subnet, networkName)
 	t.Cleanup(func() { exec.Command("docker", "network", "rm", networkName).Run() })
 	var containerArgs []string
-	containerArgs = append(containerArgs, "run", "-d", "--rm", "--name", containerName, "--network", networkName, "--add-host", "host.docker.internal:host-gateway")
+	containerArgs = append(containerArgs, "run", "-d", "--rm", "--name", containerName, "--network", networkName, "--ip", accNetworks[kind].proxy, "--add-host", "host.docker.internal:host-gateway")
 	var dynDir string
 	if kind == "caddy" {
 		dir := t.TempDir()
@@ -548,7 +554,7 @@ func accProxyAcceptance(t *testing.T, kind string) {
 		c.FormsUpstream = fmt.Sprintf("http://host.docker.internal:%d", formsPort)
 		c.PreviewHost = previewHost
 		c.PreviewURL = "https://" + previewHost
-		c.TrustedProxies = accTrustedProxies
+		c.TrustedProxies = accTrustedProxies(kind)
 		c.UpdateMode = "off"
 	})
 	ctx := context.Background()
@@ -706,6 +712,9 @@ func accProxyAcceptance(t *testing.T, kind string) {
 		mac := hmac.New(sha256.New, salt)
 		mac.Write([]byte(a.String()))
 		return hex.EncodeToString(mac.Sum(nil))
+	}
+	if forwarded == accNetworks[kind].proxy {
+		t.Fatalf("the web server names itself as the visitor: %s", forwarded)
 	}
 	if ipHash != hashIP(forwarded) {
 		t.Fatalf("stored ip_hash %s is not the proxy's forwarded address %q", ipHash, forwarded)
