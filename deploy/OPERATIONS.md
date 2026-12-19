@@ -73,10 +73,16 @@ held back are lost with the server. The settings of the forms are in the backups
 
 ### After losing the server
 
-Install ZeroStack on the new server, but before the first start put the **old** `ZEROSTACK_SECRET_KEY` and the
-storage into `.env`. The storage is needed there even if it was connected in the panel before:
+Prepare the installation folder on the new server without starting it: put `compose.yml` (and `Caddyfile`
+when ZeroStack has its own web server) from the matching folder in `deploy/compose/` into `/opt/zerostack`
+as in [By hand](compose/standalone/README.md#by-hand). Do not run `deploy/install.sh` yet: it creates a new
+key and starts control at once, so its data is no longer empty. Before the first start put the **old**
+`ZEROSTACK_SECRET_KEY` and the storage into `.env`. The storage is needed there even if it was connected in
+the panel before:
 
 ```ini
+ZEROSTACK_PANEL_HOST=<panel address>
+ZEROSTACK_PUBLIC_IPS=<the server's public address>
 ZEROSTACK_SECRET_KEY=<the old key>
 ZEROSTACK_S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com
 ZEROSTACK_S3_BUCKET=<bucket>
@@ -84,15 +90,20 @@ ZEROSTACK_S3_ACCESS_KEY=<key id>
 ZEROSTACK_S3_SECRET_KEY=<secret>
 ```
 
+For an existing Traefik or Caddy also keep the proxy variables of that compose example in `.env`. Then:
+
 ```sh
 docker compose run --rm --no-deps control restore --list
 docker compose run --rm --no-deps control restore --snapshot latest
 docker compose up -d
 ```
 
-The data must still be empty. The administrator, the settings and all sites come back; then point the DNS
-records to the new server. Moving to another server works the same way: make a backup in the panel first, and
-stop the old installation.
+The data must still be empty: `restore` refuses to overwrite a database, so if control has already been
+started in this folder (for example by `deploy/install.sh`), prepare an empty installation instead. With a
+key that does not belong to the restore points the command stops with `backup.wrong_key`, writes nothing,
+and puts nothing in the data directory; put the old key in `.env` and run it again. The administrator, the
+settings and all sites come back; then point the DNS records to the new server. Moving to another server
+works the same way: make a backup in the panel first, and stop the old installation.
 
 ## Forgotten password
 

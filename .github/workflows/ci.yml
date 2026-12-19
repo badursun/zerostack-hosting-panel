@@ -56,6 +56,8 @@ jobs:
         run: make itest
       - name: Update rehearsal (Docker Compose)
         run: make update-rehearsal
+      - name: Server-loss recovery rehearsal (Docker Compose + MinIO)
+        run: make recovery-rehearsal
 
   install:
     name: install

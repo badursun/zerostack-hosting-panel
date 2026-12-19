@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -70,5 +71,21 @@ func TestRestoreCommand(t *testing.T) {
 	}
 	if code, out := call("--snapshot", "latest"); code != 1 || !strings.Contains(out, "empty data directory") {
 		t.Fatalf("second restore: %d %s", code, out)
+	}
+
+	// A wrong key is named clearly, writes nothing, and the same empty directory can be
+	// restored with the right key afterwards.
+	wrongDir := t.TempDir()
+	t.Setenv("ZEROSTACK_DATA_DIR", wrongDir)
+	t.Setenv("ZEROSTACK_SECRET_KEY", secrets.GenerateKey())
+	if code, out := call("--snapshot", "latest"); code != 1 || !strings.Contains(out, "ZEROSTACK_SECRET_KEY") || strings.Contains(out, "panic") {
+		t.Fatalf("wrong key: %d %s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(wrongDir, "control", "zerostack.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("wrong key left a database: %v", err)
+	}
+	t.Setenv("ZEROSTACK_SECRET_KEY", keyText)
+	if code, out := call("--snapshot", "latest"); code != 0 || !strings.Contains(out, "1 of 1 sites restored") {
+		t.Fatalf("restore after wrong key: %d %s", code, out)
 	}
 }

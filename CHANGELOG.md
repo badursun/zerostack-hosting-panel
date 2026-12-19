@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Connecting backup storage in the panel failed on a Docker Compose installation with "read-only file system",
+  because the connection test wrote a temporary file into the container. The test object now stays in memory.
+- Restoring from the command line with another `ZEROSTACK_SECRET_KEY` only printed `backup.wrong_key`; it now says
+  that the restore points were made with another key and to put the old key in `.env`. Nothing is written.
 - Pages, styles and scripts in windows-1254, ISO-8859-x, Shift_JIS, GBK, EUC-KR, KOI8-R, UTF-16 and other encodings
   showed wrong letters, because everything was sent as UTF-8. The encoding is now found (byte order mark, UTF-8, the
   file's own statement) and named to the browser; the files stay as they are, published sites are corrected once. The
