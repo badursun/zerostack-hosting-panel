@@ -35,6 +35,7 @@ import type {
   Release,
   Report,
   FormsPlan,
+  Dashboard,
   FormMessage,
   FormMessageDetail,
   FormMessagePage,
@@ -277,6 +278,11 @@ export function useCloudflareProtection(siteId: string | null, enabled = true) {
     enabled: !!siteId && enabled,
     staleTime: 0,
   })
+}
+
+/** The start page, every minute while it is looked at. */
+export function useDashboard() {
+  return useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('GET', '/api/dashboard'), refetchInterval: 60_000 })
 }
 
 export function useSiteForms(siteId: string, enabled = true) {

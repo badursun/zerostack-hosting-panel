@@ -1,25 +1,25 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { ChevronLeft, ChevronRight, Globe, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { healthApi, keys, useSiteHealth, useSites } from '@/api/hooks'
+import { useSiteHealth, useSites } from '@/api/hooks'
 import type { Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
-import { HealthLine, HealthStrip, type HealthFilter } from '@/ui/site-health'
 import { formatDate } from '@/lib/format'
 import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { Select } from '@/ui/select'
+import { HealthLine, HealthStrip } from '@/ui/health-strip'
 import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
-import { useToast } from '@/ui/toast'
 
-type Filter = 'all' | 'active' | 'suspended' | 'maintenance' | 'due_soon' | 'expired'
+const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired', 'fine', 'attention', 'neutral'] as const
+type Filter = (typeof filters)[number]
 type Sort = 'name' | 'expires' | 'created'
 
 const PAGE_SIZE = 20
@@ -30,53 +30,50 @@ function primary(s: Site) {
 
 export function SitesPage() {
   const { t, lang } = useI18n()
-  const toast = useToast()
-  const qc = useQueryClient()
   const { open } = useSheetNav()
   const sites = useSites()
   const health = useSiteHealth()
+  const healthMap = useMemo(() => new Map((health.data?.sites ?? []).map((h) => [h.site_id, h])), [health.data])
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
-  const [healthFilter, setHealthFilter] = useState<HealthFilter>('all')
+  // In the address, so that the overview can lead to a filtered list.
+  const [params, setParams] = useSearchParams()
+  const filter = filters.find((f) => f === params.get('show')) ?? 'all'
+  const setFilter = (next: Filter) =>
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        if (next === 'all') p.delete('show')
+        else p.set('show', next)
+        return p
+      },
+      { replace: true },
+    )
   const [sort, setSort] = useState<Sort>('name')
-  const listKey = `${query}\u0000${filter}\u0000${healthFilter}\u0000${sort}`
+  const listKey = `${query}\u0000${filter}\u0000${sort}`
   const [paging, setPaging] = useState({ key: listKey, page: 1 })
   const page = paging.key === listKey ? paging.page : 1
   const setPage = (next: number) => setPaging({ key: listKey, page: next })
-  const check = useMutation({
-    mutationFn: healthApi.check,
-    onSuccess: async () => {
-      toast(t('sites.health.checkQueued'))
-      await qc.invalidateQueries({ queryKey: keys.healthSites })
-    },
-    onError: (e) => toast(errorMessage(t, e), 'error'),
-  })
-  const healthMap = useMemo(() => new Map((health.data?.sites ?? []).map((h) => [h.site_id, h])), [health.data])
-  const checking = !!health.data?.checking || check.isPending
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const out = (sites.data ?? []).filter((s) => {
       if (q && !s.name.toLowerCase().includes(q) && !s.domains.some((d) => d.display.toLowerCase().includes(q) || d.name.includes(q)))
         return false
-      if (filter === 'active' || filter === 'suspended' || filter === 'maintenance') {
-        if (s.state !== filter) return false
-      } else if (filter === 'due_soon' || filter === 'expired') {
-        if (s.renewal !== filter) return false
-      }
-      if (healthFilter !== 'all') {
+      if (filter === 'active' || filter === 'suspended' || filter === 'maintenance') return s.state === filter
+      if (filter === 'due_soon' || filter === 'expired') return s.renewal === filter
+      if (filter === 'fine' || filter === 'attention' || filter === 'neutral') {
         const h = healthMap.get(s.id)
         if (!h) return false
-        if (healthFilter === 'fine' && h.status !== 'ok') return false
-        if (healthFilter === 'attention' && h.status !== 'red' && h.status !== 'yellow') return false
-        if (healthFilter === 'neutral' && h.status !== 'grey') return false
+        if (filter === 'fine') return h.status === 'ok'
+        if (filter === 'attention') return h.status === 'red' || h.status === 'yellow'
+        return h.status === 'grey'
       }
       return true
     })
     return out.toSorted((a, b) =>
       sort === 'expires' ? a.expires_on.localeCompare(b.expires_on) : sort === 'created' ? b.created_at - a.created_at : a.name.localeCompare(b.name, lang),
     )
-  }, [sites.data, healthMap, query, filter, healthFilter, sort, lang])
+  }, [sites.data, healthMap, query, filter, sort, lang])
 
   const total = sites.data?.length ?? 0
   const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
@@ -94,14 +91,7 @@ export function SitesPage() {
           </Button>
         }
       />
-      {health.isError && (
-        <div className="mb-3">
-          <ErrorAlert message={errorMessage(t, health.error)} />
-        </div>
-      )}
-      {health.data && (
-        <HealthStrip summary={health.data.summary} filter={healthFilter} onFilter={setHealthFilter} checking={checking} onCheck={() => check.mutate()} />
-      )}
+      <HealthStrip />
       <Card className="gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center gap-2 border-b p-3">
           <div className="relative min-w-48 flex-1">
@@ -127,6 +117,9 @@ export function SitesPage() {
               { value: 'maintenance', label: t('site.state.maintenance') },
               { value: 'due_soon', label: t('sites.filter.dueSoon') },
               { value: 'expired', label: t('sites.filter.expired') },
+              { value: 'fine', label: t('sites.filter.fine') },
+              { value: 'attention', label: t('sites.filter.attention') },
+              { value: 'neutral', label: t('sites.filter.neutral') },
             ]}
           />
           <Select

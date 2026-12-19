@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 )
 
 // Hard caps (P8).
@@ -65,6 +67,7 @@ type Candidate struct {
 type Options struct {
 	Upstream    string // local origin upstream URL, e.g. http://127.0.0.1:8081
 	Host        string // Host header: the site's primary domain
+	ProbeToken  string // marks the requests as the panel's own, so that they are not counted as visits
 	Requests    int
 	Concurrency int
 	MaxSeconds  int
@@ -331,6 +334,9 @@ func Run(ctx context.Context, opts Options, candidates []Candidate) (Result, err
 			return
 		}
 		req.Host = opts.Host
+		if opts.ProbeToken != "" {
+			req.Header.Set(manifest.ProbeHeader, opts.ProbeToken)
+		}
 		switch enc {
 		case "br", "gzip":
 			req.Header.Set("Accept-Encoding", enc)

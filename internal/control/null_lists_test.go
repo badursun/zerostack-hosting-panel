@@ -166,6 +166,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("with a form message", "/api/sites/"+siteID+"/forms/messages/"+strconv.FormatInt(testMsg.ID, 10))
 	check("with a form message", "/api/forms/summary")
 	check("empty", "/api/sites/"+siteID+"/forms/connect")
+	check("empty", "/api/dashboard")
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + siteID + "/redirects", cookie: cookie, csrf: csrf, origin: origin,
 		body: `{"redirects":[{"from":"/old","to":"/","code":301}]}`}); rec.Code != 200 {
 		t.Fatalf("redirects: %d %s", rec.Code, rec.Body.String())
@@ -309,7 +310,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true, "/api/sites/{id}/forms/connect": true,
 		"/api/update": true, "/api/onboarding/checks": true, "/api/health/sites": true,
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
-		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
+		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true, "/api/dashboard": true,
 		"/api/sites/{id}/holding": true,
 	}
 	binary := map[string]string{
