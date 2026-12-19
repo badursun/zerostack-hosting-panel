@@ -82,6 +82,11 @@ test('turnstile: set up a shared widget with Cloudflare, then enter manual keys 
     await expect(plan).toContainText('ZeroStack 1')
     await expect(plan).toContainText(`Added: ${domain}`)
     await page.screenshot({ path: info.outputPath('turnstile-plan.png'), animations: 'disabled' })
+    // No box sticks out of the one around it.
+    const wide = await sheet.locator('section section, section dl, section p, section button').evaluateAll((all) =>
+      all.filter((e) => e.getBoundingClientRect().right > e.parentElement!.closest('section')!.getBoundingClientRect().right).map((e) => e.textContent),
+    )
+    expect(wide).toEqual([])
     await sheet.getByRole('button', { name: 'Use this widget' }).click()
     const confirm = page.getByRole('alertdialog')
     await expect(confirm.getByText('Use Turnstile widget ZeroStack 1?')).toBeVisible()
