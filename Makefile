@@ -112,6 +112,10 @@ install-smoke: ## From-scratch compose smoke test (Caddy then Traefik, local ima
 update-rehearsal: ## Docker Compose update rehearsal: vA->vB under load, failed vC taken back, restart, admin rollback (needs Docker)
 	scripts/update-rehearsal.sh
 
+.PHONY: e2e-compose
+e2e-compose: ## Panel writing paths against the real Compose image and MinIO (needs Docker and Go)
+	scripts/e2e-compose.sh
+
 .PHONY: recovery-rehearsal
 recovery-rehearsal: ## Server-loss recovery rehearsal: real image, Compose and MinIO (needs Docker)
 	scripts/recovery-rehearsal.sh
