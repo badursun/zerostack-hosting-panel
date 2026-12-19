@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strconv"
@@ -87,11 +88,7 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 		return
 	}
 	if rule, ok := s.redirects[p]; ok {
-		target := rule.To
-		if !strings.Contains(target, "?") {
-			target = withQuery(target, r.URL.RawQuery)
-		}
-		redirect(w, r, target, rule.Code)
+		follow(w, r, rule)
 		return
 	}
 
@@ -109,6 +106,16 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 			redirect(w, r, withQuery(p+"/", r.URL.RawQuery), http.StatusMovedPermanently)
 			return
 		}
+	}
+	// Not there as it is written. Addresses from a Windows server often differ in upper and lower case.
+	folded := s.folded()
+	if rule, ok := s.redirects[folded.Redirect(p)]; ok {
+		follow(w, r, rule)
+		return
+	}
+	if actual := folded.File(p); actual != "" && actual != p {
+		redirect(w, r, withQuery((&url.URL{Path: actual}).EscapedPath(), r.URL.RawQuery), http.StatusMovedPermanently)
+		return
 	}
 	if e, ok := files["/404.html"]; ok && e.ServedSize() <= maxNotFoundPage {
 		h.serveEntry(w, r, s, e, http.StatusNotFound, snap.publicLang, private)
@@ -156,6 +163,15 @@ func cleanPath(r *http.Request) (decoded, canonical string, ok bool) {
 		c += "/"
 	}
 	return p, c, true
+}
+
+// follow answers with the target of a redirect rule; the query goes along unless the rule has one.
+func follow(w http.ResponseWriter, r *http.Request, rule content.Redirect) {
+	target := rule.To
+	if !strings.Contains(target, "?") {
+		target = withQuery(target, r.URL.RawQuery)
+	}
+	redirect(w, r, target, rule.Code)
 }
 
 func withQuery(target, rawQuery string) string {
