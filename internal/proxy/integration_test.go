@@ -423,7 +423,11 @@ func TestTraefik(t *testing.T) {
 	}
 	p.FormsUpstream = formsURL
 	ctx := context.Background()
+	// Many domains make the site's own rule long; the forms path must still win.
 	route := proxy.Route{Site: "s_alpha", Domains: []string{"alpha.example.com", "www.alpha.example.com"}}
+	for i := range 8 {
+		route.Domains = append(route.Domains, fmt.Sprintf("another-name-%d.alpha.example.com", i))
+	}
 	preview := proxy.Route{Site: proxy.PreviewSite, Domains: []string{"p.example.com"}}
 	if err := p.Apply(ctx, []proxy.Route{route, {Site: "s_beta", Domains: []string{"beta.example.com"}}, preview}); err != nil {
 		t.Fatal(err)

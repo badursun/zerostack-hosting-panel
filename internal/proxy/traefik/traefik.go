@@ -120,12 +120,12 @@ func (p *Provider) routerConfig(r proxy.Route) ([]byte, error) {
 	}
 	if forms != "" && r.Site != proxy.PreviewSite && !r.NoForms {
 		// The forms router matches only /_zerostack/* on this site's domains; the site router
-		// keeps handling every other path. The explicit priority wins over the host rule.
+		// keeps handling every other path. Traefik prefers the longer rule, and this one contains the
+		// site's rule; a fixed priority would lose against a site with many domains.
 		routers["zerostack-forms-"+r.Site] = map[string]any{
 			"rule":        "(" + rule(r.Domains) + ") && PathPrefix(`" + proxy.FormsPathPrefix + "`)",
 			"entryPoints": p.EntryPoints,
 			"service":     formsServiceName,
-			"priority":    100,
 			"tls":         p.routerTLS(),
 		}
 	}
