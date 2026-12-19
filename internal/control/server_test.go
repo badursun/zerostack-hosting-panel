@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -211,6 +213,43 @@ func TestSetupFlow(t *testing.T) {
 	}
 	if rec := e.do(req{method: "POST", path: "/api/setup", origin: origin, body: body(token, password)}); rec.Code != 409 {
 		t.Fatalf("second setup: %d", rec.Code)
+	}
+}
+
+func TestSetupSavesPanelLanguageAsPublicLanguage(t *testing.T) {
+	e := newEnv(t)
+	token := e.s.setup.Value()
+	body := func(lang string) string {
+		return `{"token":"` + token + `","username":"admin","password":"` + password + `","language":"` + lang + `"}`
+	}
+	if rec := e.do(req{method: "POST", path: "/api/setup", origin: origin, body: body("xx")}); rec.Code != 422 {
+		t.Fatalf("unsupported language: %d %s", rec.Code, rec.Body.String())
+	}
+	// A refused language must not use up the one-time token.
+	if m := decodeBody(t, e.do(req{method: "GET", path: "/api/session"})); m["setup_required"] != true {
+		t.Fatalf("token was used by a refused setup: %v", m)
+	}
+	rec := e.do(req{method: "POST", path: "/api/setup", origin: origin, body: body("tr")})
+	if rec.Code != 200 {
+		t.Fatalf("setup: %d %s", rec.Code, rec.Body.String())
+	}
+	cookie := sessionCookieOf(t, rec)
+	settings := decodeBody(t, e.do(req{method: "GET", path: "/api/settings", cookie: cookie}))
+	if settings["public_pages_language"] != "tr" {
+		t.Fatalf("public pages language = %v, want tr", settings["public_pages_language"])
+	}
+	manifestBytes, err := os.ReadFile(filepath.Join(e.s.cfg.DataDir, "content", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		PublicLang string `json:"public_pages_language"`
+	}
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.PublicLang != "tr" {
+		t.Fatalf("manifest public language = %q, want tr", manifest.PublicLang)
 	}
 }
 

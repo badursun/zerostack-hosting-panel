@@ -11,6 +11,7 @@ import { cloudflareErrorText } from '@/lib/cloudflare'
 import { recordPairs } from '@/lib/domain-state'
 import { BeforeAfter, RecordValue } from '@/ui/before-after'
 import { ErrorAlert } from '@/ui/form'
+import { invalidateSites } from './common'
 
 type Phase = 'preview' | 'applying' | 'result'
 
@@ -100,7 +101,7 @@ export function CloudflareDnsFix({
 
   function recalcStatus() {
     void qc.invalidateQueries({ queryKey: keys.site(siteId) })
-    void qc.invalidateQueries({ queryKey: keys.sites, exact: true })
+    void invalidateSites(qc)
     void qc.invalidateQueries({ queryKey: keys.cloudflareSite(siteId) })
   }
 
