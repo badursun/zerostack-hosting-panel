@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,15 +24,13 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/formhelper"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/mail"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/netx"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
-
-//go:embed helper.js
-var helperJS []byte
 
 // Limits from P12 §3 and the security review decisions.
 const (
@@ -119,6 +116,7 @@ type Options struct {
 	OnTrial         func() bool
 	VerifyTurnstile TurnstileVerifier
 	TurnstileURL    string
+	Helper          []byte
 	// Unavailable, when set with a nil Store, makes the listener answer 503 while the rest
 	// of the control plane keeps working (for example a forms.db newer than this build).
 	Unavailable error
@@ -168,6 +166,7 @@ type Service struct {
 	turnstileURL string
 	turnstileCli *http.Client
 
+	helper     []byte
 	helperETag string
 
 	manifestMu    sync.Mutex
@@ -202,7 +201,18 @@ func NewService(opts Options) (*Service, error) {
 			return nil, err
 		}
 	}
-	sum := sha256.Sum256(helperJS)
+	helper := opts.Helper
+	if helper == nil {
+		var herr error
+		helper, herr = formhelper.Script()
+		if herr != nil {
+			if opts.Unavailable == nil {
+				opts.Unavailable = herr
+			}
+			helper = nil
+		}
+	}
+	sum := sha256.Sum256(helper)
 	s := &Service{
 		store: opts.Store, main: opts.Main,
 		fieldsKey: secrets.Derive(opts.MasterKey, "forms-fields"),
@@ -216,6 +226,7 @@ func NewService(opts Options) (*Service, error) {
 		tokens:         &tokenReplay{used: map[string]int64{}},
 		conc:           newConcurrency(maxRequestsAll, maxRequestsPerSite),
 		bodySlots:      newAddrSlots(bodySlotsAll, bodySlotsAddr),
+		helper:         helper,
 		helperETag:     `"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`,
 		turnstileURL:   opts.TurnstileURL,
 	}

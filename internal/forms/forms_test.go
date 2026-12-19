@@ -237,7 +237,7 @@ func TestHostRoutesHeadersAndHelper(t *testing.T) {
 	if rec.Code != 200 || rec.Header().Get("Cache-Control") != "public, max-age=3600" || rec.Header().Get("ETag") == "" || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("helper: %d %v", rec.Code, rec.Header())
 	}
-	if !strings.Contains(rec.Body.String(), "ZeroStack") {
+	if !strings.Contains(rec.Body.String(), "/_zerostack/form/token") {
 		t.Fatalf("helper body: %q", rec.Body.String())
 	}
 	etag := rec.Header().Get("ETag")

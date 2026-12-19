@@ -133,7 +133,7 @@ func (s *Service) serveHelper(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodHead {
-		_, _ = w.Write(helperJS)
+		_, _ = w.Write(s.helper)
 	}
 }
 
