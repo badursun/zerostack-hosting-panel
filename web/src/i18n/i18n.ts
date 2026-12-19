@@ -45,17 +45,19 @@ function interpolate(template: string, params: Params | undefined): string {
 }
 
 /** Builds a translate function for one language; missing keys fall back to English, then to the key. */
-export function createTranslator(lang: Language, catalog: Catalog) {
+export function createTranslator(lang: Language, catalog: Catalog): Translate {
   const plural = new Intl.PluralRules(lang)
   const fallback = cache.get(SOURCE_LANGUAGE)!
-  return function t(key: MessageKey, params?: Params): string {
+  const t = ((key: MessageKey, params?: Params): string => {
     const message = catalog[key] ?? fallback[key]
     if (message === undefined) return key
     if (typeof message === 'string') return interpolate(message, params)
     const count = Number(params?.count ?? 0)
     const form = message[plural.select(count)] ?? message.other
     return interpolate(form, params)
-  }
+  }) as Translate
+  t.lang = lang
+  return t
 }
 
-export type Translate = ReturnType<typeof createTranslator>
+export type Translate = ((key: MessageKey, params?: Params) => string) & { lang: Language }

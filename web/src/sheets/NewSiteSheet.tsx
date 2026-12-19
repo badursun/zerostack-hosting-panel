@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { api, ApiError } from '@/api/client'
 import { cloudflareApi, keys, useCloudflareAccounts, useGitAccounts, useSites, useSystem, type CreateResult } from '@/api/hooks'
-import { uploadForm } from '@/api/upload'
+import { newUploadProgressId, uploadForm, waitUploadSettled } from '@/api/upload'
 import { domainSuggestion, errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
@@ -14,27 +14,62 @@ import { isEmail } from '@/lib/email'
 import { addYearISO, todayISO } from '@/lib/format'
 import { DatePicker } from '@/ui/date-picker'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
+import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert, Field } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
+import { useToast } from '@/ui/toast'
 import { DomainSetup } from './DomainSetup'
 import { NewSiteDns, type DnsApproval } from './NewSiteDns'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
 import { invalidateSites } from './common'
-import { Progress, ReportView, SourcePicker, type SourceKind } from './upload'
+import { Progress, ReportView, SourcePicker, type SourceKind, type UploadProgressState, uploadProgressView } from './upload'
+
+type CloseOutcome = { created: boolean; name: string }
+type CloseGuard = { current: { busy: boolean; abort: () => Promise<CloseOutcome> } }
 
 // Name → Domain → Expiry → ZIP → Create. The opening date is today unless changed.
 export function NewSiteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n()
+  const [confirmClose, setConfirmClose] = useState(false)
+  const guard = useRef<{ busy: boolean; abort: () => Promise<CloseOutcome> }>({
+    busy: false,
+    abort: async () => ({ created: false, name: '' }),
+  })
   return (
-    <StackableSheet open={open} onOpenChange={(o) => !o && onClose()} title={t('new.title')} size="md" stackId="new">
-      {open && <NewSiteForm onClose={onClose} />}
-    </StackableSheet>
+    <>
+      <StackableSheet
+        open={open}
+        onOpenChange={(o) => {
+          if (o) return
+          if (guard.current.busy) setConfirmClose(true)
+          else onClose()
+        }}
+        title={t('new.title')}
+        size="md"
+        stackId="new"
+      >
+        {open && <NewSiteForm onClose={onClose} guardRef={guard} />}
+      </StackableSheet>
+      <ConfirmDialog
+        open={confirmClose}
+        onOpenChange={setConfirmClose}
+        title={t('new.closeTitle')}
+        confirmLabel={t('new.cancelUpload')}
+        cancelLabel={t('new.keepUploading')}
+        destructive
+        description={<p>{t('new.closeExplain')}</p>}
+        onConfirm={async () => {
+          await guard.current.abort()
+          onClose()
+        }}
+      />
+    </>
   )
 }
 
-function NewSiteForm({ onClose }: { onClose: () => void }) {
+function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: CloseGuard }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const { open } = useSheetNav()
@@ -54,10 +89,17 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   const [picked, setPicked] = useState<RepoChoice | null>(null)
   const repo = picked ?? { account_id: accounts.data?.[0]?.id ?? '', repo: '', branch: 'main', subdir: '' }
   const ready = kind === 'zip' ? !!file : kind === 'url' ? !!url.trim() : !!repo.repo.trim()
-  const [progress, setProgress] = useState<number | null | undefined>(undefined)
+  const [progress, setProgress] = useState<UploadProgressState | undefined>(undefined)
+  const progressView = uploadProgressView(t, progress)
+  const [aborting, setAborting] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [result, setResult] = useState<CreateResult | null>(null)
-  const busy = progress !== undefined
+  const busy = progress !== undefined || aborting
+  const controllerRef = useRef<AbortController | null>(null)
+  const progressIdRef = useRef('')
+  const cancelledRef = useRef(false)
+  const pendingRef = useRef<Promise<void> | null>(null)
+  const toast = useToast()
   const domainErr = error instanceof ApiError && error.code.startsWith('domain.') ? errorMessage(t, error) : ''
   const ownerErr = ownerEmail.trim() !== '' && !isEmail(ownerEmail.trim()) ? t('errors.site.invalid_owner_email') : ''
   const suggestion = domainSuggestion(error)
@@ -68,55 +110,120 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   const zones = useQuery({ queryKey: keys.cloudflareZones, queryFn: cloudflareApi.zones, enabled: !!cloudflare.data?.length })
   const inAccount = !problem && !!zones.data?.names.some((z) => address === z || address.endsWith(`.${z}`))
   const hasAddress = !!system.data?.public_ips.length
+  const maxUpload = system.data?.max_upload ?? 0
+  const fileTooLarge = kind === 'zip' && file && maxUpload > 0 && file.size > maxUpload
+    ? new ApiError(413, 'upload.too_large', { max: maxUpload, size: file.size })
+    : null
   const [updateDns, setUpdateDns] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [updatingDns, setUpdatingDns] = useState(false)
   const [dns, setDns] = useState<{ error?: unknown } | null>(null)
 
+  const abortCreate = useCallback(async (): Promise<CloseOutcome> => {
+    cancelledRef.current = true
+    setAborting(true)
+    controllerRef.current?.abort()
+    await pendingRef.current?.catch(() => undefined)
+    // The server ignores cancellation once the commit started. Wait until its handler has
+    // finished with this progress entry before asking whether the site exists.
+    if (progressIdRef.current) await waitUploadSettled(progressIdRef.current)
+    try {
+      const data = await api<{ sites: { name: string; domains: { name: string; display?: string }[] }[] }>('GET', '/api/sites')
+      const wantedDomain = address.trim().toLowerCase()
+      const wantedName = name.trim()
+      const found = (data.sites ?? []).find(
+        (s) =>
+          s.name.trim() === wantedName &&
+          s.domains.some((d) => d.name.toLowerCase() === wantedDomain || (d.display ?? '').toLowerCase() === wantedDomain),
+      )
+      if (found) {
+        await invalidateSites(qc)
+        toast(t('new.created', { name: found.name }))
+        return { created: true, name: found.name }
+      }
+    } catch {
+      /* the connection may be down; nothing could be verified */
+    }
+    return { created: false, name }
+  }, [address, name, qc, t, toast])
+  useEffect(() => {
+    guardRef.current = { busy, abort: abortCreate }
+  }, [guardRef, busy, abortCreate])
+
   function submit(e: React.FormEvent) {
     e.preventDefault()
     setChecked(true)
-    if (problem || !ready || ownerErr) return
+    if (problem || !ready || ownerErr || fileTooLarge) return
     if (inAccount && hasAddress && updateDns) setConfirming(true)
     else void create(null)
   }
 
   async function create(approval: DnsApproval | null) {
+    if (fileTooLarge) {
+      setError(fileTooLarge)
+      return
+    }
     setConfirming(false)
     setError(null)
     setDns(null)
+    cancelledRef.current = false
+    setAborting(false)
+    const progressId = newUploadProgressId()
+    progressIdRef.current = progressId
+    const controller = new AbortController()
+    controllerRef.current = controller
     setProgress(kind === 'zip' ? 0 : null)
     const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '', owner_email: ownerEmail.trim() }
-    try {
-      let r: CreateResult
-      if (kind === 'zip' && file) {
-        const form = new FormData()
-        for (const [key, value] of Object.entries(site)) if (value) form.set(key, value)
-        form.set('file', file)
-        r = await uploadForm<CreateResult>('/api/sites', form, (f) => setProgress(f < 1 ? f : null))
-      } else if (kind === 'url') r = await api<CreateResult>('POST', '/api/sites/from-url', { ...site, url: url.trim() })
-      else r = await api<CreateResult>('POST', '/api/sites/from-git', { ...site, source: repo })
-      // DNS last: a domain must not point here before its site does.
-      const stored = r.site.domains.find((d) => d.primary)?.name
-      if (approval && stored) {
-        setUpdatingDns(true)
-        setProgress(null)
-        try {
-          await cloudflareApi.dnsApply(r.site.id, { domain: stored, ...approval })
-          setDns({})
-        } catch (err) {
-          setDns({ error: err })
+    const run = (async () => {
+      try {
+        let r: CreateResult
+        if (kind === 'zip' && file) {
+          const form = new FormData()
+          for (const [key, value] of Object.entries(site)) if (value) form.set(key, value)
+          form.set('file', file)
+          r = await uploadForm<CreateResult>('/api/sites', form, (f) => setProgress(f < 1 ? f : null), {
+            signal: controller.signal,
+            progressId,
+            onServerProgress: (p) => setProgress(p.total > 0 ? { done: p.done, total: p.total } : null),
+          })
+        } else if (kind === 'url') {
+          r = await api<CreateResult>('POST', '/api/sites/from-url', { ...site, url: url.trim() }, {
+            signal: controller.signal,
+            headers: { 'X-Progress-Id': progressId },
+          })
+        } else {
+          r = await api<CreateResult>('POST', '/api/sites/from-git', { ...site, source: repo }, {
+            signal: controller.signal,
+            headers: { 'X-Progress-Id': progressId },
+          })
         }
+        // DNS last: a domain must not point here before its site does.
+        const stored = r.site.domains.find((d) => d.primary)?.name
+        if (approval && stored) {
+          setUpdatingDns(true)
+          setProgress(null)
+          try {
+            await cloudflareApi.dnsApply(r.site.id, { domain: stored, ...approval })
+            setDns({})
+          } catch (err) {
+            setDns({ error: err })
+          }
+        }
+        setResult(r)
+        await invalidateSites(qc)
+        void qc.invalidateQueries({ queryKey: ['cloudflare'] })
+      } catch (err) {
+        if (cancelledRef.current || (err instanceof ApiError && err.code === 'request.cancelled')) return
+        setError(err)
+      } finally {
+        if (controllerRef.current === controller) controllerRef.current = null
+        setProgress(undefined)
+        setUpdatingDns(false)
       }
-      setResult(r)
-      await invalidateSites(qc)
-      void qc.invalidateQueries({ queryKey: ['cloudflare'] })
-    } catch (err) {
-      setError(err)
-    } finally {
-      setProgress(undefined)
-      setUpdatingDns(false)
-    }
+    })()
+    pendingRef.current = run
+    await run
+    if (pendingRef.current === run) pendingRef.current = null
   }
 
   if (result) {
@@ -146,7 +253,7 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
   return (
     <form className="grid gap-5" onSubmit={submit}>
       <Steps step={1} labels={[t('new.step.site'), t('new.step.dns')]} />
-      <ErrorAlert message={error && !domainErr ? errorMessage(t, error) : ''} />
+      <ErrorAlert message={fileTooLarge ? errorMessage(t, fileTooLarge) : error && !domainErr ? errorMessage(t, error) : ''} />
       <Field id="site-name" label={t('new.name')} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
       <div className="grid gap-1.5">
         <DomainInput
@@ -212,12 +319,18 @@ function NewSiteForm({ onClose }: { onClose: () => void }) {
         <SourcePicker id="site-zip" kind={kind} onKind={setKind} file={file} onFile={setFile} url={url} onUrl={setUrl} disabled={busy} git={<RepoPicker value={repo} onChange={setPicked} />} />
         <p className="text-muted-foreground text-xs">{t('new.zipHint')}</p>
       </div>
-      {busy && <Progress value={progress ?? null} label={updatingDns ? t('cloudflare.dns.applying') : kind !== 'zip' ? t('upload.downloading') : progress === null ? t('upload.publishing') : t('upload.uploading')} />}
+      {busy && (
+        <Progress
+          value={progressView.value}
+          detail={progressView.detail}
+          label={updatingDns ? t('cloudflare.dns.applying') : kind !== 'zip' ? t('upload.downloading') : typeof progress === 'number' ? t('upload.uploading') : t('upload.publishing')}
+        />
+      )}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" disabled={busy || !ready}>
+        <Button type="submit" disabled={busy || !ready || !!fileTooLarge}>
           {t('new.create')}
         </Button>
       </div>

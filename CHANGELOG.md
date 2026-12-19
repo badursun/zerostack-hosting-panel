@@ -11,6 +11,17 @@ All notable changes to this project are documented here. The format follows
   its owner to UID 65532, keeps the group so existing group writers stay able to write, warns when a non-root owner or
   POSIX ACL could lose access, saves the original values in `/opt/zerostack/traefik-dir-owner`, and the removal guide
   restores them after `docker compose down`.
+- Closing the new-site sheet while a ZIP is still publishing now asks first. Cancelling aborts the request, removes
+  partial content and creates no site; once the server has started committing the site is created and the panel says
+  so. Retrying creates one site. ZIP create and replace also show the server's processed-file count while the archive
+  is checked and published.
+- A failed test e-mail says in plain language what went wrong (unreachable, timeout, sign-in, recipient, rejected,
+  temporary, unknown, settings) and what to check; the technical text stays folded under details with credentials and
+  internal addresses removed.
+- An upload over the limit names the file size and the limit, and the new-site, replace and file-upload forms refuse
+  an oversized ZIP before sending it.
+- Turning minification off shows the error when the fresh plan cannot be read and lets the person try again instead of
+  failing silently.
 - When the server disk is full, every write path (ZIP and file uploads, the file editor, publishing and replacing a
   site, WebP conversion, minification, Git/URL sources and SQLite writes) now answers HTTP 507 with the single
   `disk_full` code and an English/Turkish message saying to free space; failed writes remove their partial temporary

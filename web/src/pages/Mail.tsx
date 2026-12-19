@@ -477,16 +477,36 @@ function TestMail({ service, saved }: { service: MailProvider; saved: MailSettin
         {test.isPending ? t('mail.test.sending') : t('mail.test.go')}
       </Button>
       <ErrorAlert message={test.isError ? errorMessage(t, test.error) : ''} />
-      {r && !test.isPending && (
-        <div role="status" className="grid gap-1 text-sm">
-          <span>
-            <Status kind={r.outcome === 'accepted' ? 'ok' : r.outcome === 'timeout' ? 'warn' : 'bad'}>{t(`mail.outcome.${r.outcome}`)}</Status>
-          </span>
-          {r.outcome === 'accepted' && <p className="text-muted-foreground text-xs">{t('mail.accepted.hint')}</p>}
-          {r.error && <p className="text-muted-foreground text-xs break-words">{r.error}</p>}
-        </div>
-      )}
+      {r && !test.isPending && <TestResult result={r} />}
     </form>
+  )
+}
+
+const TEST_REASONS = ['unreachable', 'timeout', 'auth', 'recipient', 'rejected', 'unknown', 'config', 'transient'] as const
+
+/** The human explanation of a test send, with the technical detail folded away. */
+function TestResult({ result: r }: { result: MailTestResult }) {
+  const { t } = useI18n()
+  const reason = TEST_REASONS.includes(r.reason as (typeof TEST_REASONS)[number]) ? (r.reason as (typeof TEST_REASONS)[number]) : null
+  return (
+    <div role="status" className="grid gap-1 text-sm">
+      <span>
+        <Status kind={r.outcome === 'accepted' ? 'ok' : r.outcome === 'timeout' ? 'warn' : 'bad'}>{t(`mail.outcome.${r.outcome}`)}</Status>
+      </span>
+      {r.outcome === 'accepted' && <p className="text-muted-foreground text-xs">{t('mail.accepted.hint')}</p>}
+      {reason && (
+        <>
+          <p className="font-medium">{t(`mail.test.reason.${reason}` as const)}</p>
+          <p className="text-muted-foreground text-xs">{t(`mail.test.next.${reason}` as const)}</p>
+        </>
+      )}
+      {r.error && (
+        <details className="text-xs">
+          <summary className="text-muted-foreground cursor-pointer select-none">{t('mail.test.details')}</summary>
+          <code className="text-muted-foreground mt-1 block break-words">{r.error}</code>
+        </details>
+      )}
+    </div>
   )
 }
 

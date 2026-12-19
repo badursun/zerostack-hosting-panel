@@ -2,29 +2,39 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
-import { keys } from '@/api/hooks'
+import { keys, useSystem } from '@/api/hooks'
 import type { Report, Site } from '@/api/types'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { uploadForm } from '@/api/upload'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
-import { Progress, ReportView, SourcePicker, type SourceKind } from './upload'
+import { Progress, ReportView, SourcePicker, type SourceKind, type UploadProgressState, uploadProgressView } from './upload'
 
 export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
+  const system = useSystem()
   const [file, setFile] = useState<File | null>(null)
   const [kind, setKind] = useState<SourceKind>('zip')
   const [url, setUrl] = useState('')
   const [confirming, setConfirming] = useState(false)
-  const [progress, setProgress] = useState<number | null | undefined>(undefined)
+  const [progress, setProgress] = useState<UploadProgressState | undefined>(undefined)
   const [error, setError] = useState('')
   const [report, setReport] = useState<Report | null>(null)
   const busy = progress !== undefined
+  const progressView = uploadProgressView(t, progress)
+  const maxUpload = system.data?.max_upload ?? 0
+  const fileTooLarge = kind === 'zip' && file && maxUpload > 0 && file.size > maxUpload
+    ? new ApiError(413, 'upload.too_large', { max: maxUpload, size: file.size })
+    : null
 
   async function submit() {
+    if (fileTooLarge) {
+      setError(errorMessage(t, fileTooLarge))
+      return
+    }
     if (kind === 'url') {
       setError('')
       setProgress(null)
@@ -47,7 +57,9 @@ export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolea
     form.set('confirm', 'replace-all')
     form.set('file', file)
     try {
-      const r = await uploadForm<{ report: Report }>(`/api/sites/${site.id}/content`, form, (f) => setProgress(f < 1 ? f : null))
+      const r = await uploadForm<{ report: Report }>(`/api/sites/${site.id}/content`, form, (f) => setProgress(f < 1 ? f : null), {
+        onServerProgress: (p) => setProgress(p.total > 0 ? { done: p.done, total: p.total } : null),
+      })
       setReport(r.report)
       await qc.invalidateQueries({ queryKey: keys.site(site.id) })
       await qc.invalidateQueries({ queryKey: keys.files(site.id) })
@@ -78,7 +90,7 @@ export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolea
             <Button variant="ghost" disabled={busy} onClick={close}>
               {t('common.cancel')}
             </Button>
-            <Button variant="destructive" disabled={(kind === 'zip' ? !file : !url.trim()) || busy} onClick={() => setConfirming(true)}>
+            <Button variant="destructive" disabled={(kind === 'zip' ? !file : !url.trim()) || !!fileTooLarge || busy} onClick={() => setConfirming(true)}>
               {t('replace.submit')}
             </Button>
           </>
@@ -102,8 +114,14 @@ export function ReplaceSheet({ site, open, onClose }: { site: Site; open: boolea
               description={<p>{t('replace.confirm', { file: kind === 'zip' ? (file?.name ?? '') : url.trim() })}</p>}
               onConfirm={async () => void submit()}
             />
-            {busy && <Progress value={progress ?? null} label={kind === 'url' ? t('upload.downloading') : progress === null ? t('upload.publishing') : t('upload.uploading')} />}
-            <ErrorAlert message={error} />
+            {busy && (
+              <Progress
+                value={progressView.value}
+                detail={progressView.detail}
+                label={kind === 'url' ? t('upload.downloading') : typeof progress === 'number' ? t('upload.uploading') : t('upload.publishing')}
+              />
+            )}
+            <ErrorAlert message={fileTooLarge ? errorMessage(t, fileTooLarge) : error} />
           </>
         )}
       </div>

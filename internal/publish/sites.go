@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/mail"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -228,21 +230,34 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 	id := newSiteID()
 	unlock := p.lock(id)
 	defer unlock()
+	discard := func() {
+		// The site row does not exist: its objects, branches and index are unreachable.
+		_ = os.RemoveAll(filepath.Join(p.contentDir, "sites", id))
+	}
 	files, rep, err := p.ingest(ctx, id, in.ZipPath, in.OnProgress)
 	if err != nil {
+		discard()
 		return Site{}, rep, err
 	}
+	if err := ctx.Err(); err != nil {
+		// Cancelled before the commit point: nothing becomes visible and the partial content goes.
+		discard()
+		return Site{}, rep, err
+	}
+	// Once the commit starts it is not cancelled: a request that ends now may still find the
+	// site published, and the client checks for it before saying it was not created.
+	commitCtx := context.WithoutCancel(ctx)
 	now := p.now().UnixMilli()
 	ownerNotice := 0
 	if in.OwnerNotice {
 		ownerNotice = 1
 	}
-	_, err = p.commit(ctx, id, 0, change{files: files, redirects: &[]content.Redirect{}, reason: "create", source: in.Source, tx: func(t *sql.Tx) error {
-		if _, err := t.ExecContext(ctx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, owner_email, owner_notice)
+	_, err = p.commit(commitCtx, id, 0, change{files: files, redirects: &[]content.Redirect{}, reason: "create", source: in.Source, tx: func(t *sql.Tx) error {
+		if _, err := t.ExecContext(commitCtx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, owner_email, owner_notice)
 			VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)`, id, name, opens.String(), expires.String(), now, now, ownerEmail, ownerNotice); err != nil {
 			return err
 		}
-		if _, err := t.ExecContext(ctx, `INSERT INTO site_domains (domain, site_id, is_primary) VALUES (?, ?, 1)`, domain, id); err != nil {
+		if _, err := t.ExecContext(commitCtx, `INSERT INTO site_domains (domain, site_id, is_primary) VALUES (?, ?, 1)`, domain, id); err != nil {
 			if strings.Contains(err.Error(), "UNIQUE") {
 				return refuse("domain.taken", nil)
 			}
@@ -251,9 +266,13 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 		return nil
 	}})
 	if err != nil {
+		var n int
+		if qerr := p.db.R.QueryRowContext(context.Background(), `SELECT count(*) FROM sites WHERE id = ?`, id).Scan(&n); qerr == nil && n == 0 {
+			discard()
+		}
 		return Site{}, rep, err
 	}
-	s, err := p.Get(ctx, id)
+	s, err := p.Get(commitCtx, id)
 	return s, rep, err
 }
 

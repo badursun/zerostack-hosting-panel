@@ -1,10 +1,21 @@
 import { ApiError } from '@/api/client'
 import type { MessageKey, Translate } from './i18n'
 import en from '@/locales/en.json'
+import { formatBytes } from '@/lib/format'
 
 /** Translates an API error code: `errors.<code>` when the catalog has it, a generic message otherwise. */
 export function errorMessage(t: Translate, err: unknown): string {
   if (err instanceof ApiError) {
+    if (err.code === 'upload.too_large') {
+      const max = Number(err.params.max ?? 0)
+      const size = Number(err.params.size ?? 0)
+      if (max > 0) {
+        if (size > 0) {
+          return t('errors.upload.too_large', { max: formatBytes(t.lang, max), size: formatBytes(t.lang, size) })
+        }
+        return t('errors.upload.too_large_limit', { max: formatBytes(t.lang, max) })
+      }
+    }
     const key = `errors.${err.code}`
     if (key in en) {
       // Plural forms are chosen by `count`; the rate-limit message counts seconds.

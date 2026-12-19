@@ -83,6 +83,7 @@ let calls: { method: string; path: string; body?: string }[]
 let state: SitePerformance
 let planValue: MinifyPlan
 let minifySteps: MinifyStep[]
+let planError = false
 
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
@@ -91,6 +92,7 @@ beforeEach(() => {
   state = perf()
   planValue = plan
   minifySteps = []
+  planError = false
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -99,7 +101,10 @@ beforeEach(() => {
       calls.push({ method, path: url.pathname, body: init?.body ? String(init.body) : undefined })
       const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
       if (method === 'GET' && url.pathname === '/api/sites/s_1/performance') return json(state)
-      if (method === 'GET' && url.pathname === '/api/sites/s_1/minify/plan') return json(planValue)
+      if (method === 'GET' && url.pathname === '/api/sites/s_1/minify/plan') {
+        if (planError) return json({ error: { code: 'internal' } }, 500)
+        return json(planValue)
+      }
       if (method === 'PUT' && url.pathname === '/api/sites/s_1/minify') {
         state = perf({ pending: { analyze: false, optimize: false, loadtest: false, minify: true }, minify_enabled: state.minify_enabled })
         return json({ status: 'queued' }, 202)
@@ -190,4 +195,22 @@ it('says so when no file gets smaller after Brotli', async () => {
   const s = await openMinify()
   expect(await s.findByText('No file gets smaller after Brotli. Minification is on for later uploads.')).toBeInTheDocument()
   expect(s.getByRole('region', { name: 'Left as they are' })).toHaveTextContent('Already small enough2')
+})
+
+it('shows the error and lets the person retry when the plan read before turning off fails', async () => {
+  state = perf({ minify_enabled: true, minify: { finished_at: 1, result: { ...resultOn, generation: 2 } } })
+  planValue = { ...plan, generation: 3, enabled: true }
+  renderSheet()
+  const s = await openMinify()
+  expect(await s.findByText('Minification is on for this site. Original files stay unchanged; visitors get smaller copies.')).toBeInTheDocument()
+  planError = true
+  fireEvent.click(s.getByRole('button', { name: 'Turn off' }))
+  expect(await s.findByRole('alert')).toHaveTextContent('Something went wrong on the server.')
+  expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+  planError = false
+  fireEvent.click(s.getByRole('button', { name: 'Turn off' }))
+  await waitFor(() =>
+    expect(JSON.parse(calls.find((c) => c.method === 'PUT')?.body ?? '{}')).toEqual({ generation: 3, enabled: false, keep_files: [] }),
+  )
+  await waitFor(() => expect(s.queryByRole('alert')).toBeNull())
 })
