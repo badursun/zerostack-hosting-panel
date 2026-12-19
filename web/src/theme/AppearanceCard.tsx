@@ -3,6 +3,7 @@ import { SettingsCard } from '@/pages/SettingsCard'
 import { useI18n } from '@/i18n/provider'
 import type { MessageKey } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Status } from '@/ui/status'
 import { useTheme } from './provider'
 import { COLORS, type Color, type Mode } from './theme'
@@ -35,21 +36,17 @@ function ThemePreview({ color, dark }: { color: Color; dark: boolean }) {
   )
 }
 
-function Choice({ selected, onClick, children, label }: { selected: boolean; onClick: () => void; children: React.ReactNode; label: string }) {
+function Choice({ value, children }: { value: string; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      aria-label={label}
-      onClick={onClick}
+    <RadioGroupItem
+      value={value}
       className={cn(
-        'hover:bg-accent/60 focus-visible:ring-ring/50 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm outline-none focus-visible:ring-[3px]',
-        selected && 'border-primary ring-primary/30 ring-2',
+        'hover:bg-accent/60 focus-visible:ring-ring/50 flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-normal outline-none focus-visible:ring-[3px] pointer-coarse:min-h-11',
+        'data-[state=checked]:border-primary data-[state=checked]:ring-primary/30 data-[state=checked]:ring-2',
       )}
     >
       {children}
-    </button>
+    </RadioGroupItem>
   )
 }
 
@@ -67,29 +64,25 @@ export function AppearanceCard() {
       <div className="grid gap-5">
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{t('theme.mode')}</legend>
-          <div role="radiogroup" className="flex flex-wrap gap-2">
+          <RadioGroup aria-label={t('theme.mode')} value={theme.mode} onValueChange={(v) => setTheme({ mode: v as Mode })} className="flex flex-wrap gap-2">
             {modes.map(({ mode, icon: Icon, key }) => (
-              <Choice key={mode} selected={theme.mode === mode} onClick={() => setTheme({ mode })} label={t(key)}>
+              <Choice key={mode} value={mode}>
                 <Icon aria-hidden="true" className="size-4" />
                 {t(key)}
               </Choice>
             ))}
-          </div>
+          </RadioGroup>
         </fieldset>
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{t('theme.color')}</legend>
-          <div role="radiogroup" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <RadioGroup aria-label={t('theme.color')} value={theme.color} onValueChange={(v) => setTheme({ color: v as Color })} className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             {COLORS.map((c) => (
-              <button
+              <RadioGroupItem
                 key={c}
-                type="button"
-                role="radio"
-                aria-checked={theme.color === c}
-                aria-label={t(`theme.color.${c}`)}
-                onClick={() => setTheme({ color: c })}
+                value={c}
                 className={cn(
-                  'hover:bg-accent/60 focus-visible:ring-ring/50 grid gap-2 rounded-lg border p-2 text-sm outline-none focus-visible:ring-[3px]',
-                  theme.color === c && 'border-primary ring-primary/30 ring-2',
+                  'hover:bg-accent/60 focus-visible:ring-ring/50 grid min-w-0 cursor-pointer gap-2 rounded-lg border p-2 text-sm font-normal outline-none focus-visible:ring-[3px] pointer-coarse:min-h-11',
+                  'data-[state=checked]:border-primary data-[state=checked]:ring-primary/30 data-[state=checked]:ring-2',
                 )}
               >
                 <ThemePreview color={c} dark={dark} />
@@ -97,31 +90,23 @@ export function AppearanceCard() {
                   {t(`theme.color.${c}`)}
                   {theme.color === c && <Check aria-hidden="true" className="text-primary size-4" />}
                 </span>
-              </button>
+              </RadioGroupItem>
             ))}
-          </div>
+          </RadioGroup>
         </fieldset>
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{t('theme.contrast')}</legend>
-          <div role="radiogroup" className="flex flex-wrap gap-2">
-            <Choice selected={theme.contrast === 'normal'} onClick={() => setTheme({ contrast: 'normal' })} label={t('theme.contrast.normal')}>
-              {t('theme.contrast.normal')}
-            </Choice>
-            <Choice selected={theme.contrast === 'high'} onClick={() => setTheme({ contrast: 'high' })} label={t('theme.contrast.high')}>
-              {t('theme.contrast.high')}
-            </Choice>
-          </div>
+          <RadioGroup aria-label={t('theme.contrast')} value={theme.contrast} onValueChange={(v) => setTheme({ contrast: v as 'normal' | 'high' })} className="flex flex-wrap gap-2">
+            <Choice value="normal">{t('theme.contrast.normal')}</Choice>
+            <Choice value="high">{t('theme.contrast.high')}</Choice>
+          </RadioGroup>
         </fieldset>
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{t('theme.status')}</legend>
-          <div role="radiogroup" className="flex flex-wrap gap-2">
-            <Choice selected={theme.status === 'standard'} onClick={() => setTheme({ status: 'standard' })} label={t('theme.status.standard')}>
-              {t('theme.status.standard')}
-            </Choice>
-            <Choice selected={theme.status === 'cvd'} onClick={() => setTheme({ status: 'cvd' })} label={t('theme.status.cvd')}>
-              {t('theme.status.cvd')}
-            </Choice>
-          </div>
+          <RadioGroup aria-label={t('theme.status')} value={theme.status} onValueChange={(v) => setTheme({ status: v as 'standard' | 'cvd' })} className="flex flex-wrap gap-2">
+            <Choice value="standard">{t('theme.status.standard')}</Choice>
+            <Choice value="cvd">{t('theme.status.cvd')}</Choice>
+          </RadioGroup>
           <div className="flex flex-wrap gap-1.5 pt-1" aria-hidden="true">
             <Status kind="ok">{t('domain.status.live')}</Status>
             <Status kind="warn">{t('domain.status.waitingTLS')}</Status>

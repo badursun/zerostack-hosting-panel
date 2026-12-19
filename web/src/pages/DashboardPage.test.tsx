@@ -54,6 +54,10 @@ it('shows the numbers, leads to the filtered list and changes the period', async
   expect(within(screen.getByRole('table', { name: 'Traffic' })).getAllByRole('row')).toHaveLength(25)
   expect(screen.getByText('4.2%')).toBeInTheDocument()
   expect(screen.getByText('95%')).toBeInTheDocument()
+  // The server lines have their lowest, highest and last value in words.
+  expect(screen.getByText('Processor: lowest 10%, highest 10%, last 10%.')).toBeInTheDocument()
+  expect(screen.getByText('Memory: lowest 50%, highest 50%, last 50%.')).toBeInTheDocument()
+  expect(screen.getByText('Disk: lowest 95%, highest 95%, last 95%.')).toBeInTheDocument()
   expect(screen.getByText('Owner was told')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /2 form messages not delivered/ })).toBeInTheDocument()
   // Extending asks first and says the new date.
@@ -72,6 +76,18 @@ it('starts with the first site on an empty installation', async () => {
   expect(await screen.findByText('No sites yet')).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: 'New site' })).toHaveLength(2)
   expect(screen.queryByRole('table')).toBeNull()
+})
+
+it('summarises each server line with lowest, highest and last values', async () => {
+  answer.server.points = [
+    { at: 1, cpu: 10, mem_used: 1, mem_total: 4, disk_used: 20, disk_total: 100 },
+    { at: 2, cpu: 60, mem_used: 2, mem_total: 4, disk_used: 90, disk_total: 100 },
+    { at: 3, cpu: 30, mem_used: 1, mem_total: 4, disk_used: 50, disk_total: 100 },
+  ]
+  show()
+  expect(await screen.findByText('Processor: lowest 10%, highest 60%, last 30%.')).toBeInTheDocument()
+  expect(screen.getByText('Memory: lowest 25%, highest 50%, last 25%.')).toBeInTheDocument()
+  expect(screen.getByText('Disk: lowest 20%, highest 90%, last 50%.')).toBeInTheDocument()
 })
 
 it('ends the axis at a round number', () => {
