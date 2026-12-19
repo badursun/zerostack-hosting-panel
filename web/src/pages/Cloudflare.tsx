@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,7 +15,7 @@ import { formatDateTime } from '@/lib/format'
 import { StackableSheet } from '@/components/sheets'
 import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Field } from '@/ui/form'
+import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { Steps } from '@/ui/steps'
@@ -224,9 +224,8 @@ function AddAccountForm({ onClose, onConnected }: { onClose: () => void; onConne
       <ErrorAlert message={generalError} />
       <TokenGuide />
       <h3 className="border-t pt-4 text-sm font-medium">{t('cloudflare.step.paste')}</h3>
-      <Field
+      <SecretField
         id="cloudflare-token"
-        type="password"
         autoComplete="off"
         label={t('cloudflare.token')}
         hint={t('cloudflare.tokenHint')}
@@ -264,7 +263,8 @@ function AddAccountForm({ onClose, onConnected }: { onClose: () => void; onConne
         <Button type="button" variant="ghost" disabled={add.isPending} onClick={onClose}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" disabled={add.isPending}>
+        <Button type="submit" disabled={add.isPending} aria-busy={add.isPending || undefined}>
+          {add.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
           {add.isPending ? t('cloudflare.connecting') : t('cloudflare.connect')}
         </Button>
       </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, DatabaseBackup, History, ListChecks, Plus } from 'lucide-react'
+import { ChevronRight, DatabaseBackup, History, ListChecks, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -14,7 +14,7 @@ import { formatBytes, formatDateTime, snapshotTime } from '@/lib/format'
 import { usePages } from '@/lib/pages'
 import { RestoreSheet } from '@/sheets/RestoreSheet'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Field, Row } from '@/ui/form'
+import { ErrorAlert, Field, Row, SecretField } from '@/ui/form'
 import { Pager } from '@/ui/pager'
 import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
@@ -89,8 +89,8 @@ function LastRun({ backups: b }: { backups: BackupOverview }) {
       title={t('backup.title')}
       description={t('backup.hint', { time: b.time, count: b.keep })}
       action={
-        <Button disabled={busy} onClick={() => run.mutate()}>
-          <DatabaseBackup aria-hidden="true" />
+        <Button disabled={busy} aria-busy={busy || undefined} onClick={() => run.mutate()}>
+          {busy ? <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <DatabaseBackup aria-hidden="true" />}
           {busy ? t('backup.running') : t('backup.now')}
         </Button>
       }
@@ -333,11 +333,11 @@ function StorageForm({ storage, onClose }: { storage?: BackupStorage; onClose: (
       <Field id="s3-endpoint" type="url" label={t('storage.endpoint')} hint={t('storage.endpointHint')} required disabled={save.isPending} value={form.endpoint} onChange={(e) => set({ endpoint: e.target.value })} autoCapitalize="none" spellCheck={false} />
       <Field id="s3-bucket" label={t('storage.bucket')} hint={t('storage.bucketHint')} disabled={save.isPending} value={form.bucket} onChange={(e) => set({ bucket: e.target.value })} autoCapitalize="none" spellCheck={false} />
       <Field id="s3-access" label={t('storage.accessKey')} required disabled={save.isPending} autoComplete="off" value={form.access_key} onChange={(e) => set({ access_key: e.target.value })} autoCapitalize="none" spellCheck={false} />
-      <Field
+      <SecretField
         id="s3-secret"
-        type="password"
         label={t('storage.secretKey')}
-        hint={storage ? t('storage.secretKeep') : t('storage.secretHint')}
+        hint={t('storage.secretHint')}
+        stored={!!storage}
         required={!storage}
         disabled={save.isPending}
         autoComplete="off"
@@ -352,7 +352,8 @@ function StorageForm({ storage, onClose }: { storage?: BackupStorage; onClose: (
         </div>
       </details>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={save.isPending}>
+        <Button type="submit" disabled={save.isPending} aria-busy={save.isPending || undefined}>
+          {save.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
           {save.isPending ? t('storage.testing') : t('storage.connect')}
         </Button>
         <Button type="button" variant="ghost" disabled={save.isPending} onClick={onClose}>

@@ -123,9 +123,9 @@ export function CloudflareShortcuts({ site }: { site: Site }) {
               <Wrench aria-hidden="true" />
               {t('cloudflare.shortcut.dnsFix')}
             </Button>
-            <Button type="button" variant="outline" size="sm" disabled={purge.isPending} onClick={() => purge.mutate()}>
+            <Button type="button" variant="outline" size="sm" disabled={purge.isPending} aria-busy={purge.isPending || undefined} onClick={() => purge.mutate()}>
               <RefreshCw aria-hidden="true" className={purge.isPending ? 'animate-spin motion-reduce:animate-none' : ''} />
-              {t('cloudflare.shortcut.purge')}
+              {purge.isPending ? t('cloudflare.shortcut.purging') : t('cloudflare.shortcut.purge')}
             </Button>
           </>
         )}

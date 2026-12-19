@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { GitBranch, KeyRound, Rocket, Trash2, Webhook } from 'lucide-react'
+import { GitBranch, KeyRound, RefreshCw, Rocket, Trash2, Webhook } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
@@ -129,8 +129,8 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
             {t('common.save')}
           </Button>
           {source.configured && (
-            <Button type="button" variant="outline" disabled={deploying} onClick={() => setConfirmDeploy(true)}>
-              <Rocket aria-hidden="true" />
+            <Button type="button" variant="outline" disabled={deploying} aria-busy={deploying || undefined} onClick={() => setConfirmDeploy(true)}>
+              {deploying ? <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Rocket aria-hidden="true" />}
               {deploying ? t('git.deploying') : t('git.deployNow')}
             </Button>
           )}

@@ -1,6 +1,7 @@
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useI18n } from '@/i18n/provider'
 import { cn } from '@/lib/utils'
 
 type FieldProps = React.ComponentProps<typeof Input> & { label: string; hint?: string; error?: string }
@@ -22,6 +23,30 @@ export function Field({ label, hint, error, id, className, ...props }: FieldProp
         </p>
       )}
     </div>
+  )
+}
+
+type SecretFieldProps = Omit<FieldProps, 'type'> & {
+  /** The server holds a value it never sends back; the input starts empty. */
+  stored?: boolean
+  /** Masked form of the stored value from the API, e.g. "••••abcd". */
+  storedHint?: string
+}
+
+/** A write-only secret. A stored value shows on the empty input itself as a masked placeholder,
+ * without a second line of text below it. */
+export function SecretField({ stored, storedHint, hint, placeholder, value, ...props }: SecretFieldProps) {
+  const { t } = useI18n()
+  const empty = value === undefined || value === ''
+  const saved = !!stored && empty
+  return (
+    <Field
+      {...props}
+      type="password"
+      value={value}
+      placeholder={saved ? t('secret.savedPlaceholder', { hint: storedHint || '••••••••••••' }) : placeholder}
+      hint={stored ? undefined : hint}
+    />
   )
 }
 

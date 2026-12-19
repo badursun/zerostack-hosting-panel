@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Plus, Trash2 } from 'lucide-react'
+import { ExternalLink, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,7 +12,7 @@ import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
-import { ErrorAlert, Field } from '@/ui/form'
+import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { Select } from '@/ui/select'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
@@ -126,7 +126,7 @@ function ConnectForm({ onDone }: { onDone: () => void }) {
           <ExternalLink aria-hidden="true" className="size-3.5" />
         </a>
       </div>
-      <Field id="git-token" type="password" autoComplete="off" label={t('account.git.token')} hint={t('account.git.tokenHint')} required value={token} onChange={(e) => setToken(e.target.value)} />
+      <SecretField id="git-token" autoComplete="off" label={t('account.git.token')} hint={t('account.git.tokenHint')} required value={token} onChange={(e) => setToken(e.target.value)} />
       <details className="text-sm">
         <summary className="text-muted-foreground pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">{t('account.git.selfHosted')}</summary>
         <Field
@@ -141,7 +141,8 @@ function ConnectForm({ onDone }: { onDone: () => void }) {
           spellCheck={false}
         />
       </details>
-      <Button type="submit" className="w-fit" disabled={connect.isPending || !token.trim()}>
+      <Button type="submit" className="w-fit" disabled={connect.isPending || !token.trim()} aria-busy={connect.isPending || undefined}>
+        {connect.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
         {connect.isPending ? t('account.git.connecting') : t('account.git.connect')}
       </Button>
     </form>
