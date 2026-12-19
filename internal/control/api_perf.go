@@ -116,6 +116,8 @@ func (s *Server) analyzeJob(ctx context.Context, raw json.RawMessage) error {
 	_, err = s.db.W.ExecContext(ctx, `INSERT INTO site_analysis (site_id, analyzed_at, result) VALUES (?, ?, ?)
 		ON CONFLICT(site_id) DO UPDATE SET analyzed_at = excluded.analyzed_at, result = excluded.result`,
 		p.SiteID, time.Now().UnixMilli(), string(b))
+	if err == nil {
+	}
 	return err
 }
 

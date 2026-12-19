@@ -1,0 +1,108 @@
+import { expect, test } from '@playwright/test'
+import { signIn, siteZip, watchConsole } from './helpers'
+
+test('site health signs, list filter, check now and daily mail setting', async ({ page }, info) => {
+  test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
+  test.setTimeout(180_000)
+  const problems = watchConsole(page)
+  const stamp = Date.now()
+  const activeName = `Health Active ${info.project.name}`
+  const suspendedName = `Health Suspended ${info.project.name}`
+  const activeDomain = `health-a-${info.project.name}-${stamp}.example.com`
+  const suspendedDomain = `health-s-${info.project.name}-${stamp}.example.com`
+  await signIn(page)
+
+  async function createSite(name: string, domain: string, suspend: boolean) {
+    await page.getByRole('button', { name: 'New site' }).first().click()
+    const newSite = page.getByRole('dialog', { name: 'New site' })
+    await newSite.getByLabel('Site name').fill(name)
+    await newSite.getByLabel('Domain').fill(domain)
+    await newSite.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
+    await newSite.getByRole('button', { name: 'Create site' }).click()
+    await expect(newSite.getByText(`${name} is published.`)).toBeVisible({ timeout: 20_000 })
+    await newSite.getByRole('button', { name: 'Open site' }).click()
+    const site = page.getByRole('dialog', { name })
+    await expect(site).toBeVisible()
+    if (suspend) {
+      await site.getByRole('button', { name: /^Subscription/ }).click()
+      const subscription = page.getByRole('dialog', { name: 'Subscription' })
+      await subscription.getByRole('button', { name: 'Suspend site', exact: true }).click()
+      const confirm = page.getByRole('alertdialog', { name: 'Suspend site' })
+      await confirm.getByLabel(/^Type .* to confirm/).fill(domain)
+      await confirm.getByRole('button', { name: 'Suspend site' }).click()
+      await expect(confirm).toBeHidden()
+    }
+    await page.goto('/sites')
+    await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible()
+  }
+
+  await createSite(activeName, activeDomain, false)
+  await createSite(suspendedName, suspendedDomain, true)
+
+  // Check now queues the existing checks for active sites; the suspended site stays grey.
+  await page.goto('/')
+  const strip = page.getByRole('region', { name: 'Site health' })
+  const queued = page.waitForResponse((r) => r.url().endsWith('/api/health/check'))
+  await strip.getByRole('button', { name: 'Check now' }).click()
+  expect((await queued).status()).toBe(202)
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (domain) => {
+          const r = (await (await fetch('/api/health/sites')).json()) as { sites: { domain?: string; status: string; reason?: string }[] }
+          const active = r.sites.find((s) => s.domain === domain)
+          return active ? `${active.status}:${active.reason ?? ''}` : 'missing'
+        }, activeDomain),
+      { timeout: 40_000 },
+    )
+    .toBe('red:domain_unreachable')
+
+  // The strip on the overview leads to the sites that need a look, each with one short reason.
+  await expect(strip.getByRole('button', { name: 'Check now' })).toBeEnabled({ timeout: 20_000 })
+  await page.screenshot({ path: info.outputPath('00-overview.png'), animations: 'disabled' })
+  await strip.getByRole('button', { name: /needs? a look/ }).click()
+  await expect(page).toHaveURL(/\/sites\?show=attention$/)
+  await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
+  await expect(page.getByText(suspendedName).filter({ visible: true })).toHaveCount(0)
+  await expect(page.getByText('Domain does not reach the site').filter({ visible: true }).first()).toBeVisible()
+  // The neutral filter leads to the suspended site; it is not counted as a problem.
+  await page.goto('/sites?show=neutral')
+  await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
+  await expect(page.getByText(activeName).filter({ visible: true })).toHaveCount(0)
+  await page.goto('/sites')
+  await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
+  await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
+  // Long names and domains stay in their cell or row; the page itself hides what sticks out.
+  const wide = await page.evaluate(() =>
+    [...document.querySelectorAll('main td, main li, [data-page-scroll] td, [data-page-scroll] li')]
+      .filter((box) => box.getClientRects().length > 0)
+      .flatMap((box) => {
+        const edge = box.getBoundingClientRect().right
+        return [...box.querySelectorAll('span, button')].filter((e) => e.getBoundingClientRect().right > edge + 1).map((e) => e.textContent)
+      }),
+  )
+  expect(wide).toEqual([])
+  await page.screenshot({ path: info.outputPath('01-site-health.png'), animations: 'disabled' })
+
+  // The daily health email is in E-mail settings and is off at first.
+  await page.goto('/settings/mail')
+  const toggle = page.getByRole('checkbox', { name: /Daily site health e-mail/ })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect
+    .poll(async () => {
+      const r = await page.evaluate(async () => (await (await fetch('/api/mail/settings')).json()) as { health_daily_enabled?: boolean })
+      return r.health_daily_enabled
+    })
+    .toBe(true)
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect
+    .poll(async () => {
+      const r = await page.evaluate(async () => (await (await fetch('/api/mail/settings')).json()) as { health_daily_enabled?: boolean })
+      return r.health_daily_enabled
+    })
+    .toBe(false)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  if (info.project.name !== 'webkit') expect(problems).toEqual([])
+})

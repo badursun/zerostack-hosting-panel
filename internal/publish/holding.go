@@ -236,9 +236,9 @@ func (p *Publisher) SetSiteHolding(ctx context.Context, id string, useDefault bo
 	return SiteHolding{UseDefault: useDefault, Page: page, DefaultPage: defaultPage, Contact: contact}, nil
 }
 
-// effectiveState computes the state shown to the panel: an active maintenance period hides the
-// stored base state, and once its end has passed the base state is back.
-func effectiveState(base string, maintenance int, until, nowMs int64) string {
+// EffectiveState computes the state shown to the panel (and copied by health): an active
+// maintenance period hides the stored base state, and once its end has passed the base state is back.
+func EffectiveState(base string, maintenance int, until, nowMs int64) string {
 	if maintenance != 0 {
 		if until == 0 || nowMs < until {
 			return "maintenance"

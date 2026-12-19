@@ -30,6 +30,11 @@ export type Site = {
   updated_at: number
 }
 
+export type SiteHealthStatus = 'ok' | 'yellow' | 'red' | 'grey'
+export type SiteHealth = { site_id: string; name: string; domain?: string; status: SiteHealthStatus; reason?: string }
+export type SiteHealthSummary = { total: number; fine: number; attention: number; neutral: number; red: number; yellow: number }
+export type SiteHealthResponse = { summary: SiteHealthSummary; sites: SiteHealth[]; checking: boolean; next_cursor?: string }
+
 export type HoldingLogo = { sha256: string; size: number; type: 'image/png' | 'image/jpeg' | 'image/webp' }
 export type HoldingPage = { template: 'plain' | 'logo' | 'contact'; title: string; text: string; logo?: HoldingLogo }
 export type HoldingContact = { name: string; phone: string; email: string; website: string }
@@ -210,6 +215,7 @@ export type MailSettings = {
   primary: '' | MailProvider
   fallback_enabled: boolean
   digest_enabled: boolean
+  health_daily_enabled: boolean
   recipients: string[]
   retention_days: number
   language: string

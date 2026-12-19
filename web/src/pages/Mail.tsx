@@ -34,6 +34,7 @@ function payload(saved: MailSettings, change: Partial<MailSettings>, secret: { p
     primary: s.primary,
     fallback_enabled: s.fallback_enabled,
     digest_enabled: s.digest_enabled,
+    health_daily_enabled: s.health_daily_enabled,
     recipients: s.recipients,
     retention_days: s.retention_days,
     language: s.language,
@@ -433,6 +434,13 @@ function Reminders({ saved }: { saved: MailSettings }) {
           <span>
             {t('mail.digest')}
             <span className="text-muted-foreground block text-xs">{t('mail.digest.hint')}</span>
+          </span>
+        </label>
+        <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
+          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={save.isPending} checked={saved.health_daily_enabled} onChange={(e) => save.mutate({ health_daily_enabled: e.target.checked })} />
+          <span>
+            {t('mail.health')}
+            <span className="text-muted-foreground block text-xs">{t('mail.health.hint')}</span>
           </span>
         </label>
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />

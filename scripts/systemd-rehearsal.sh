@@ -165,14 +165,15 @@ generate_test_key() {
 prepare_overlays() {
   mkdir -p "$TMP/vc"
   python3 - "$ROOT" "$TMP" <<'PY'
-import json, pathlib, sys
+import json, pathlib, re, sys
 root, tmp = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 json.dump({"Replace": {str(root / "internal/update/keys.txt"): str(tmp / "keys.txt")}}, open(tmp / "overlay-vA.json", "w"))
 json.dump({"Replace": {str(root / "internal/update/keys.txt"): str(tmp / "keys.txt")}}, open(tmp / "overlay-vB.json", "w"))
 server = (root / "internal/control/server.go").read_text()
-old = "healthGateTimeout: 120 * time.Second,"
-assert old in server, "healthGateTimeout line not found"
-(tmp / "vc/server.go").write_text(server.replace(old, "healthGateTimeout: 12 * time.Second,", 1))
+# gofmt aligns the values, so the number of spaces changes with the fields around it.
+server, n = re.subn(r"healthGateTimeout: +120 \* time\.Second,", "healthGateTimeout: 12 * time.Second,", server)
+assert n == 1, f"healthGateTimeout line found {n} times"
+(tmp / "vc/server.go").write_text(server)
 svc = (root / "internal/control/update_service.go").read_text()
 old = "func (s *Server) healthSelfTest(ctx context.Context) error {\n"
 assert old in svc, "healthSelfTest signature not found"

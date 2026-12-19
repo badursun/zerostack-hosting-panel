@@ -74,6 +74,7 @@ type mailSettingsView struct {
 	Primary            string         `json:"primary"`
 	FallbackEnabled    bool           `json:"fallback_enabled"`
 	DigestEnabled      bool           `json:"digest_enabled"`
+	HealthDaily        bool           `json:"health_daily_enabled"`
 	Recipients         []string       `json:"recipients"`
 	RetentionDays      int            `json:"retention_days"`
 	Language           string         `json:"language"`
@@ -90,7 +91,7 @@ func (s *Server) mailView(st mail.Settings) mailSettingsView {
 		recipients = []string{}
 	}
 	return mailSettingsView{
-		Primary: st.Primary, FallbackEnabled: st.FallbackEnabled, DigestEnabled: st.DigestEnabled,
+		Primary: st.Primary, FallbackEnabled: st.FallbackEnabled, DigestEnabled: st.DigestEnabled, HealthDaily: st.HealthDaily,
 		Recipients: recipients, RetentionDays: st.RetentionDays, Language: st.Language,
 		FormMailsPerHour: st.FormMailsPerHour, FormMailsPerDay: st.FormMailsPerDay,
 		AvailableLanguages: s.mailer.AvailableLanguages(),
@@ -116,6 +117,7 @@ type mailSettingsInput struct {
 	Primary          string   `json:"primary"`
 	FallbackEnabled  bool     `json:"fallback_enabled"`
 	DigestEnabled    bool     `json:"digest_enabled"`
+	HealthDaily      bool     `json:"health_daily_enabled"`
 	Recipients       []string `json:"recipients"`
 	RetentionDays    int      `json:"retention_days"`
 	Language         string   `json:"language"`
@@ -141,7 +143,7 @@ func (s *Server) putMailSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := mail.Settings{
-		Primary: in.Primary, FallbackEnabled: in.FallbackEnabled, DigestEnabled: in.DigestEnabled,
+		Primary: in.Primary, FallbackEnabled: in.FallbackEnabled, DigestEnabled: in.DigestEnabled, HealthDaily: in.HealthDaily,
 		Recipients: in.Recipients, RetentionDays: in.RetentionDays, Language: in.Language,
 		FormMailsPerHour: in.FormMailsPerHour, FormMailsPerDay: in.FormMailsPerDay,
 		SMTP: mail.SMTPConfig{
@@ -153,7 +155,7 @@ func (s *Server) putMailSettings(w http.ResponseWriter, r *http.Request) {
 	saved, err := s.mailer.UpdateSettings(r.Context(), settings)
 	details := map[string]any{
 		"mail": true, "primary": saved.Primary, "fallback_enabled": saved.FallbackEnabled,
-		"digest_enabled": saved.DigestEnabled, "recipients": len(saved.Recipients),
+		"digest_enabled": saved.DigestEnabled, "health_daily_enabled": saved.HealthDaily, "recipients": len(saved.Recipients),
 		"smtp_password_changed": in.SMTP.Password != "", "resend_key_changed": in.Resend.APIKey != "",
 	}
 	s.audited(r, "settings.update", "", err, details)

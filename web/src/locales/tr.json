@@ -2107,5 +2107,39 @@
   },
   "dashboard.server.sites": "Bütün sitelerin dosyaları {size} yer tutuyor.",
   "dashboard.event.update_failed": "Son güncelleme başarısız oldu",
-  "forms.turnstile.problem.domains": "Cloudflare’deki widget bu sitenin bütün alan adlarını bilmiyor; oradaki ziyaretçiler formu gönderemez. “Cloudflare ile kur” adımını yineleyin."
+  "forms.turnstile.problem.domains": "Cloudflare’deki widget bu sitenin bütün alan adlarını bilmiyor; oradaki ziyaretçiler formu gönderemez. “Cloudflare ile kur” adımını yineleyin.",
+  "sites.health.label": "Site sağlığı",
+  "sites.health.fine": "{count} iyi",
+  "sites.health.attention": {
+    "one": "{count} ilgilenilmeli",
+    "other": "{count} ilgilenilmeli"
+  },
+  "sites.health.neutral": {
+    "one": "{count} duraklatılmış veya denetlenmemiş",
+    "other": "{count} duraklatılmış veya denetlenmemiş"
+  },
+  "sites.health.checkNow": "Şimdi denetle",
+  "sites.health.checking": "Denetleniyor…",
+  "sites.health.checkQueued": "Siteler denetleniyor…",
+  "sites.col.health": "Sağlık",
+  "sites.page": "Sayfa {page} / {pages}",
+  "health.reason.ok": "İyi",
+  "health.reason.unknown": "İlgilenilmeli",
+  "health.reason.domain_unreachable": "Alan adı siteye ulaşmıyor",
+  "health.reason.certificate_missing": "Sertifika eksik",
+  "health.reason.certificate_expired": "Sertifikanın süresi dolmuş",
+  "health.reason.forms_failed": "Form mesajları gönderilemedi",
+  "health.reason.certificate_expiring": "Sertifika 14 gün içinde bitiyor",
+  "health.reason.broken_links": "Son analizde kırık bağlantılar var",
+  "health.reason.quarantine_filling": "Form karantinası doluyor",
+  "health.reason.backup_old": "Yedek 2 günden eski",
+  "health.reason.suspended": "Kapalı",
+  "health.reason.maintenance": "Bakımda",
+  "health.reason.not_checked": "Henüz denetlenmedi",
+  "mail.health": "Günlük site sağlığı e-postası",
+  "mail.health.hint": "Yalnızca bir site kötüleşince yukarıdaki alıcılara gönderilir. Varsayılan kapalıdır.",
+  "audit.action.health.check": "Site sağlığını şimdi denetle",
+  "sites.filter.fine": "Sağlık: iyi",
+  "sites.filter.attention": "Sağlık: ilgilenilmeli",
+  "sites.filter.neutral": "Sağlık: duraklatılmış veya denetlenmemiş"
 }

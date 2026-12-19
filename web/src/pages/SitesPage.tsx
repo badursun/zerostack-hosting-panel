@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ChevronRight, Globe, Plus, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Globe, Plus, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { useSites } from '@/api/hooks'
+import { useSiteHealth, useSites } from '@/api/hooks'
 import type { Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -15,11 +15,14 @@ import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { Select } from '@/ui/select'
+import { HealthLine } from '@/ui/health-strip'
 import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
 
-const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired'] as const
+const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired', 'fine', 'attention', 'neutral'] as const
 type Filter = (typeof filters)[number]
 type Sort = 'name' | 'expires' | 'created'
+
+const PAGE_SIZE = 20
 
 function primary(s: Site) {
   return s.domains.find((d) => d.primary) ?? s.domains[0]
@@ -29,6 +32,8 @@ export function SitesPage() {
   const { t, lang } = useI18n()
   const { open } = useSheetNav()
   const sites = useSites()
+  const health = useSiteHealth()
+  const healthMap = useMemo(() => new Map((health.data?.sites ?? []).map((h) => [h.site_id, h])), [health.data])
   const [query, setQuery] = useState('')
   // In the address, so that the overview can lead to a filtered list.
   const [params, setParams] = useSearchParams()
@@ -44,6 +49,10 @@ export function SitesPage() {
       { replace: true },
     )
   const [sort, setSort] = useState<Sort>('name')
+  const listKey = `${query}\u0000${filter}\u0000${sort}`
+  const [paging, setPaging] = useState({ key: listKey, page: 1 })
+  const page = paging.key === listKey ? paging.page : 1
+  const setPage = (next: number) => setPaging({ key: listKey, page: next })
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -52,14 +61,24 @@ export function SitesPage() {
         return false
       if (filter === 'active' || filter === 'suspended' || filter === 'maintenance') return s.state === filter
       if (filter === 'due_soon' || filter === 'expired') return s.renewal === filter
+      if (filter === 'fine' || filter === 'attention' || filter === 'neutral') {
+        const h = healthMap.get(s.id)
+        if (!h) return false
+        if (filter === 'fine') return h.status === 'ok'
+        if (filter === 'attention') return h.status === 'red' || h.status === 'yellow'
+        return h.status === 'grey'
+      }
       return true
     })
     return out.toSorted((a, b) =>
       sort === 'expires' ? a.expires_on.localeCompare(b.expires_on) : sort === 'created' ? b.created_at - a.created_at : a.name.localeCompare(b.name, lang),
     )
-  }, [sites.data, query, filter, sort, lang])
+  }, [sites.data, healthMap, query, filter, sort, lang])
 
   const total = sites.data?.length ?? 0
+  const pageCount = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const current = Math.min(page, pageCount)
+  const visible = list.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
   return (
     <>
       <PageHeader
@@ -97,6 +116,9 @@ export function SitesPage() {
               { value: 'maintenance', label: t('site.state.maintenance') },
               { value: 'due_soon', label: t('sites.filter.dueSoon') },
               { value: 'expired', label: t('sites.filter.expired') },
+              { value: 'fine', label: t('sites.filter.fine') },
+              { value: 'attention', label: t('sites.filter.attention') },
+              { value: 'neutral', label: t('sites.filter.neutral') },
             ]}
           />
           <Select
@@ -149,12 +171,13 @@ export function SitesPage() {
                   <TableHead>{t('sites.col.opens')}</TableHead>
                   <TableHead>{t('sites.col.expires')}</TableHead>
                   <TableHead>{t('sites.col.state')}</TableHead>
+                  <TableHead>{t('sites.col.health')}</TableHead>
                   <TableHead>{t('sites.col.renewal')}</TableHead>
                   <TableHead className="w-8" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {list.map((s) => {
+                {visible.map((s) => {
                   const d = primary(s)
                   return (
                     <TableRow key={s.id} className="cursor-pointer" onClick={() => open({ site: s.id })}>
@@ -171,9 +194,11 @@ export function SitesPage() {
                           {s.name}
                         </button>
                       </TableCell>
-                      <TableCell>
-                        <div className="grid justify-items-start gap-1">
-                          <span className="truncate">{d?.display}</span>
+                      <TableCell className="max-w-64">
+                        <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
+                          <span className="max-w-full truncate" title={d?.display}>
+                            {d?.display}
+                          </span>
                           {d && <DomainBadge domain={d} />}
                         </div>
                       </TableCell>
@@ -181,6 +206,9 @@ export function SitesPage() {
                       <TableCell>{formatDate(lang, s.expires_on)}</TableCell>
                       <TableCell>
                         <StateBadge state={s.state} />
+                      </TableCell>
+                      <TableCell className="max-w-56">
+                        <HealthLine health={healthMap.get(s.id)} />
                       </TableCell>
                       <TableCell>
                         <RenewalBadge site={s} />
@@ -194,7 +222,7 @@ export function SitesPage() {
               </TableBody>
             </Table>
             <ul className="divide-y md:hidden">
-              {list.map((s) => {
+              {visible.map((s) => {
                 const d = primary(s)
                 return (
                   <li key={s.id}>
@@ -204,12 +232,13 @@ export function SitesPage() {
                       className="hover:bg-muted/40 focus-visible:bg-muted/40 flex w-full items-start gap-3 p-3 text-start outline-none"
                     >
                       <SiteAvatar site={s} />
-                      <span className="grid min-w-0 flex-1 gap-1.5">
+                      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">
                         <span className="flex items-center justify-between gap-2">
                           <span className="truncate font-medium">{s.name}</span>
                           <StateBadge state={s.state} />
                         </span>
                         <span className="text-muted-foreground truncate text-sm">{d?.display}</span>
+                        <HealthLine health={healthMap.get(s.id)} />
                         <span className="flex flex-wrap items-center gap-1.5">
                           {d && <DomainBadge domain={d} />}
                           <RenewalBadge site={s} />
@@ -224,6 +253,21 @@ export function SitesPage() {
               })}
             </ul>
           </>
+        )}
+        {pageCount > 1 && (
+          <nav aria-label={t('pager.label')} className="flex items-center justify-between gap-2 border-t p-3">
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={current <= 1} onClick={() => setPage(current - 1)}>
+              <ChevronLeft aria-hidden="true" />
+              {t('pager.previous')}
+            </Button>
+            <span role="status" className="text-muted-foreground text-xs tabular-nums">
+              {t('sites.page', { page: current, pages: pageCount })}
+            </span>
+            <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={current >= pageCount} onClick={() => setPage(current + 1)}>
+              {t('pager.next')}
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </nav>
         )}
       </Card>
     </>

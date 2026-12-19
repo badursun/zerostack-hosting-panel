@@ -21,6 +21,7 @@ const (
 	keyPrimary         = "mail.primary"
 	keyFallbackEnabled = "mail.fallback_enabled"
 	keyDigestEnabled   = "mail.digest_enabled"
+	keyHealthDaily     = "mail.health_daily_enabled"
 	keyRecipients      = "mail.recipients"
 	keyRetentionDays   = "mail.retention_days"
 	keyLanguage        = "mail.language"
@@ -81,6 +82,7 @@ type Settings struct {
 	Primary          string       `json:"primary"` // "" | smtp | resend
 	FallbackEnabled  bool         `json:"fallback_enabled"`
 	DigestEnabled    bool         `json:"digest_enabled"`
+	HealthDaily      bool         `json:"health_daily_enabled"`
 	Recipients       []string     `json:"recipients"`
 	RetentionDays    int          `json:"retention_days"`
 	Language         string       `json:"language"` // auto | catalog language
@@ -364,6 +366,7 @@ func (st *Store) Load(ctx context.Context) (Settings, error) {
 	s.Primary = get(keyPrimary, "")
 	s.FallbackEnabled = get(keyFallbackEnabled, "false") == "true"
 	s.DigestEnabled = get(keyDigestEnabled, "true") == "true"
+	s.HealthDaily = get(keyHealthDaily, "false") == "true"
 	if raw := vals[keyRecipients]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &s.Recipients); err != nil {
 			return s, err
@@ -435,6 +438,7 @@ func (st *Store) Save(ctx context.Context, s Settings) error {
 		{keyPrimary, s.Primary},
 		{keyFallbackEnabled, strconv.FormatBool(s.FallbackEnabled)},
 		{keyDigestEnabled, strconv.FormatBool(s.DigestEnabled)},
+		{keyHealthDaily, strconv.FormatBool(s.HealthDaily)},
 		{keyRecipients, string(recipients)},
 		{keyRetentionDays, strconv.Itoa(s.RetentionDays)},
 		{keyLanguage, s.Language},

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { ExtendDialog } from '@/sheets/ActionSheets'
 import { BarChart, ShareLine } from '@/ui/charts'
 import { ErrorAlert } from '@/ui/form'
+import { HealthStrip } from '@/ui/health-strip'
 import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { Status } from '@/ui/status'
@@ -66,6 +67,7 @@ export function DashboardPage() {
       )}
       {data && data.sites.total > 0 && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+          <HealthStrip />
           <Numbers data={data} />
           <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Traffic data={data} />

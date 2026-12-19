@@ -111,6 +111,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	// Empty state: lists answer [] instead of null even before anything exists.
 	for _, path := range []string{
 		"/api/health",
+		"/api/health/sites",
 		"/api/session",
 		"/api/account/sessions",
 		"/api/audit?q=no-such-entry-for-this-test",
@@ -309,7 +310,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/cloudflare": true, "/api/sites/{id}/cloudflare/protection": true, "/api/sites/{id}/cloudflare/dns/preview": true,
 		"/api/sites/{id}/performance": true, "/api/sites/{id}/images/progress": true, "/api/sites/{id}/images/plan": true,
 		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true, "/api/sites/{id}/forms/connect": true,
-		"/api/update": true, "/api/onboarding/checks": true,
+		"/api/update": true, "/api/onboarding/checks": true, "/api/health/sites": true,
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
 		"/api/sites/{id}/forms/turnstile":      true,
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true, "/api/dashboard": true,
