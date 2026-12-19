@@ -205,6 +205,8 @@ func (s *Server) listSites(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
+	finishProgress, onProgress := s.beginUploadProgress(r)
+	defer finishProgress()
 	fields, zipPath, err := s.readZipForm(w, r)
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -214,7 +216,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	ownerNotice := fields["owner_notice"] == "1" || fields["owner_notice"] == "true"
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: fields["name"], Domain: fields["domain"],
 		OpensOn: fields["opens_on"], ExpiresOn: fields["expires_on"], ZipPath: zipPath, Source: fields["_file"],
-		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice})
+		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice, OnProgress: onProgress})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -326,6 +328,8 @@ func (s *Server) setSiteState(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) replaceContent(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
+	finishProgress, onProgress := s.beginUploadProgress(r)
+	defer finishProgress()
 	fields, zipPath, err := s.readZipForm(w, r)
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -336,7 +340,7 @@ func (s *Server) replaceContent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "site.replace_confirmation", nil)
 		return
 	}
-	rep, err := s.pub.ReplaceContent(r.Context(), r.PathValue("id"), zipPath, fields["_file"])
+	rep, err := s.pub.ReplaceContentProgress(r.Context(), r.PathValue("id"), zipPath, fields["_file"], onProgress)
 	s.audited(r, "site.replace_content", r.PathValue("id"), err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)

@@ -102,6 +102,7 @@ type Server struct {
 	restoreActive      atomic.Bool // a backup restore is running; update waits/refuses
 	reserve            *spaceReserve
 	tempLock           *os.File // shared lock on control/tmp while this process runs
+	progress           uploadProgressStore
 }
 
 type route struct {
@@ -350,6 +351,7 @@ func (s *Server) apiRoutes() []route {
 		{http.MethodGet, "/api/account/sessions", true, s.listSessions},
 		{http.MethodDelete, "/api/account/sessions", true, s.endOtherSessions},
 		{http.MethodGet, "/api/audit", true, s.listAudit},
+		{http.MethodGet, "/api/progress/{id}", true, s.uploadProgress},
 	}
 }
 
