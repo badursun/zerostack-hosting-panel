@@ -340,12 +340,13 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 	}
 
 	// Changing a site's domains updates the shared widget's domain list.
-	rec = e.do(authed("PATCH", "/api/sites/"+site1, `{"domains":[{"name":"one.example.com","primary":true},{"name":"www.one.example.com","primary":false}]}`))
+	rec = e.do(authed("PATCH", "/api/sites/"+site1, `{"domains":[{"name":"one.example.com","primary":true},{"name":"www.one.example.com","primary":false},{"name":"uno.example.com","primary":false}]}`))
 	if rec.Code != 200 {
 		t.Fatalf("patch domains: %d %s", rec.Code, rec.Body.String())
 	}
 	widget1, _ = fake.widget(key1)
-	wantDomains := []string{"one.example.com", "two.example.com", "www.one.example.com"}
+	// www.one.example.com needs no place: its parent covers it.
+	wantDomains := []string{"one.example.com", "two.example.com", "uno.example.com"}
 	if strings.Join(widget1.Domains, ",") != strings.Join(wantDomains, ",") {
 		t.Fatalf("widget after domain change: %v want %v", widget1.Domains, wantDomains)
 	}
@@ -372,7 +373,7 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 		t.Fatalf("delete site2: %d %s", rec.Code, rec.Body.String())
 	}
 	widget1, _ = fake.widget(key1)
-	if strings.Join(widget1.Domains, ",") != "one.example.com,www.one.example.com" {
+	if strings.Join(widget1.Domains, ",") != "one.example.com,uno.example.com" {
 		t.Fatalf("widget after delete: %v", widget1.Domains)
 	}
 	var rawAssignments string
@@ -388,6 +389,20 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 	}
 	if _, exists := fake.widget(key1); exists {
 		t.Fatal("the unused widget is still there")
+	}
+}
+
+func TestWidgetNames(t *testing.T) {
+	for _, c := range []struct{ domains, want string }{
+		{"www.example.com example.com", "example.com"},
+		{"www.example.com shop.example.com", "shop.example.com www.example.com"},
+		{"notexample.com example.com a.b.example.com", "example.com notexample.com"},
+		{"b.example.com a.b.example.com x.a.b.example.com", "b.example.com"},
+		{"", ""},
+	} {
+		if got := strings.Join(widgetNames(strings.Fields(c.domains)), " "); got != c.want {
+			t.Errorf("%q needs %q, got %q", c.domains, c.want, got)
+		}
 	}
 }
 
