@@ -247,6 +247,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobImages, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.imagesJob})
 	s.jobs.Register(jobs.Kind{Name: JobMinify, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.minifyJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
+	s.jobs.Register(jobs.Kind{Name: JobEncodingBackfill, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.encodingBackfillJob})
 	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
 	s.jobs.Register(jobs.Kind{Name: updateCheckJobKind, MaxAttempts: 2, Lease: 5 * time.Minute, Handler: s.updateCheckJob})
 }
@@ -315,6 +316,14 @@ func (s *Server) Run(ctx context.Context) error {
 			close(jobsDone)
 		}()
 		s.requestReconcile() // repairs routes after a crash without waiting for the schedule
+		// Update stored text types once for files published before encoding detection.
+		if done, err := s.encodingBackfillDone(jobCtx); err != nil {
+			s.log.Error("cannot read encoding backfill state", "error", err)
+		} else if !done {
+			if _, err := s.jobs.Enqueue(jobCtx, JobEncodingBackfill, "", struct{}{}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+				s.log.Error("cannot queue encoding backfill", "error", err)
+			}
+		}
 		// Reminders run once at startup and then daily at the configured business time.
 		if _, err := s.jobs.Enqueue(jobCtx, mail.JobReminders, "", struct{}{}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
 			s.log.Error("cannot queue startup reminders", "error", err)

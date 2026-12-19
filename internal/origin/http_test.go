@@ -82,7 +82,7 @@ func TestHeadersAndCachePolicy(t *testing.T) {
 		"/index.html":             {"text/html; charset=utf-8", "public, no-cache"},
 		"/assets/app.3f9a1c2b.js": {"text/javascript; charset=utf-8", "public, max-age=31536000, immutable"},
 		"/js/legacy.js":           {"text/javascript; charset=utf-8", "public, no-cache"},
-		"/img/logo.svg":           {"image/svg+xml", "public, no-cache"},
+		"/img/logo.svg":           {"image/svg+xml; charset=utf-8", "public, no-cache"},
 		"/img/photo.png":          {"image/png", "public, no-cache"},
 		"/fonts/site.woff2":       {"font/woff2", "public, no-cache"},
 	}
