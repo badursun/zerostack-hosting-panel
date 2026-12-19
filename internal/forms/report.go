@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"html"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,28 +102,27 @@ func (s *Service) SendQuarantineReport(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	lang := mail.ResolveLanguage(st.Language, s.publicLang(), s.cats)
-	subject := s.cats.T(lang, "forms.report.subject")
-	heading := s.cats.T(lang, "forms.report.heading")
 	lineTpl := s.cats.T(lang, "forms.report.site")
-	var tb, hb strings.Builder
-	tb.WriteString(heading + "\n\n")
-	hb.WriteString("<p>" + html.EscapeString(heading) + "</p><ul>")
+	countTpl := s.cats.T(lang, "forms.report.count")
+	entries := make([]mail.QuarantineReportSite, 0, len(sites))
+	lines := make([]string, 0, len(sites))
 	for _, f := range sites {
 		name := f.site
 		var n string
 		if err := s.main.R.QueryRowContext(ctx, `SELECT name FROM sites WHERE id = ?`, f.site).Scan(&n); err == nil && strings.TrimSpace(n) != "" {
 			name = n
 		}
-		line := strings.NewReplacer("{site}", name, "{count}", strconv.Itoa(f.count)).Replace(lineTpl)
-		tb.WriteString(line + "\n")
-		hb.WriteString("<li>" + html.EscapeString(line) + "</li>")
+		lines = append(lines, strings.NewReplacer("{site}", name, "{count}", strconv.Itoa(f.count)).Replace(lineTpl))
+		entries = append(entries, mail.QuarantineReportSite{Site: name, CountText: strings.ReplaceAll(countTpl, "{count}", strconv.Itoa(f.count))})
 	}
-	hb.WriteString("</ul>")
-	htmlBody := `<!doctype html><html lang="` + html.EscapeString(lang) + `"><head><meta charset="utf-8"></head><body>` + hb.String() + `</body></html>`
+	subject, text, htmlBody, err := mail.RenderTemplate(lang, mail.TemplateQuarantineReport, mail.QuarantineReportData{Sites: entries, Lines: lines})
+	if err != nil {
+		return false, err
+	}
 	key := "forms.quarantine-report." + day
 	res, err := s.mailer.SendNow(ctx, mail.Message{
 		Key: key, FromName: "ZeroStack", To: recipients[0], ToAll: recipients,
-		Subject: subject, Text: strings.TrimSpace(tb.String()), HTML: htmlBody,
+		Subject: subject, Text: strings.TrimSpace(text), HTML: htmlBody,
 	})
 	if err != nil {
 		return false, err

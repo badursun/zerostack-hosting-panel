@@ -7,9 +7,12 @@ import (
 	"image"
 	_ "image/png"
 	"io"
+	"io/fs"
 	"mime"
 	"mime/multipart"
 	"net/mail"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +48,7 @@ func undot(t *testing.T, raw []byte) []byte {
 	return []byte(strings.Join(lines, "\r\n"))
 }
 
-func TestMailLogoAssetIsSmallOpaquePNGAtTwiceDisplaySize(t *testing.T) {
+func TestMailLogoAssetIsSmallTransparentMarkPNGAtTwiceDisplaySize(t *testing.T) {
 	data, err := i18n.MailFS().Open("logo.png")
 	if err != nil {
 		t.Fatalf("logo.png missing from mail templates: %v", err)
@@ -65,15 +68,29 @@ func TestMailLogoAssetIsSmallOpaquePNGAtTwiceDisplaySize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Width != 296 || cfg.Height != 76 {
-		t.Fatalf("logo dimensions %dx%d, want 296x76 (2x of 148x38)", cfg.Width, cfg.Height)
+	if cfg.Width != 64 || cfg.Height != 64 {
+		t.Fatalf("logo dimensions %dx%d, want 64x64 (2x of 32x32)", cfg.Width, cfg.Height)
 	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, g, b, a := img.At(0, 0).RGBA(); a>>8 != 255 || r>>8 > 40 || g>>8 > 40 || b>>8 > 40 {
-		t.Fatalf("logo corner is not the opaque dark safe background: rgba=%d,%d,%d,%d", r>>8, g>>8, b>>8, a>>8)
+	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+		t.Fatalf("logo corner should be transparent, got alpha %d", a)
+	}
+	orange := false
+	bounds := img.Bounds()
+	for y := bounds.Min.Y; y < bounds.Max.Y && !orange; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, a := img.At(x, y).RGBA()
+			if a>>8 == 255 && r>>8 > 180 && g>>8 > 40 && g>>8 < 150 && b>>8 < 100 {
+				orange = true
+				break
+			}
+		}
+	}
+	if !orange {
+		t.Fatal("logo mark has no opaque orange area")
 	}
 }
 
@@ -90,8 +107,8 @@ func TestSharedLayoutsUseTheEmbeddedLogoOnly(t *testing.T) {
 				t.Fatalf("%s/%s: %v", lang, tc.name, err)
 			}
 			for _, want := range []string{
-				`src="cid:` + MailLogoContentID + `"`, `width="148"`, `height="38"`, `alt="ZeroStack"`,
-				`width:148px;height:38px`,
+				`src="cid:` + MailLogoContentID + `"`, `width="32"`, `height="32"`, `alt=""`,
+				`width:32px;height:32px`, `>ZeroStack</td>`, `padding:18px 32px 0`,
 			} {
 				if !strings.Contains(html, want) {
 					t.Errorf("%s/%s: HTML lacks %q", lang, tc.name, want)
@@ -105,7 +122,7 @@ func TestSharedLayoutsUseTheEmbeddedLogoOnly(t *testing.T) {
 			}
 		}
 	}
-	// Owner notices carry the same header logo, while their copy stays unbranded.
+	// Owner notices carry the same header brand, while their plain text stays unbranded.
 	for _, lang := range []string{"en", "tr"} {
 		for _, name := range []string{tplOwner30, tplOwner7, tplOwner1, tplOwnerExpired} {
 			_, text, html, err := RenderTemplate(lang, name, OwnerRenewalData{Site: "Bakery", Domain: "bakery.example.com", Expires: "x", DaysLeft: 7})
@@ -113,8 +130,8 @@ func TestSharedLayoutsUseTheEmbeddedLogoOnly(t *testing.T) {
 				t.Fatal(err)
 			}
 			if strings.Count(html, "<img ") != 1 || strings.Count(html, "cid:") != 1 ||
-				!strings.Contains(html, `src="cid:`+MailLogoContentID+`"`) || !strings.Contains(html, `alt="ZeroStack"`) {
-				t.Errorf("%s/%s owner layout missing exactly one inline logo", lang, name)
+				!strings.Contains(html, `src="cid:`+MailLogoContentID+`"`) || !strings.Contains(html, `alt=""`) || strings.Count(html, "ZeroStack") != 1 {
+				t.Errorf("%s/%s owner layout missing exactly one inline logo mark with one live wordmark", lang, name)
 			}
 			if strings.Contains(strings.ToLower(text), "zerostack") {
 				t.Errorf("%s/%s owner plain text names the software", lang, name)
@@ -213,7 +230,7 @@ func TestSMTPInlineLogoMIMEIsRelatedInsideAlternative(t *testing.T) {
 				t.Errorf("%s/%s: inline logo bytes differ from embedded PNG", lang, tc.name)
 			}
 			cfg, err := pngConfig(logo)
-			if err != nil || cfg.Width != 296 || cfg.Height != 76 {
+			if err != nil || cfg.Width != 64 || cfg.Height != 64 {
 				t.Errorf("%s/%s: inline logo is not the 2x PNG: %v %+v", lang, tc.name, err, cfg)
 			}
 			if len(logo) > 10*1024 {
@@ -276,4 +293,59 @@ func mustReadAll(t *testing.T, r io.Reader) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestEveryMailSenderUsesTheSharedTemplates(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	senders := 0
+	err = filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "testdata" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "internal/mail/") || strings.HasPrefix(rel, "internal/i18n/") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		src := string(b)
+		if !strings.Contains(src, `"github.com/badursun/zerostack-hosting-panel/internal/mail"`) {
+			return nil
+		}
+		lower := strings.ToLower(src)
+		if strings.Contains(lower, "<!doctype html") || strings.Contains(lower, "<html") {
+			t.Errorf("%s builds an e-mail body outside the shared mail templates", rel)
+		}
+		if strings.Contains(src, "mail.Message{") || strings.Contains(src, ".SendNow(") {
+			senders++
+			if !strings.Contains(src, "mail.RenderTemplate(") {
+				t.Errorf("%s sends mail without mail.RenderTemplate (shared layout)", rel)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if senders < 3 {
+		t.Fatalf("expected the known mail senders (delivery, quarantine report, health daily), found %d", senders)
+	}
 }

@@ -46,6 +46,7 @@
   "forms.report.subject": "Form karantina raporu",
   "forms.report.heading": "Son 24 saatte form karantinası dolan siteler:",
   "forms.report.site": "- {site} (bir saatte {count})",
+  "forms.report.count": "bir saatte {count}",
   "holding.maintenance.title": "Bu site bakımda",
   "holding.maintenance.text": "Güncelleme yapıyoruz, kısa süre içinde geri döneceğiz. Lütfen daha sonra tekrar deneyin.",
   "holding.contact.heading": "İletişim",
