@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { strToU8, zipSync } from 'fflate'
-import { signIn, watchConsole } from './helpers'
+import { expectNoOverflow, signIn, watchConsole } from './helpers'
 
 test('turnstile: set up a shared widget with Cloudflare, then enter manual keys and test them', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
@@ -129,11 +129,7 @@ test('turnstile: set up a shared widget with Cloudflare, then enter manual keys 
     await expect(planTable).toContainText('ZeroStack 1')
     await expect(planTable).toContainText(domain)
     await page.screenshot({ path: info.outputPath('turnstile-plan.png'), animations: 'disabled' })
-    // No box sticks out of the one around it.
-    const wide = await sheet.locator('section section, section dl, section p, section button, section table, section [role="cell"]').evaluateAll((all) =>
-      all.filter((e) => e.getBoundingClientRect().right > e.parentElement!.closest('section')!.getBoundingClientRect().right).map((e) => e.textContent),
-    )
-    expect(wide).toEqual([])
+    await expectNoOverflow(sheet, 'Turnstile plan')
 
     // Applying waits in the confirm button, ignores a second click, and leaves the sheet open with the result.
     await sheet.getByRole('button', { name: 'Use this widget' }).click()

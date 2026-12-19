@@ -41,6 +41,8 @@ SUBNET=""
 SETUP_CODE=""
 CSRF=""
 SITE_ID=""
+CUR_LISTENER_PID=""
+RACE_CONTAINER=""
 
 log() { printf '== %s\n' "$*"; }
 ok() { printf 'ok  %s\n' "$*"; }
@@ -66,6 +68,14 @@ dc() {
 }
 
 cleanup_instance() {
+  if [ -n "${CUR_LISTENER_PID:-}" ]; then
+    kill "$CUR_LISTENER_PID" >/dev/null 2>&1 || true
+    wait "$CUR_LISTENER_PID" 2>/dev/null || true
+    CUR_LISTENER_PID=""
+  fi
+  if [ -n "${RACE_CONTAINER:-}" ]; then
+    docker rm -f "$RACE_CONTAINER" >/dev/null 2>&1 || true
+  fi
   if [ -n "${CUR_PROJECT:-}" ] && [ -n "${CUR_DIR:-}" ] && [ -f "${CUR_DIR:-}/compose.yml" ]; then
     dc down --volumes --remove-orphans >/dev/null 2>&1 || true
   fi
@@ -92,6 +102,8 @@ cleanup_instance() {
   HTTP_PORT=""
   ADMIN_PORT=""
   CUR_CONFLICT_CONTAINER=""
+  CUR_LISTENER_PID=""
+  RACE_CONTAINER=""
 }
 
 cleanup_all() {
@@ -112,6 +124,38 @@ s.bind(("127.0.0.1", 0))
 print(s.getsockname()[1])
 s.close()
 PY
+}
+
+local_address() { # an address of this machine other than 127.0.0.1, for a listener that is not on loopback
+  python3 - <<'PY'
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.connect(("198.51.100.1", 9))
+    ip = s.getsockname()[0]
+except OSError:
+    ip = ""
+finally:
+    s.close()
+print("" if ip.startswith("127.") else ip)
+PY
+}
+
+start_non_accepting_listener() { # start_non_accepting_listener <address> <port>
+  local address=$1 port=$2 ready="$TMP/listener.ready"
+  rm -f "$ready"
+  python3 - "$address" "$port" "$ready" >/dev/null 2>&1 <<'PY' &
+import socket, sys, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind((sys.argv[1], int(sys.argv[2])))
+s.listen(0)
+open(sys.argv[3], "w").close()
+time.sleep(300)
+PY
+  CUR_LISTENER_PID=$!
+  wait_until "non-accepting listener on $address:$port" 10 test -f "$ready"
+  rm -f "$ready"
 }
 
 wait_until() { # wait_until <description> <seconds> <command...>
@@ -541,10 +585,14 @@ run_installer() {
   HTTPS_PORT=$(free_port)
   http_port=$(free_port)
   log "[$proxy] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
-  installer() {
-    COMPOSE_PROJECT_NAME="$CUR_PROJECT" ZEROSTACK_IMAGE="$IMAGE" ZEROSTACK_HTTP_PORT="$http_port" ZEROSTACK_HTTPS_PORT="$HTTPS_PORT" \
-      ZEROSTACK_CADDY_OPTION=local_certs bash -s -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 "$@" <"$ROOT/deploy/install.sh"
+  installer_env() { # <path_prefix> <fail_mode> <race_port> <race_container> <installer args...>
+    local prefix=$1 fail=$2 race=$3 race_container=$4
+    shift 4
+    env PATH="${prefix:+$prefix:}$PATH" COMPOSE_PROJECT_NAME="$CUR_PROJECT" ZEROSTACK_IMAGE="$IMAGE" ZEROSTACK_HTTP_PORT="$http_port" ZEROSTACK_HTTPS_PORT="$HTTPS_PORT" \
+      ZEROSTACK_CADDY_OPTION=local_certs ZS_SMOKE_FAIL_COMPOSE="$fail" ZS_SMOKE_RACE_PORT="$race" ZS_SMOKE_RACE_CONTAINER="$race_container" \
+      bash -s -- --source "$ROOT" --dir "$CUR_DIR" --ip 203.0.113.10 "$@" <"$ROOT/deploy/install.sh"
   }
+  installer() { installer_env "" "" "" "" "$@"; }
 
   # What it must refuse, without leaving anything behind.
   if installer --domain "not a domain" --yes >"$TMP/refused.log" 2>&1 || [ -e "$CUR_DIR" ]; then die "[$proxy] accepted a wrong domain"; fi
@@ -558,8 +606,124 @@ run_installer() {
   grep -q "is in use" "$TMP/refused.log" || die "[$proxy] did not say why: $(cat "$TMP/refused.log")"
   ok "[$proxy] refuses a wrong domain and a port in use"
 
+  python3 - "$HTTPS_PORT" <<'PY'
+import socket, sys, time
+port = int(sys.argv[1])
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", port))
+s.listen(1)
+c = socket.create_connection(("127.0.0.1", port))
+a, _ = s.accept()
+a.close()
+c.settimeout(1)
+try:
+    while c.recv(4096):
+        pass
+except OSError:
+    pass
+c.close()
+s.close()
+time.sleep(0.1)
+PY
+  if ! installer --domain "$PANEL_HOST" --check >"$TMP/check-timewait.log" 2>&1; then
+    cat "$TMP/check-timewait.log" >&2
+    die "[$proxy] --check refused a port that only has TIME_WAIT left"
+  fi
+  [ ! -e "$CUR_DIR" ] || die "[$proxy] a refused check created the install folder"
+  ok "[$proxy] --check accepts a port left in TIME_WAIT by a closed connection"
+
+  local listener_ip first_key
+  listener_ip=$(local_address)
+  [ -n "$listener_ip" ] || die "[$proxy] no address other than 127.0.0.1 is available for the non-accepting listener test"
+  start_non_accepting_listener "$listener_ip" "$HTTPS_PORT"
+  if installer --domain "$PANEL_HOST" --yes >"$TMP/refused.log" 2>&1 || [ -e "$CUR_DIR" ]; then
+    die "[$proxy] accepted a port held by a listener on $listener_ip:$HTTPS_PORT that accepts no connections"
+  fi
+  grep -q "is in use" "$TMP/refused.log" || die "[$proxy] did not report the non-accepting listener: $(cat "$TMP/refused.log")"
+  if installer --domain "$PANEL_HOST" --check >"$TMP/check-busy.log" 2>&1; then
+    die "[$proxy] --check accepted a port held by a non-accepting listener"
+  fi
+  grep -q "is in use" "$TMP/check-busy.log" || die "[$proxy] --check did not report the listener: $(cat "$TMP/check-busy.log")"
+  [ ! -e "$CUR_DIR" ] || die "[$proxy] a refused check created the install folder"
+  kill "$CUR_LISTENER_PID" >/dev/null 2>&1 || true
+  wait "$CUR_LISTENER_PID" 2>/dev/null || true
+  CUR_LISTENER_PID=""
+  ok "[$proxy] finds a listener that accepts no connections, during install and --check"
+
+  mkdir -p "$TMP/fakebin"
+  cat > "$TMP/fakebin/docker" <<'WRAPPER'
+#!/usr/bin/env bash
+set -u
+if [ "${1:-}" = "compose" ] && [ -n "${ZS_SMOKE_FAIL_COMPOSE:-}" ]; then
+  has_up=0
+  for arg in "$@"; do
+    [ "$arg" = "up" ] && has_up=1
+  done
+  if [ "$has_up" = 1 ]; then
+    if [ "$ZS_SMOKE_FAIL_COMPOSE" = "unhealthy" ]; then
+      key=$(sed -n 's/^ZEROSTACK_SECRET_KEY=//p' .env 2>/dev/null | head -n 1)
+      echo "Container zs-smoke-control-1 Starting" >&2
+      echo "dependency failed to start: container control-1 is unhealthy (secret=$key setup_code=SmokeSecretSetupCode_1234567890)" >&2
+      exit 1
+    fi
+    if [ "$ZS_SMOKE_FAIL_COMPOSE" = "race" ]; then
+      # Another container publishes the HTTPS port between the check and compose up.
+      "$REAL_DOCKER" run -d --name "${ZS_SMOKE_RACE_CONTAINER:?}" -p "127.0.0.1:${ZS_SMOKE_RACE_PORT:?}:80" nginx:alpine >/dev/null 2>&1 || true
+      python3 - "$REAL_DOCKER" "$ZS_SMOKE_RACE_CONTAINER" <<'PY'
+import subprocess, sys, time
+for _ in range(100):
+    if subprocess.run([sys.argv[1], "inspect", "-f", "{{.State.Running}}", sys.argv[2]], capture_output=True, text=True).stdout.strip() == "true":
+        raise SystemExit(0)
+    time.sleep(0.1)
+raise SystemExit(1)
+PY
+    fi
+  fi
+fi
+exec "$REAL_DOCKER" "$@"
+WRAPPER
+  chmod 755 "$TMP/fakebin/docker"
+  RACE_CONTAINER="${CUR_PROJECT}-race"
+
+  if installer_env "$TMP/fakebin" unhealthy "" "$RACE_CONTAINER" --domain "$PANEL_HOST" --yes >"$TMP/failed-unhealthy.log" 2>&1; then
+    cat "$TMP/failed-unhealthy.log" >&2
+    die "[$proxy] installer returned success on a failed compose up"
+  fi
+  grep -q "did not become healthy" "$TMP/failed-unhealthy.log" || die "[$proxy] a health failure was not named: $(cat "$TMP/failed-unhealthy.log")"
+  grep -q "same command again" "$TMP/failed-unhealthy.log" || die "[$proxy] a failed start did not say how to continue: $(cat "$TMP/failed-unhealthy.log")"
+  grep -q '\*\*\*' "$TMP/failed-unhealthy.log" || die "[$proxy] failed start output has no masked values: $(cat "$TMP/failed-unhealthy.log")"
+  if grep -q "SmokeSecretSetupCode" "$TMP/failed-unhealthy.log"; then die "[$proxy] setup code leaked in the compose error"; fi
+  first_key=$(sed -n 's/^ZEROSTACK_SECRET_KEY=//p' "$CUR_DIR/.env" | head -n 1)
+  [ -n "$first_key" ] || die "[$proxy] no secret key was written before the failed start"
+  if grep -Fq "$first_key" "$TMP/failed-unhealthy.log"; then die "[$proxy] secret key leaked in the compose error"; fi
+  [ -f "$CUR_DIR/.zerostack-install-incomplete" ] || die "[$proxy] an unfinished installation has no continuation marker"
+  [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$CUR_PROJECT")" ] || die "[$proxy] a failed installation left containers"
+  ok "[$proxy] a health failure is named, its error is masked and the attempt can continue"
+
+  if installer_env "$TMP/fakebin" race "$HTTPS_PORT" "$RACE_CONTAINER" --domain "$PANEL_HOST" --yes >"$TMP/failed-start.log" 2>&1; then
+    cat "$TMP/failed-start.log" >&2
+    die "[$proxy] installer returned success when compose could not bind the port"
+  fi
+  docker rm -f "$RACE_CONTAINER" >/dev/null 2>&1 || true
+  RACE_CONTAINER=""
+  sleep 0.3
+  grep -q "could not start the containers" "$TMP/failed-start.log" || die "[$proxy] a compose start failure was not named: $(cat "$TMP/failed-start.log")"
+  grep -q "same command again" "$TMP/failed-start.log" || die "[$proxy] a compose failure did not say how to continue: $(cat "$TMP/failed-start.log")"
+  grep -Eq "address already in use|ports are not available|failed to bind|port is already allocated" "$TMP/failed-start.log" || die "[$proxy] the real compose error was not shown: $(cat "$TMP/failed-start.log")"
+  grep -q "$HTTPS_PORT" "$TMP/failed-start.log" || die "[$proxy] the conflicting port number was masked out of the compose error: $(cat "$TMP/failed-start.log")"
+  [ -f "$CUR_DIR/.zerostack-install-incomplete" ] || die "[$proxy] a compose failure lost its continuation marker"
+  [ "$(sed -n 's/^ZEROSTACK_SECRET_KEY=//p' "$CUR_DIR/.env" | head -n 1)" = "$first_key" ] || die "[$proxy] a failed compose run changed the secret key"
+  [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$CUR_PROJECT")" ] || die "[$proxy] a compose failure left containers"
+  docker volume inspect "${CUR_PROJECT}_control" >/dev/null 2>&1 || die "[$proxy] a failed compose run deleted its volume"
+  ok "[$proxy] a compose start failure shows Docker's error, keeps volumes and can continue"
+
   out="$TMP/installer.log"
   installer --domain "$PANEL_HOST" --yes >"$out" 2>&1 || { cat "$out" >&2; die "[$proxy] installer failed"; }
+  [ ! -e "$CUR_DIR/.zerostack-install-incomplete" ] || die "[$proxy] the finished installation kept its continuation marker"
+  [ "$(sed -n 's/^ZEROSTACK_SECRET_KEY=//p' "$CUR_DIR/.env" | head -n 1)" = "$first_key" ] || die "[$proxy] continuing the installation changed the secret key"
+  grep -q "Continuing the unfinished installation" "$out" || die "[$proxy] the continuing run did not say it was continuing: $(cat "$out")"
+  ok "[$proxy] the same command continues a failed start without a new key"
   echo "services: {}" >"$CUR_DIR/override.yml"
   [ "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$CUR_DIR/.env")" = 0o600 ] || die "[$proxy] .env is readable by others"
   SETUP_CODE=$(sed -n 's/.*one-time code: \([A-Za-z0-9_-]*\)$/\1/p' "$out")
@@ -718,6 +882,68 @@ assert warn("panel.example.com", "a.b.example.com") != ""
 PYTHON
   ) || die "preview host suggestions"
   ok "preview host suggestions stay inside the owner's domain"
+}
+
+check_port_helpers() {
+  (cd "$TMP" && python3 - <<'PY'
+import errno, socket, time
+import installer
+class Probe:
+    def __init__(self, *args, **kwargs):
+        pass
+    def setsockopt(self, *args):
+        pass
+    def bind(self, address):
+        if address[1] == 80:
+            raise PermissionError(errno.EACCES, "denied")
+        raise OSError(errno.EADDRINUSE, "in use")
+    def close(self):
+        pass
+orig = installer.socket.socket
+installer.socket.socket = lambda *a, **k: Probe()
+try:
+    assert installer.port_bind_busy(80, "0.0.0.0", socket.AF_INET) is False, "EACCES below 1024 is not a busy port"
+    assert installer.port_bind_busy(443, "0.0.0.0", socket.AF_INET) is True, "EADDRINUSE is a busy port"
+finally:
+    installer.socket.socket = orig
+# A server that closed its accepted connection leaves the port in TIME_WAIT: it must not count as busy.
+listener = socket.socket()
+listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+listener.bind(("127.0.0.1", 0))
+listener.listen(1)
+tw_port = listener.getsockname()[1]
+client = socket.create_connection(("127.0.0.1", tw_port))
+accepted, _ = listener.accept()
+accepted.close()
+client.settimeout(1)
+try:
+    while client.recv(4096):
+        pass
+except OSError:
+    pass
+client.close()
+listener.close()
+time.sleep(0.1)
+assert installer.port_busy(tw_port) is False, "a port with only TIME_WAIT left is not a listener"
+orig_system = installer.platform.system
+orig_which = installer.shutil.which
+orig_run = installer.run
+class Netstat:
+    returncode = 0
+    stdout = "tcp4       0      0  127.0.0.1.443        *.*                    LISTEN     0      0      0      0\n"
+    stderr = ""
+installer.platform.system = lambda: "FreeBSD"
+installer.shutil.which = lambda name: "/usr/bin/netstat" if name == "netstat" else None
+installer.run = lambda *args, **kwargs: Netstat()
+try:
+    assert installer.port_netstat_listening(443) is True, "FreeBSD netstat keeps a dot before the port"
+finally:
+    installer.platform.system = orig_system
+    installer.shutil.which = orig_which
+    installer.run = orig_run
+PY
+  ) || die "port detection helpers"
+  ok "a privileged port that cannot be bound without root is not reported as busy, and TIME_WAIT is not busy"
 }
 
 check_one_installation() { # what counts as ZeroStack being here
@@ -1112,6 +1338,8 @@ run_existing_nginx() {
 
 
 for tool in docker openssl curl python3; do require_tool "$tool"; done
+REAL_DOCKER=$(command -v docker)
+export REAL_DOCKER
 docker info >/dev/null 2>&1 || die "docker is not available"
 docker compose version >/dev/null 2>&1 || die "docker compose is not available"
 
@@ -1135,6 +1363,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
+check_port_helpers
 check_one_installation
 check_requirements
 

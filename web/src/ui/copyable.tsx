@@ -8,11 +8,11 @@ export function Copyable({ label, value, block = false }: { label: string; value
   const { t } = useI18n()
   const toast = useToast()
   return (
-    <div className="grid gap-1">
-      <span className="text-muted-foreground text-xs">{label}</span>
-      <div className="flex items-start gap-2">
+    <div className="grid min-w-0 gap-1">
+      <span className="text-muted-foreground min-w-0 text-xs">{label}</span>
+      <div className="flex min-w-0 items-start gap-2">
         {block ? (
-          <pre className="bg-muted min-w-0 flex-1 rounded-md px-2 py-1.5 font-mono text-xs leading-5 break-words whitespace-pre-wrap">{value}</pre>
+          <pre className="bg-muted min-w-0 flex-1 rounded-md px-2 py-1.5 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">{value}</pre>
         ) : (
           <code className="bg-muted min-w-0 flex-1 rounded-md px-2 py-1.5 font-mono text-xs break-all">{value}</code>
         )}

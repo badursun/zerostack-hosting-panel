@@ -43,15 +43,15 @@ export function ManualFormsSheet({ open, onClose }: { open: boolean; onClose: ()
   const { t, lang } = useI18n()
   return (
     <StackableSheet open={open} onOpenChange={(o) => !o && onClose()} title={t('forms.manual.title')} size="md">
-      <ol className="grid list-decimal gap-4 ps-5 text-sm">
-        <li>
-          <div className="grid gap-3">
+      <ol className="grid min-w-0 list-decimal grid-cols-[minmax(0,1fr)] gap-4 ps-5 text-sm">
+        <li className="min-w-0">
+          <div className="grid min-w-0 gap-3">
             <span>{t('forms.manual.step1')}</span>
             <Copyable label={t('forms.manual.codeLabel')} value={contactFormSnippet(lang)} block />
           </div>
         </li>
-        <li>{t('forms.manual.step2')}</li>
-        <li>{t('forms.manual.step3')}</li>
+        <li className="min-w-0">{t('forms.manual.step2')}</li>
+        <li className="min-w-0">{t('forms.manual.step3')}</li>
       </ol>
     </StackableSheet>
   )

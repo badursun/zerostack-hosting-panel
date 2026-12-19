@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
 - Stored secrets in SMTP, Resend, backup storage, Turnstile, Git and Cloudflare forms show on the empty input itself
   as a masked placeholder instead of a saved note below it. Buttons that talk to Cloudflare or another outside
   service show a spinner and their action while running.
+- Long site names and domains, form messages with long unbroken words or page paths, and hints in address forms stay
+  inside their card, cell, sheet or dialog instead of sticking out; the settings card keeps its two columns only on
+  wide screens. Select buttons shrink and cut their text with an ellipsis when the row is narrow, so long filter
+  labels stay inside their card. Code snippets copied from the manual form sheet wrap on phones instead of pushing
+  the copy button and the steps outside the sheet.
 - With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
   the load test stayed empty.
 - Creating, deleting or changing a site refreshes the start page and the health of all sites at once; until now the
@@ -25,6 +30,10 @@ All notable changes to this project are documented here. The format follows
   installations keep their setting.
 - The installer refuses a second ZeroStack on a server, whatever folder or project name it is given, and says where
   the first one is. Two on the same web server would remove each other's routes.
+- The installer finds ports held by listeners that accept no connections too (for example Tailscale on 443, or a
+  socket bound to one address only), before changing anything and in `--check`, and names the program when it can.
+  When Docker cannot start the containers it shows the real error with secrets masked and keeps the folder and volumes
+  so that running the same command again continues the installation instead of refusing it.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
   only found in an Account policy.
 - Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.
