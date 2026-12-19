@@ -343,6 +343,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
   ] as const) {
     await page.goto(`/settings/${section}`)
     await page.waitForLoadState('networkidle')
+    await expect(page.locator('[data-slot="settings-card"]').first()).toBeVisible()
     await audit(label)
   }
   await page.route('**/api/update', async (route) => {

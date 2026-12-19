@@ -84,7 +84,7 @@ function auditOverflowDOM(root?: Element | Document): string[] {
   const scope = root && root.nodeType === 1 ? (root as Element) : (doc.documentElement as Element)
   const SKIP = '[data-testid="monaco"], .monaco-editor, [data-slot="sidebar-rail"]'
   const BOUNDARY = '[data-slot="table-container"]'
-  const BOX = '[data-slot="card"], [data-slot="table-row"], [data-slot="table-cell"], [data-slot="table-head"], [data-slot="sidebar-inner"], [role="dialog"], [role="alertdialog"], td, th, tr'
+  const BOX = '[data-slot="card"], [data-slot="settings-card"], [data-slot="table-row"], [data-slot="table-cell"], [data-slot="table-head"], [data-slot="sidebar-inner"], [role="dialog"], [role="alertdialog"], td, th, tr'
   const label = (el: Element) => {
     const cls = (el.getAttribute('class') ?? '')
       .split(/\s+/)
@@ -140,4 +140,8 @@ function auditOverflowDOM(root?: Element | Document): string[] {
 export async function expectNoOverflow(target: Page | Locator, label = 'page'): Promise<void> {
   const issues = await (target as Locator).evaluate(auditOverflowDOM as (root?: Element | Document) => string[])
   expect(issues, `${label}: elements outside their box`).toEqual([])
+  if ('goto' in target) {
+    const sideways = await target.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(sideways, `${label}: page scrolls sideways`).toBeLessThanOrEqual(0)
+  }
 }
