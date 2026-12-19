@@ -15,7 +15,7 @@ import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { Select } from '@/ui/select'
-import { HealthLine, HealthStrip } from '@/ui/health-strip'
+import { HealthLine } from '@/ui/health-strip'
 import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
 
 const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired', 'fine', 'attention', 'neutral'] as const
@@ -91,7 +91,6 @@ export function SitesPage() {
           </Button>
         }
       />
-      <HealthStrip />
       <Card className="gap-0 overflow-hidden py-0">
         <div className="flex flex-wrap items-center gap-2 border-b p-3">
           <div className="relative min-w-48 flex-1">
@@ -253,7 +252,7 @@ export function SitesPage() {
             </ul>
           </>
         )}
-        {list.length > 0 && (
+        {pageCount > 1 && (
           <nav aria-label={t('pager.label')} className="flex items-center justify-between gap-2 border-t p-3">
             <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={current <= 1} onClick={() => setPage(current - 1)}>
               <ChevronLeft aria-hidden="true" />

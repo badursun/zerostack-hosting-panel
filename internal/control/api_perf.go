@@ -117,7 +117,6 @@ func (s *Server) analyzeJob(ctx context.Context, raw json.RawMessage) error {
 		ON CONFLICT(site_id) DO UPDATE SET analyzed_at = excluded.analyzed_at, result = excluded.result`,
 		p.SiteID, time.Now().UnixMilli(), string(b))
 	if err == nil {
-		s.refreshHealthQuiet(ctx, p.SiteID)
 	}
 	return err
 }

@@ -286,7 +286,7 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 			return nil, err
 		}
 		s.OwnerNotice = ownerNotice != 0
-		s.State = effectiveState(s.State, maintenance, maintenanceUntil, nowMs)
+		s.State = EffectiveState(s.State, maintenance, maintenanceUntil, nowMs)
 		if s.State == "maintenance" && maintenanceUntil > 0 {
 			s.MaintenanceUntil = maintenanceUntilString(maintenanceUntil)
 		}

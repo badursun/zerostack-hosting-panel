@@ -7,6 +7,7 @@ import (
 	"errors"
 	"html"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,14 +16,14 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/mail"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
 // Site health (P13 §3). Everything is computed from stored rows: domain checks, the last
 // analysis, the forms summary and the last successful backup. Nothing here contacts a site.
 const (
-	JobHealthRefresh = "health.refresh"
-	JobHealthCheck   = "health.check"
-	JobHealthDaily   = "health.daily"
+	JobHealthCheck = "health.check"
+	JobHealthDaily = "health.daily"
 
 	healthOK     = "ok"
 	healthYellow = "yellow"
@@ -94,13 +95,6 @@ func (s *Server) healthClock() time.Time {
 		return s.healthNow()
 	}
 	return time.Now()
-}
-
-func healthEffectiveState(base string, maintenance int, until, nowMs int64) string {
-	if maintenance != 0 && (until == 0 || nowMs < until) {
-		return "maintenance"
-	}
-	return base
 }
 
 // computeHealth evaluates one site or all non-deleted sites from stored rows. siteID is empty
@@ -220,7 +214,7 @@ func (s *Server) computeHealth(ctx context.Context, now time.Time, siteID string
 		}
 		f := healthFact{
 			SiteID: sr.id, Name: sr.name, Domain: primary,
-			State: healthEffectiveState(sr.state, sr.maintenance, sr.until, nowMs), Domains: domains,
+			State: publish.EffectiveState(sr.state, sr.maintenance, sr.until, nowMs), Domains: domains,
 			BrokenLinks: brokenBySite[sr.id], BackupOld: backupOld,
 		}
 		if fm, ok := formsBySite[sr.id]; ok {
@@ -266,7 +260,7 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 			checkedAny = true
 		}
 		lastErr := strings.TrimSpace(d.LastError)
-		if d.ProxyState == "error" || d.DNSState == "mismatch" || d.DNSState == "nxdomain" || d.DNSState == "error" ||
+		if d.ProxyState == "error" || d.DNSState == "mismatch" || d.DNSState == "nxdomain" ||
 			(d.TLSState == "ready" && lastErr != "") || strings.HasPrefix(lastErr, "proxy does not forward") {
 			addRed(1, healthReasonDomainUnreachable)
 		}
@@ -323,46 +317,6 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 	return healthOK, ""
 }
 
-// persistHealth stores the evaluated rows so the answer survives a restart and the daily
-// comparison has a durable record. Deleted sites are removed here too.
-func (s *Server) persistHealth(ctx context.Context, rows []siteHealth, nowMs int64) error {
-	return s.db.Tx(ctx, func(tx *sql.Tx) error {
-		for _, h := range rows {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO site_health (site_id, status, reason, checked_at) VALUES (?, ?, ?, ?)
-				ON CONFLICT(site_id) DO UPDATE SET status = excluded.status, reason = excluded.reason, checked_at = excluded.checked_at`,
-				h.SiteID, h.Status, h.Reason, nowMs); err != nil {
-				return err
-			}
-		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM site_health WHERE site_id NOT IN (SELECT id FROM sites WHERE deleted_at IS NULL)`)
-		return err
-	})
-}
-
-func (s *Server) refreshHealthAll(ctx context.Context) error {
-	now := s.healthClock()
-	rows, err := s.computeHealth(ctx, now, "")
-	if err != nil {
-		return err
-	}
-	return s.persistHealth(ctx, rows, now.UnixMilli())
-}
-
-func (s *Server) refreshHealthQuiet(ctx context.Context, siteID string) {
-	now := s.healthClock()
-	rows, err := s.computeHealth(ctx, now, siteID)
-	if err == nil {
-		err = s.persistHealth(ctx, rows, now.UnixMilli())
-	}
-	if err != nil {
-		s.log.Warn("health: could not refresh stored result", "site", siteID, "error", err)
-	}
-}
-
-func (s *Server) healthRefreshJob(ctx context.Context, _ json.RawMessage) error {
-	return s.refreshHealthAll(ctx)
-}
-
 func (s *Server) healthCheckPause(ctx context.Context) error {
 	if s.healthCheckSpacing <= 0 {
 		return nil
@@ -399,7 +353,7 @@ func (s *Server) healthCheckJob(ctx context.Context, _ json.RawMessage) error {
 			rows.Close()
 			return err
 		}
-		if healthEffectiveState(state, maintenance, until, nowMs) == "active" {
+		if publish.EffectiveState(state, maintenance, until, nowMs) == "active" {
 			active[id] = true
 		}
 	}
@@ -452,7 +406,7 @@ func (s *Server) healthCheckJob(ctx context.Context, _ json.RawMessage) error {
 	} else {
 		s.log.Warn("health check: cannot list stale analyses", "error", err)
 	}
-	return s.refreshHealthAll(ctx)
+	return nil
 }
 
 func healthSeverity(status string) int {
@@ -494,9 +448,6 @@ func (s *Server) healthDailyJob(ctx context.Context, _ json.RawMessage) error {
 	nowMs := now.UnixMilli()
 	rows, err := s.computeHealth(ctx, now, "")
 	if err != nil {
-		return err
-	}
-	if err := s.persistHealth(ctx, rows, nowMs); err != nil {
 		return err
 	}
 	baseline := map[string]string{}
@@ -643,11 +594,12 @@ func (s *Server) listSiteHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Stable order for paging and tests: by name, then id.
-	for i := 1; i < len(rows); i++ {
-		for j := i; j > 0 && healthBefore(rows[j], rows[j-1]); j-- {
-			rows[j], rows[j-1] = rows[j-1], rows[j]
+	slices.SortFunc(rows, func(a, b siteHealth) int {
+		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
 		}
-	}
+		return strings.Compare(a.SiteID, b.SiteID)
+	})
 	summary := healthSummary{Total: len(rows)}
 	for _, h := range rows {
 		switch h.Status {
@@ -698,14 +650,6 @@ func (s *Server) listSiteHealth(w http.ResponseWriter, r *http.Request) {
 		out["next_cursor"] = next
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func healthBefore(a, b siteHealth) bool {
-	an, bn := strings.ToLower(a.Name), strings.ToLower(b.Name)
-	if an != bn {
-		return an < bn
-	}
-	return a.SiteID < b.SiteID
 }
 
 func healthMatches(h siteHealth, status, reason string) bool {

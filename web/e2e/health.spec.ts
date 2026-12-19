@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { signIn, siteZip, watchConsole } from './helpers'
 
-test('site health strip, filter, check now and daily mail setting', async ({ page }, info) => {
+test('site health signs, list filter, check now and daily mail setting', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
   test.setTimeout(180_000)
   const problems = watchConsole(page)
@@ -38,35 +38,36 @@ test('site health strip, filter, check now and daily mail setting', async ({ pag
 
   await createSite(activeName, activeDomain, false)
   await createSite(suspendedName, suspendedDomain, true)
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible()
 
-  const strip = page.getByRole('region', { name: 'Site health' })
-  await expect(strip).toBeVisible()
-  // Check now queues the stored checks for active sites; the suspended site stays grey.
-  await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/health/check') && r.request().method() === 'POST' && r.status() === 202),
-    strip.getByRole('button', { name: 'Check now' }).click(),
-  ])
-  const attention = strip.getByRole('button', { name: /1 needs a look/ })
-  await expect(attention).toBeVisible({ timeout: 40_000 })
-  const neutral = strip.getByRole('button', { name: /1 paused or not checked/ })
-  await expect(neutral).toBeVisible()
+  // Check now queues the existing checks for active sites; the suspended site stays grey.
+  const queued = await page.evaluate(async () => {
+    const info = (await (await fetch('/api/session')).json()) as { csrf_token?: string }
+    const r = await fetch('/api/health/check', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': info.csrf_token ?? '' }, body: '{}' })
+    return r.status
+  })
+  expect(queued).toBe(202)
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (domain) => {
+          const r = (await (await fetch('/api/health/sites')).json()) as { sites: { domain?: string; status: string; reason?: string }[] }
+          const active = r.sites.find((s) => s.domain === domain)
+          return active ? `${active.status}:${active.reason ?? ''}` : 'missing'
+        }, activeDomain),
+      { timeout: 40_000 },
+    )
+    .toBe('red:domain_unreachable')
 
-  // The attention segment filters to the active site and shows one short reason.
-  await attention.click()
-  await expect(attention).toHaveAttribute('aria-pressed', 'true')
+  // The attention filter leads to the active site and shows one short reason.
+  await page.goto('/sites?show=attention')
   await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(suspendedName).filter({ visible: true })).toHaveCount(0)
   await expect(page.getByText('Domain does not reach the site').filter({ visible: true }).first()).toBeVisible()
-  // The neutral segment filters to the suspended site; it is not counted as a problem.
-  await neutral.click()
-  await expect(neutral).toHaveAttribute('aria-pressed', 'true')
+  // The neutral filter leads to the suspended site; it is not counted as a problem.
+  await page.goto('/sites?show=neutral')
   await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(activeName).filter({ visible: true })).toHaveCount(0)
-  // Clicking the same segment again clears the health filter.
-  await neutral.click()
-  await expect(neutral).toHaveAttribute('aria-pressed', 'false')
+  await page.goto('/sites')
   await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
   await page.screenshot({ path: info.outputPath('01-site-health.png'), animations: 'disabled' })

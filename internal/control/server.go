@@ -295,7 +295,6 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobEncodingBackfill, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.encodingBackfillJob})
 	s.jobs.Register(jobs.Kind{Name: JobFormsPrune, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.formsPruneJob})
 	s.jobs.Register(jobs.Kind{Name: JobFormsReport, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.formsReportJob})
-	s.jobs.Register(jobs.Kind{Name: JobHealthRefresh, MaxAttempts: 2, Handler: s.healthRefreshJob})
 	s.jobs.Register(jobs.Kind{Name: JobHealthCheck, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.healthCheckJob})
 	s.jobs.Register(jobs.Kind{Name: JobHealthDaily, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.healthDailyJob})
 	s.jobs.Register(jobs.Kind{Name: updateJobKind, MaxAttempts: 1, Lease: 15 * time.Minute, Handler: s.updateApplyJob})
@@ -401,7 +400,6 @@ func (s *Server) Run(ctx context.Context) error {
 			{Kind: mail.JobReminders, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
 			{Kind: JobFormsPrune, Daily: &jobs.TimeOfDay{Hour: 4, Minute: 55}, Location: s.cfg.Location},
 			{Kind: JobFormsReport, Every: time.Hour},
-			{Kind: JobHealthRefresh, Every: 5 * time.Minute},
 			{Kind: JobHealthDaily, Daily: &jobs.TimeOfDay{Hour: mailHour, Minute: mailMinute}, Location: s.cfg.Location},
 		}
 		if s.updateMode() != "off" {

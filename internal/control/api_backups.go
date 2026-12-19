@@ -49,7 +49,6 @@ func (s *Server) backupJob(ctx context.Context, payload json.RawMessage) error {
 		p.Trigger = "schedule"
 	}
 	err := m.Run(ctx, p.Trigger)
-	s.refreshHealthQuiet(ctx, "")
 	return err
 }
 

@@ -3,11 +3,13 @@ package control
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +37,7 @@ func TestEvaluateSiteHealth(t *testing.T) {
 		{"not checked", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "pending", TLSState: "unknown", DNSState: "unknown"}}}, healthGrey, healthReasonNotChecked},
 		{"tls not checked", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "manual", DNSState: "ok", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthGrey, healthReasonNotChecked},
 		{"dns mismatch", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "mismatch", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonDomainUnreachable},
+		{"dns lookup error alone stays grey", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "error", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthGrey, healthReasonNotChecked},
 		{"proxy error", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "error", DNSState: "ok", TLSState: "ready", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonDomainUnreachable},
 		{"routing error", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "ok", TLSState: "ready", LastError: "proxy does not forward this domain to origin yet", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonDomainUnreachable},
 		{"cert pending", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "ok", TLSState: "pending", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonCertificateMissing},
@@ -88,7 +91,6 @@ func setDomainHealth(t *testing.T, e *env, siteID, proxyState, dnsState, tlsStat
 
 func TestHealthAPISummaryFiltersPagingAndAuth(t *testing.T) {
 	e := newEnv(t)
-	ctx := context.Background()
 	now := time.Now().UnixMilli()
 	insertHealthSite(t, e, "s_fine", "Fine", "active")
 	insertHealthSite(t, e, "s_red", "Red", "active")
@@ -166,14 +168,6 @@ func TestHealthAPISummaryFiltersPagingAndAuth(t *testing.T) {
 			t.Errorf("%s: %d %s", q, rec.Code, rec.Body.String())
 		}
 	}
-	// The stored health rows can be refreshed by the job without changing the answer.
-	if err := e.s.healthRefreshJob(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-	var stored int
-	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM site_health`).Scan(&stored); err != nil || stored != 6 {
-		t.Fatalf("persisted rows: %d %v", stored, err)
-	}
 	if rec := e.do(req{method: "POST", path: "/api/health/check", cookie: cookie, csrf: csrf, origin: origin, body: `{}`}); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "queued") {
 		t.Fatalf("check now: %d %s", rec.Code, rec.Body.String())
 	}
@@ -234,11 +228,6 @@ func TestHealthCheckIsSequentialSpacedAndTimed(t *testing.T) {
 	if delta := got[1].Sub(got[0]); delta < 15*time.Millisecond+40*time.Millisecond-5*time.Millisecond {
 		t.Fatalf("checks overlap or run unspaced: %v", delta)
 	}
-	var persisted int
-	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM site_health`).Scan(&persisted); err != nil || persisted != 2 {
-		t.Fatalf("persisted health: %d %v", persisted, err)
-	}
-
 	// A site whose lookup hangs is bounded by the per-site timeout; the check moves on.
 	insertHealthSite(t, e, "s_slow", "Slow", "active")
 	e.s.checker = &proxy.Checker{
@@ -443,4 +432,33 @@ func mailText(t *testing.T, raw string) string {
 		t.Fatalf("mail text base64: %v", err)
 	}
 	return string(b)
+}
+
+func TestHealth200SitesResponseTime(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	if err := e.s.db.Tx(ctx, func(tx *sql.Tx) error {
+		for i := 0; i < 200; i++ {
+			id := "s_p" + strconv.Itoa(i)
+			if _, err := tx.Exec(`INSERT INTO sites (id, name, state, opens_on, expires_on, current_generation, created_at, updated_at) VALUES (?, ?, 'active', '2026-12-01', '2027-12-01', 0, ?, ?)`, id, "Perf "+strconv.Itoa(i), now, now); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO site_domains (domain, site_id, is_primary, proxy_state, dns_state, tls_state, tls_expires_at, checked_at) VALUES (?, ?, 1, 'applied', 'ok', 'ready', ?, ?)`,
+				id+".example.com", id, now+60*24*3600*1000, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cookie, _ := e.login()
+	start := time.Now()
+	rec := e.do(req{method: "GET", path: "/api/health/sites", cookie: cookie})
+	elapsed := time.Since(start)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"total":200`) {
+		t.Fatalf("200 sites: %d %s", rec.Code, rec.Body.String()[:min(len(rec.Body.String()), 200)])
+	}
+	t.Logf("GET /api/health/sites with 200 sites took %s", elapsed)
 }
