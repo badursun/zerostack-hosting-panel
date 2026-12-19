@@ -47,19 +47,21 @@ export function StateDialog({ site, open, onOpenChange }: Props) {
   const toast = useToast()
   const refresh = useRefreshSite(site.id)
   const suspending = site.state === 'active'
+  const maintenance = site.state === 'maintenance'
+  const action = suspending ? t('site.suspend') : maintenance ? t('site.maintenance.end') : t('site.resume')
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={suspending ? t('site.suspend') : t('site.resume')}
-      confirmLabel={suspending ? t('site.suspend') : t('site.resume')}
+      title={action}
+      confirmLabel={action}
       destructive={suspending}
       requireText={suspending ? primaryOf(site) : undefined}
-      description={<p>{suspending ? t('state.suspendExplain') : t('state.resumeExplain')}</p>}
+      description={<p>{suspending ? t('state.suspendExplain') : maintenance ? t('state.maintenanceExplain') : t('state.resumeExplain')}</p>}
       onConfirm={async () => {
         await siteApi.setState(site.id, suspending ? 'suspended' : 'active')
         await refresh()
-        toast(suspending ? t('state.suspended') : t('state.resumed'))
+        toast(suspending ? t('state.suspended') : maintenance ? t('state.maintenanceEnded') : t('state.resumed'))
       }}
     />
   )
@@ -71,7 +73,7 @@ export function DeleteDialog({ site, open, onOpenChange, onNeedSuspend }: Props 
   const { close } = useSheetNav()
   const refresh = useRefreshSite(site.id)
   const domain = primaryOf(site)
-  if (site.state === 'active') {
+  if (site.state !== 'suspended') {
     return (
       <ConfirmDialog
         open={open}

@@ -72,6 +72,9 @@ func (p *pages) write(w http.ResponseWriter, r *http.Request, pg page, setting s
 	if pg.status == http.StatusMethodNotAllowed {
 		h.Set("Allow", "GET, HEAD")
 	}
+	if pg.status == http.StatusServiceUnavailable {
+		h.Set("Retry-After", "3600")
+	}
 	w.WriteHeader(pg.status)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)

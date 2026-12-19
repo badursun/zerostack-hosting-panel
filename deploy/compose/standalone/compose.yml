@@ -48,6 +48,7 @@ services:
       ZEROSTACK_CADDY_ADMIN: http://caddy:2019
       ZEROSTACK_CADDY_SERVER: srv0
       ZEROSTACK_ORIGIN_UPSTREAM: http://origin:8081
+      ZEROSTACK_FORMS_UPSTREAM: http://control:8082
       ZEROSTACK_PROBE_ADDR: caddy:443
       # Only the containers of this network reach the panel directly, and of them only Caddy does.
       ZEROSTACK_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16

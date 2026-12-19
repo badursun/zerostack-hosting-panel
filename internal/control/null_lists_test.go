@@ -164,6 +164,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("with a form message", "/api/sites/"+siteID+"/forms/messages")
 	check("with a form message", "/api/sites/"+siteID+"/forms/messages/"+strconv.FormatInt(testMsg.ID, 10))
 	check("with a form message", "/api/forms/summary")
+	check("empty", "/api/sites/"+siteID+"/forms/connect")
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + siteID + "/redirects", cookie: cookie, csrf: csrf, origin: origin,
 		body: `{"redirects":[{"from":"/old","to":"/","code":301}]}`}); rec.Code != 200 {
 		t.Fatalf("redirects: %d %s", rec.Code, rec.Body.String())
@@ -245,6 +246,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/" + siteID + "/files",
 		"/api/sites/" + siteID + "/files/text?path=/index.html",
 		"/api/sites/" + siteID + "/releases",
+		"/api/sites/" + siteID + "/holding",
 		"/api/sites/" + siteID + "/thumbnail",
 		"/api/sites/" + siteID + "/source",
 		"/api/sites/" + siteID + "/notifications",
@@ -303,14 +305,16 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/accounts": true, "/api/cloudflare/zones": true, "/api/cloudflare/dns/preview": true,
 		"/api/sites/{id}/cloudflare": true, "/api/sites/{id}/cloudflare/protection": true, "/api/sites/{id}/cloudflare/dns/preview": true,
 		"/api/sites/{id}/performance": true, "/api/sites/{id}/images/progress": true, "/api/sites/{id}/images/plan": true,
-		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true,
+		"/api/sites/{id}/minify/progress": true, "/api/sites/{id}/minify/plan": true, "/api/sites/{id}/forms/connect": true,
 		"/api/update": true, "/api/onboarding/checks": true,
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
+		"/api/sites/{id}/holding": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",
 		"/api/audit/archives/{name}": "binary archive download",
+		"/api/holding/preview":       "HTML holding page preview",
 	}
 	for _, rt := range e.s.routes {
 		if rt.method != http.MethodGet {

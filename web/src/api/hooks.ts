@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { api } from './client'
+import { uploadForm } from './upload'
 import type {
   AuditArchive,
   AuditPage,
@@ -26,12 +27,21 @@ import type {
   SitePerformance,
   GitAccount,
   GitRepo,
+  HoldingLogo,
+  HoldingPage,
   Listing,
+  PublicPagesSettings,
   Redirect,
   Release,
   Report,
+  FormsPlan,
+  FormMessage,
+  FormMessageDetail,
+  FormMessagePage,
+  SiteForms,
   SessionView,
   Site,
+  SiteHolding,
   SystemInfo,
   UpdateInfo,
 } from './types'
@@ -49,7 +59,10 @@ export const keys = {
   cloudflareProtection: (id: string) => ['cloudflare', 'protection', id] as const,
   cloudflareDns: (id: string, domain: string, session: number) => ['cloudflare', 'dns', id, domain, session] as const,
   performance: (siteId: string) => ['performance', siteId] as const,
+  holding: (siteId: string) => ['sites', siteId, 'holding'] as const,
   update: ['update'] as const,
+  forms: (siteId: string) => ['forms', siteId] as const,
+  formMessages: (siteId: string) => ['forms', siteId, 'messages'] as const,
 }
 
 export function useSites() {
@@ -144,7 +157,11 @@ export const siteApi = {
   retryCertificate: (id: string, domain: string) => api<{ site: Site }>('POST', `/api/sites/${id}/domains/${enc(domain)}/certificate`, {}),
   previewLink: (id: string) => api<{ url: string; expires_at: string }>('POST', `/api/sites/${id}/preview`),
   rollback: (id: string, generation: number) => api<{ generation: number }>('POST', `/api/sites/${id}/releases/${generation}/rollback`),
-  setState: (id: string, state: Site['state']) => api('POST', `/api/sites/${id}/state`, { state }),
+  setState: (id: string, state: Site['state'], maintenanceUntil?: string) =>
+    api('POST', `/api/sites/${id}/state`, { state, ...(maintenanceUntil ? { maintenance_until: maintenanceUntil } : {}) }),
+  holding: (id: string) => api<{ holding: SiteHolding }>('GET', `/api/sites/${id}/holding`),
+  setHolding: (id: string, body: { use_default: boolean; page?: HoldingPage }) =>
+    api<{ holding: SiteHolding }>('PUT', `/api/sites/${id}/holding`, body),
   extend: (id: string, dryRun: boolean) =>
     api<{ extension: { from: string; to: string }; applied: boolean }>('POST', `/api/sites/${id}/extend`, { dry_run: dryRun }),
   update: (id: string, body: unknown) => api<{ site: Site }>('PATCH', `/api/sites/${id}`, body),
@@ -252,6 +269,24 @@ export function useCloudflareProtection(siteId: string | null, enabled = true) {
   })
 }
 
+export function useSiteForms(siteId: string, enabled = true) {
+  return useQuery({ queryKey: keys.forms(siteId), queryFn: () => formsApi.get(siteId), enabled })
+}
+
+export const formsApi = {
+  get: (siteId: string) => api<SiteForms>('GET', `/api/sites/${enc(siteId)}/forms`),
+  save: (siteId: string, body: { enabled?: boolean; settings?: Partial<SiteForms['settings']> }) => api<SiteForms>('PUT', `/api/sites/${enc(siteId)}/forms`, body),
+  test: (siteId: string) => api<{ status: FormMessage['state'] }>('POST', `/api/sites/${enc(siteId)}/forms/test`, {}),
+  messages: (siteId: string, query: URLSearchParams) => api<FormMessagePage>('GET', `/api/sites/${enc(siteId)}/forms/messages?${query}`),
+  message: (siteId: string, id: number) => api<{ message: FormMessageDetail }>('GET', `/api/sites/${enc(siteId)}/forms/messages/${id}`).then((r) => r.message),
+  send: (siteId: string, id: number) => api('POST', `/api/sites/${enc(siteId)}/forms/messages/${id}/send`, {}),
+  remove: (siteId: string, id: number) => api('DELETE', `/api/sites/${enc(siteId)}/forms/messages/${id}`),
+  removeAll: (siteId: string, state: FormMessage['state']) => api<{ deleted: number }>('POST', `/api/sites/${enc(siteId)}/forms/messages/delete`, { state }),
+  plan: (siteId: string) => api<FormsPlan>('GET', `/api/sites/${enc(siteId)}/forms/connect`),
+  connect: (siteId: string, generation: number, forms: { path: string; index: number }[]) =>
+    api<{ connected: number }>('POST', `/api/sites/${enc(siteId)}/forms/connect`, { generation, forms }),
+}
+
 export const performanceApi = {
   get: (siteId: string) => api<SitePerformance>('GET', `/api/sites/${enc(siteId)}/performance`),
   analyze: (siteId: string) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/analyze`, {}),
@@ -306,4 +341,18 @@ export function useUpdateInfo() {
       return state === 'queued' || state === 'running' ? 2_000 : false
     },
   })
+}
+
+export const settingsApi = {
+  get: () => api<PublicPagesSettings>('GET', '/api/settings'),
+  update: (body: Partial<Pick<PublicPagesSettings, 'public_pages_language' | 'holding_page' | 'contact_details'>>) =>
+    api<PublicPagesSettings>('PUT', '/api/settings', body),
+}
+
+export const holdingApi = {
+  uploadLogo: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return uploadForm<{ logo: HoldingLogo }>('/api/holding/logo', form, () => undefined)
+  },
 }

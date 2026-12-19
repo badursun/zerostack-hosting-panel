@@ -24,6 +24,7 @@ services:
       ZEROSTACK_CADDY_ADMIN: ${ZEROSTACK_CADDY_ADMIN:-http://caddy:2019}
       ZEROSTACK_CADDY_SERVER: ${ZEROSTACK_CADDY_SERVER:-srv0}
       ZEROSTACK_ORIGIN_UPSTREAM: http://zerostack-origin:8081
+      ZEROSTACK_FORMS_UPSTREAM: http://zerostack-control:8082
       ZEROSTACK_PROBE_ADDR: ${ZEROSTACK_PROBE_ADDR:-caddy:443}
     volumes:
       - control:/var/lib/zerostack/control

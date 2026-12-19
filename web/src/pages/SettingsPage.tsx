@@ -17,6 +17,7 @@ import { GitAccounts } from './GitAccounts'
 import { AuditSettingsSection } from './AuditSettings'
 import { Mail as MailSection } from './Mail'
 import { UpdatePage } from './UpdatePage'
+import { HoldingSettings } from './HoldingSettings'
 import { SettingsCard } from './SettingsCard'
 import { ErrorAlert, Field, Row } from '@/ui/form'
 import { Select } from '@/ui/select'
@@ -85,6 +86,7 @@ function General() {
     <>
       <PanelLanguage />
       <PublicPages />
+      <HoldingSettings />
     </>
   )
 }
@@ -131,7 +133,7 @@ function ServerInfo() {
           <Row label={t('settings.server.preview')}>{s.preview_host || t('settings.server.off')}</Row>
           <Row label={t('settings.server.proxy')}>{s.proxy === 'none' ? t('settings.server.noProxy') : s.proxy === 'caddy' ? 'Caddy' : 'Traefik'}</Row>
           <Row label={t('settings.server.ips')}>{s.public_ips.join(', ') || t('settings.server.notSet')}</Row>
-          <Row label={t('settings.server.checks')}>{s.domain_checks ? t('settings.server.on') : t('settings.server.off')}</Row>
+          <Row label={t('settings.server.checks')}>{t(s.domain_checks ? 'settings.server.on' : s.proxy === 'none' ? 'settings.server.checksNoProxy' : 'settings.server.checksNotSet')}</Row>
           <Row label={t('settings.server.upload')}>{formatBytes(lang, s.max_upload)}</Row>
         </div>
       )}

@@ -365,7 +365,7 @@ func (s *Service) HostFor(host string) (string, bool) {
 		return "", false
 	}
 	st, ok := m.Sites[h.Site]
-	if !ok || st.State != manifest.StateActive {
+	if !ok || !st.Open(s.now()) {
 		return "", false
 	}
 	return h.Site, true

@@ -6,8 +6,11 @@ package proxy
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
@@ -19,10 +22,38 @@ const PreviewSite = "s_preview"
 // RoutePrefix starts every route identifier ZeroStack owns.
 const RoutePrefix = "zerostack-site-"
 
+// FormsPathPrefix is the only path prefix a site's proxy sends to the forms listener.
+const FormsPathPrefix = "/_zerostack/"
+
+// FormsUpstreamFromOrigin derives the forms listener's proxy address from the origin address
+// for installations that predate ZEROSTACK_FORMS_UPSTREAM: origin -> control on port 8082
+// (http://zerostack-origin:8081 becomes http://zerostack-control:8082,
+// http://origin:8081 becomes http://control:8082, http://127.0.0.1:8081 stays loopback).
+func FormsUpstreamFromOrigin(origin string) string {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return ""
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	host := u.Hostname()
+	switch {
+	case host == "origin":
+		host = "control"
+	case strings.HasSuffix(host, "-origin"):
+		host = strings.TrimSuffix(host, "-origin") + "-control"
+	}
+	return u.Scheme + "://" + net.JoinHostPort(host, "8082")
+}
+
 // Route is the desired routing of one site.
 type Route struct {
 	Site    string
 	Domains []string // validated, normalized ASCII host names
+	// NoForms keeps the /_zerostack/ path on origin (forms off for this site).
+	NoForms bool
 	// Cert, when set, is served for the domains it covers. The proxy keeps obtaining its own
 	// certificates for the others.
 	Cert *Certificate

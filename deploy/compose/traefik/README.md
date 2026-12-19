@@ -101,3 +101,7 @@ or turn previews off (`--preview-host off`). The installer prints this warning.
 Push webhooks are delivered to `https://<panel host>/hooks/git/<site id>`, so the panel host
 must be reachable from GitHub/GitLab for automatic deploys. Manual "Deploy now" only needs
 outgoing HTTPS (or SSH, port 22, for private repositories).
+
+ZeroStack also writes a `zerostack-forms-<site id>` router and `zerostack-forms` service for `/_zerostack/*` on each site
+domain, pointing at the forms listener in the control container (`ZEROSTACK_FORMS_UPSTREAM`, set in `compose.yml` to
+`http://zerostack-control:8082`). The panel and preview hosts have no forms path.

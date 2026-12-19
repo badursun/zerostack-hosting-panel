@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 )
 
 // GCStats reports what garbage collection removed.
@@ -34,7 +35,8 @@ func (p *Publisher) GC(ctx context.Context, grace time.Duration, pinned func(sit
 			return st, ctx.Err()
 		}
 		id := d.Name()
-		if !d.IsDir() || !content.ValidSiteID(id) {
+		// The logos of holding pages are kept beside the sites, but belong to none.
+		if !d.IsDir() || !content.ValidSiteID(id) || id == holding.StoreSite {
 			continue
 		}
 		var gen int64

@@ -75,6 +75,7 @@ type Config struct {
 	PreviewURL             string        `env:"ZEROSTACK_PREVIEW_URL" help:"Base URL of the preview host as browsers reach it (default https://<preview host>)."`
 	Proxy                  string        `env:"ZEROSTACK_PROXY" default:"none" help:"Reverse proxy integration: caddy, traefik or none (routes managed by hand)."`
 	OriginUpstream         string        `env:"ZEROSTACK_ORIGIN_UPSTREAM" default:"http://127.0.0.1:8081" help:"Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081."`
+	FormsUpstream          string        `env:"ZEROSTACK_FORMS_UPSTREAM" help:"Forms listener address as the reverse proxy reaches it, e.g. http://zerostack-control:8082. Empty: derived from ZEROSTACK_ORIGIN_UPSTREAM (origin -> control, port 8082); off removes the /_zerostack/ path route."`
 	CaddyAdmin             string        `env:"ZEROSTACK_CADDY_ADMIN" help:"Caddy Admin API URL on a private network, e.g. http://caddy:2019."`
 	CaddyServer            string        `env:"ZEROSTACK_CADDY_SERVER" default:"srv0" help:"Name of the Caddy HTTP server (the one listening on :443) that gets ZeroStack's routes."`
 	TraefikDir             string        `env:"ZEROSTACK_TRAEFIK_DIR" help:"Directory watched by Traefik's file provider (shared with ZeroStack)."`
