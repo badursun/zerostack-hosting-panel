@@ -39,6 +39,7 @@
   "forms.mail.page": "Page",
   "forms.mail.received": "Received",
   "forms.mail.messageOf": "Message {index} of {count}",
+  "forms.mail.empty": "(empty)",
   "forms.test.name": "Test",
   "forms.test.message": "This is a test message from the forms panel.",
   "forms.report.subject": "Form quarantine report",

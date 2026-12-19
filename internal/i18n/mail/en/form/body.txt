@@ -1,0 +1,12 @@
+Hello,
+
+A message arrived through the contact form of {{.Site}}.
+{{range .Messages}}
+{{if .Title}}{{.Title}}
+{{end}}{{if .Page}}{{t "forms.mail.page"}}: {{.Page}}
+{{end}}{{t "forms.mail.received"}}: {{.Received}}
+{{range .Fields}}
+{{.Name}}:
+{{if .Value}}{{.Value}}{{else}}{{t "forms.mail.empty"}}{{end}}
+{{end}}{{end}}
+— ZeroStack

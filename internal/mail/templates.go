@@ -3,6 +3,7 @@ package mail
 import (
 	"errors"
 	"fmt"
+	stdhtml "html"
 	"html/template"
 	"io/fs"
 	"strings"
@@ -26,6 +27,9 @@ const (
 	tplOwner1         = "owner_1"
 	tplOwnerExpired   = "owner_expired"
 )
+
+// TemplateForm is the contact form notification template (P12). It uses the shared layout.
+const TemplateForm = "form"
 
 // TemplateName maps an event threshold to its template folder.
 func TemplateName(threshold string) string {
@@ -103,6 +107,28 @@ type TestData struct {
 	PanelURL string
 }
 
+// FormField is one visitor field shown as label (the form field name) above its value.
+// Value is untrusted text from a website visitor; templates escape it.
+type FormField struct {
+	Name  string
+	Value string
+}
+
+// FormMessage is one message in a contact form notification e-mail.
+type FormMessage struct {
+	Title    string // "Message 1 of 2"; empty for a single message
+	Page     string
+	Received string
+	Fields   []FormField
+}
+
+// FormData is what the contact form notification template receives.
+type FormData struct {
+	Subject  string
+	Site     string
+	Messages []FormMessage
+}
+
 // FormatDate formats a stored YYYY-MM-DD date for a language in the business date layout.
 func FormatDate(lang, date string) string {
 	d, err := sites.ParseDate(date)
@@ -134,14 +160,14 @@ func RenderTemplate(lang, name string, data any) (subject, text, html string, er
 	if err != nil {
 		return "", "", "", fmt.Errorf("template %s/%s subject: %w", lang, name, err)
 	}
-	if subject, err = execText(name+"/subject", string(subjSrc), data); err != nil {
+	if subject, err = execText(lang, name+"/subject", string(subjSrc), data); err != nil {
 		return "", "", "", err
 	}
 	textSrc, err := mailFile(lang, name, "body.txt")
 	if err != nil {
 		return "", "", "", fmt.Errorf("template %s/%s text: %w", lang, name, err)
 	}
-	if text, err = execText(name+"/body", string(textSrc), data); err != nil {
+	if text, err = execText(lang, name+"/body", string(textSrc), data); err != nil {
 		return "", "", "", err
 	}
 	htmlSrc, err := mailFile(lang, name, "body.html")
@@ -161,6 +187,9 @@ func RenderTemplate(lang, name string, data any) (subject, text, html string, er
 	ht := template.New(name + "/html").Funcs(template.FuncMap{
 		"lang": func() string { return lang },
 		"t":    func(key string) string { return i18n.Text(lang, key) },
+		"nl2br": func(s string) template.HTML {
+			return nl2br(s)
+		},
 	})
 	for _, src := range [][]byte{layout, htmlSrc} {
 		if ht, err = ht.Parse(string(src)); err != nil {
@@ -172,11 +201,15 @@ func RenderTemplate(lang, name string, data any) (subject, text, html string, er
 		return "", "", "", fmt.Errorf("template %s/%s html: %w", lang, name, err)
 	}
 	html = b.String()
-	return strings.TrimSpace(subject), text, html, nil
+	// Subjects end up in a header: no line breaks or control characters, whatever the data holds.
+	return cleanHeader(subject), text, html, nil
 }
 
-func execText(name, src string, data any) (string, error) {
-	t, err := texttemplate.New(name).Parse(src)
+func execText(lang, name, src string, data any) (string, error) {
+	t, err := texttemplate.New(name).Funcs(texttemplate.FuncMap{
+		"lang": func() string { return lang },
+		"t":    func(key string) string { return i18n.Text(lang, key) },
+	}).Parse(src)
 	if err != nil {
 		return "", fmt.Errorf("template %s: %w", name, err)
 	}
@@ -185,4 +218,13 @@ func execText(name, src string, data any) (string, error) {
 		return "", fmt.Errorf("template %s: %w", name, err)
 	}
 	return b.String(), nil
+}
+
+// nl2br escapes untrusted text for HTML and turns its line breaks into <br>. Visitor text is
+// never treated as markup: escaping happens before the result is marked safe for the template.
+func nl2br(s string) template.HTML {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	escaped := stdhtml.EscapeString(s)
+	return template.HTML(strings.ReplaceAll(escaped, "\n", "<br>"))
 }

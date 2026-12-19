@@ -1,0 +1,16 @@
+{{define "tone"}}#2563eb{{end}}
+{{define "title"}}{{.Site}} sitesinden yeni mesaj{{end}}
+{{define "message"}}<strong>{{.Site}}</strong> sitesine iletişim formu üzerinden yeni bir mesaj geldi.{{end}}
+{{define "details"}}{{range .Messages}}
+<tr><td class="pad" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;">
+{{if .Title}}<tr><td class="value" colspan="2" style="padding:0 0 10px;font-size:13px;line-height:20px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;">{{.Title}}</td></tr>{{end}}
+{{if .Page}}<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">{{t "forms.mail.page"}}</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;" dir="auto">{{.Page}}</td></tr>{{end}}
+<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">{{t "forms.mail.received"}}</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;overflow-wrap:anywhere;vertical-align:top;">{{.Received}}</td></tr>
+{{range .Fields}}<tr><td class="line" colspan="2" style="padding:12px 0;border-top:1px solid #e4e4e7;word-break:break-word;overflow-wrap:anywhere;">
+<span class="muted" style="display:block;font-size:12px;line-height:18px;font-weight:600;color:#71717a;word-break:break-word;overflow-wrap:anywhere;" dir="auto">{{.Name}}</span>
+<span class="value" style="display:block;padding-top:4px;font-size:15px;line-height:22px;color:#18181b;word-break:break-word;overflow-wrap:anywhere;" dir="auto">{{if .Value}}{{nl2br .Value}}{{else}}<span class="muted">{{t "forms.mail.empty"}}</span>{{end}}</span>
+</td></tr>{{end}}
+</table></td></tr>{{end}}{{end}}
+{{define "action"}}{{if false}}{{end}}{{/* no panel button; html/template ignores an empty define */}}{{end}}
+{{define "footer"}}Bu e-postayı, {{.Site}} sitesinin iletişim formu adresinize bir mesaj gönderdiği için aldınız.{{end}}
+{{define "when"}}{{end}}
