@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, siteZip, watchConsole } from './helpers'
+import { expectNoOverflow, signIn, siteZip, watchConsole } from './helpers'
 
 test('overview: real numbers, then a busy month in every size', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
@@ -47,13 +47,7 @@ test('overview: real numbers, then a busy month in every size', async ({ page },
     await page.screenshot({ path: info.outputPath(`${period.replace(' ', '-')}.png`), fullPage: true, animations: 'disabled' })
   }
   // Nothing sticks out of its box; the page itself hides that.
-  const wide = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-slot="card"]')].flatMap((card) => {
-      const edge = card.getBoundingClientRect().right
-      return [...card.querySelectorAll('li, button, dl, figure > div, svg')].filter((e) => e.getBoundingClientRect().right > edge + 1).map((e) => e.textContent)
-    }),
-  )
-  expect(wide).toEqual([])
+  await expectNoOverflow(page, 'overview')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.screenshot({ path: info.outputPath('dark.png'), fullPage: true, animations: 'disabled' })

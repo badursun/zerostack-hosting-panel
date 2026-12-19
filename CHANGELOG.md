@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
 - Stored secrets in SMTP, Resend, backup storage, Turnstile, Git and Cloudflare forms show on the empty input itself
   as a masked placeholder instead of a saved note below it. Buttons that talk to Cloudflare or another outside
   service show a spinner and their action while running.
+- Long site names and domains, form messages with long unbroken words or page paths, and hints in address forms stay
+  inside their card, cell, sheet or dialog instead of sticking out; the settings card keeps its two columns only on
+  wide screens. Select buttons shrink and cut their text with an ellipsis when the row is narrow, so long filter
+  labels stay inside their card. Code snippets copied from the manual form sheet wrap on phones instead of pushing
+  the copy button and the steps outside the sheet.
 - With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
   the load test stayed empty.
 - Creating, deleting or changing a site refreshes the start page and the health of all sites at once; until now the
