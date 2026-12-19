@@ -9,8 +9,11 @@ import type { GitSource, Report, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import type { MessageKey } from '@/i18n/i18n'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { formatDateTime } from '@/lib/format'
+import { mergeLocalOverRemote } from '@/lib/merge'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert, Section } from '@/ui/form'
 import { Status } from '@/ui/status'
@@ -56,24 +59,63 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
   const [deploying, setDeploying] = useState(false)
   const [confirmDeploy, setConfirmDeploy] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [conflict, setConflict] = useState<{ current: GitSource; changes: string[]; action: 'save' | 'remove' } | null>(null)
   const [report, setReport] = useState<Report | null>(null)
   const domain = site.domains.find((d) => d.primary)?.display ?? site.name
   const ssh = /^(ssh:\/\/|[\w.-]+@[\w.-]+:)/.test(choice.repo.trim())
   const reload = () => qc.invalidateQueries({ queryKey: [...keys.site(site.id), 'source'] })
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault()
+  const sourceSnapshot = (v: GitSource) => ({
+    repo: v.repo,
+    branch: v.branch,
+    subdir: v.subdir,
+    auto_deploy: v.auto_deploy,
+    account_id: v.account_id ?? '',
+  })
+  const sourceLabels = {
+    repo: t('new.zip'),
+    branch: t('git.deployNow'),
+    subdir: t('new.zip'),
+    auto_deploy: t('git.auto'),
+    account_id: t('new.zip'),
+  }
+  const defaultChoice = (src: GitSource): RepoChoice => ({
+    account_id: src.account_id ?? (src.configured ? '' : (accounts.data?.[0]?.id ?? '')),
+    repo: src.repo,
+    branch: src.branch || 'main',
+    subdir: src.subdir,
+  })
+  async function saveWith(remote: GitSource) {
     setSaving(true)
     setError('')
+    setConflict(null)
     try {
-      await api('PUT', `/api/sites/${site.id}/source`, { ...choice, auto_deploy: auto })
+      const localChoice = edited ?? defaultChoice(source)
+      const merged = mergeLocalOverRemote(defaultChoice(source), localChoice, defaultChoice(remote))
+      const nextAuto = auto === source.auto_deploy ? remote.auto_deploy : auto
+      await api('PUT', `/api/sites/${site.id}/source`, { ...merged, auto_deploy: nextAuto, version: remote.version ?? '' })
+      setEdited(merged)
+      setAuto(nextAuto)
       toast(t('common.saved'))
       await reload()
     } catch (err) {
+      const cur = conflictCurrent<GitSource>(err)
+      if (cur) {
+        setConflict({
+          current: cur,
+          action: 'save',
+          changes: objectChanges(t, sourceSnapshot(source), sourceSnapshot(cur), sourceLabels),
+        })
+        return
+      }
       setError(errorMessage(t, err))
     } finally {
       setSaving(false)
     }
+  }
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    await saveWith(source)
   }
   async function generateKey() {
     try {
@@ -85,10 +127,12 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
   }
   async function createSecret() {
     try {
-      const r = await api<{ secret: string }>('POST', `/api/sites/${site.id}/source/webhook`, {})
+      const r = await api<{ secret: string; version?: string }>('POST', `/api/sites/${site.id}/source/webhook`, {})
       setSecret(r.secret)
       // Update in place: a refetch must not hide the secret, which is shown only once.
-      qc.setQueryData<GitSource>([...keys.site(site.id), 'source'], (old) => (old ? { ...old, webhook_ready: true } : old))
+      qc.setQueryData<GitSource>([...keys.site(site.id), 'source'], (old) =>
+        old ? { ...old, webhook_ready: true, ...(r.version ? { version: r.version } : {}) } : old,
+      )
     } catch (err) {
       setError(errorMessage(t, err))
     }
@@ -113,7 +157,33 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
   const lastErrorKey = source.last_error ? (`errors.${source.last_error}` as MessageKey) : null
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-7">
-      <ErrorAlert message={error} />
+      {conflict ? (
+        <ConflictNotice
+          changes={conflict.changes}
+          busy={saving}
+          onReload={() => {
+            if (!conflict) return
+            qc.setQueryData([...keys.site(site.id), 'source'], conflict.current)
+            setEdited(null)
+            setAuto(conflict.current.auto_deploy)
+            setError('')
+            setConflict(null)
+          }}
+          onApplyMine={() => {
+            if (!conflict) return
+            if (conflict.action === 'remove') {
+              void api('DELETE', `/api/sites/${site.id}/source`, { version: conflict.current.version ?? '' })
+                .then(() => reload())
+                .then(() => setConflict(null))
+                .catch((err) => setError(errorMessage(t, err)))
+            } else {
+              void saveWith(conflict.current)
+            }
+          }}
+        />
+      ) : (
+        <ErrorAlert message={error} />
+      )}
       <form className="grid gap-4" onSubmit={(e) => void save(e)}>
         <RepoPicker value={choice} onChange={setEdited} />
         <label className="flex cursor-pointer items-start gap-2 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
@@ -210,8 +280,22 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
         destructive
         description={<p>{t('git.removeExplain')}</p>}
         onConfirm={async () => {
-          await api('DELETE', `/api/sites/${site.id}/source`)
-          await reload()
+          try {
+            await api('DELETE', `/api/sites/${site.id}/source`, { version: source.version ?? '' })
+            await reload()
+          } catch (err) {
+            const cur = conflictCurrent<GitSource>(err)
+            if (cur) {
+              setConflict({
+                current: cur,
+                action: 'remove',
+                changes: objectChanges(t, sourceSnapshot(source), sourceSnapshot(cur), sourceLabels),
+              })
+              setConfirmRemove(false)
+              return
+            }
+            throw err
+          }
         }}
       />
     </div>

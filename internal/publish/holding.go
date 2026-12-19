@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/holding"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 // Setting keys shared with the settings API and mail. Kept here as the single spelling.
@@ -27,17 +28,38 @@ type SiteHolding struct {
 	Page        holding.Page    `json:"page"`
 	DefaultPage holding.Page    `json:"default_page"`
 	Contact     holding.Contact `json:"contact_details"`
+	Version     string          `json:"version"`
 }
 
-// defaultHolding reads the global holding page and contact setting. Absent or unreadable values
-// fall back to a plain page and empty contact details, so a damaged setting never prevents the
-// manifest from being written.
-func (p *Publisher) defaultHolding(ctx context.Context) (holding.Page, holding.Contact, error) {
+// SiteHoldingVersionOf hashes a site's own holding state only: the installation default
+// changing elsewhere does not invalidate an edit of this site's page.
+func SiteHoldingVersionOf(useDefault bool, page holding.Page) string {
+	if useDefault {
+		return revision.Of(struct {
+			UseDefault bool `json:"use_default"`
+		}{true})
+	}
+	return revision.Of(struct {
+		UseDefault bool         `json:"use_default"`
+		Page       holding.Page `json:"page"`
+	}{false, page})
+}
+
+// QueryRower is the part of *sql.DB and *sql.Tx needed to read settings inside a transaction.
+type QueryRower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (p *Publisher) defaultHoldingQ(ctx context.Context, q QueryRower) (holding.Page, holding.Contact, error) {
+
+	// defaultHolding reads the global holding page and contact setting. Absent or unreadable values
+	// fall back to a plain page and empty contact details, so a damaged setting never prevents the
+	// manifest from being written.
 	page := holding.Page{Template: holding.TemplatePlain}
 	contact := holding.Contact{}
 	read := func(key string) (string, error) {
 		var v string
-		err := p.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+		err := q.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
@@ -72,6 +94,17 @@ func (p *Publisher) defaultHolding(ctx context.Context) (holding.Page, holding.C
 		}
 	}
 	return page, contact, nil
+}
+
+func (p *Publisher) defaultHolding(ctx context.Context) (holding.Page, holding.Contact, error) {
+	return p.defaultHoldingQ(ctx, p.db.R)
+}
+
+// HoldingSettingsQ reads the normalized installation default page and customer contact details
+// through the given queryer, so a caller inside a write transaction sees the same values it
+// is about to compare.
+func (p *Publisher) HoldingSettingsQ(ctx context.Context, q QueryRower) (holding.Page, holding.Contact, error) {
+	return p.defaultHoldingQ(ctx, q)
 }
 
 // HoldingSettings returns the normalized installation default page and customer contact details.
@@ -163,8 +196,8 @@ func (p *Publisher) materializeLogos(ctx context.Context) error {
 	return nil
 }
 
-// GetSiteHolding returns the page a site uses: its own override, or the installation default.
-func (p *Publisher) GetSiteHolding(ctx context.Context, id string) (SiteHolding, error) {
+// getSiteHolding returns the page a site uses: its own override, or the installation default.
+func (p *Publisher) getSiteHolding(ctx context.Context, id string) (SiteHolding, error) {
 	if _, err := p.Get(ctx, id); err != nil {
 		return SiteHolding{}, err
 	}
@@ -177,7 +210,8 @@ func (p *Publisher) GetSiteHolding(ctx context.Context, id string) (SiteHolding,
 		return SiteHolding{}, err
 	}
 	if strings.TrimSpace(raw) == "" {
-		return SiteHolding{UseDefault: true, Page: page, DefaultPage: page, Contact: contact}, nil
+		return SiteHolding{UseDefault: true, Page: page, DefaultPage: page, Contact: contact,
+			Version: SiteHoldingVersionOf(true, holding.Page{})}, nil
 	}
 	var own holding.Page
 	if err := json.Unmarshal([]byte(raw), &own); err != nil {
@@ -187,20 +221,37 @@ func (p *Publisher) GetSiteHolding(ctx context.Context, id string) (SiteHolding,
 	if err != nil {
 		return SiteHolding{}, err
 	}
-	return SiteHolding{UseDefault: false, Page: own, DefaultPage: page, Contact: contact}, nil
+	return SiteHolding{UseDefault: false, Page: own, DefaultPage: page, Contact: contact,
+		Version: SiteHoldingVersionOf(false, own)}, nil
 }
 
-// SetSiteHolding stores a site's own holding page or returns it to the installation default.
+// GetSiteHolding returns the page a site uses: its own override, or the installation default.
+func (p *Publisher) GetSiteHolding(ctx context.Context, id string) (SiteHolding, error) {
+	return p.getSiteHolding(ctx, id)
+}
+
+// SetSiteHolding stores a site's own holding page for trusted internal callers.
 func (p *Publisher) SetSiteHolding(ctx context.Context, id string, useDefault bool, in holding.Page) (SiteHolding, error) {
+	return p.setSiteHolding(ctx, id, "", false, useDefault, in)
+}
+
+// SetSiteHoldingVersion stores a site's own holding page only when the caller read the same
+// version. A missing or stale version gets a conflict carrying the current holding state.
+func (p *Publisher) SetSiteHoldingVersion(ctx context.Context, id, version string, useDefault bool, in holding.Page) (SiteHolding, error) {
+	return p.setSiteHolding(ctx, id, version, true, useDefault, in)
+}
+
+func (p *Publisher) setSiteHolding(ctx context.Context, id, version string, check, useDefault bool, in holding.Page) (SiteHolding, error) {
 	unlock := p.lock(id)
 	defer unlock()
-	if _, err := p.Get(ctx, id); err != nil {
-		return SiteHolding{}, err
-	}
-	defaultPage, contact, err := p.defaultHolding(ctx)
+	cur, err := p.getSiteHolding(ctx, id)
 	if err != nil {
 		return SiteHolding{}, err
 	}
+	if check && (version == "" || version != cur.Version) {
+		return SiteHolding{}, revision.NewConflict(map[string]any{"holding": cur})
+	}
+	defaultPage, contact := cur.DefaultPage, cur.Contact
 	page, raw := defaultPage, ""
 	if !useDefault {
 		pg, err := holding.NormalizePage(in)
@@ -233,7 +284,11 @@ func (p *Publisher) SetSiteHolding(ctx context.Context, id string, useDefault bo
 	if err := p.WriteManifest(ctx, id); err != nil {
 		return SiteHolding{}, err
 	}
-	return SiteHolding{UseDefault: useDefault, Page: page, DefaultPage: defaultPage, Contact: contact}, nil
+	nextVersion := SiteHoldingVersionOf(false, page)
+	if useDefault {
+		nextVersion = SiteHoldingVersionOf(true, holding.Page{})
+	}
+	return SiteHolding{UseDefault: useDefault, Page: page, DefaultPage: defaultPage, Contact: contact, Version: nextVersion}, nil
 }
 
 // EffectiveState computes the state shown to the panel (and copied by health): an active

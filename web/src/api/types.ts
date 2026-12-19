@@ -28,6 +28,7 @@ export type Site = {
   owner_notice?: boolean
   created_at: number
   updated_at: number
+  details_version?: string
 }
 
 export type SiteHealthStatus = 'ok' | 'yellow' | 'red' | 'grey'
@@ -38,11 +39,12 @@ export type SiteHealthResponse = { summary: SiteHealthSummary; sites: SiteHealth
 export type HoldingLogo = { sha256: string; size: number; type: 'image/png' | 'image/jpeg' | 'image/webp' }
 export type HoldingPage = { template: 'plain' | 'logo' | 'contact'; title: string; text: string; logo?: HoldingLogo }
 export type HoldingContact = { name: string; phone: string; email: string; website: string }
-export type SiteHolding = { use_default: boolean; page: HoldingPage; default_page: HoldingPage; contact_details: HoldingContact }
+export type SiteHolding = { use_default: boolean; page: HoldingPage; default_page: HoldingPage; contact_details: HoldingContact; version?: string }
 export type PublicPagesSettings = {
   public_pages_language: string
   holding_page: HoldingPage
   contact_details: HoldingContact
+  version?: string
 }
 
 export type Report = {
@@ -112,6 +114,7 @@ export type GitSource = {
   last_commit?: string
   last_deploy_at?: string
   last_error?: string
+  version?: string
 }
 
 export type GitAccount = { id: string; provider: 'github' | 'gitlab'; host: string; login: string; sites: number; created_at: number }
@@ -160,6 +163,7 @@ export type BackupOverview = {
   keep: number
   runs: BackupRun[]
   snapshots: string[]
+  storage_version?: string
 }
 
 export type BackupRunsPage = { runs: BackupRun[]; next_cursor: string }
@@ -230,6 +234,7 @@ export type MailSettings = {
     password_hint: string
   }
   resend: { configured: boolean; from: string; api_key_set: boolean; api_key_hint: string }
+  version?: string
 }
 
 export type MailTestResult = { outcome: MailOutcome; provider: MailProvider; error?: string }
@@ -576,6 +581,7 @@ export type ImageStep = {
 /** What a conversion would touch. `reason` is why something cannot be changed. */
 export type ImagesPlan = {
   generation: number
+  version?: string
   images: { path: string; size: number; files: string[]; reason?: string }[]
   files: { path: string; images: string[]; reason?: string }[]
   /** JPEG and PNG files no page loads as a picture; the first ones of unused_total. */
@@ -586,6 +592,7 @@ export type ImageProgress = { steps: ImageStep[]; next: number; running: boolean
 export type MinifyFile = { path: string; before: number; after: number; reason?: string }
 export type MinifyPlan = {
   generation: number
+  version?: string
   enabled: boolean
   files: MinifyFile[]
   before: number
@@ -702,6 +709,7 @@ export type SiteForms = {
   recipients_effective: string[]
   /** A Turnstile key problem the panel should warn about, if any. */
   turnstile_problem?: string
+  version?: string
 }
 export type TrafficView = {
   requests: number

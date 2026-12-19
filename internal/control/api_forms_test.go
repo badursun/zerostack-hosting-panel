@@ -19,7 +19,7 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 	siteID := createZipSite(t, e, cookie, csrf, "Forms Site", "forms.example.com", map[string]string{
 		"index.html": "<!doctype html><html><body><form data-zerostack-form></form></body></html>",
 	})
-	if rec := e.do(authed("PATCH", "/api/sites/"+siteID, `{"owner_email":"owner@example.com"}`)); rec.Code != 200 {
+	if rec := e.do(authed("PATCH", "/api/sites/"+siteID, withVersion(`{"owner_email":"owner@example.com"}`, "details_version", e.siteDetailsVersion(t, cookie, siteID)))); rec.Code != 200 {
 		t.Fatalf("owner email: %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -62,7 +62,7 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 	}
 
 	// No mail configured yet: enabled but state no_mail.
-	rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", `{"enabled":true,"settings":{"recipients":["extra@example.com"],"subject":"Contact from {site}","thanks_path":"/thanks","retention_days":7,"mails_per_hour":5}}`))
+	rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", withVersion(`{"enabled":true,"settings":{"recipients":["extra@example.com"],"subject":"Contact from {site}","thanks_path":"/thanks","retention_days":7,"mails_per_hour":5}}`, "version", e.formsVersion(t, cookie, siteID))))
 	if rec.Code != 200 {
 		t.Fatalf("put forms: %d %s", rec.Code, rec.Body.String())
 	}
@@ -73,7 +73,7 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 		t.Fatalf("enabled without mail: %s", rec.Body.String())
 	}
 	// Flat settings input is accepted too.
-	rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", `{"enabled":true,"recipients":["extra@example.com"],"subject":"Contact from {site}","thanks_path":"/thanks","retention_days":7,"mails_per_hour":5}`))
+	rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", withVersion(`{"enabled":true,"recipients":["extra@example.com"],"subject":"Contact from {site}","thanks_path":"/thanks","retention_days":7,"mails_per_hour":5}`, "version", e.formsVersion(t, cookie, siteID))))
 	if rec.Code != 200 {
 		t.Fatalf("flat put forms: %d %s", rec.Code, rec.Body.String())
 	}
@@ -87,7 +87,7 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 		`{"settings":{"thanks_path":"//evil.example/x"}}`: "forms.invalid_thanks_path",
 		`{"settings":{"subject":"x\r\nBcc: y"}}`:          "forms.invalid_subject",
 	} {
-		rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", body))
+		rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", withVersion(body, "version", e.formsVersion(t, cookie, siteID))))
 		if rec.Code != http.StatusUnprocessableEntity || errCode(t, rec) != code {
 			t.Fatalf("want %s: %d %s", code, rec.Code, rec.Body.String())
 		}
@@ -95,7 +95,7 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 
 	// Configure SMTP; the mail settings API includes the global form limits.
 	port, _ := startPlainSMTP(t)
-	if rec = e.do(authed("PUT", "/api/mail/settings", mailSettingsBody(port, ""))); rec.Code != 200 {
+	if rec = e.do(authed("PUT", "/api/mail/settings", withVersion(mailSettingsBody(port, ""), "version", e.mailVersion(t, cookie)))); rec.Code != 200 {
 		t.Fatalf("mail settings: %d %s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), `"form_mails_per_hour":60`) || !strings.Contains(rec.Body.String(), `"form_mails_per_day":500`) {
@@ -211,11 +211,11 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 	}
 
 	// State reasons: no_recipient, no_route, no_mail.
-	rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", `{"enabled":true,"settings":{"recipients":[],"subject":"Contact from {site}","thanks_path":"","retention_days":30,"mails_per_hour":5}}`))
+	rec = e.do(authed("PUT", "/api/sites/"+siteID+"/forms", withVersion(`{"enabled":true,"settings":{"recipients":[],"subject":"Contact from {site}","thanks_path":"","retention_days":30,"mails_per_hour":5}}`, "version", e.formsVersion(t, cookie, siteID))))
 	if rec.Code != 200 {
 		t.Fatalf("clear recipients: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec = e.do(authed("PATCH", "/api/sites/"+siteID, `{"owner_email":""}`)); rec.Code != 200 {
+	if rec = e.do(authed("PATCH", "/api/sites/"+siteID, withVersion(`{"owner_email":""}`, "details_version", e.siteDetailsVersion(t, cookie, siteID)))); rec.Code != 200 {
 		t.Fatalf("clear owner: %d %s", rec.Code, rec.Body.String())
 	}
 	if body := e.do(authed("GET", "/api/sites/"+siteID+"/forms", "")).Body.String(); !strings.Contains(body, `"state":"no_recipient"`) {
@@ -230,10 +230,10 @@ func TestFormsPanelAPIAndTestMessage(t *testing.T) {
 	if err := e.s.pub.SetState(ctx, siteID, "active"); err != nil {
 		t.Fatal(err)
 	}
-	if rec = e.do(authed("PATCH", "/api/sites/"+siteID, `{"owner_email":"owner@example.com"}`)); rec.Code != 200 {
+	if rec = e.do(authed("PATCH", "/api/sites/"+siteID, withVersion(`{"owner_email":"owner@example.com"}`, "details_version", e.siteDetailsVersion(t, cookie, siteID)))); rec.Code != 200 {
 		t.Fatalf("restore owner: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec = e.do(authed("DELETE", "/api/mail/services/smtp", "")); rec.Code != 200 {
+	if rec = e.do(authed("DELETE", "/api/mail/services/smtp", withVersion("{}", "version", e.mailVersion(t, cookie)))); rec.Code != 200 {
 		t.Fatalf("remove smtp: %d %s", rec.Code, rec.Body.String())
 	}
 	if body := e.do(authed("GET", "/api/sites/"+siteID+"/forms", "")).Body.String(); !strings.Contains(body, `"state":"no_mail"`) {

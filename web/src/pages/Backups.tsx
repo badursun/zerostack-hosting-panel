@@ -10,10 +10,12 @@ import type { BackupOverview, BackupRun, BackupRunsPage, BackupStorage } from '@
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { formatBytes, formatDateTime, snapshotTime } from '@/lib/format'
 import { usePages } from '@/lib/pages'
 import { RestoreSheet } from '@/sheets/RestoreSheet'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { ErrorAlert, Field, Row, SecretField } from '@/ui/form'
 import { Pager } from '@/ui/pager'
 import { Select } from '@/ui/select'
@@ -250,8 +252,43 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const [conflict, setConflict] = useState<{ current: BackupOverview; changes: string[] } | null>(null)
+  const labels = {
+    endpoint: t('storage.endpoint'),
+    bucket: t('storage.bucket'),
+    prefix: t('storage.prefix'),
+    region: t('storage.region'),
+    access_key: t('storage.accessKey'),
+  }
+  const changesBetween = (current: BackupOverview) => objectChanges(t, b.storage ?? {}, current.storage ?? {}, labels)
+  async function removeStorage(version: string) {
+    try {
+      await api('DELETE', '/api/backups/storage', { version })
+      await qc.invalidateQueries({ queryKey: key })
+      setConflict(null)
+    } catch (e) {
+      const cur = conflictCurrent<BackupOverview>(e)
+      if (cur) {
+        setConflict({ current: cur, changes: changesBetween(cur) })
+        return
+      }
+      throw e
+    }
+  }
   return (
     <SettingsCard title={t('storage.title')} description={t('storage.hint')}>
+      {conflict && (
+        <div className="mb-3">
+          <ConflictNotice
+            changes={conflict.changes}
+            onReload={() => {
+              qc.setQueryData(key, conflict.current)
+              setConflict(null)
+            }}
+            onApplyMine={() => void removeStorage(conflict.current.storage_version ?? '')}
+          />
+        </div>
+      )}
       {b.storage ? (
         <div className="grid gap-3">
           <div className="grid gap-3 border p-3">
@@ -285,7 +322,7 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
         </div>
       )}
       <StackableSheet open={editing} onOpenChange={setEditing} title={t(b.storage ? 'storage.change' : 'storage.add')} size="md">
-        {editing && <StorageForm storage={b.storage} onClose={() => setEditing(false)} />}
+        {editing && <StorageForm storage={b.storage} version={b.storage_version ?? ''} onClose={() => setEditing(false)} />}
       </StackableSheet>
       <ConfirmDialog
         open={removing}
@@ -296,8 +333,7 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
         requireText={b.storage?.bucket}
         description={<p>{t('storage.removeExplain')}</p>}
         onConfirm={async () => {
-          await api('DELETE', '/api/backups/storage')
-          await qc.invalidateQueries({ queryKey: key })
+          await removeStorage(b.storage_version ?? '')
         }}
       />
     </SettingsCard>
@@ -305,30 +341,67 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
 }
 
 /** The secret is write-only: it is never sent back to the browser. */
-function StorageForm({ storage, onClose }: { storage?: BackupStorage; onClose: () => void }) {
+function StorageForm({ storage, version: initialVersion, onClose }: { storage?: BackupStorage; version: string; onClose: () => void }) {
   const { t } = useI18n()
   const toast = useToast()
   const qc = useQueryClient()
   const [form, setForm] = useState<BackupStorage>(storage ?? empty)
   const [secret, setSecret] = useState('')
+  const [version, setVersion] = useState(initialVersion)
+  const [conflict, setConflict] = useState<{ current: BackupOverview; changes: string[] } | null>(null)
   const set = (patch: Partial<BackupStorage>) => setForm({ ...form, ...patch })
+  const labels = {
+    endpoint: t('storage.endpoint'),
+    bucket: t('storage.bucket'),
+    prefix: t('storage.prefix'),
+    region: t('storage.region'),
+    access_key: t('storage.accessKey'),
+  }
   const save = useMutation({
-    mutationFn: () => api<BackupOverview>('PUT', '/api/backups/storage', { ...form, secret_key: secret }),
+    mutationFn: (v: string) => api<BackupOverview>('PUT', '/api/backups/storage', { ...form, secret_key: secret, version: v }),
     onSuccess: (data) => {
       qc.setQueryData(key, data)
+      setConflict(null)
       toast(t('storage.connected'))
       onClose()
     },
+    onError: (e) => {
+      const cur = conflictCurrent<BackupOverview>(e)
+      if (cur) {
+        setConflict({ current: cur, changes: objectChanges(t, storage ?? {}, cur.storage ?? {}, labels) })
+      }
+    },
   })
+  const submit = (v: string) => {
+    setConflict(null)
+    save.mutate(v)
+  }
   return (
     <form
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate()
+        submit(version)
       }}
     >
-      <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+      {conflict ? (
+        <ConflictNotice
+          changes={conflict.changes}
+          busy={save.isPending}
+          onReload={() => {
+            const cur = conflict.current
+            qc.setQueryData(key, cur)
+            setForm(cur.storage ?? empty)
+            setVersion(cur.storage_version ?? '')
+            setSecret('')
+            save.reset()
+            setConflict(null)
+          }}
+          onApplyMine={() => submit(conflict.current.storage_version ?? '')}
+        />
+      ) : (
+        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+      )}
       <p className="bg-muted/50 border p-3 text-sm">{t('storage.r2Steps')}</p>
       <Field id="s3-endpoint" type="url" label={t('storage.endpoint')} hint={t('storage.endpointHint')} required disabled={save.isPending} value={form.endpoint} onChange={(e) => set({ endpoint: e.target.value })} autoCapitalize="none" spellCheck={false} />
       <Field id="s3-bucket" label={t('storage.bucket')} hint={t('storage.bucketHint')} disabled={save.isPending} value={form.bucket} onChange={(e) => set({ bucket: e.target.value })} autoCapitalize="none" spellCheck={false} />

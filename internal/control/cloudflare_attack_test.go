@@ -272,7 +272,7 @@ func TestCloudflareAttackProxyOffIsIneffectiveAndManualDeleteShowsOff(t *testing
 	}
 	// A later domain change must not recreate the rule the user deleted.
 	rec := e.do(req{method: "PATCH", path: "/api/sites/" + siteID, cookie: cookie, csrf: csrf, origin: origin,
-		body: `{"domains":[{"name":"a.example.com","primary":true},{"name":"www.example.com","primary":false}]}`})
+		body: withVersion(`{"domains":[{"name":"a.example.com","primary":true},{"name":"www.example.com","primary":false}]}`, "details_version", e.siteDetailsVersion(t, cookie, siteID))})
 	if rec.Code != 200 {
 		t.Fatalf("domain update: %d %s", rec.Code, rec.Body.String())
 	}
@@ -314,7 +314,7 @@ func TestCloudflareAttackSyncOnDomainChangeAndSiteDelete(t *testing.T) {
 
 	// Domain added in the same zone: the rule expression is updated.
 	rec := e.do(req{method: "PATCH", path: "/api/sites/" + siteID, cookie: cookie, csrf: csrf, origin: origin,
-		body: `{"domains":[{"name":"a.example.com","primary":true},{"name":"b.example.com","primary":false}]}`})
+		body: withVersion(`{"domains":[{"name":"a.example.com","primary":true},{"name":"b.example.com","primary":false}]}`, "details_version", e.siteDetailsVersion(t, cookie, siteID))})
 	if rec.Code != 200 {
 		t.Fatalf("domain update: %d %s", rec.Code, rec.Body.String())
 	}
@@ -338,7 +338,7 @@ func TestCloudflareAttackSyncOnDomainChangeAndSiteDelete(t *testing.T) {
 
 	// Domain moved to another zone: old rule removed, new zone rule created.
 	rec = e.do(req{method: "PATCH", path: "/api/sites/" + siteID, cookie: cookie, csrf: csrf, origin: origin,
-		body: `{"domains":[{"name":"a.example.com","primary":true},{"name":"c.other.test","primary":false}]}`})
+		body: withVersion(`{"domains":[{"name":"a.example.com","primary":true},{"name":"c.other.test","primary":false}]}`, "details_version", e.siteDetailsVersion(t, cookie, siteID))})
 	if rec.Code != 200 {
 		t.Fatalf("domain move: %d %s", rec.Code, rec.Body.String())
 	}

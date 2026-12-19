@@ -45,11 +45,12 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     // Add a redirect after the snapshot so the restore sheet reports the rules differing.
     const added = await page.evaluate(async (siteId) => {
       const info = (await (await fetch('/api/session')).json()) as { csrf_token?: string }
+      const current = (await (await fetch(`/api/sites/${siteId}/redirects`, { credentials: 'same-origin' })).json()) as { version?: string }
       const res = await fetch(`/api/sites/${siteId}/redirects`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': info.csrf_token ?? '' },
         credentials: 'same-origin',
-        body: JSON.stringify({ redirects: [{ from: '/old', to: '/', code: 301 }] }),
+        body: JSON.stringify({ redirects: [{ from: '/old', to: '/', code: 301 }], version: current.version ?? '' }),
       })
       return res.ok
     }, id)

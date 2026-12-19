@@ -255,6 +255,7 @@ func TestAuditRetentionArchivesAndDownload(t *testing.T) {
 	mailBody := `{"primary":"smtp","fallback_enabled":false,"digest_enabled":true,"recipients":["admin@example.com"],"retention_days":180,"language":"en",` +
 		`"smtp":{"host":"127.0.0.1","port":2525,"username":"user","tls":"starttls","from":"no-reply@example.com","password":"` + secret + `"},` +
 		`"resend":{"from":"","api_key":""}}`
+	mailBody = withVersion(mailBody, "version", e.mailVersion(t, cookie))
 	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: mailBody}); rec.Code != 200 {
 		t.Fatalf("mail settings: %d %s", rec.Code, rec.Body.String())
 	}

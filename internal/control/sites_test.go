@@ -150,7 +150,7 @@ func TestSettingsPublicLanguage(t *testing.T) {
 	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"public_pages_language":"xx"}`}); rec.Code != 422 {
 		t.Fatalf("invalid language: %d", rec.Code)
 	}
-	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"public_pages_language":"auto"}`}); rec.Code != 200 {
+	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(`{"public_pages_language":"auto"}`, "version", e.settingsVersion(t, cookie))}); rec.Code != 200 {
 		t.Fatalf("set: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := e.do(req{method: "GET", path: "/api/settings", cookie: cookie}); !strings.Contains(rec.Body.String(), `"auto"`) {

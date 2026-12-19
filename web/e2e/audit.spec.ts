@@ -68,12 +68,13 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
   const token = await csrf(page)
   await page.evaluate(
     async ({ siteId, csrfToken }) => {
+      const current = (await (await fetch(`/api/sites/${siteId}/redirects`, { credentials: 'same-origin' })).json()) as { version?: string }
       for (let i = 0; i < 52; i++) {
         await fetch(`/api/sites/${siteId}/redirects`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
           credentials: 'same-origin',
-          body: JSON.stringify({ redirects: [] }),
+          body: JSON.stringify({ redirects: [], version: current.version ?? '' }),
         })
       }
     },
@@ -161,10 +162,12 @@ test('audit archives section reads the backup storage state', async ({ page }, i
     const token = await csrf(page).catch(() => '')
     await page
       .evaluate(async (csrfToken) => {
+        const current = (await (await fetch('/api/backups', { credentials: 'same-origin' })).json()) as { storage_version?: string }
         await fetch('/api/backups/storage', {
           method: 'DELETE',
-          headers: { 'X-CSRF-Token': csrfToken },
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
           credentials: 'same-origin',
+          body: JSON.stringify({ version: current.storage_version ?? '' }),
         })
       }, token)
       .catch(() => undefined)

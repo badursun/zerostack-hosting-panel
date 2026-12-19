@@ -55,7 +55,8 @@ func TestSiteOwnerEmailAPI(t *testing.T) {
 		t.Fatalf("created: %+v", out.Site)
 	}
 	patch := func(body string) *httptest.ResponseRecorder {
-		return e.do(req{method: "PATCH", path: "/api/sites/" + out.Site.ID, cookie: cookie, csrf: csrf, origin: origin, body: body})
+		version := e.siteDetailsVersion(t, cookie, out.Site.ID)
+		return e.do(req{method: "PATCH", path: "/api/sites/" + out.Site.ID, cookie: cookie, csrf: csrf, origin: origin, body: withVersion(body, "details_version", version)})
 	}
 	var patched struct {
 		Site struct {

@@ -1,11 +1,41 @@
 package forms
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/mail"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
+
+// TurnstileSecretFingerprint identifies a stored Turnstile secret without exposing it. Empty
+// means no secret is stored.
+func TurnstileSecretFingerprint(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:16])
+}
+
+// FormsVersionWithSecret hashes a site's editable forms state (switch, settings and the
+// fingerprint of its Turnstile secret). Form message counters, replies and Turnstile checks
+// are not part of it.
+func FormsVersionWithSecret(enabled bool, st Settings, secretHash string) string {
+	return revision.Of(struct {
+		Enabled    bool     `json:"enabled"`
+		Settings   Settings `json:"settings"`
+		SecretHash string   `json:"turnstile_secret_hash"`
+	}{enabled, st, secretHash})
+}
+
+// FormsVersion hashes the state without a Turnstile secret; SiteVersion includes the stored one.
+func FormsVersion(enabled bool, st Settings) string {
+	return FormsVersionWithSecret(enabled, st, "")
+}
 
 // Error is a refusal with a stable code and optional parameters for the API.
 type Error struct {

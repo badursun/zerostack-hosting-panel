@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/forms"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 // JobFormsPrune removes old message text and rows in portions every night.
@@ -56,7 +57,7 @@ func (s *Server) writeFormsError(w http.ResponseWriter, r *http.Request, err err
 		switch fe.Code {
 		case "site.not_found", "forms.message_not_found":
 			status = http.StatusNotFound
-		case "forms.invalid_state", "forms.turnstile_changed":
+		case "forms.invalid_state", "forms.turnstile_changed", revision.ConflictCode:
 			status = http.StatusConflict
 		case "forms.unavailable":
 			status = http.StatusServiceUnavailable
@@ -125,6 +126,7 @@ func (s *Server) formsView(r *http.Request, siteID string) (map[string]any, erro
 		"owner_email":          site.OwnerEmail,
 		"recipients_effective": s.forms.Recipients(site),
 		"turnstile_problem":    problem,
+		"version":              s.forms.SiteVersion(r.Context(), site),
 	}, nil
 }
 
@@ -178,6 +180,14 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &raw) {
 		return
 	}
+	version := ""
+	if v, ok := raw["version"]; ok {
+		if err := json.Unmarshal(v, &version); err != nil {
+			writeError(w, http.StatusBadRequest, "request.invalid_json", nil)
+			return
+		}
+		delete(raw, "version")
+	}
 	var enabled *bool
 	for _, key := range []string{"enabled", "forms_enabled"} {
 		if v, ok := raw[key]; ok {
@@ -223,7 +233,7 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 		}
 		settings = st
 	}
-	site, err := s.forms.UpdateSiteForms(r.Context(), id, enabled, settings, secret)
+	site, err := s.forms.UpdateSiteFormsVersion(r.Context(), id, version, enabled, settings, secret)
 	details := map[string]any{}
 	if enabled != nil {
 		details["enabled"] = *enabled
@@ -237,6 +247,14 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audited(r, "forms.update", id, err, details)
 	if err != nil {
+		var fe *forms.Error
+		if errors.As(err, &fe) && fe.Code == revision.ConflictCode {
+			current, verr := s.formsView(r, id)
+			if verr == nil {
+				writeConflict(w, current)
+				return
+			}
+		}
 		s.writeFormsError(w, r, err)
 		return
 	}

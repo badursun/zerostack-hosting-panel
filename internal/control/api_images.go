@@ -12,6 +12,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 // JobImages converts a site's images to WebP.
@@ -103,9 +104,29 @@ type imagesPayload struct {
 // maxImageChoices bounds what is stored with the job.
 const maxImageChoices = 5000
 
+func (s *Server) imagesStateVersion(ctx context.Context, siteID string, generation int64) (string, error) {
+	active, err := s.activeSiteJob(ctx, JobImages, siteID)
+	if err != nil {
+		return "", err
+	}
+	return revision.Of(struct {
+		Generation int64 `json:"generation"`
+		Active     any   `json:"active"`
+	}{generation, active}), nil
+}
+
+func (s *Server) currentImagesPlan(ctx context.Context, siteID string) (publish.ImagesPlan, error) {
+	plan, err := s.pub.PlanImages(ctx, siteID)
+	if err != nil {
+		return plan, err
+	}
+	plan.Version, err = s.imagesStateVersion(ctx, siteID, plan.Generation)
+	return plan, err
+}
+
 func (s *Server) planSiteImages(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
-	plan, err := s.pub.PlanImages(r.Context(), r.PathValue("id"))
+	plan, err := s.currentImagesPlan(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
@@ -119,17 +140,53 @@ func (s *Server) convertSiteImages(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	var choice publish.ImagesChoice
-	if !readJSONLimit(w, r, &choice, 2<<20) {
+	var in struct {
+		publish.ImagesChoice
+		Version string `json:"version"`
+	}
+	if !readJSONLimit(w, r, &in, 2<<20) {
 		return
 	}
-	// Only what was shown is changed: the plan's generation is part of the answer.
+	choice := in.ImagesChoice
+	// Only what was shown is changed: the plan's generation and version are part of the answer.
 	if choice.Generation <= 0 || len(choice.KeepImages)+len(choice.KeepFiles) > maxImageChoices {
 		writeError(w, http.StatusUnprocessableEntity, "request.invalid_form", nil)
 		return
 	}
-	_, err := s.jobs.Enqueue(r.Context(), JobImages, "images:"+id, imagesPayload{SiteID: id, Choice: choice}, time.Time{})
-	if err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+	ix, gen, err := s.pub.CurrentIndex(r.Context(), id)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	if ix == nil {
+		writeError(w, http.StatusConflict, "site.conflict", nil)
+		return
+	}
+	curVersion, err := s.imagesStateVersion(r.Context(), id, gen)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	if in.Version == "" || in.Version != curVersion || choice.Generation != gen {
+		plan, perr := s.currentImagesPlan(r.Context(), id)
+		if perr != nil {
+			s.writeDomainError(w, r, perr)
+			return
+		}
+		writeConflict(w, plan)
+		return
+	}
+	_, err = s.jobs.Enqueue(r.Context(), JobImages, "images:"+id, imagesPayload{SiteID: id, Choice: choice}, time.Time{})
+	if err != nil {
+		if errors.Is(err, jobs.ErrDuplicate) {
+			plan, perr := s.currentImagesPlan(r.Context(), id)
+			if perr != nil {
+				s.writeDomainError(w, r, perr)
+				return
+			}
+			writeConflict(w, plan)
+			return
+		}
 		s.audited(r, "site.images", id, err, nil)
 		s.writePerfError(w, r, err)
 		return

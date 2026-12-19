@@ -8,9 +8,11 @@ import type { MinifyPlan, MinifyResult, MinifyStep, Site, SitePerformance } from
 import { errorMessage } from '@/i18n/errors'
 import type { Language, MessageKey, Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { ChoiceList } from '@/ui/choice-list'
 import { Console, type ConsoleLine } from '@/ui/console'
+import { ConflictNotice } from '@/ui/conflict'
 import { ErrorAlert } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
@@ -65,19 +67,39 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
   const qc = useQueryClient()
   const [keepFiles, setKeepFiles] = useState<Paths>(none)
   const [turningOff, setTurningOff] = useState(false)
+  const [conflict, setConflict] = useState<{ current: MinifyPlan; changes: string[]; action: 'on' | 'off' } | null>(null)
   const refresh = () => qc.refetchQueries({ queryKey: keys.performance(site.id) })
+  const planChanges = (base: MinifyPlan, current: MinifyPlan) =>
+    objectChanges(t, { generation: base.generation, enabled: base.enabled }, { generation: current.generation, enabled: current.enabled }, {
+      generation: t('conflict.contentVersion'),
+      enabled: t('forms.receive.switch'),
+    })
+  const onConflict = (e: unknown, plan: MinifyPlan, action: 'on' | 'off'): boolean => {
+    const cur = conflictCurrent<MinifyPlan>(e)
+    if (!cur) return false
+    setConflict({ current: cur, action, changes: planChanges(plan, cur) })
+    return true
+  }
   const startOn = useMutation({
     mutationFn: async (plan: MinifyPlan) => {
       setTurningOff(false)
-      await performanceApi.minify(site.id, { generation: plan.generation, enabled: true, keep_files: [...keepFiles] })
+      await performanceApi.minify(site.id, { generation: plan.generation, version: plan.version, enabled: true, keep_files: [...keepFiles] })
       await refresh()
+    },
+    onMutate: () => setConflict(null),
+    onError: (e, plan) => {
+      onConflict(e, plan, 'on')
     },
   })
   const startOff = useMutation({
-    mutationFn: async (generation: number) => {
+    mutationFn: async (plan: MinifyPlan) => {
       setTurningOff(true)
-      await performanceApi.minify(site.id, { generation, enabled: false, keep_files: [] })
+      await performanceApi.minify(site.id, { generation: plan.generation, version: plan.version, enabled: false, keep_files: [] })
       await refresh()
+    },
+    onMutate: () => setConflict(null),
+    onError: (e, plan) => {
+      onConflict(e, plan, 'off')
     },
   })
   const running = startOn.isPending || startOff.isPending || !!data.pending.minify
@@ -106,15 +128,26 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
     setKeepFiles(none)
     onClose()
   }
-  const turnOff = (generation: number) => {
-    setTurningOff(true)
-    startOff.mutate(generation)
+  const turnOff = () => {
+    setConflict(null)
+    void performanceApi
+      .minifyPlan(site.id)
+      .then((loaded) => {
+        setTurningOff(true)
+        startOff.mutate(loaded)
+      })
+      .catch((e) => {
+        setTurningOff(false)
+        const cur = conflictCurrent<MinifyPlan>(e)
+        if (!cur) throw e
+        setConflict({ current: cur, action: 'off', changes: [] })
+      })
   }
 
   const footer = running ? undefined : step === 3 && done ? (
     done.result.enabled ? (
       <>
-        <Button type="button" variant="outline" onClick={() => turnOff(done.result.generation)}>
+        <Button type="button" variant="outline" onClick={() => turnOff()}>
           {t('minify.turnOff')}
         </Button>
         <Button type="button" onClick={close}>
@@ -131,7 +164,7 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
       <Button type="button" variant="outline" onClick={close}>
         {t('common.done')}
       </Button>
-      <Button type="button" variant="outline" onClick={() => turnOff(plan.generation)}>
+      <Button type="button" variant="outline" onClick={() => turnOff()}>
         {t('minify.turnOff')}
       </Button>
     </>
@@ -155,14 +188,33 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
         <Steps step={step} labels={[t('minify.step.choose'), t('minify.step.run'), t('performance.step.result')]} />
-        {broken && (
-          <Notice kind="bad">
-            <p role="alert">
-              {mutError
-                ? errorMessage(t, mutError)
-                : t(last?.reason === 'site.conflict' ? 'minify.line.conflict' : last?.reason === 'disk_full' ? 'errors.disk_full' : 'minify.line.error')}
-            </p>
-          </Notice>
+        {conflict ? (
+          <ConflictNotice
+            changes={conflict.changes}
+            busy={running}
+            onReload={() => {
+              qc.setQueryData(['minify-plan', site.id], conflict.current)
+              setKeepFiles(none)
+              startOn.reset()
+              startOff.reset()
+              startOn.reset()
+              setConflict(null)
+            }}
+            onApplyMine={() => {
+              if (conflict.action === 'off') startOff.mutate(conflict.current)
+              else startOn.mutate(conflict.current)
+            }}
+          />
+        ) : (
+          broken && (
+            <Notice kind="bad">
+              <p role="alert">
+                {mutError
+                  ? errorMessage(t, mutError)
+                  : t(last?.reason === 'site.conflict' ? 'minify.line.conflict' : last?.reason === 'disk_full' ? 'errors.disk_full' : 'minify.line.error')}
+              </p>
+            </Notice>
+          )
         )}
         {step === 1 && query.isFetching && <ToolRunning title={t('minify.planning')} hint={t('minify.planningHint')} />}
         {step === 1 && query.isError && !query.isFetching && (

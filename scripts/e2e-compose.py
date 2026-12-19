@@ -123,6 +123,30 @@ def api_json(method, path, json_body=None, want=200):
     return json.loads(data) if data else {}
 
 
+def version_of(view, *keys):
+    """Reads a version string from a GET view; older releases have none and return ""."""
+    value = view
+    for key in keys or ("version",):
+        if not isinstance(value, dict):
+            return ""
+        value = value.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def with_version(body, version, field="version"):
+    out = dict(body)
+    if version:
+        out[field] = version
+    return out
+
+
+def versioned_save(method, path, body, get_path=None, *, keys=("version",), field="version", want=200, version=None):
+    """Writes a whole-state object with the current version read from its GET endpoint."""
+    if version is None:
+        version = version_of(api_json("GET", get_path), *keys)
+    return api_json(method, path, with_version(body, version, field), want=want)
+
+
 def wait(desc, timeout, fn, interval=0.3):
     deadline = time.time() + timeout
     last = None
@@ -338,8 +362,9 @@ def run():
     ok("file upload, edit, mkdir, rename and delete worked in the container's writable data directory")
 
     # --- git source: configuration, deploy key, webhook secret and a signed ping ---------
-    source = api_json("PUT", f"/api/sites/{site_id}/source",
-                      {"repo": "https://github.com/acme/site.git", "branch": "main", "subdir": "public", "auto_deploy": True})
+    source = versioned_save("PUT", f"/api/sites/{site_id}/source",
+                            {"repo": "https://github.com/acme/site.git", "branch": "main", "subdir": "public", "auto_deploy": True},
+                            f"/api/sites/{site_id}/source")
     check(source.get("configured") is True and source.get("repo") == "https://github.com/acme/site.git", f"source: {source}")
     deploy_key = api_json("POST", f"/api/sites/{site_id}/source/key", {})
     check(deploy_key.get("public_key", "").startswith("ssh-ed25519 "), f"deploy key: {deploy_key}")
@@ -361,8 +386,9 @@ def run():
     log("converting images to WebP and minifying code")
     images_plan = api_json("GET", f"/api/sites/{site_id}/images/plan")
     check(any(i["path"] == "/img/hero.jpg" for i in images_plan.get("images", [])), f"images plan: {images_plan}")
-    api_json("POST", f"/api/sites/{site_id}/images",
-             {"generation": images_plan["generation"], "keep_images": [], "keep_files": []}, want=202)
+    versioned_save("POST", f"/api/sites/{site_id}/images",
+                   {"generation": images_plan["generation"], "keep_images": [], "keep_files": []},
+                   want=202, version=version_of(images_plan))
     images_result = wait("WebP conversion job", 90, lambda: perf_ready(site_id, "images"), 0.5)
     check(images_result["converted"] >= 1, f"images result: {images_result}")
     wait("WebP image served", 30, lambda: origin_content(site_id, "/img/hero.webp")[0] == 200)
@@ -376,8 +402,9 @@ def run():
     minify_plan = api_json("GET", f"/api/sites/{site_id}/minify/plan")
     check(minify_plan.get("files") and minify_plan.get("before", 0) > minify_plan.get("after", 0),
           f"minify plan: {minify_plan}")
-    api_json("PUT", f"/api/sites/{site_id}/minify",
-             {"generation": minify_plan["generation"], "enabled": True, "keep_files": []}, want=202)
+    versioned_save("PUT", f"/api/sites/{site_id}/minify",
+                   {"generation": minify_plan["generation"], "enabled": True, "keep_files": []},
+                   want=202, version=version_of(minify_plan))
     wait("minify job", 60, lambda: perf_ready(site_id, "minify"), 0.5)
     wait("minified script served", 30, lambda: b"app comment" not in site_request(SITE_HOST, "/js/app.js")[1], 0.4)
     status, served, _ = site_request(SITE_HOST, "/js/app.js")
@@ -398,11 +425,13 @@ def run():
 
     # --- settings, redirects, maintenance page, mail and forms --------------------------
     log("writing settings, redirects, a maintenance page with a logo, mail and forms configuration")
-    api_json("PUT", f"/api/sites/{site_id}/redirects",
-             {"redirects": [{"from": "/old", "to": "/", "code": 301}]})
+    versioned_save("PUT", f"/api/sites/{site_id}/redirects",
+                   {"redirects": [{"from": "/old", "to": "/", "code": 301}]},
+                   f"/api/sites/{site_id}/redirects")
     wait("origin serves the redirect", 30, lambda: site_request(SITE_HOST, "/old")[0] == 301, 0.4)
-    api_json("PATCH", f"/api/sites/{site_id}",
-             {"owner_email": "new-owner@example.com", "owner_notice": True, "opens_on": "2025-02-01", "expires_on": "2031-01-01"})
+    versioned_save("PATCH", f"/api/sites/{site_id}",
+                   {"owner_email": "new-owner@example.com", "owner_notice": True, "opens_on": "2025-02-01", "expires_on": "2031-01-01"},
+                   f"/api/sites/{site_id}", keys=("site", "details_version"), field="details_version")
     owner = api_json("GET", f"/api/sites/{site_id}")["site"]
     check(owner.get("owner_email") == "new-owner@example.com" and owner.get("expires_on") == "2031-01-01",
           f"site details update: {owner}")
@@ -414,15 +443,15 @@ def run():
                 chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) +
                 chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff")) + chunk(b"IEND", b""))
     logo = panel_multipart("/api/holding/logo", {}, [("file", "logo.png", logo_png, "image/png")], want=200)["logo"]
-    api_json("PUT", "/api/settings", {
+    versioned_save("PUT", "/api/settings", {
         "public_pages_language": "tr",
         "holding_page": {"template": "logo", "title": "Bakım", "text": "Kısa bir bakım.", "logo": logo},
         "contact_details": {"name": "Destek", "email": "help@example.com"},
-    })
-    api_json("PUT", f"/api/sites/{site_id}/holding", {
+    }, "/api/settings")
+    versioned_save("PUT", f"/api/sites/{site_id}/holding", {
         "use_default": False,
         "page": {"template": "plain", "title": "Özel bakım", "text": "Geri dönüyoruz."},
-    })
+    }, f"/api/sites/{site_id}/holding", keys=("holding", "version"))
     api_json("POST", f"/api/sites/{site_id}/state", {"state": "maintenance", "maintenance_until": "2030-01-01T00:00:00Z"})
     def maintenance_served():
         status, data, headers = site_request(SITE_HOST, "/")
@@ -431,18 +460,18 @@ def run():
     api_json("POST", f"/api/sites/{site_id}/state", {"state": "active"})
     wait("site active again", 30, lambda: site_ok(SITE_HOST, "/", "writes-compose-marker"), 0.4)
 
-    api_json("PUT", "/api/mail/settings", {
+    versioned_save("PUT", "/api/mail/settings", {
         "primary": "smtp", "fallback_enabled": False, "digest_enabled": False, "recipients": [],
         "retention_days": 30, "language": "en", "form_mails_per_hour": 60, "form_mails_per_day": 500,
         "smtp": {"host": "127.0.0.1", "port": 2525, "username": "", "tls": "none",
                  "from": "no-reply@example.com", "password": ""},
         "resend": {"from": "", "api_key": ""},
-    })
-    forms = api_json("PUT", f"/api/sites/{site_id}/forms", {
+    }, "/api/mail/settings")
+    forms = versioned_save("PUT", f"/api/sites/{site_id}/forms", {
         "enabled": True,
         "settings": {"recipients": ["owner@example.com"], "subject": "Yazı {site}", "thanks_path": "/tesekkurler",
                      "retention_days": 30, "mails_per_hour": 5},
-    })
+    }, f"/api/sites/{site_id}/forms")
     check(forms.get("enabled") is True and forms.get("state") == "ready", f"forms view: {forms}")
     wait("form helper served through Caddy", 30,
          lambda: site_request(SITE_HOST, "/_zerostack/form-helper.js")[0] == 200, 0.4)
@@ -465,10 +494,10 @@ def run():
     ok("load test hit origin through the Compose network with origin admin stats")
 
     # --- domains and certificate retry ---------------------------------------------------
-    updated = api_json("PATCH", f"/api/sites/{site_id}", {"domains": [
+    updated = versioned_save("PATCH", f"/api/sites/{site_id}", {"domains": [
         {"name": SITE_HOST, "primary": True, "redirect": False},
         {"name": CERT_HOST, "primary": False, "redirect": False},
-    ]})
+    ]}, f"/api/sites/{site_id}", keys=("site", "details_version"), field="details_version")
     check({d["name"] for d in updated["site"]["domains"]} == {SITE_HOST, CERT_HOST}, f"domains: {updated}")
     wait(f"origin serves {CERT_HOST} through Caddy", 90, lambda: site_ok(CERT_HOST, "/", "writes-compose-marker"))
     checked = api_json("POST", f"/api/sites/{site_id}/domains/check", {})
@@ -493,10 +522,10 @@ def run():
 
     # --- backup and restore through MinIO ------------------------------------------------
     log("connecting MinIO, backing up and restoring a changed site")
-    storage = api_json("PUT", "/api/backups/storage", {
+    storage = versioned_save("PUT", "/api/backups/storage", {
         "endpoint": "http://minio:9000", "region": S3_REGION, "bucket": BUCKET, "prefix": S3_PREFIX,
         "access_key": S3_ACCESS, "secret_key": S3_SECRET,
-    })
+    }, "/api/backups", keys=("storage_version",))
     check(storage.get("configured") is True, f"backup storage: {storage}")
     api_json("POST", "/api/backups/run", {}, want=202)
     snapshots = wait("backup job", 90, lambda: backup_snapshot(), 0.5)

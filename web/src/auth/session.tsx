@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { api, setCsrfToken, setUnauthorizedHandler } from '@/api/client'
+import { clearAllDrafts } from '@/lib/drafts'
 
 export type SessionInfo = {
   authenticated: boolean
@@ -24,6 +26,7 @@ type SessionValue = {
 const SessionContext = createContext<SessionValue | null>(null)
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient()
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [loadError, setLoadError] = useState(false)
 
@@ -42,9 +45,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [apply])
 
   // A 401 from any call means the session ended (timeout, password change elsewhere).
+  // Drop every cached response so the login screen cannot show anything from the old session.
   useEffect(() => {
-    setUnauthorizedHandler(() => apply({ authenticated: false }))
-  }, [apply])
+    setUnauthorizedHandler(() => {
+      queryClient.clear()
+      apply({ authenticated: false })
+    })
+  }, [apply, queryClient])
 
   useEffect(() => {
     let active = true
@@ -69,11 +76,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setSession((s) => (s ? { ...s, onboarding: open } : s))
       },
       logout: async () => {
+        clearAllDrafts()
         await api('DELETE', '/api/session').catch(() => undefined)
+        queryClient.clear()
         apply({ authenticated: false })
       },
     }),
-    [session, loadError, reload, apply],
+    [session, loadError, reload, apply, queryClient],
   )
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }

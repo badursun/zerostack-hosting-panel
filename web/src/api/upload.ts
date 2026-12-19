@@ -24,8 +24,8 @@ export function uploadForm<T>(path: string, form: FormData, onProgress: (fractio
         resolve(data as T)
         return
       }
-      const err = (data as { error?: { code?: string; params?: Record<string, string | number> } } | null)?.error
-      reject(new ApiError(xhr.status, err?.code ?? 'internal', err?.params))
+      const body = data as { error?: { code?: string; params?: Record<string, string | number> }; current?: unknown } | null
+      reject(new ApiError(xhr.status, body?.error?.code ?? 'internal', body?.error?.params, body?.current))
     }
     xhr.send(form)
   })

@@ -17,6 +17,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 // storageSettings is where backups go. It comes from the environment or, if that is empty,
@@ -43,6 +44,42 @@ func BackupStore(cfg *config.Config) *backup.S3 {
 func (st storageSettings) client() *backup.S3 {
 	return &backup.S3{Endpoint: st.Endpoint, Region: st.Region, Bucket: st.Bucket, AccessKey: st.AccessKey, SecretKey: st.SecretKey}
 }
+
+// storageVersion hashes the stored storage configuration and, for panel-managed storage, the
+// revision token of its secret row (derived from the nonce, never from the secret value). An
+// environment-configured storage carries no secret material in its version.
+func (s *Server) storageVersion(ctx context.Context, st storageSettings, source string) (string, error) {
+	rev := "none"
+	switch source {
+	case "env":
+		rev = "env"
+	case "panel":
+		var err error
+		if rev, err = s.secrets.Revision(ctx, storageSecret); err != nil {
+			return "", err
+		}
+	}
+	return revision.Of(struct {
+		Endpoint       string `json:"endpoint"`
+		Region         string `json:"region"`
+		Bucket         string `json:"bucket"`
+		Prefix         string `json:"prefix"`
+		AccessKey      string `json:"access_key"`
+		SecretRevision string `json:"secret_revision"`
+	}{st.Endpoint, st.Region, st.Bucket, st.Prefix, st.AccessKey, rev}), nil
+}
+
+// writeBackupStorageConflict answers a stale storage save with the complete current overview.
+func (s *Server) writeBackupStorageConflict(w http.ResponseWriter, r *http.Request) {
+	current, err := s.backupsOverview(r.Context())
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeConflict(w, current)
+}
+
+var errStorageStale = errors.New("backup storage changed elsewhere")
 
 // backupStorage returns the storage in use and its source: "env", "panel" or "".
 func (s *Server) backupStorage(ctx context.Context) (storageSettings, string, error) {
@@ -143,26 +180,52 @@ func (st *storageSettings) normalize() error {
 // putBackupStorage connects storage after proving that it can be listed, written, read and
 // cleaned with the given keys.
 func (s *Server) putBackupStorage(w http.ResponseWriter, r *http.Request) {
-	var in storageSettings
+	var in struct {
+		storageSettings
+		Version string `json:"version"`
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	err := s.connectStorage(r.Context(), &in)
+	err := s.connectStorage(r.Context(), &in.storageSettings, in.Version)
 	s.audited(r, "backup.storage", in.Bucket, err, map[string]any{"endpoint": in.Endpoint, "bucket": in.Bucket, "prefix": in.Prefix})
 	if err != nil {
+		if errors.Is(err, errStorageStale) {
+			s.writeBackupStorageConflict(w, r)
+			return
+		}
 		s.writeStorageError(w, r, err)
 		return
 	}
 	s.listBackups(w, r)
 }
 
-func (s *Server) connectStorage(ctx context.Context, in *storageSettings) error {
+func (s *Server) connectStorage(ctx context.Context, in *storageSettings, version string) error {
+	s.storageMu.Lock()
+	defer s.storageMu.Unlock()
 	cur, source, err := s.backupStorage(ctx)
 	if err != nil {
 		return err
 	}
 	if source == "env" {
 		return errStorageEnv
+	}
+	curVersion, err := s.storageVersion(ctx, cur, source)
+	if err != nil {
+		return err
+	}
+	if version == "" || version != curVersion {
+		return errStorageStale
+	}
+	expectedRaw := ""
+	if cur.Endpoint != "" {
+		pub := cur
+		pub.SecretKey = ""
+		b, err := json.Marshal(pub)
+		if err != nil {
+			return err
+		}
+		expectedRaw = string(b)
 	}
 	keep := strings.TrimSpace(in.SecretKey) == "" && source == "panel"
 	if keep {
@@ -185,11 +248,23 @@ func (s *Server) connectStorage(ctx context.Context, in *storageSettings) error 
 	if err != nil {
 		return err
 	}
-	if err := s.secrets.Set(ctx, storageSecret, in.SecretKey); err != nil {
+	// The setting and its secret update in one transaction; the stored value is checked again
+	// inside it so a concurrent change cannot be overwritten.
+	if err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+		var nowRaw sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, storageSetting).Scan(&nowRaw); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if nowRaw.String != expectedRaw {
+			return errStorageStale
+		}
+		if err := s.secrets.SetTx(ctx, tx, storageSecret, in.SecretKey); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, storageSetting, string(raw), time.Now().UnixMilli())
 		return err
-	}
-	if _, err := s.db.W.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, storageSetting, string(raw), time.Now().UnixMilli()); err != nil {
+	}); err != nil {
 		return err
 	}
 	s.useStorage(*in)
@@ -203,18 +278,67 @@ func (s *Server) probeStorage(ctx context.Context, st storageSettings) error {
 }
 
 func (s *Server) deleteBackupStorage(w http.ResponseWriter, r *http.Request) {
+	version := ""
+	if r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {
+		var in struct {
+			Version string `json:"version"`
+		}
+		if !readJSON(w, r, &in) {
+			return
+		}
+		version = in.Version
+	}
 	err := func() error {
+		s.storageMu.Lock()
+		defer s.storageMu.Unlock()
 		if s.cfg.Backups() {
 			return errStorageEnv
 		}
-		if _, err := s.db.W.ExecContext(r.Context(), `DELETE FROM settings WHERE key = ?`, storageSetting); err != nil {
+		cur, source, err := s.backupStorage(r.Context())
+		if err != nil {
+			return err
+		}
+		curVersion, err := s.storageVersion(r.Context(), cur, source)
+		if err != nil {
+			return err
+		}
+		if version == "" || version != curVersion {
+			return errStorageStale
+		}
+		expectedRaw := ""
+		if source == "panel" && cur.Endpoint != "" {
+			pub := cur
+			pub.SecretKey = ""
+			b, err := json.Marshal(pub)
+			if err != nil {
+				return err
+			}
+			expectedRaw = string(b)
+		}
+		if err := s.db.Tx(r.Context(), func(tx *sql.Tx) error {
+			var nowRaw sql.NullString
+			if err := tx.QueryRowContext(r.Context(), `SELECT value FROM settings WHERE key = ?`, storageSetting).Scan(&nowRaw); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if nowRaw.String != expectedRaw {
+				return errStorageStale
+			}
+			if _, err := tx.ExecContext(r.Context(), `DELETE FROM settings WHERE key = ?`, storageSetting); err != nil {
+				return err
+			}
+			return s.secrets.DeleteTx(r.Context(), tx, storageSecret)
+		}); err != nil {
 			return err
 		}
 		s.backups.Store(nil)
-		return s.secrets.Delete(r.Context(), storageSecret)
+		return nil
 	}()
 	s.audited(r, "backup.storage_removed", "", err, nil)
 	if err != nil {
+		if errors.Is(err, errStorageStale) {
+			s.writeBackupStorageConflict(w, r)
+			return
+		}
 		s.writeDomainError(w, r, err)
 		return
 	}

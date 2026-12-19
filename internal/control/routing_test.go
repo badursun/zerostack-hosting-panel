@@ -37,7 +37,7 @@ func TestReconcileWithTraefikFiles(t *testing.T) {
 	}
 	// Turning forms on adds the path router; an old installation without
 	// ZEROSTACK_FORMS_UPSTREAM derives the upstream (zerostack-origin:8081 -> zerostack-control:8082).
-	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin, body: `{"enabled":true}`}); rec.Code != 200 {
+	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(`{"enabled":true}`, "version", e.formsVersion(t, cookie, id))}); rec.Code != 200 {
 		t.Fatalf("enable forms: %d %s", rec.Code, rec.Body.String())
 	}
 	if err := e.s.jobs.RunOnce(ctx); err != nil {
@@ -51,7 +51,7 @@ func TestReconcileWithTraefikFiles(t *testing.T) {
 		t.Fatalf("forms service missing from derived service file: %s", raw)
 	}
 	// Turning forms off again removes the path router and service; no path residue.
-	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin, body: `{"enabled":false}`}); rec.Code != 200 {
+	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(`{"enabled":false}`, "version", e.formsVersion(t, cookie, id))}); rec.Code != 200 {
 		t.Fatalf("disable forms: %d %s", rec.Code, rec.Body.String())
 	}
 	if err := e.s.jobs.RunOnce(ctx); err != nil {
@@ -64,7 +64,7 @@ func TestReconcileWithTraefikFiles(t *testing.T) {
 		t.Fatalf("forms service left after disabling forms: %s", raw)
 	}
 	// Turn it back on so suspension/deletion also cleans up a route that carries the path.
-	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin, body: `{"enabled":true}`}); rec.Code != 200 {
+	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/forms", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(`{"enabled":true}`, "version", e.formsVersion(t, cookie, id))}); rec.Code != 200 {
 		t.Fatalf("re-enable forms: %d %s", rec.Code, rec.Body.String())
 	}
 	if err := e.s.jobs.RunOnce(ctx); err != nil {

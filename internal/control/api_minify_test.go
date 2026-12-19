@@ -66,7 +66,7 @@ func TestMinifyAPI(t *testing.T) {
 	if rec := put(`{"generation":1,"keep_files":[]}`); rec.Code != 422 || errCode(t, rec) != "request.invalid_form" {
 		t.Fatalf("missing enabled: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := put(`{"generation":99,"enabled":true,"keep_files":[]}`); rec.Code != http.StatusConflict || errCode(t, rec) != "site.conflict" {
+	if rec := put(withVersion(`{"generation":99,"enabled":true,"keep_files":[]}`, "version", plan.Version)); rec.Code != http.StatusConflict || errCode(t, rec) != "version.conflict" {
 		t.Fatalf("stale plan: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := put(`{"generation":1,"enabled":true,"keep_files":["not a path"]}`); rec.Code != 422 {
@@ -76,7 +76,7 @@ func TestMinifyAPI(t *testing.T) {
 		t.Fatalf("progress before: %+v", p)
 	}
 
-	if rec := put(`{"generation":1,"enabled":true,"keep_files":["/js/pinned.js"]}`); rec.Code != 202 {
+	if rec := put(withVersion(`{"generation":1,"enabled":true,"keep_files":["/js/pinned.js"]}`, "version", plan.Version)); rec.Code != 202 {
 		t.Fatalf("enable: %d %s", rec.Code, rec.Body.String())
 	}
 	v := getPerformance(t, e, cookie, siteID)
@@ -110,7 +110,7 @@ func TestMinifyAPI(t *testing.T) {
 	}
 
 	// Turning off is a release and restores the source serving.
-	if rec := put(`{"generation":2,"enabled":false,"keep_files":[]}`); rec.Code != 202 {
+	if rec := put(withVersion(`{"generation":2,"enabled":false,"keep_files":[]}`, "version", plan.Version)); rec.Code != 202 {
 		t.Fatalf("disable: %d %s", rec.Code, rec.Body.String())
 	}
 	if err := e.s.jobs.RunOnce(ctx); err != nil {
@@ -126,7 +126,11 @@ func TestMinifyAPI(t *testing.T) {
 	}
 
 	// A site changed before its queued job runs fails with site.conflict; the setting stays as it was.
-	if rec := put(`{"generation":3,"enabled":true,"keep_files":[]}`); rec.Code != 202 {
+	planRec = e.do(req{method: "GET", path: base + "/plan", cookie: cookie})
+	if err := json.Unmarshal(planRec.Body.Bytes(), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if rec := put(withVersion(`{"generation":3,"enabled":true,"keep_files":[]}`, "version", plan.Version)); rec.Code != 202 {
 		t.Fatalf("queue: %d %s", rec.Code, rec.Body.String())
 	}
 	if _, err := e.s.pub.UploadFiles(ctx, siteID, "/js", []publish.Upload{{Name: "later.js", R: strings.NewReader("// later\nconsole.log('later')\n")}}); err != nil {

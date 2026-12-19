@@ -382,7 +382,7 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 	}
 
 	// Changing a site's domains updates the shared widget's domain list.
-	rec = e.do(authed("PATCH", "/api/sites/"+site1, `{"domains":[{"name":"one.example.com","primary":true},{"name":"www.one.example.com","primary":false},{"name":"uno.example.com","primary":false}]}`))
+	rec = e.do(authed("PATCH", "/api/sites/"+site1, withVersion(`{"domains":[{"name":"one.example.com","primary":true},{"name":"www.one.example.com","primary":false},{"name":"uno.example.com","primary":false}]}`, "details_version", e.siteDetailsVersion(t, cookie, site1))))
 	if rec.Code != 200 {
 		t.Fatalf("patch domains: %d %s", rec.Code, rec.Body.String())
 	}
@@ -395,7 +395,7 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 
 	// Turning Turnstile off keeps the secret and the place on the widget; nothing changes at Cloudflare.
 	before := fake.updateCount()
-	rec = e.do(authed("PUT", "/api/sites/"+site1+"/forms", `{"settings":{"turnstile_site_key":""}}`))
+	rec = e.do(authed("PUT", "/api/sites/"+site1+"/forms", withVersion(`{"settings":{"turnstile_site_key":""}}`, "version", e.formsVersion(t, cookie, site1))))
 	if rec.Code != 200 {
 		t.Fatalf("turn off: %d %s", rec.Code, rec.Body.String())
 	}
@@ -425,7 +425,7 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 	}
 
 	// The last site takes keys of its own: the widget that nobody needs goes, an account has few.
-	rec = e.do(authed("PUT", "/api/sites/"+site1+"/forms", `{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"manual-secret"}}`))
+	rec = e.do(authed("PUT", "/api/sites/"+site1+"/forms", withVersion(`{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"manual-secret"}}`, "version", e.formsVersion(t, cookie, site1))))
 	if rec.Code != 200 {
 		t.Fatalf("manual keys: %d %s", rec.Code, rec.Body.String())
 	}
@@ -500,7 +500,7 @@ func TestFormsTurnstileShowsDomainsThatCloudflareDoesNotKnow(t *testing.T) {
 	}
 	patch := func(domains string) {
 		t.Helper()
-		if rec := e.do(req{method: "PATCH", path: "/api/sites/" + site, cookie: cookie, csrf: csrf, origin: origin, body: `{"domains":` + domains + `}`}); rec.Code != 200 {
+		if rec := e.do(req{method: "PATCH", path: "/api/sites/" + site, cookie: cookie, csrf: csrf, origin: origin, body: withVersion(`{"domains":`+domains+`}`, "details_version", e.siteDetailsVersion(t, cookie, site))}); rec.Code != 200 {
 			t.Fatalf("domains: %d %s", rec.Code, rec.Body.String())
 		}
 	}
@@ -564,7 +564,7 @@ func TestFormsTurnstileLimitsAndNonZeroStackWidgetsUntouched(t *testing.T) {
 		domains += fmt.Sprintf(`,{"name":"d%d.example.com","primary":false}`, i)
 	}
 	domains += `]`
-	if rec := e2.do(authed2("PATCH", "/api/sites/"+site2, `{"domains":`+domains+`}`)); rec.Code != 200 {
+	if rec := e2.do(authed2("PATCH", "/api/sites/"+site2, withVersion(`{"domains":`+domains+`}`, "details_version", e2.siteDetailsVersion(t, cookie2, site2)))); rec.Code != 200 {
 		t.Fatalf("add domains: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = e2.do(authed2("POST", "/api/sites/"+site2+"/forms/turnstile/preview", `{}`))
@@ -594,7 +594,7 @@ func TestFormsTurnstileManualKeysTestAndWarning(t *testing.T) {
 	e.s.forms.SetTurnstileURL(siteverify.URL)
 
 	// Manual keys save: secret is write-only and never returned.
-	rec := e.do(authed("PUT", "/api/sites/"+site+"/forms", `{"enabled":true,"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"good-secret"}}`))
+	rec := e.do(authed("PUT", "/api/sites/"+site+"/forms", withVersion(`{"enabled":true,"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"good-secret"}}`, "version", e.formsVersion(t, cookie, site))))
 	if rec.Code != 200 {
 		t.Fatalf("manual save: %d %s", rec.Code, rec.Body.String())
 	}
@@ -620,7 +620,7 @@ func TestFormsTurnstileManualKeysTestAndWarning(t *testing.T) {
 	}
 
 	// Wrong stored secret: a submission is held (not silently refused) and the panel warns.
-	rec = e.do(authed("PUT", "/api/sites/"+site+"/forms", `{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"bad-secret"}}`))
+	rec = e.do(authed("PUT", "/api/sites/"+site+"/forms", withVersion(`{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"bad-secret"}}`, "version", e.formsVersion(t, cookie, site))))
 	if rec.Code != 200 {
 		t.Fatalf("save wrong secret: %d %s", rec.Code, rec.Body.String())
 	}
@@ -649,7 +649,7 @@ func TestFormsTurnstileManualKeysTestAndWarning(t *testing.T) {
 		t.Fatalf("wrong secret submission: state=%s reason=%s", state, reason)
 	}
 	// Saving the right secret clears the warning.
-	rec = e.do(authed("PUT", "/api/sites/"+site+"/forms", `{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"good-secret"}}`))
+	rec = e.do(authed("PUT", "/api/sites/"+site+"/forms", withVersion(`{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"good-secret"}}`, "version", e.formsVersion(t, cookie, site))))
 	if rec.Code != 200 {
 		t.Fatalf("save good secret: %d %s", rec.Code, rec.Body.String())
 	}
@@ -1070,7 +1070,7 @@ func TestFormsTurnstileManualKeysClearIntent(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"orphan_warning":true`) {
 		t.Fatalf("status with pending intent: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = e.putJSON(cookie, csrf, "/api/sites/"+site+"/forms", `{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"manual-secret"}}`)
+	rec = e.putJSON(cookie, csrf, "/api/sites/"+site+"/forms", withVersion(`{"settings":{"turnstile_site_key":"0xMANUAL","turnstile_secret":"manual-secret"}}`, "version", e.formsVersion(t, cookie, site)))
 	if rec.Code != 200 {
 		t.Fatalf("manual keys: %d %s", rec.Code, rec.Body.String())
 	}

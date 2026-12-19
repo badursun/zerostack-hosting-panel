@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 // JobMinify enables or disables code minification for a site.
@@ -96,13 +98,56 @@ const maxMinifyChoices = 5000
 
 type minifyRequest struct {
 	Generation int64    `json:"generation"`
+	Version    string   `json:"version"`
 	Enabled    *bool    `json:"enabled"`
 	KeepFiles  []string `json:"keep_files"`
 }
 
+// activeSiteJob returns the queued or running job of a kind for one site, so the version of a
+// plan changes while another choice is already being applied. It is nil when none is active.
+func (s *Server) activeSiteJob(ctx context.Context, kind, siteID string) (any, error) {
+	var id int64
+	var state, payload string
+	err := s.db.R.QueryRowContext(ctx, `SELECT id, state, payload FROM jobs
+		WHERE kind = ? AND state IN ('queued', 'running') AND json_extract(payload, '$.site_id') = ?
+		ORDER BY id DESC LIMIT 1`, kind, siteID).Scan(&id, &state, &payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		ID      int64  `json:"id"`
+		State   string `json:"state"`
+		Payload string `json:"payload"`
+	}{id, state, payload}, nil
+}
+
+func (s *Server) minifyStateVersion(ctx context.Context, siteID string, generation int64, enabled bool) (string, error) {
+	active, err := s.activeSiteJob(ctx, JobMinify, siteID)
+	if err != nil {
+		return "", err
+	}
+	return revision.Of(struct {
+		Generation int64 `json:"generation"`
+		Enabled    bool  `json:"enabled"`
+		Active     any   `json:"active"`
+	}{generation, enabled, active}), nil
+}
+
+func (s *Server) currentMinifyPlan(ctx context.Context, siteID string) (publish.MinifyPlan, error) {
+	plan, err := s.pub.PlanMinify(ctx, siteID)
+	if err != nil {
+		return plan, err
+	}
+	plan.Version, err = s.minifyStateVersion(ctx, siteID, plan.Generation, plan.Enabled)
+	return plan, err
+}
+
 func (s *Server) planSiteMinify(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
-	plan, err := s.pub.PlanMinify(r.Context(), r.PathValue("id"))
+	plan, err := s.currentMinifyPlan(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
@@ -135,14 +180,42 @@ func (s *Server) setSiteMinify(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	if ix == nil || gen != in.Generation {
+	if ix == nil {
 		writeError(w, http.StatusConflict, "site.conflict", nil)
+		return
+	}
+	enabled, err := s.pub.MinifyEnabled(r.Context(), id)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	curVersion, err := s.minifyStateVersion(r.Context(), id, gen, enabled)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	if in.Version == "" || in.Version != curVersion || in.Generation != gen {
+		plan, perr := s.currentMinifyPlan(r.Context(), id)
+		if perr != nil {
+			s.writeDomainError(w, r, perr)
+			return
+		}
+		writeConflict(w, plan)
 		return
 	}
 	_, err = s.jobs.Enqueue(r.Context(), JobMinify, "minify:"+id, minifyPayload{
 		SiteID: id, Generation: in.Generation, Enabled: *in.Enabled, KeepFiles: in.KeepFiles,
 	}, time.Time{})
-	if err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+	if err != nil {
+		if errors.Is(err, jobs.ErrDuplicate) {
+			plan, perr := s.currentMinifyPlan(r.Context(), id)
+			if perr != nil {
+				s.writeDomainError(w, r, perr)
+				return
+			}
+			writeConflict(w, plan)
+			return
+		}
 		s.writePerfError(w, r, err)
 		return
 	}

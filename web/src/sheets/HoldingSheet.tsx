@@ -9,9 +9,11 @@ import { keys, siteApi } from '@/api/hooks'
 import type { HoldingPage, Site, SiteHolding } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { formatDateTime } from '@/lib/format'
 import { holdingPreviewMode } from '@/lib/holding'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { DatePicker } from '@/ui/date-picker'
 import { ErrorAlert, Section } from '@/ui/form'
 import { Notice } from '@/ui/notice'
@@ -63,16 +65,44 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
   const [starting, setStarting] = useState(false)
   const end = day ? new Date(`${day}T${time}`) : null
   const [past, setPast] = useState(false) // found when it is started, gone when the end is changed
+  const [conflict, setConflict] = useState<{ current: SiteHolding; changes: string[] } | null>(null)
 
   const savePage = useMutation({
-    mutationFn: () => siteApi.setHolding(site.id, useDefault ? { use_default: true } : { use_default: false, page }),
+    mutationFn: (version: string) =>
+      siteApi.setHolding(site.id, useDefault ? { use_default: true, version } : { use_default: false, page, version }),
     onSuccess: (r) => {
       setUseDefault(r.holding.use_default)
       setPage(r.holding.page)
       qc.setQueryData(keys.holding(site.id), r.holding)
+      setConflict(null)
       toast(t('site.holding.saved'))
     },
+    onError: (e) => {
+      const cur = conflictCurrent<{ holding: SiteHolding }>(e)
+      if (cur?.holding) {
+        setConflict({
+          current: cur.holding,
+          changes: objectChanges(
+            t,
+            { use_default: holding.use_default, page: holding.page },
+            { use_default: cur.holding.use_default, page: cur.holding.page },
+            { use_default: t('site.holding.useDefault'), template: t('holding.template'), title: t('holding.title'), text: t('holding.text') },
+          ),
+        })
+      }
+    },
   })
+  const reloadConflict = () => {
+    if (!conflict) return
+    qc.setQueryData(keys.holding(site.id), conflict.current)
+    setUseDefault(conflict.current.use_default)
+    setPage(conflict.current.page)
+    savePage.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (conflict) savePage.mutate(conflict.current.version ?? '')
+  }
   async function startMaintenance() {
     await siteApi.setState(site.id, 'maintenance', end?.toISOString())
     setDay('')
@@ -170,10 +200,15 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
           className="grid gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            savePage.mutate()
+            setConflict(null)
+            savePage.mutate(holding.version ?? '')
           }}
         >
-          <ErrorAlert message={savePage.isError ? errorMessage(t, savePage.error) : ''} />
+          {conflict ? (
+            <ConflictNotice changes={conflict.changes} onReload={reloadConflict} onApplyMine={applyMine} busy={savePage.isPending} />
+          ) : (
+            <ErrorAlert message={savePage.isError ? errorMessage(t, savePage.error) : ''} />
+          )}
           <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
             <input
               type="checkbox"

@@ -15,9 +15,11 @@ import {
   Upload,
 } from 'lucide-react'
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { siteApi, useSiteForms } from '@/api/hooks'
+import { keys, siteApi, useSiteForms } from '@/api/hooks'
 import { errorMessage } from '@/i18n/errors'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { useToast } from '@/ui/toast'
 import type { Site } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
@@ -25,6 +27,7 @@ import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSheetNav } from '@/ui/nav'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { Field } from '@/ui/form'
 import { useRefreshSite } from './common'
 import { formsStateText } from './FormsSheet'
@@ -197,24 +200,71 @@ export function SiteOverview({ site }: { site: Site }) {
 
 function RenameDialog({ site, open, onOpenChange }: { site: Site; open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useI18n()
+  const toast = useToast()
+  const qc = useQueryClient()
   const refresh = useRefreshSite(site.id)
   const [name, setName] = useState(site.name)
+  const [conflict, setConflict] = useState<{ current: Site; changes: string[] } | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  async function attempt(nextName: string, version: string): Promise<boolean> {
+    try {
+      await siteApi.update(site.id, { name: nextName, details_version: version })
+      await refresh()
+      setConflict(null)
+      return true
+    } catch (e) {
+      const cur = conflictCurrent<{ site: Site }>(e)
+      if (cur?.site) {
+        setConflict({
+          current: cur.site,
+          changes: objectChanges(t, { name: site.name }, { name: cur.site.name }, { name: t('new.name') }),
+        })
+        return false
+      }
+      toast(errorMessage(t, e), 'error')
+      return false
+    }
+  }
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={(o) => {
+        if (!o) setConflict(null)
         setName(site.name)
         onOpenChange(o)
       }}
       title={t('site.rename')}
       confirmLabel={t('common.save')}
       description={<p>{t('site.renameHint')}</p>}
+      errorText={() => ''}
       onConfirm={async () => {
-        await siteApi.update(site.id, { name })
-        await refresh()
+        const ok = await attempt(name, site.details_version ?? '')
+        if (!ok) throw new Error('stale')
       }}
     >
       <Field id="site-name" label={t('new.name')} required value={name} onChange={(e) => setName(e.target.value)} />
+      {conflict && (
+        <ConflictNotice
+          changes={conflict.changes}
+          busy={retrying}
+          onReload={() => {
+            qc.setQueryData(keys.site(site.id), conflict.current)
+            setName(conflict.current.name)
+            setConflict(null)
+          }}
+          onApplyMine={() => {
+            const current = conflict.current
+            setRetrying(true)
+            void attempt(name, current.details_version ?? '').then((ok) => {
+              setRetrying(false)
+              if (ok) {
+                qc.setQueryData(keys.site(site.id), { ...current, name })
+                onOpenChange(false)
+              }
+            })
+          }}
+        />
+      )}
     </ConfirmDialog>
   )
 }

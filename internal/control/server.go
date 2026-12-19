@@ -44,23 +44,24 @@ func DBPath(dataDir string) string { return filepath.Join(dataDir, "control", "z
 
 // Server is the control plane.
 type Server struct {
-	cfg      *config.Config
-	log      *slog.Logger
-	db       *db.DB
-	auth     *auth.Store
-	limiter  *auth.Limiter
-	audit    *audit.Log
-	secrets  *secrets.Box
-	jobs     *jobs.Runner
-	proxies  netx.Proxies
-	setup    *auth.SetupToken
-	pub      *publish.Publisher
-	provider proxy.Provider
-	fetcher  *fetch.Fetcher
-	backups  atomic.Pointer[backup.Manager] // nil: storage not configured
-	key      []byte                         // ZEROSTACK_SECRET_KEY
-	proxyMu  sync.Mutex                     // serializes proxy changes
-	retries  retryGate
+	cfg       *config.Config
+	log       *slog.Logger
+	db        *db.DB
+	auth      *auth.Store
+	limiter   *auth.Limiter
+	audit     *audit.Log
+	secrets   *secrets.Box
+	jobs      *jobs.Runner
+	proxies   netx.Proxies
+	setup     *auth.SetupToken
+	pub       *publish.Publisher
+	provider  proxy.Provider
+	fetcher   *fetch.Fetcher
+	backups   atomic.Pointer[backup.Manager] // nil: storage not configured
+	key       []byte                         // ZEROSTACK_SECRET_KEY
+	proxyMu   sync.Mutex                     // serializes proxy changes
+	storageMu sync.Mutex                     // serializes backup storage configuration changes
+	retries   retryGate
 	// proxySettle is how long Traefik needs to notice a removed route file.
 	proxySettle  time.Duration
 	checker      *proxy.Checker

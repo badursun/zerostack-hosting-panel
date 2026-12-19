@@ -32,6 +32,7 @@
   "setup.mismatch": "The passwords do not match.",
   "setup.submit": "Create administrator",
   "errors.generic": "Something went wrong. Please try again.",
+  "errors.version.conflict": "This was changed elsewhere since you opened it.",
   "errors.network": "The panel cannot be reached. Check your connection.",
   "errors.auth.invalid_credentials": "Wrong username or password.",
   "errors.auth.invalid_current_password": "The current password is wrong.",
@@ -2184,5 +2185,15 @@
   "sidebar.connection.mail": "E-mail",
   "sidebar.state.ok": "Working",
   "sidebar.state.problem": "Needs a look",
-  "sidebar.state.off": "Not connected"
+  "sidebar.state.off": "Not connected",
+  "conflict.title": "Changed elsewhere",
+  "conflict.explain": "This was changed in another tab or window since you opened it. Your changes are still here.",
+  "conflict.changed": "What changed elsewhere:",
+  "conflict.loadCurrent": "Load the newer version",
+  "conflict.applyMine": "Add mine on top",
+  "conflict.item.added": "{item} was added",
+  "conflict.item.removed": "{item} was removed",
+  "conflict.item.changed": "{label}: {from} → {to}",
+  "editor.logoutQuestion": "You have unsaved changes in the editor. Signing out will discard them.",
+  "conflict.contentVersion": "Content version"
 }

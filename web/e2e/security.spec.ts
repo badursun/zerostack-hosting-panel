@@ -28,11 +28,13 @@ test('secrets never reach the browser bundle', async ({ page }, info) => {
       async ({ mailCanary, storageCanary, s3url }) => {
         const info = (await (await fetch('/api/session')).json()) as { csrf_token?: string }
         const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': info.csrf_token ?? '' }
+        const mailCurrent = (await (await fetch('/api/mail/settings', { credentials: 'same-origin' })).json()) as { version?: string }
         const mail = await fetch('/api/mail/settings', {
           method: 'PUT',
           headers,
           credentials: 'same-origin',
           body: JSON.stringify({
+            version: mailCurrent.version ?? '',
             primary: 'resend',
             fallback_enabled: false,
             digest_enabled: false,
@@ -43,11 +45,13 @@ test('secrets never reach the browser bundle', async ({ page }, info) => {
             resend: { from: 'noreply@example.com', api_key: mailCanary },
           }),
         })
+        const backupCurrent = (await (await fetch('/api/backups', { credentials: 'same-origin' })).json()) as { storage_version?: string }
         const backup = await fetch('/api/backups/storage', {
           method: 'PUT',
           headers,
           credentials: 'same-origin',
           body: JSON.stringify({
+            version: backupCurrent.storage_version ?? '',
             endpoint: `${s3url}/bkt`,
             bucket: '',
             region: '',
@@ -91,20 +95,23 @@ test('secrets never reach the browser bundle', async ({ page }, info) => {
       const info = (await (await fetch('/api/session')).json()) as { csrf_token?: string }
       const send = async (method: string, path: string, body?: unknown) =>
         (await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': info.csrf_token ?? '' }, body: body ? JSON.stringify(body) : undefined })).ok
-      return [
-        await send('DELETE', '/api/mail/services/resend'),
-        await send('PUT', '/api/mail/settings', {
-          primary: '',
-          fallback_enabled: false,
-          digest_enabled: true,
-          recipients: [],
-          retention_days: 180,
-          language: 'auto',
-          smtp: { host: '', port: 587, username: '', tls: 'starttls', from: '', password: '' },
-          resend: { from: '', api_key: '' },
-        }),
-        await send('DELETE', '/api/backups/storage'),
-      ]
+      const mail1 = (await (await fetch('/api/mail/settings', { credentials: 'same-origin' })).json()) as { version?: string }
+      const removed = await send('DELETE', '/api/mail/services/resend', { version: mail1.version ?? '' })
+      const mail2 = (await (await fetch('/api/mail/settings', { credentials: 'same-origin' })).json()) as { version?: string }
+      const reset = await send('PUT', '/api/mail/settings', {
+        version: mail2.version ?? '',
+        primary: '',
+        fallback_enabled: false,
+        digest_enabled: true,
+        recipients: [],
+        retention_days: 180,
+        language: 'auto',
+        smtp: { host: '', port: 587, username: '', tls: 'starttls', from: '', password: '' },
+        resend: { from: '', api_key: '' },
+      })
+      const backup = (await (await fetch('/api/backups', { credentials: 'same-origin' })).json()) as { storage_version?: string }
+      const disconnected = await send('DELETE', '/api/backups/storage', { version: backup.storage_version ?? '' })
+      return [removed, reset, disconnected]
     })
     s3.stop()
     expect(left).toEqual([true, true, true])

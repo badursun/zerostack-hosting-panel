@@ -105,14 +105,17 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
   const siteB = await createSite(nameB, domainB, ymd(-30), ymd(365))
 
   // Site A: an expired site with forms on, a message waiting in quarantine and an own holding page.
+  const formsCurrent = (await (await page.request.get(`/api/sites/${siteA}/forms`)).json()) as { version?: string }
   let res = await page.request.put(`/api/sites/${siteA}/forms`, {
     headers: await apiHeaders(),
-    data: { enabled: true, recipients: ['owner@example.com'] },
+    data: { version: formsCurrent.version ?? '', enabled: true, recipients: ['owner@example.com'] },
   })
   expect(res.status(), await res.text()).toBe(200)
+  const holdingCurrent = (await (await page.request.get(`/api/sites/${siteA}/holding`)).json()) as { holding?: { version?: string } }
   res = await page.request.put(`/api/sites/${siteA}/holding`, {
     headers: await apiHeaders(),
     data: {
+      version: holdingCurrent.holding?.version ?? '',
       use_default: false,
       page: {
         template: 'contact',
@@ -122,9 +125,11 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     },
   })
   expect(res.status(), await res.text()).toBe(200)
+  const settingsCurrent = (await (await page.request.get('/api/settings')).json()) as { version?: string }
   res = await page.request.put('/api/settings', {
     headers: await apiHeaders(),
     data: {
+      version: settingsCurrent.version ?? '',
       contact_details: {
         name: 'Çok uzun isimli müşteri iletişim sorumlusu ve galeri yöneticisi',
         phone: '+90 212 000 00 00',

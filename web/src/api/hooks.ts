@@ -117,7 +117,11 @@ export function useText(id: string, path: string | null) {
 export function useRedirects(id: string | null) {
   return useQuery({
     queryKey: keys.redirects(id ?? ''),
-    queryFn: () => api<{ redirects: Redirect[] }>('GET', `/api/sites/${id}/redirects`).then((r) => r.redirects ?? []),
+    queryFn: () =>
+      api<{ redirects: Redirect[]; version: string }>('GET', `/api/sites/${id}/redirects`).then((r) => ({
+        redirects: r.redirects ?? [],
+        version: r.version ?? '',
+      })),
     enabled: !!id,
   })
 }
@@ -173,13 +177,14 @@ export const siteApi = {
   setState: (id: string, state: Site['state'], maintenanceUntil?: string) =>
     api('POST', `/api/sites/${id}/state`, { state, ...(maintenanceUntil ? { maintenance_until: maintenanceUntil } : {}) }),
   holding: (id: string) => api<{ holding: SiteHolding }>('GET', `/api/sites/${id}/holding`),
-  setHolding: (id: string, body: { use_default: boolean; page?: HoldingPage }) =>
+  setHolding: (id: string, body: { use_default: boolean; page?: HoldingPage; version?: string }) =>
     api<{ holding: SiteHolding }>('PUT', `/api/sites/${id}/holding`, body),
   extend: (id: string, dryRun: boolean) =>
     api<{ extension: { from: string; to: string }; applied: boolean }>('POST', `/api/sites/${id}/extend`, { dry_run: dryRun }),
   update: (id: string, body: unknown) => api<{ site: Site }>('PATCH', `/api/sites/${id}`, body),
   remove: (id: string, confirm: string) => api('DELETE', `/api/sites/${id}`, { confirm }),
-  putRedirects: (id: string, redirects: Redirect[]) => api('PUT', `/api/sites/${id}/redirects`, { redirects }),
+  putRedirects: (id: string, redirects: Redirect[], version = '') =>
+    api('PUT', `/api/sites/${id}/redirects`, { redirects, version }),
   writeText: (id: string, path: string, content: string, etag: string) =>
     api<{ file: FileInfo }>('PUT', `/api/sites/${id}/files/text?path=${enc(path)}`, { content, etag }),
   mkdir: (id: string, path: string) => api('POST', `/api/sites/${id}/files/mkdir`, { path }),
@@ -293,7 +298,8 @@ export function useSiteForms(siteId: string, enabled = true) {
 
 export const formsApi = {
   get: (siteId: string) => api<SiteForms>('GET', `/api/sites/${enc(siteId)}/forms`),
-  save: (siteId: string, body: { enabled?: boolean; settings?: Partial<SiteForms['settings']> }) => api<SiteForms>('PUT', `/api/sites/${enc(siteId)}/forms`, body),
+  save: (siteId: string, body: { enabled?: boolean; settings?: Partial<SiteForms['settings']> }, version = '') =>
+    api<SiteForms>('PUT', `/api/sites/${enc(siteId)}/forms`, { ...body, version }),
   test: (siteId: string) => api<{ status: FormMessage['state'] }>('POST', `/api/sites/${enc(siteId)}/forms/test`, {}),
   messages: (siteId: string, query: URLSearchParams) => api<FormMessagePage>('GET', `/api/sites/${enc(siteId)}/forms/messages?${query}`),
   message: (siteId: string, id: number) => api<{ message: FormMessageDetail }>('GET', `/api/sites/${enc(siteId)}/forms/messages/${id}`).then((r) => r.message),
@@ -319,11 +325,12 @@ export const performanceApi = {
   loadtest: (siteId: string, body: { preset: string; requests?: number; concurrency?: number; max_seconds?: number }) =>
     api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/loadtest`, body),
   imagesPlan: (siteId: string) => api<ImagesPlan>('GET', `/api/sites/${enc(siteId)}/images/plan`),
-  images: (siteId: string, choice: { generation: number; keep_images: string[]; keep_files: string[] }) => api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/images`, choice),
+  images: (siteId: string, choice: { generation: number; keep_images: string[]; keep_files: string[]; version?: string }) =>
+    api<{ status: string }>('POST', `/api/sites/${enc(siteId)}/images`, choice),
   imagesStop: (siteId: string) => api<{ stopped: boolean }>('POST', `/api/sites/${enc(siteId)}/images/stop`, {}),
   imagesProgress: (siteId: string, after: number) => api<ImageProgress>('GET', `/api/sites/${enc(siteId)}/images/progress?after=${after}`),
   minifyPlan: (siteId: string) => api<MinifyPlan>('GET', `/api/sites/${enc(siteId)}/minify/plan`),
-  minify: (siteId: string, body: { generation: number; enabled: boolean; keep_files: string[] }) =>
+  minify: (siteId: string, body: { generation: number; enabled: boolean; keep_files: string[]; version?: string }) =>
     api<{ status: string }>('PUT', `/api/sites/${enc(siteId)}/minify`, body),
   minifyProgress: (siteId: string, after: number) => api<MinifyProgress>('GET', `/api/sites/${enc(siteId)}/minify/progress?after=${after}`),
 }
@@ -370,8 +377,10 @@ export function useUpdateInfo() {
 
 export const settingsApi = {
   get: () => api<PublicPagesSettings>('GET', '/api/settings'),
-  update: (body: Partial<Pick<PublicPagesSettings, 'public_pages_language' | 'holding_page' | 'contact_details'>>) =>
-    api<PublicPagesSettings>('PUT', '/api/settings', body),
+  update: (
+    body: Partial<Pick<PublicPagesSettings, 'public_pages_language' | 'holding_page' | 'contact_details'>>,
+    version = '',
+  ) => api<PublicPagesSettings>('PUT', '/api/settings', { ...body, version }),
 }
 
 export const holdingApi = {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 // apiError is the API's error shape: a stable code the UI translates, plus parameters.
@@ -25,6 +26,15 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, code string, params map[string]any) {
 	writeJSON(w, status, map[string]apiError{"error": {Code: code, Params: params}})
+}
+
+// writeConflict answers a write based on an old (or missing) state version with 409 and the
+// current state, in the same shape the matching GET endpoint returns.
+func writeConflict(w http.ResponseWriter, current any) {
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error":   apiError{Code: revision.ConflictCode},
+		"current": current,
+	})
 }
 
 // writeDiskFull is the single place a local out-of-space failure becomes an API error: every

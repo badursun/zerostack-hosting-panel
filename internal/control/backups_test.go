@@ -55,7 +55,7 @@ func TestBackupAPI(t *testing.T) {
 		t.Fatalf("unknown snapshot: %d", rec.Code)
 	}
 
-	do("PUT", "/api/sites/"+id+"/redirects", `{"redirects":[{"from":"/old","to":"/","code":301}]}`)
+	do("PUT", "/api/sites/"+id+"/redirects", withVersion(`{"redirects":[{"from":"/old","to":"/","code":301}]}`, "version", e.redirectsVersion(t, cookie, id)))
 	if rec := do("GET", snap, ""); !strings.Contains(rec.Body.String(), `"redirects_differ":true`) {
 		t.Fatalf("redirects: %s", rec.Body.String())
 	}
@@ -78,7 +78,7 @@ func TestBackupAPI(t *testing.T) {
 	var sites struct{ Sites []struct{ ID string } }
 	json.Unmarshal(rec.Body.Bytes(), &sites)
 	other := sites.Sites[0].ID
-	do("PATCH", "/api/sites/"+other, `{"domains":[{"name":"o.example.com","primary":true,"redirect":false}]}`)
+	do("PATCH", "/api/sites/"+other, withVersion(`{"domains":[{"name":"o.example.com","primary":true,"redirect":false}]}`, "details_version", e.siteDetailsVersion(t, cookie, other)))
 	if rec := do("POST", snap+"/restore", body); !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("restore: %s", rec.Body.String())
 	}
@@ -99,7 +99,7 @@ func TestConnectStorageInPanel(t *testing.T) {
 	cookie, csrf := e.login()
 	const secret = "panel-canary-secret"
 	put := func(body string) *httptest.ResponseRecorder {
-		return e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin, body: body})
+		return e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(body, "version", e.storageVersion(t, cookie))})
 	}
 	get := func() string { return e.do(req{method: "GET", path: "/api/backups", cookie: cookie}).Body.String() }
 	// R2 shows the address with the bucket at the end; both forms work.
@@ -147,7 +147,7 @@ func TestConnectStorageInPanel(t *testing.T) {
 	if err := e.s.loadBackupStorage(context.Background()); err != nil || e.s.backups.Load() == nil || e.s.backups.Load().Prefix != "other" {
 		t.Fatalf("after restart: %v", err)
 	}
-	e.do(req{method: "DELETE", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin})
+	e.do(req{method: "DELETE", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin, body: withVersion("{}", "version", e.storageVersion(t, cookie))})
 	if !strings.Contains(get(), `"configured":false`) {
 		t.Fatal("still connected")
 	}

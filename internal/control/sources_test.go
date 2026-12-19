@@ -68,7 +68,7 @@ func TestGitDeployAndWebhook(t *testing.T) {
 	defer srv.Close()
 	defer gitsrc.UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
 
-	put := `{"repo":"` + srv.URL + `/repo.git","branch":"main","subdir":"public","auto_deploy":true}`
+	put := withVersion(`{"repo":"`+srv.URL+`/repo.git","branch":"main","subdir":"public","auto_deploy":true}`, "version", e.sourceVersion(t, cookie, id))
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/source", cookie: cookie, csrf: csrf, origin: origin, body: put}); rec.Code != 200 {
 		t.Fatalf("source: %d %s", rec.Code, rec.Body.String())
 	}
@@ -225,7 +225,7 @@ func TestGitAccountAndCreateFromPrivateRepo(t *testing.T) {
 	if rec := e.do(del); errCode(t, rec) != "git.account_in_use" {
 		t.Fatalf("account in use removed: %s", rec.Body.String())
 	}
-	e.do(req{method: "DELETE", path: "/api/sites/" + out.Site.ID + "/source", cookie: cookie, csrf: csrf, origin: origin})
+	e.do(req{method: "DELETE", path: "/api/sites/" + out.Site.ID + "/source", cookie: cookie, csrf: csrf, origin: origin, body: withVersion("{}", "version", e.sourceVersion(t, cookie, out.Site.ID))})
 	if rec := e.do(del); rec.Code != 200 {
 		t.Fatalf("remove account: %s", rec.Body.String())
 	}
