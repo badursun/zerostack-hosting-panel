@@ -201,9 +201,9 @@ function MessageSheet({ siteId, id, onClose, onChanged }: { siteId: string; id: 
             <dl className="divide-y border">
               {m.fields.map((f, i) => (
                 <div key={i} className="grid gap-1 px-4 py-3 text-sm">
-                  <dt className="text-muted-foreground text-xs break-words">{f.name}</dt>
+                  <dt className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{f.name}</dt>
                   {/* Plain text: an address in a message is not a link to click. */}
-                  <dd className="break-words whitespace-pre-wrap">{f.value || '–'}</dd>
+                  <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{f.value || '–'}</dd>
                 </div>
               ))}
             </dl>

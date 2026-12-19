@@ -95,7 +95,7 @@ export function Select({
         aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid || undefined}
         className={cn(
-          'border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive flex h-9 w-full items-center justify-between gap-2 rounded-md border px-2.5 text-sm whitespace-nowrap shadow-xs outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground pointer-coarse:min-h-11 [&>span]:min-w-0 [&>span]:truncate',
+          'border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive flex h-9 w-full min-w-0 max-w-full items-center justify-between gap-2 rounded-md border px-2.5 text-sm whitespace-nowrap shadow-xs outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground pointer-coarse:min-h-11 [&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate',
           className,
         )}
       >

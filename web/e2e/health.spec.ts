@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { signIn, siteZip, watchConsole } from './helpers'
+import { expectNoOverflow, signIn, siteZip, watchConsole } from './helpers'
 
 test('site health signs, list filter, check now and daily mail setting', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
@@ -73,15 +73,7 @@ test('site health signs, list filter, check now and daily mail setting', async (
   await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
   // Long names and domains stay in their cell or row; the page itself hides what sticks out.
-  const wide = await page.evaluate(() =>
-    [...document.querySelectorAll('main td, main li, [data-page-scroll] td, [data-page-scroll] li')]
-      .filter((box) => box.getClientRects().length > 0)
-      .flatMap((box) => {
-        const edge = box.getBoundingClientRect().right
-        return [...box.querySelectorAll('span, button')].filter((e) => e.getBoundingClientRect().right > edge + 1).map((e) => e.textContent)
-      }),
-  )
-  expect(wide).toEqual([])
+  await expectNoOverflow(page, 'site list')
   await page.screenshot({ path: info.outputPath('01-site-health.png'), animations: 'disabled' })
 
   // The daily health email is in E-mail settings and is off at first.

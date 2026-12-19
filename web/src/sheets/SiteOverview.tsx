@@ -111,21 +111,27 @@ export function SiteOverview({ site }: { site: Site }) {
       <div className="bg-muted/40 grid gap-4 rounded-xl border p-4 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
         <SiteThumbnail site={site} onOpen={() => void openPreview()} />
         <div className="grid min-w-0 content-between gap-4">
-          <div className="grid gap-2">
-            <div className="flex items-center gap-1">
-              <p className="truncate font-semibold">{site.name}</p>
-              <Button variant="ghost" size="icon" className="size-7" aria-label={t('site.rename')} onClick={() => setRenaming(true)}>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <p className="min-w-0 truncate font-semibold" title={site.name}>
+                {site.name}
+              </p>
+              <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label={t('site.rename')} onClick={() => setRenaming(true)}>
                 <Pencil aria-hidden="true" className="size-3.5" />
               </Button>
             </div>
-            {primary && <p className="text-muted-foreground text-sm break-all">{primary.display}</p>}
-            <div className="flex flex-wrap gap-1.5">
+            {primary && (
+              <p className="text-muted-foreground min-w-0 text-sm break-all" title={primary.display}>
+                {primary.display}
+              </p>
+            )}
+            <div className="flex min-w-0 flex-wrap gap-1.5">
               <StateBadge state={site.state} />
               {primary && <DomainBadge domain={primary} />}
               {site.renewal !== 'ok' && <RenewalBadge site={site} />}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             {primary && (
               <Button asChild size="sm">
                 <a href={`https://${primary.name}/`} target="_blank" rel="noopener noreferrer">

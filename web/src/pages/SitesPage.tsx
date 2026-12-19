@@ -181,20 +181,22 @@ export function SitesPage() {
                   const d = primary(s)
                   return (
                     <TableRow key={s.id} className="cursor-pointer" onClick={() => open({ site: s.id })}>
-                      <TableCell className="ps-4">
+                      <TableCell className="max-w-64 ps-4">
                         <button
                           type="button"
-                          className="flex items-center gap-3 text-start font-medium outline-none focus-visible:underline"
+                          className="flex min-w-0 max-w-full items-center gap-3 text-start font-medium outline-none focus-visible:underline"
                           onClick={(e) => {
                             e.stopPropagation()
                             open({ site: s.id })
                           }}
                         >
                           <SiteAvatar site={s} />
-                          {s.name}
+                          <span className="truncate" title={s.name}>
+                            {s.name}
+                          </span>
                         </button>
                       </TableCell>
-                      <TableCell className="max-w-64">
+                      <TableCell className="min-w-56 max-w-64">
                         <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
                           <span className="max-w-full truncate" title={d?.display}>
                             {d?.display}
