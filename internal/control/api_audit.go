@@ -137,7 +137,7 @@ func (s *Server) auditSettingsView(ctx context.Context) (map[string]any, error) 
 	waiting := int64(0)
 	if s.backups.Load() == nil && without == "keep" {
 		if dur, _, _, err := s.effectiveAuditRetention(ctx); err == nil {
-			waiting, err = s.audit.CountOlderThan(ctx, time.Now().UTC().Add(-dur).UnixMilli())
+			waiting, err = s.audit.CountOlderThan(ctx, s.nowTime().UTC().Add(-dur).UnixMilli())
 			if err != nil {
 				return nil, err
 			}
@@ -254,7 +254,7 @@ func (s *Server) auditRetentionImpact(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "audit.retention_invalid", map[string]any{"allowed": auditAllowedDays})
 		return
 	}
-	cutoff := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	cutoff := s.nowTime().UTC().Add(-time.Duration(days) * 24 * time.Hour)
 	affected, err := s.audit.CountOlderThan(r.Context(), cutoff.UnixMilli())
 	if err != nil {
 		s.writeDomainError(w, r, err)

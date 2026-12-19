@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/config"
 )
 
 func startPlainSMTP(t *testing.T) (int, *atomic.Int32) {
@@ -208,13 +210,15 @@ func TestMailTestEndpointAndRateLimit(t *testing.T) {
 
 func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
 	e := newEnv(t)
+	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	e.s.now = func() time.Time { return now }
 	cookie, csrf := e.login()
 	port, messages := startPlainSMTP(t)
 	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: mailSettingsBody(port, "")}); rec.Code != 200 {
 		t.Fatalf("settings: %d %s", rec.Code, rec.Body.String())
 	}
 	siteID := e.createSite(cookie, csrf, "Mail Site", "mail.example.com")
-	expires := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")
+	expires := now.AddDate(0, 0, 5).Format("2006-01-02")
 	if _, err := e.s.db.W.Exec(`UPDATE sites SET expires_on = ? WHERE id = ?`, expires, siteID); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +298,7 @@ func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
 	// More attempts than a page: the cursor walks through all of them once.
 	for i := 2; i <= 5; i++ {
 		if _, err := e.s.db.W.Exec(`INSERT INTO mail_attempts (message_id, provider, attempt_no, started_at, outcome) VALUES (?, 'resend', ?, ?, 'accepted')`,
-			msgID, i, time.Now().UnixMilli()); err != nil {
+			msgID, i, now.UnixMilli()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -358,4 +362,44 @@ func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
 		t.Fatalf("missing site: %d %s", rec.Code, rec.Body.String())
 	}
 	_ = fmt.Sprint()
+}
+
+func TestSiteNotificationDaysAtClockBoundaries(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		loc  *time.Location
+		now  time.Time
+	}{
+		{"UTC day end 23:59:59", time.UTC, time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)},
+		{"Berlin spring forward", berlin, time.Date(2026, 3, 29, 23, 59, 59, 0, berlin)},
+		{"Berlin fall back", berlin, time.Date(2026, 10, 25, 23, 59, 59, 0, berlin)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnvWith(t, func(c *config.Config) { c.Location = tc.loc })
+			now := tc.now
+			e.s.now = func() time.Time { return now }
+			cookie, csrf := e.login()
+			siteID := e.createSite(cookie, csrf, "Clock", "clock.example.com")
+			local := now.In(tc.loc)
+			expires := time.Date(local.Year(), local.Month(), local.Day()+5, 0, 0, 0, 0, tc.loc).Format("2006-01-02")
+			if _, err := e.s.db.W.Exec(`UPDATE sites SET expires_on = ? WHERE id = ?`, expires, siteID); err != nil {
+				t.Fatal(err)
+			}
+			rec := e.do(req{method: "GET", path: "/api/sites/" + siteID + "/notifications", cookie: cookie})
+			var notif struct {
+				ExpiresOn string `json:"expires_on"`
+				DaysLeft  int    `json:"days_left"`
+			}
+			if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &notif) != nil {
+				t.Fatalf("notifications: %d %s", rec.Code, rec.Body.String())
+			}
+			if notif.ExpiresOn != expires || notif.DaysLeft != 5 {
+				t.Fatalf("notifications at %s: %+v, want expires %s and 5 days left", now, notif, expires)
+			}
+		})
+	}
 }

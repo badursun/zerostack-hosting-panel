@@ -609,9 +609,10 @@ func TestAuditArchiveCrashBetweenUploadAndDeleteIsIdempotent(t *testing.T) {
 
 func TestAuditRetentionDailyOnlyFullyExpiredMonths(t *testing.T) {
 	e, store := storageEnv(t)
+	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	e.s.now = func() time.Time { return now }
 	_, _ = e.login()
 	ctx := context.Background()
-	now := time.Now().UTC()
 	cutoff := now.Add(-365 * 24 * time.Hour)
 	// A row in the cutoff month, before the cutoff time: expired, but the month is not over.
 	rowAt := time.Date(cutoff.Year(), cutoff.Month(), 1, 0, 0, 0, 0, time.UTC)

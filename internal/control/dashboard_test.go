@@ -12,12 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	originserver "github.com/badursun/zerostack-hosting-panel/internal/origin"
 )
 
 func TestTrafficIsAddedOnce(t *testing.T) {
 	e := newEnv(t)
-	ctx, now := context.Background(), time.Now()
+	ctx, now := context.Background(), time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
 	answer := func(run string, n int64) originserver.Traffic {
 		return originserver.Traffic{Run: run, Sites: map[string]originserver.SiteTraffic{"s_a": {Requests: n, Bytes: 10 * n, S2xx: n}}}
 	}
@@ -57,34 +58,64 @@ func TestHostLoad(t *testing.T) {
 	}
 }
 
-// seedDashboard fills in n sites with 7 days of hours and 400 of days.
-func seedDashboard(tb testing.TB, s *Server, n int) {
+// seedDashboard fills in n sites with 7 days of hours and 400 of days ending at now.
+// The dates are derived from now, never from the database clock, so the test also covers
+// hour and day boundaries and daylight-saving changes.
+func seedDashboard(tb testing.TB, s *Server, n int, now time.Time) {
 	tb.Helper()
-	now := time.Now()
-	for _, q := range []string{
-		fmt.Sprintf(`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM i WHERE n < %d)
+	loc := time.UTC
+	if s.cfg != nil && s.cfg.Location != nil {
+		loc = s.cfg.Location
+	}
+	today := now.In(loc).Format("2006-01-02")
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{fmt.Sprintf(`WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM i WHERE n < %d)
 			INSERT INTO sites (id, name, state, opens_on, expires_on, current_generation, created_at, updated_at)
 			SELECT printf('s_%%020x', n), 'Site ' || n, CASE WHEN n %% 10 = 0 THEN 'suspended' ELSE 'active' END, '2026-01-01',
-				date('now', printf('%%+d days', n - 5)), 1, 1, 1 FROM i`, n),
-		`INSERT INTO site_domains (domain, site_id, is_primary) SELECT id || '.example.com', id, 1 FROM sites`,
-		fmt.Sprintf(`WITH RECURSIVE h(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM h WHERE n < 167)
-			INSERT INTO traffic_hours SELECT %d - h.n, id, 10, 1000, 8, 1, 1, 0 FROM h, sites`, now.Unix()/3600),
-		`WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM d WHERE n < 399)
-			INSERT INTO traffic_days SELECT date('now', printf('-%d days', d.n)), id, 240, 24000, 200, 20, 15, 5 FROM d, sites`,
-		fmt.Sprintf(`WITH RECURSIVE l(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM l WHERE n < 287)
-			INSERT INTO server_load SELECT %d - l.n * 300000, 12.5, 1, 2, 3, 4 FROM l`, now.UnixMilli()),
-		`INSERT INTO backup_runs (trigger, state, started_at, finished_at) VALUES ('schedule', 'failed', 1, 2)`,
+				date(?, printf('%%+d days', n - 5)), 1, 1, 1 FROM i`, n), []any{today}},
+		{`INSERT INTO site_domains (domain, site_id, is_primary) SELECT id || '.example.com', id, 1 FROM sites`, nil},
+		{fmt.Sprintf(`WITH RECURSIVE h(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM h WHERE n < 167)
+			INSERT INTO traffic_hours SELECT %d - h.n, id, 10, 1000, 8, 1, 1, 0 FROM h, sites`, now.Unix()/3600), nil},
+		{`WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM d WHERE n < 399)
+			INSERT INTO traffic_days SELECT date(?, printf('-%d days', d.n)), id, 240, 24000, 200, 20, 15, 5 FROM d, sites`, []any{today}},
+		{fmt.Sprintf(`WITH RECURSIVE l(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM l WHERE n < 287)
+			INSERT INTO server_load SELECT %d - l.n * 300000, 12.5, 1, 2, 3, 4 FROM l`, now.UnixMilli()), nil},
+		{`INSERT INTO backup_runs (trigger, state, started_at, finished_at) VALUES ('schedule', 'failed', 1, 2)`, nil},
 	} {
-		if _, err := s.db.W.Exec(q); err != nil {
-			tb.Fatalf("%v: %s", err, q)
+		if _, err := s.db.W.Exec(q.sql, q.args...); err != nil {
+			tb.Fatalf("%v: %s", err, q.sql)
 		}
 	}
 }
 
 func TestDashboard(t *testing.T) {
-	e := newEnv(t)
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		loc  *time.Location
+		now  time.Time
+	}{
+		{"hour end 17:59:59", time.UTC, time.Date(2026, 12, 31, 17, 59, 59, 0, time.UTC)},
+		{"day end 23:59:59", time.UTC, time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)},
+		{"Berlin spring forward", berlin, time.Date(2026, 3, 29, 0, 59, 59, 0, time.UTC).In(berlin)},
+		{"Berlin fall back", berlin, time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC).In(berlin)},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testDashboardAt(t, tc.loc, tc.now) })
+	}
+}
+
+func testDashboardAt(t *testing.T, loc *time.Location, now time.Time) {
+	t.Helper()
+	e := newEnvWith(t, func(c *config.Config) { c.Location = loc })
+	e.s.now = func() time.Time { return now }
 	cookie, _ := e.login()
-	seedDashboard(t, e.s, 200)
+	seedDashboard(t, e.s, 200, now)
 	started := time.Now()
 	rec := e.do(req{method: "GET", path: "/api/dashboard", cookie: cookie})
 	t.Logf("200 sites: %v, %d bytes", time.Since(started), rec.Body.Len())
@@ -143,10 +174,10 @@ func TestDashboard(t *testing.T) {
 		events          int
 	}{{"failed", `{"reason":"invalid_password"}`, 1}, {"failed", `{"error":"update.download"}`, 2}, {"ok", `{}`, 1}} {
 		if _, err := e.s.db.W.Exec(`INSERT INTO audit_log (at, actor, ip, action, result, details) VALUES (?, 'admin', '', 'update.apply', ?, ?)`,
-			time.Now().UnixMilli(), step.result, step.details); err != nil {
+			now.UnixMilli(), step.result, step.details); err != nil {
 			t.Fatal(err)
 		}
-		if events, err := e.s.dashboardEvents(context.Background(), map[string]string{}); err != nil || len(events) != step.events {
+		if events, err := e.s.dashboardEvents(context.Background(), now, map[string]string{}); err != nil || len(events) != step.events {
 			t.Errorf("after %+v: %+v %v", step, events, err)
 		}
 	}
@@ -227,8 +258,10 @@ func TestDashboardQueryPlansDoNotUseTempSort(t *testing.T) {
 
 func TestDashboardAndListsDoNotWaitForWriter(t *testing.T) {
 	e := newEnv(t)
+	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+	e.s.now = func() time.Time { return now }
 	cookie, _ := e.login()
-	seedDashboard(t, e.s, 5)
+	seedDashboard(t, e.s, 5, now)
 	ctx := context.Background()
 	conn, err := e.s.db.W.Conn(ctx)
 	if err != nil {

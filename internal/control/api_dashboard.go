@@ -83,7 +83,7 @@ func (s *Server) dashboardRoutes() []route {
 
 // getDashboard answers the start page from stored data only: it asks no other server.
 func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
-	ctx, now := r.Context(), time.Now()
+	ctx, now := r.Context(), s.nowTime()
 	list, err := s.pub.List(ctx)
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -155,7 +155,7 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	events, err := s.dashboardEvents(ctx, names)
+	events, err := s.dashboardEvents(ctx, now, names)
 	if err != nil {
 		fail(err)
 		return
@@ -415,7 +415,7 @@ func (s *Server) loadPoints(ctx context.Context, now time.Time) ([]loadPoint, er
 }
 
 // dashboardEvents are things that failed and still are so, the newest first.
-func (s *Server) dashboardEvents(ctx context.Context, names map[string]string) ([]dashboardEvent, error) {
+func (s *Server) dashboardEvents(ctx context.Context, now time.Time, names map[string]string) ([]dashboardEvent, error) {
 	out := []dashboardEvent{}
 	rows, err := s.db.R.QueryContext(ctx, `SELECT state, coalesce(finished_at, started_at) FROM backup_runs WHERE state != 'running' ORDER BY id DESC LIMIT 1`)
 	if err != nil {
@@ -441,7 +441,7 @@ func (s *Server) dashboardEvents(ctx context.Context, names map[string]string) (
 	var at int64
 	err = s.db.R.QueryRowContext(ctx, `SELECT result, at FROM audit_log INDEXED BY audit_log_at_id
 		WHERE at >= ? AND action = 'update.apply' AND details NOT LIKE '%"invalid_password"%'
-		ORDER BY at DESC, id DESC LIMIT 1`, time.Now().AddDate(0, -1, 0).UnixMilli()).Scan(&result, &at)
+		ORDER BY at DESC, id DESC LIMIT 1`, now.AddDate(0, -1, 0).UnixMilli()).Scan(&result, &at)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
