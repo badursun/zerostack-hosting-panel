@@ -26,7 +26,9 @@ type Message struct {
 	Key       string // stable key for the message (Message-ID local part and idempotency)
 	MessageID string // RFC 5322 Message-ID header, including angle brackets
 	From      string // sender address or "Name <address>"
+	FromName  string // optional display name (e.g. the site name) on top of the provider sender
 	To        string
+	ToAll     []string // optional multiple recipients in one mail (overrides To when set)
 	Subject   string
 	Text      string
 	HTML      string
@@ -39,7 +41,7 @@ type Result struct {
 	ProviderFault     bool // Rejected because of account/config/quota: fallback is allowed
 	Conflict          bool // Resend answered 409: the idempotency key was already used
 	ProviderMessageID string
-	Error             string
+	Error             string // with Accepted: the addresses that were refused
 }
 
 // Provider sends one message. idempotencyKey is stable across retries of the same message.

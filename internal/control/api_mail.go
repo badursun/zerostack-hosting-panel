@@ -77,6 +77,8 @@ type mailSettingsView struct {
 	Recipients         []string       `json:"recipients"`
 	RetentionDays      int            `json:"retention_days"`
 	Language           string         `json:"language"`
+	FormMailsPerHour   int            `json:"form_mails_per_hour"`
+	FormMailsPerDay    int            `json:"form_mails_per_day"`
 	AvailableLanguages []string       `json:"available_languages"`
 	SMTP               mailSMTPView   `json:"smtp"`
 	Resend             mailResendView `json:"resend"`
@@ -90,6 +92,7 @@ func (s *Server) mailView(st mail.Settings) mailSettingsView {
 	return mailSettingsView{
 		Primary: st.Primary, FallbackEnabled: st.FallbackEnabled, DigestEnabled: st.DigestEnabled,
 		Recipients: recipients, RetentionDays: st.RetentionDays, Language: st.Language,
+		FormMailsPerHour: st.FormMailsPerHour, FormMailsPerDay: st.FormMailsPerDay,
 		AvailableLanguages: s.mailer.AvailableLanguages(),
 		SMTP: mailSMTPView{
 			Configured: st.SMTP.Configured(),
@@ -110,13 +113,15 @@ func (s *Server) getMailSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 type mailSettingsInput struct {
-	Primary         string   `json:"primary"`
-	FallbackEnabled bool     `json:"fallback_enabled"`
-	DigestEnabled   bool     `json:"digest_enabled"`
-	Recipients      []string `json:"recipients"`
-	RetentionDays   int      `json:"retention_days"`
-	Language        string   `json:"language"`
-	SMTP            struct {
+	Primary          string   `json:"primary"`
+	FallbackEnabled  bool     `json:"fallback_enabled"`
+	DigestEnabled    bool     `json:"digest_enabled"`
+	Recipients       []string `json:"recipients"`
+	RetentionDays    int      `json:"retention_days"`
+	Language         string   `json:"language"`
+	FormMailsPerHour int      `json:"form_mails_per_hour"`
+	FormMailsPerDay  int      `json:"form_mails_per_day"`
+	SMTP             struct {
 		Host     string `json:"host"`
 		Port     int    `json:"port"`
 		Username string `json:"username"`
@@ -138,6 +143,7 @@ func (s *Server) putMailSettings(w http.ResponseWriter, r *http.Request) {
 	settings := mail.Settings{
 		Primary: in.Primary, FallbackEnabled: in.FallbackEnabled, DigestEnabled: in.DigestEnabled,
 		Recipients: in.Recipients, RetentionDays: in.RetentionDays, Language: in.Language,
+		FormMailsPerHour: in.FormMailsPerHour, FormMailsPerDay: in.FormMailsPerDay,
 		SMTP: mail.SMTPConfig{
 			Host: in.SMTP.Host, Port: in.SMTP.Port, Username: in.SMTP.Username, TLS: in.SMTP.TLS,
 			From: in.SMTP.From, Password: in.SMTP.Password,

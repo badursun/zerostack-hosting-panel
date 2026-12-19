@@ -57,6 +57,7 @@ type Config struct {
 	PanelHost              string        `env:"ZEROSTACK_PANEL_HOST" required:"control" help:"The only host name that serves the admin panel, e.g. panel.example.com."`
 	ControlAddr            string        `env:"ZEROSTACK_CONTROL_ADDR" default:"127.0.0.1:8080" help:"Listen address of the control process (private network only)."`
 	OriginAddr             string        `env:"ZEROSTACK_ORIGIN_ADDR" default:"127.0.0.1:8081" help:"Listen address of the static origin (private network only)."`
+	FormsAddr              string        `env:"ZEROSTACK_FORMS_ADDR" default:"127.0.0.1:8082" help:"Listen address of the public contact forms listener (private network only; the proxy sends /_zerostack/* here)."`
 	OriginAdminAddr        string        `env:"ZEROSTACK_ORIGIN_ADMIN_ADDR" default:"127.0.0.1:8091" help:"Origin health/metrics listener (keep it private)."`
 	OriginAdminURL         string        `env:"ZEROSTACK_ORIGIN_ADMIN_URL" help:"Base URL of origin's internal health/metrics listener as reachable from control (e.g. http://zerostack-origin:8091). Empty: http://<ZEROSTACK_ORIGIN_ADMIN_ADDR>."`
 	OriginReload           time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
