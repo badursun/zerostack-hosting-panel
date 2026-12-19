@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,6 +184,154 @@ func TestHostLoadOnLinux(t *testing.T) {
 		return
 	}
 	t.Fatal("the processor time did not move")
+}
+
+// A running backup holds the single writer connection for VACUUM INTO. Read-only GET
+// endpoints must answer from the reader pool while it is busy.
+func TestDashboardQueryPlansDoNotUseTempSort(t *testing.T) {
+	e := newEnv(t)
+	explain := func(query string, args ...any) string {
+		t.Helper()
+		rows, err := e.s.db.R.Query("EXPLAIN QUERY PLAN "+query, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var lines []string
+		for rows.Next() {
+			var id, parent, notused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, detail)
+		}
+		return fmt.Sprint(lines)
+	}
+	for name, q := range map[string]struct {
+		query string
+		args  []any
+	}{
+		"traffic hours": {"SELECT CAST(hour AS TEXT), sum(requests), sum(bytes), sum(s4xx + s5xx), sum(s5xx) FROM traffic_hours WHERE hour >= ? GROUP BY hour, site_id", []any{int64(0)}},
+		"traffic days":  {"SELECT CAST(day AS TEXT), sum(requests), sum(bytes), sum(s4xx + s5xx), sum(s5xx) FROM traffic_days WHERE day >= ? GROUP BY day, site_id", []any{""}},
+		"traffic heat":  {"SELECT hour, sum(requests) FROM traffic_hours WHERE hour >= ? GROUP BY hour", []any{int64(0)}},
+		"busiest days":  {"SELECT day, requests FROM traffic_days WHERE site_id = ? AND day >= ?", []any{"s_1", "2026-01-01"}},
+		"update event":  {"SELECT result, at FROM audit_log INDEXED BY audit_log_at_id WHERE at >= ? AND action = 'update.apply' AND details NOT LIKE '%\"invalid_password\"%' ORDER BY at DESC, id DESC LIMIT 1", []any{int64(0)}},
+	} {
+		plan := explain(q.query, q.args...)
+		if strings.Contains(plan, "TEMP B-TREE") {
+			t.Errorf("%s uses a temporary sort: %s", name, plan)
+		}
+	}
+}
+
+func TestDashboardAndListsDoNotWaitForWriter(t *testing.T) {
+	e := newEnv(t)
+	cookie, _ := e.login()
+	seedDashboard(t, e.s, 5)
+	ctx := context.Background()
+	conn, err := e.s.db.W.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, path := range []string{"/api/dashboard", "/api/sites", "/api/backups", "/api/git/accounts"} {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- e.do(req{method: "GET", path: path, cookie: cookie}) }()
+		select {
+		case rec := <-done:
+			if rec.Code != 200 {
+				t.Errorf("GET %s: %d %s", path, rec.Code, rec.Body.String())
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("GET %s waited for the writer connection", path)
+		}
+	}
+}
+
+func TestTrafficHeatZonesAndDST(t *testing.T) {
+	insert := func(t *testing.T, e *env, at time.Time, n int64) {
+		t.Helper()
+		if _, err := e.s.db.W.Exec(`INSERT INTO traffic_hours VALUES (?, 's_a', ?, 0, 0, 0, 0, 0)`, at.Unix()/3600, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(t *testing.T, name string) *time.Location {
+		t.Helper()
+		zone, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return zone
+	}
+	t.Run("Asia/Kolkata first half hour stays in first day", func(t *testing.T) {
+		e := newEnv(t)
+		zone := load(t, "Asia/Kolkata")
+		e.s.cfg.Location = zone
+		now := time.Date(2026, 3, 10, 12, 0, 0, 0, zone)
+		firstDay := time.Date(2026, 3, 4, 0, 0, 0, 0, zone)
+		insert(t, e, firstDay, 11)
+		insert(t, e, firstDay.Add(time.Hour), 12)
+		insert(t, e, time.Date(2026, 3, 9, 23, 0, 0, 0, zone), 14)
+		insert(t, e, time.Date(2026, 3, 10, 0, 0, 0, 0, zone), 13)
+		heat, err := e.s.trafficHeat(context.Background(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if heat[0][0] != 11 || heat[0][1] != 12 || heat[5][23] != 14 || heat[6][0] != 13 {
+			t.Errorf("Kolkata heat %v", heat)
+		}
+	})
+	t.Run("Europe/Istanbul whole-hour zone", func(t *testing.T) {
+		e := newEnv(t)
+		zone := load(t, "Europe/Istanbul")
+		e.s.cfg.Location = zone
+		now := time.Date(2026, 3, 10, 12, 0, 0, 0, zone)
+		firstDay := time.Date(2026, 3, 4, 0, 0, 0, 0, zone)
+		insert(t, e, firstDay, 21)
+		insert(t, e, time.Date(2026, 3, 10, 0, 0, 0, 0, zone), 22)
+		heat, err := e.s.trafficHeat(context.Background(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if heat[0][0] != 21 || heat[6][0] != 22 {
+			t.Errorf("Istanbul heat %v", heat)
+		}
+	})
+	t.Run("Europe/Berlin fall back adds the repeated hour", func(t *testing.T) {
+		e := newEnv(t)
+		zone := load(t, "Europe/Berlin")
+		e.s.cfg.Location = zone
+		now := time.Date(2026, 10, 25, 12, 0, 0, 0, zone)
+		start := time.Date(2026, 10, 25, 0, 0, 0, 0, zone).UTC().Unix() / 3600
+		for i, n := range map[int64]int64{0: 1, 1: 2, 2: 4, 3: 5} {
+			insert(t, e, time.Unix((start+i)*3600, 0), n)
+		}
+		heat, err := e.s.trafficHeat(context.Background(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if heat[6][0] != 1 || heat[6][1] != 2 || heat[6][2] != 9 {
+			t.Errorf("Berlin fall-back heat %v", heat)
+		}
+	})
+	t.Run("Europe/Berlin spring forward skips an hour", func(t *testing.T) {
+		e := newEnv(t)
+		zone := load(t, "Europe/Berlin")
+		e.s.cfg.Location = zone
+		now := time.Date(2026, 3, 29, 12, 0, 0, 0, zone)
+		start := time.Date(2026, 3, 29, 0, 0, 0, 0, zone).UTC().Unix() / 3600
+		for i, n := range map[int64]int64{0: 1, 1: 2, 2: 3} {
+			insert(t, e, time.Unix((start+i)*3600, 0), n)
+		}
+		heat, err := e.s.trafficHeat(context.Background(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if heat[6][0] != 1 || heat[6][1] != 2 || heat[6][2] != 0 || heat[6][3] != 3 {
+			t.Errorf("Berlin spring-forward heat %v", heat)
+		}
+	})
 }
 
 func TestTrafficHeatAndConnections(t *testing.T) {

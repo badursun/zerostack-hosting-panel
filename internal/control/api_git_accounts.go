@@ -40,7 +40,7 @@ var errNoAccount = &publish.Error{Code: "git.account_not_found"}
 // gitAccount loads a connected account with its token.
 func (s *Server) gitAccount(ctx context.Context, id string) (*gitsrc.Account, error) {
 	var a gitsrc.Account
-	err := s.db.W.QueryRowContext(ctx, `SELECT provider, host FROM git_accounts WHERE id = ?`, id).Scan(&a.Provider, &a.Host)
+	err := s.db.R.QueryRowContext(ctx, `SELECT provider, host FROM git_accounts WHERE id = ?`, id).Scan(&a.Provider, &a.Host)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNoAccount
 	}
@@ -52,7 +52,7 @@ func (s *Server) gitAccount(ctx context.Context, id string) (*gitsrc.Account, er
 }
 
 func (s *Server) listGitAccounts(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.db.W.QueryContext(r.Context(), `SELECT a.id, a.provider, a.host, a.login, a.created_at,
+	rows, err := s.db.R.QueryContext(r.Context(), `SELECT a.id, a.provider, a.host, a.login, a.created_at,
 		(SELECT count(*) FROM site_sources x JOIN sites s ON s.id = x.site_id WHERE x.account_id = a.id AND s.deleted_at IS NULL)
 		FROM git_accounts a ORDER BY a.created_at`)
 	if err != nil {

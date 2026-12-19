@@ -93,7 +93,7 @@ func (p *Publisher) MinifyEnabled(ctx context.Context, site string) (bool, error
 // MinifySetting is the per-site setting with the files the person left out.
 func (p *Publisher) MinifySetting(ctx context.Context, site string) (enabled bool, keep []string, err error) {
 	var raw string
-	err = p.db.W.QueryRowContext(ctx, `SELECT minify_enabled, minify_keep FROM sites WHERE id = ? AND deleted_at IS NULL`, site).Scan(&enabled, &raw)
+	err = p.db.R.QueryRowContext(ctx, `SELECT minify_enabled, minify_keep FROM sites WHERE id = ? AND deleted_at IS NULL`, site).Scan(&enabled, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil, ErrNotFound
 	}

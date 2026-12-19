@@ -123,8 +123,10 @@ func (s *Service) Prune(ctx context.Context) (PruneStats, error) {
 			if err := ctx.Err(); err != nil {
 				return st, err
 			}
+			// Order does not matter for pruning; dropping it avoids a temp sort across the
+			// three states while the index still bounds each batch.
 			ids, err := messageIDs(ctx, s.store.R, `site_id = ? AND state IN ('waiting', 'failed', 'quarantine')
-				AND received_at <= ? ORDER BY id LIMIT ?`, id, oldCut, pruneBatch)
+				AND received_at <= ? LIMIT ?`, id, oldCut, pruneBatch)
 			if err != nil {
 				return st, err
 			}

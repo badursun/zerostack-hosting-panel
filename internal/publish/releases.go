@@ -37,7 +37,7 @@ func (p *Publisher) Releases(ctx context.Context, id string) ([]Release, error) 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.db.W.QueryContext(ctx, `SELECT generation, reason, source, files, bytes, fingerprint, created_at
+	rows, err := p.db.R.QueryContext(ctx, `SELECT generation, reason, source, files, bytes, fingerprint, created_at
 		FROM publications WHERE site_id = ? AND state = 'committed' ORDER BY generation DESC LIMIT ?`, id, RetainReleases)
 	if err != nil {
 		return nil, err

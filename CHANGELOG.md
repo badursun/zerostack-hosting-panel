@@ -16,6 +16,14 @@ All notable changes to this project are documented here. The format follows
 - Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.
 - With Docker, big sorts, updates and new indexes failed with an I/O error once there was enough data, because the
   container has no place for temporary files.
+- Queries over the growing tables (audit list and archive, mail log, traffic, forms and the start page) now keep their
+  order from an index or walk a primary key instead of building a temporary sort over the whole range. Archiving a
+  month of 1,000,000 audit rows in a container limited to 512 MB peaked at about 68 MB.
+- The start page, side menu and other read-only panel pages no longer wait for the single writer connection while a
+  backup copies the database, so they answer during a running backup.
+- The hour-by-hour request heat map of the side menu dropped the first half hour of the first day on a business time
+  zone that is half an hour away from UTC (for example Asia/Kolkata). That hour bucket is now included; columns can
+  be shifted by up to 30 minutes.
 - Connecting backup storage in the panel failed on a Docker Compose installation with "read-only file system",
   because the connection test wrote a temporary file into the container. The test object now stays in memory.
 - Restoring from the command line with another `ZEROSTACK_SECRET_KEY` only printed `backup.wrong_key`; it now says

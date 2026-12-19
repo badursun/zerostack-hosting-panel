@@ -315,7 +315,7 @@ func pruneDirs(dirs []string, files map[string]*content.Entry) []string {
 }
 
 func (p *Publisher) redirects(ctx context.Context, site string) ([]content.Redirect, error) {
-	rows, err := p.db.W.QueryContext(ctx, `SELECT from_path, to_target, code FROM site_redirects WHERE site_id = ? ORDER BY position`, site)
+	rows, err := p.db.R.QueryContext(ctx, `SELECT from_path, to_target, code FROM site_redirects WHERE site_id = ? ORDER BY position`, site)
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +334,7 @@ func (p *Publisher) redirects(ctx context.Context, site string) ([]content.Redir
 // CurrentIndex loads the published index of a site (nil for a site without content).
 func (p *Publisher) CurrentIndex(ctx context.Context, site string) (*content.Index, int64, error) {
 	var gen int64
-	err := p.db.W.QueryRowContext(ctx, `SELECT current_generation FROM sites WHERE id = ? AND deleted_at IS NULL`, site).Scan(&gen)
+	err := p.db.R.QueryRowContext(ctx, `SELECT current_generation FROM sites WHERE id = ? AND deleted_at IS NULL`, site).Scan(&gen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, ErrNotFound
 	}
@@ -480,7 +480,10 @@ func (p *Publisher) PreviewKey(ctx context.Context) ([]byte, error) {
 // randomSetting returns a random hex value stored under name, creating it once.
 func (p *Publisher) randomSetting(ctx context.Context, name string, size int) (string, error) {
 	var v string
-	err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, name).Scan(&v)
+	// The common case is an existing value, read on the pool so a GET (preview key)
+	// does not wait behind a backup on the single writer connection. The read after the
+	// insert stays on the writer because it must see the row just written.
+	err := p.db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, name).Scan(&v)
 	if err == nil && v != "" {
 		return v, nil
 	}
