@@ -231,11 +231,7 @@ func (s *Server) imagesJob(ctx context.Context, raw json.RawMessage) error {
 		}
 	}
 	if err != nil {
-		reason := "internal"
-		var pe *publish.Error
-		if errors.As(err, &pe) {
-			reason = pe.Code
-		}
+		reason := errorCode(err)
 		s.images.end(p.SiteID, &publish.ImageStep{Kind: "error", Reason: reason})
 		return err
 	}

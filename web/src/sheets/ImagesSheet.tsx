@@ -58,7 +58,11 @@ function lineOf(t: Translate, lang: Language, step: ImageStep, key: string): Con
     case 'stopped':
       return { key, tone: 'warn', text: t('images.line.stopped') }
     default:
-      return { key, tone: 'bad', text: step.reason === 'site.conflict' ? t('images.line.conflict') : t('images.line.error') }
+      return {
+        key,
+        tone: 'bad',
+        text: step.reason === 'site.conflict' ? t('images.line.conflict') : step.reason === 'disk_full' ? t('errors.disk_full') : t('images.line.error'),
+      }
   }
 }
 
@@ -177,7 +181,7 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
         ) : (
           broken && (
             <Notice kind="bad">
-              <p role="alert">{start.isError ? errorMessage(t, start.error) : t(last?.reason === 'site.conflict' ? 'images.line.conflict' : 'images.line.error')}</p>
+              <p role="alert">{start.isError ? errorMessage(t, start.error) : t(last?.reason === 'site.conflict' ? 'images.line.conflict' : last?.reason === 'disk_full' ? 'errors.disk_full' : 'images.line.error')}</p>
             </Notice>
           )
         )}

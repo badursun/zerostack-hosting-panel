@@ -435,19 +435,28 @@ func wrap76(b []byte) string {
 	return sb.String()
 }
 
+func newBoundary(prefix string) (string, error) {
+	var raw [12]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return prefix + hex.EncodeToString(raw[:]), nil
+}
+
 // buildSMTPMessage renders RFC 5322 headers and a multipart/alternative body, with header
-// values cleaned of line breaks. The returned bytes are CRLF-delimited and dot-stuffed.
+// values cleaned of line breaks. An HTML part that refers to the brand logo becomes a
+// multipart/related part with the logo attached inline by Content-ID, so mail clients never
+// fetch a remote image. The returned bytes are CRLF-delimited and dot-stuffed.
 func buildSMTPMessage(m Message, fromHeader, toAddr string, now time.Time) ([]byte, error) {
 	subject := cleanHeader(m.Subject)
 	messageID := cleanHeader(m.MessageID)
 	if messageID == "" {
 		messageID = "<" + sanitizeLocalPart(m.Key) + "@localhost>"
 	}
-	var boundaryRaw [12]byte
-	if _, err := rand.Read(boundaryRaw[:]); err != nil {
+	boundary, err := newBoundary("zs-")
+	if err != nil {
 		return nil, err
 	}
-	boundary := "zs-" + hex.EncodeToString(boundaryRaw[:])
 
 	var b strings.Builder
 	writeHeader := func(k, v string) {
@@ -477,7 +486,39 @@ func buildSMTPMessage(m Message, fromHeader, toAddr string, now time.Time) ([]by
 	}
 	part("text/plain; charset=utf-8", m.Text)
 	if m.HTML != "" {
-		part("text/html; charset=utf-8", m.HTML)
+		if hasInlineLogo(m.HTML) {
+			related, err := newBoundary("zs-rel-")
+			if err != nil {
+				return nil, err
+			}
+			b.WriteString("--")
+			b.WriteString(boundary)
+			b.WriteString("\r\n")
+			writeHeader("Content-Type", `multipart/related; boundary="`+related+`"`)
+			b.WriteString("\r\n")
+			// The HTML alternative and its inline logo are a related body inside alternative.
+			b.WriteString("--")
+			b.WriteString(related)
+			b.WriteString("\r\n")
+			writeHeader("Content-Type", "text/html; charset=utf-8")
+			writeHeader("Content-Transfer-Encoding", "base64")
+			b.WriteString("\r\n")
+			b.WriteString(wrap76([]byte(m.HTML)))
+			b.WriteString("--")
+			b.WriteString(related)
+			b.WriteString("\r\n")
+			writeHeader("Content-Type", `image/png; name="`+MailLogoFilename+`"`)
+			writeHeader("Content-Transfer-Encoding", "base64")
+			writeHeader("Content-ID", "<"+MailLogoContentID+">")
+			writeHeader("Content-Disposition", `inline; filename="`+MailLogoFilename+`"`)
+			b.WriteString("\r\n")
+			b.WriteString(wrap76(logoPNG()))
+			b.WriteString("--")
+			b.WriteString(related)
+			b.WriteString("--\r\n")
+		} else {
+			part("text/html; charset=utf-8", m.HTML)
+		}
 	}
 	b.WriteString("--")
 	b.WriteString(boundary)

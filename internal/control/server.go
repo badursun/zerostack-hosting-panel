@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 	"github.com/badursun/zerostack-hosting-panel/internal/forms"
+	"github.com/badursun/zerostack-hosting-panel/internal/fslock"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/mail"
@@ -99,6 +101,9 @@ type Server struct {
 	restart            chan struct{}
 	restartOnce        sync.Once
 	restoreActive      atomic.Bool // a backup restore is running; update waits/refuses
+	reserve            *spaceReserve
+	tempLock           *os.File // shared lock on control/tmp while this process runs
+	progress           uploadProgressStore
 }
 
 type route struct {
@@ -116,6 +121,15 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	proxies, err := netx.ParseProxies(cfg.TrustedProxies)
 	if err != nil {
 		return nil, fmt.Errorf("ZEROSTACK_TRUSTED_PROXIES: %w", err)
+	}
+	if removed, busy, err := cleanupTempOrphans(cfg.DataDir); err != nil {
+		if log != nil {
+			log.Warn("some stale temporary files could not be removed", "error", err)
+		}
+	} else if busy && log != nil {
+		log.Info("temporary directory is in use by another process; leftover files are kept for a later start")
+	} else if len(removed) > 0 && log != nil {
+		log.Info("removed stale temporary files", "count", len(removed))
 	}
 	d, err := db.Open(ctx, DBPath(cfg.DataDir))
 	if err != nil {
@@ -150,6 +164,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		healthCheckSpacing: 200 * time.Millisecond,
 		restart:            make(chan struct{}),
 	}
+	s.reserve = newSpaceReserve(cfg.DataDir)
+	s.jobs.LockDir = filepath.Join(cfg.DataDir, "control", "run")
 	s.updatePreflight = s.runUpdatePreflight
 	if keys, err := update.EmbeddedKeys(); err != nil {
 		s.updateKeyErr = err
@@ -211,6 +227,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.registerJobs()
 	s.pub.OnChange = func(siteID string) {
+		s.reserve.adjust()
 		if s.forms != nil {
 			s.forms.InvalidateAll()
 		}
@@ -234,6 +251,18 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		log.Warn("no administrator exists: open the panel and use this one-time setup token (valid 30 minutes), "+
 			"or run `zerostack admin create`", "setup_code", s.setup.Value())
 	}
+	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		if log != nil {
+			log.Warn("temporary directory cannot be prepared", "path", tmpDir, "error", err)
+		}
+	} else if lock, err := fslock.LockShared(tmpDir); err != nil {
+		if log != nil {
+			log.Warn("temporary directory lock unavailable", "path", tmpDir, "error", err)
+		}
+	} else {
+		s.tempLock = lock
+	}
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
 	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
@@ -252,12 +281,20 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	return s, nil
 }
 
-// Close releases the database.
+// Close releases the database and process-wide locks.
 func (s *Server) Close() error {
-	if s.forms != nil && s.forms.Store() != nil {
-		return errors.Join(s.forms.Store().Close(), s.db.Close())
+	var errs []error
+	if s.jobs != nil {
+		errs = append(errs, s.jobs.Close())
 	}
-	return s.db.Close()
+	if s.tempLock != nil {
+		errs = append(errs, s.tempLock.Close())
+	}
+	if s.forms != nil && s.forms.Store() != nil {
+		errs = append(errs, s.forms.Store().Close())
+	}
+	errs = append(errs, s.db.Close())
+	return errors.Join(errs...)
 }
 
 // FormsDBPath returns the contacts forms database path for a data directory.
@@ -268,24 +305,24 @@ func (s *Server) registerJobs() {
 		_, err := s.auth.PruneSessions(ctx)
 		return err
 	}})
-	s.jobs.Register(jobs.Kind{Name: JobAuditRetention, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.auditRetentionJob})
+	s.jobs.Register(jobs.Kind{Name: JobAuditRetention, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(s.auditRetentionJob)})
 	s.jobs.Register(jobs.Kind{Name: "git.deploy", MaxAttempts: 3, Lease: 15 * time.Minute, Handler: s.gitDeployJob})
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
-	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {
 		st, err := s.pub.GC(ctx, 10*time.Minute, s.pinned)
 		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {
 			s.log.Info("content garbage collected", "indexes", st.Indexes, "objects", st.Objects, "derived", st.Derived, "sites", st.Sites)
 		}
 		return err
-	}})
+	})})
 	s.jobs.Register(jobs.Kind{Name: "backup", MaxAttempts: 4, Lease: 10 * time.Minute, Handler: s.backupJob})
-	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: func(ctx context.Context, _ json.RawMessage) error {
+	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {
 		_, err := s.jobs.Prune(ctx, 30*24*time.Hour)
 		return errors.Join(err, s.pruneBackupRuns(ctx), s.pub.PruneHistory(ctx))
-	}})
+	})})
 	s.jobs.Register(jobs.Kind{Name: mail.JobReminders, Handler: s.mailer.RunReminders})
 	s.jobs.Register(jobs.Kind{Name: mail.JobDeliver, MaxAttempts: 5, Lease: 5 * time.Minute, Handler: s.mailer.RunDeliver})
-	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.mailer.RunRetention})
+	s.jobs.Register(jobs.Kind{Name: mail.JobRetention, Handler: s.withRecoverySpaceJob(s.mailer.RunRetention)})
 	s.jobs.Register(jobs.Kind{Name: JobOriginCerts, Lease: 30 * time.Minute, Handler: s.originCertsJob})
 	s.jobs.Register(jobs.Kind{Name: CFJobPurge, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfPurgeJob})
 	s.jobs.Register(jobs.Kind{Name: CFJobAttackSync, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.cfAttackSyncJob})
@@ -296,7 +333,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobMinify, MaxAttempts: 1, Lease: 30 * time.Minute, Handler: s.minifyJob})
 	s.jobs.Register(jobs.Kind{Name: JobLoadtest, MaxAttempts: 1, Lease: 2 * time.Minute, Handler: s.loadtestJob})
 	s.jobs.Register(jobs.Kind{Name: JobEncodingBackfill, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.encodingBackfillJob})
-	s.jobs.Register(jobs.Kind{Name: JobFormsPrune, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.formsPruneJob})
+	s.jobs.Register(jobs.Kind{Name: JobFormsPrune, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(s.formsPruneJob)})
 	s.jobs.Register(jobs.Kind{Name: JobFormsReport, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.formsReportJob})
 	s.jobs.Register(jobs.Kind{Name: JobHealthCheck, MaxAttempts: 2, Lease: 30 * time.Minute, Handler: s.healthCheckJob})
 	s.jobs.Register(jobs.Kind{Name: JobHealthDaily, MaxAttempts: 3, Lease: 5 * time.Minute, Handler: s.healthDailyJob})
@@ -308,13 +345,14 @@ func (s *Server) apiRoutes() []route {
 	return []route{
 		{http.MethodGet, "/api/health", false, s.health},
 		{http.MethodGet, "/api/session", false, s.getSession},
-		{http.MethodPost, "/api/session", false, s.login},
+		{http.MethodPost, "/api/session", false, s.withRecoverySpace(s.login)},
 		{http.MethodDelete, "/api/session", true, s.logout},
-		{http.MethodPost, "/api/setup", false, s.createAdmin},
-		{http.MethodPost, "/api/account/password", true, s.changePassword},
+		{http.MethodPost, "/api/setup", false, s.withRecoverySpace(s.createAdmin)},
+		{http.MethodPost, "/api/account/password", true, s.withRecoverySpace(s.changePassword)},
 		{http.MethodGet, "/api/account/sessions", true, s.listSessions},
 		{http.MethodDelete, "/api/account/sessions", true, s.endOtherSessions},
 		{http.MethodGet, "/api/audit", true, s.listAudit},
+		{http.MethodGet, "/api/progress/{id}", true, s.uploadProgress},
 	}
 }
 

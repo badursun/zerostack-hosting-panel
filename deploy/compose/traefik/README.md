@@ -4,6 +4,12 @@ ZeroStack writes one file per site, `zerostack-<site id>.yml`, plus `zerostack-o
 into a directory that Traefik's file provider watches. Files are written atomically; files
 without the `zerostack-` prefix are never touched. Traefik keeps handling TLS and ACME.
 
+To remove ZeroStack, stop `control`, run
+`docker compose run --rm --no-deps control admin remove-routes` (it lists and asks first; add
+`--yes` for scripts), then `docker compose down`. It removes only `zero-panel.yml` and ZeroStack's
+`zerostack-*.yml` files after checking their contents; see
+[Removing ZeroStack](../../OPERATIONS.md#removing-zerostack).
+
 ## Automatic setup with Docker
 
 When Traefik runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
@@ -25,9 +31,12 @@ If detection is ambiguous, the installer asks; pass `--proxy traefik`, `--networ
 flag instead). When Traefik's file provider uses a single `filename:` instead of a `directory:`,
 or `watch: false`, the installer explains the exact static-configuration lines to change and
 stops before changing anything. The dynamic directory must be writable by UID 65532; if it is
-not, the plan has the needed `chown` of the directory (never of the files inside it); with `--yes` the
-installer stops and prints it instead. A host rule for the panel's address that exists already, in a file or
-in the labels of a container, also stops it.
+not, the plan shows its current owner, group and mode and the owner-only `chown 65532` of the
+directory (never of the files inside it; the group stays and its members keep access, and the
+installer warns if a non-root owner or a POSIX ACL could lose access). The original owner, group
+and mode are saved in `/opt/zerostack/traefik-dir-owner` and the removal guide restores them; with
+`--yes` the installer stops and prints the needed command instead. A host rule for the panel's
+address that exists already, in a file or in the labels of a container, also stops it.
 
 ## 1. Traefik prerequisites
 
@@ -42,7 +51,8 @@ in the labels of a container, also stops it.
   ```
 
   That directory must be writable by UID 65532 (the control container user), for example
-  `mkdir -p /opt/traefik/dynamic && chown 65532:65532 /opt/traefik/dynamic`. ZeroStack
+  `mkdir -p /opt/traefik/dynamic && chown 65532 /opt/traefik/dynamic` (owner only keeps the
+  group). ZeroStack
   writes only `zerostack-*.yml` files directly into it and never touches files without
   that prefix. Point `directory` at this exact folder: Traefik's file provider watches new
   files created directly in the configured directory, not in subdirectories below it.

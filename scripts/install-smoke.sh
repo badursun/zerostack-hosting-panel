@@ -23,7 +23,9 @@ IMAGE=${ZEROSTACK_IMAGE:-zerostack:install-smoke}
 PANEL_HOST=panel.example.com
 SITE_HOST=smoke.example.com
 PREVIEW_HOST=panel-preview.example.com
+OTHER_HOST=other.example.com
 SITE_MARKER=install-smoke-site-ok
+EXISTING_SITE_MARKER=existing-site-ok
 ADMIN_USER=admin
 ADMIN_PASSWORD="install smoke password 12345"
 
@@ -36,6 +38,7 @@ HTTPS_PORT=""
 HTTP_PORT=""
 ADMIN_PORT=""
 CUR_CONFLICT_CONTAINER=""
+CUR_EXISTING_SITE=""
 CA_CERT=""
 CERTS_PROXY_DIR=""
 PROBE_DIR=""
@@ -87,6 +90,9 @@ cleanup_instance() {
   if [ -n "${CUR_CONFLICT_CONTAINER:-}" ]; then
     docker rm -f "$CUR_CONFLICT_CONTAINER" >/dev/null 2>&1 || true
   fi
+  if [ -n "${CUR_EXISTING_SITE:-}" ]; then
+    docker rm -f "$CUR_EXISTING_SITE" >/dev/null 2>&1 || true
+  fi
   if [ -n "${CUR_NETWORK:-}" ]; then
     docker network rm "$CUR_NETWORK" >/dev/null 2>&1 || true
   fi
@@ -104,6 +110,7 @@ cleanup_instance() {
   HTTP_PORT=""
   ADMIN_PORT=""
   CUR_CONFLICT_CONTAINER=""
+  CUR_EXISTING_SITE=""
   CUR_LISTENER_PID=""
   RACE_CONTAINER=""
 }
@@ -182,8 +189,8 @@ generate_certs() {
       -subj "/CN=ZeroStack Install Smoke CA" >/dev/null 2>&1
     openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr \
       -subj "/CN=$PANEL_HOST" >/dev/null 2>&1
-    printf 'subjectAltName=DNS:%s,DNS:%s,DNS:%s,DNS:%s\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
-      "$PANEL_HOST" "$SITE_HOST" "$PREVIEW_HOST" "p.$PANEL_HOST" > ext.cnf
+    printf 'subjectAltName=DNS:%s,DNS:%s,DNS:%s,DNS:%s,DNS:%s\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
+      "$PANEL_HOST" "$SITE_HOST" "$PREVIEW_HOST" "p.$PANEL_HOST" "$OTHER_HOST" > ext.cnf
     openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
       -out server.crt -days 2 -sha256 -extfile ext.cnf >/dev/null 2>&1
   )
@@ -371,6 +378,147 @@ PY
     die "[$label] tampered preview link served the site"
   fi
   ok "[$label] preview link opens through the proxy over HTTPS; unsigned and tampered links are refused"
+}
+
+host_code() { # host_code <host>
+  local host=$1
+  curl -sS --noproxy '*' --max-time 10 --cacert "$CA_CERT" \
+    --connect-to "$host:443:127.0.0.1:$HTTPS_PORT" -o /dev/null -w '%{http_code}' \
+    "https://$host/" 2>/dev/null || echo 000
+}
+
+preview_host_case() {
+  local preview
+  preview=$(preview_host_from_env)
+  [ -n "$preview" ] && [ "$preview" != off ] || { echo ""; return; }
+  echo "$preview"
+}
+
+preview_link_serves() {
+  local host url jar
+  host=$(preview_host_case)
+  [ -n "$host" ] || return 1
+  url=$(python3 -c 'import json,sys
+try:
+    print(json.load(open(sys.argv[1])).get("url",""))
+except Exception:
+    pass' "$CUR_DIR/preview.json" 2>/dev/null || true)
+  [ -n "$url" ] || return 1
+  jar="$CUR_DIR/preview-removal-cookies"
+  rm -f "$jar"
+  preview_ok "$host" "$url" "$jar"
+}
+
+# After the routes are removed, panel, site and preview hosts must fall to the proxy's
+# existing 404 (no route to ZeroStack), not to an upstream that answers or is gone (502).
+zero_routes_gone() {
+  local preview
+  preview=$(preview_host_case)
+  [ -n "$preview" ] || return 1
+  [ "$(host_code "$PANEL_HOST")" = 404 ] || return 1
+  [ "$(host_code "$SITE_HOST")" = 404 ] || return 1
+  [ "$(host_code "$preview")" = 404 ] || return 1
+  if site_serves; then return 1; fi
+  if preview_link_serves; then return 1; fi
+  return 0
+}
+
+# Restarting control rebuilds the site and preview routes from the database; the panel
+# route is not in the database and must stay absent.
+zero_site_routes_back() {
+  local preview
+  preview=$(preview_host_case)
+  [ -n "$preview" ] || return 1
+  [ "$(host_code "$PANEL_HOST")" = 404 ] || return 1
+  if ! site_serves; then return 1; fi
+  if ! preview_link_serves; then return 1; fi
+  return 0
+}
+
+same_json() { # same_json <json> <json>
+  python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1]) == json.loads(sys.argv[2]) else 1)' "$1" "$2"
+}
+
+start_existing_site() {
+  CUR_EXISTING_SITE="${CUR_PROJECT}-existing-site"
+  mkdir -p "$TMP/existing-site"
+  chmod 755 "$TMP/existing-site"
+  printf '<!doctype html><html><head><title>Existing</title></head><body><h1>%s</h1></body></html>\n' "$EXISTING_SITE_MARKER" > "$TMP/existing-site/index.html"
+  chmod 644 "$TMP/existing-site/index.html"
+  docker run -d --name "$CUR_EXISTING_SITE" --network "$CUR_NETWORK" --network-alias existing-site \
+    -v "$TMP/existing-site:/usr/share/nginx/html:ro" nginx:alpine >/dev/null
+  wait_until "existing site container running" 30 container_running "$CUR_EXISTING_SITE"
+}
+
+existing_site_serves() {
+  local body
+  body=$(curl -sS --noproxy '*' --max-time 5 --cacert "$CA_CERT" \
+    --connect-to "$OTHER_HOST:443:127.0.0.1:$HTTPS_PORT" "https://$OTHER_HOST/" 2>/dev/null || true)
+  case "$body" in
+    *"$EXISTING_SITE_MARKER"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+write_existing_traefik_site_route() { # <fixture dir>
+  cat > "$1/dynamic/existing.yml" <<YAML
+http:
+  routers:
+    existing-other:
+      rule: "Host(\`$OTHER_HOST\`)"
+      entryPoints: [websecure]
+      service: existing-other
+      tls: {}
+  services:
+    existing-other:
+      loadBalancer:
+        servers:
+          - url: "http://existing-site:80"
+YAML
+  chmod 644 "$1/dynamic/existing.yml"
+}
+
+other_host_response() {
+  curl -sS --noproxy '*' --max-time 5 --cacert "$CA_CERT" \
+    --connect-to "$OTHER_HOST:443:127.0.0.1:$HTTPS_PORT" -w '\nHTTP %{http_code}' \
+    "https://$OTHER_HOST/" 2>/dev/null || true
+}
+
+caddy_autosave_clean() {
+  local saved
+  saved=$(docker exec "$CUR_PROXY_CONTAINER" cat /config/caddy/autosave.json 2>/dev/null) || return 1
+  [ -n "$saved" ] || return 1
+  if printf '%s' "$saved" | grep -qE '"zero-panel"|"zerostack-site-|"zerostack-cert-'; then
+    return 1
+  fi
+  return 0
+}
+
+doc_stop_control() { # <label>
+  local label=$1
+  local out="$TMP/$label-stop-control.log"
+  if ! (cd "$CUR_DIR" && dc stop control) >"$out" 2>&1; then
+    cat "$out" >&2
+    die "[$label] docker compose stop control failed"
+  fi
+}
+
+doc_admin_remove_routes() { # <label>; sets REMOVE_ROUTES_LOG
+  local label=$1
+  REMOVE_ROUTES_LOG="$TMP/$label-remove-routes.log"
+  if ! (cd "$CUR_DIR" && dc run --rm --no-deps control admin remove-routes --yes) >"$REMOVE_ROUTES_LOG" 2>&1; then
+    cat "$REMOVE_ROUTES_LOG" >&2
+    die "[$label] admin remove-routes failed"
+  fi
+}
+
+doc_compose_down() { # <label>
+  local label=$1
+  local out="$TMP/$label-compose-down.log"
+  if ! (cd "$CUR_DIR" && dc down) >"$out" 2>&1; then
+    cat "$out" >&2
+    die "[$label] docker compose down failed"
+  fi
 }
 
 panel() {
@@ -877,6 +1025,35 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 PYTHON
 }
 
+check_traefik_owner_helpers() { # owner notes, saved state and restore format
+  sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
+  (cd "$TMP" && python3 - <<'PYTHON'
+import os, stat, tempfile
+import installer
+d = tempfile.mkdtemp()
+os.chmod(d, 0o755)
+st = os.stat(d)
+owner_st = os.stat_result((0o755, 0, 0, 1, 1234, 5678, 0, 0, 0, 0))
+notes = installer.write_access_notes(d, owner_st)
+if not any("loses write access" in n for n in notes):
+    raise AssertionError(("owner lockout note missing", notes))
+group_st = os.stat_result((0o775, 0, 0, 1, 1234, 5678, 0, 0, 0, 0))
+notes = installer.write_access_notes(d, group_st)
+if not any("group 5678" in n and "keep write access" in n for n in notes):
+    raise AssertionError(("group-kept note missing", notes))
+owner_file = os.path.join(d, "traefik-dir-owner")
+installer.write_traefik_owner_file(owner_file, d, st)
+s = open(owner_file).read()
+for want in ("path=", f"uid={st.st_uid}", f"gid={st.st_gid}", f"mode={stat.S_IMODE(st.st_mode):04o}"):
+    if want not in s:
+        raise AssertionError((want, s))
+if stat.S_IMODE(os.stat(owner_file).st_mode) != 0o600:
+    raise AssertionError("owner state file is readable by others")
+PYTHON
+  ) || die "Traefik dynamic directory owner helpers"
+  ok "Traefik owner change shows who may lose write access and saves the original owner, group and mode"
+}
+
 check_preview_names() { # the suggestion never is a name that can belong to somebody else
   sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
   (cd "$TMP" && python3 - <<'PYTHON'
@@ -1156,22 +1333,28 @@ start_existing_traefik_proxy() { # start_existing_traefik_proxy <fixture dir>
 
 run_existing_traefik() {
   setup_existing_project existing-traefik
-  local fx="$TMP/existing-traefik-fixture" dyn="$TMP/existing-traefik-fixture/dynamic" before after out started list_before
+  local fx="$TMP/existing-traefik-fixture" dyn="$TMP/existing-traefik-fixture/dynamic" before after out started list_before existing_before
   write_existing_traefik_config "$fx" directory
+  start_existing_site
+  write_existing_traefik_site_route "$fx"
   start_existing_traefik_proxy "$fx"
   wait_until "existing traefik HTTPS" 45 proxy_https_ready
+  wait_until "[existing-traefik] existing site through proxy" 30 existing_site_serves
+  existing_before=$(other_host_response)
+  case "$existing_before" in *"$EXISTING_SITE_MARKER"*) ;; *) die "[existing-traefik] existing site response missing marker before install" ;; esac
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")
   before=$(dir_checksum "$dyn")
   list_before=$(docker_list)
 
   out="$TMP/existing-traefik-permission.log"
   if run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] accepted a dynamic directory not writable by UID 65532"; fi
-  grep -q "chown 65532:65532" "$out" || die "[existing-traefik] permission guidance missing: $(cat "$out")"
+  grep -q "chown 65532" "$out" || die "[existing-traefik] permission guidance missing: $(cat "$out")"
   [ ! -e "$CUR_DIR" ] || die "[existing-traefik] permission failure created the install directory"
   [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] permission failure changed the dynamic directory"
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] permission failure restarted the proxy"
   run_existing_installer --check >"$out" 2>&1 || { cat "$out" >&2; die "[existing-traefik] --check without permission failed"; }
-  grep -q "Will do:" "$out" && grep -q "chown 65532:65532" "$out" || die "[existing-traefik] the plan lacks the needed chown"
+  grep -q "Will do:" "$out" && grep -q "chown 65532" "$out" || die "[existing-traefik] the plan lacks the needed chown"
+  grep -q "mode 0755" "$out" && grep -q "Original owner, group and mode" "$out" || die "[existing-traefik] the plan does not show the original owner, group and mode: $(cat "$out")"
   if run_installer_at_terminal n >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] installed after a no"; fi
   grep -q "you did not confirm" "$out" || { cat "$out" >&2; die "[existing-traefik] a no at the terminal was not understood"; }
   [ ! -e "$CUR_DIR" ] && [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] a no at the terminal changed something"
@@ -1214,6 +1397,50 @@ run_existing_traefik() {
 
   exercise_existing_install existing-traefik "$out"
   check_preview existing-traefik "$SITE_ID" "$CSRF"
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-traefik] existing site changed by the installation"
+
+  if (cd "$CUR_DIR" && dc exec -T control zerostack admin remove-routes --yes) >"$TMP/existing-traefik-remove-running.log" 2>&1; then
+    cat "$TMP/existing-traefik-remove-running.log" >&2
+    die "[existing-traefik] remove-routes accepted a running control"
+  fi
+  grep -q "control is running" "$TMP/existing-traefik-remove-running.log" && grep -q "stop control" "$TMP/existing-traefik-remove-running.log" \
+    || die "[existing-traefik] running-control refusal is unclear: $(cat "$TMP/existing-traefik-remove-running.log")"
+  [ -f "$dyn/zero-panel.yml" ] || die "[existing-traefik] panel route was removed while control was running"
+  ok "[existing-traefik] remove-routes refuses while control answers and says to stop control first"
+
+  doc_stop_control existing-traefik
+  doc_admin_remove_routes existing-traefik
+  grep -q "written once by deploy/install.sh" "$REMOVE_ROUTES_LOG" || die "[existing-traefik] remove-routes did not warn about the panel route: $(cat "$REMOVE_ROUTES_LOG")"
+  grep -q "Restarting control" "$REMOVE_ROUTES_LOG" || die "[existing-traefik] remove-routes did not explain rollback: $(cat "$REMOVE_ROUTES_LOG")"
+  grep -q "Removed" "$REMOVE_ROUTES_LOG" || die "[existing-traefik] remove-routes removed nothing: $(cat "$REMOVE_ROUTES_LOG")"
+  wait_until "[existing-traefik] panel, site and preview routes gone" 45 zero_routes_gone
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] dynamic directory not clean after remove-routes: $(ls -la "$dyn")"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] existing Traefik was restarted by remove-routes"
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-traefik] existing site changed after remove-routes"
+  ok "[existing-traefik] documented remove-routes left no files or routes; panel/site/preview not routed, existing site same, proxy not restarted"
+
+  # Rollback path: restarting control rebuilds site and preview routes from the database;
+  # the panel route was written by the installer and stays gone (the command warned).
+  dc start control >/dev/null 2>&1 || die "[existing-traefik] could not start control for rollback"
+  wait_healthy control 90
+  wait_until "[existing-traefik] site and preview routes restored by control" 90 zero_site_routes_back
+  [ ! -e "$dyn/zero-panel.yml" ] || die "[existing-traefik] panel route came back unexpectedly"
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-traefik] existing site changed after rollback"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] existing Traefik was restarted on rollback"
+  ok "[existing-traefik] restarting control restored site and preview routes from the database; panel route stayed gone as warned"
+
+  doc_stop_control existing-traefik
+  doc_admin_remove_routes existing-traefik
+  wait_until "[existing-traefik] routes gone again" 45 zero_routes_gone
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] dynamic directory not clean after second removal"
+  doc_compose_down existing-traefik
+  [ -z "$(dc ps -aq 2>/dev/null || true)" ] || die "[existing-traefik] compose down left containers"
+  wait_until "[existing-traefik] routes gone after compose down" 30 zero_routes_gone
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik] dynamic directory changed after compose down"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] existing Traefik was restarted by removal"
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-traefik] existing site changed after compose down"
+  grep -q "Removed" "$REMOVE_ROUTES_LOG" || die "[existing-traefik] second remove-routes removed nothing: $(cat "$REMOVE_ROUTES_LOG")"
+  ok "[existing-traefik] guide removal left no route files or containers; site and preview back only after control restart; proxy not restarted"
   cleanup_instance
 }
 
@@ -1334,7 +1561,7 @@ run_existing_traefik_resolver_check() {
 
 run_existing_caddy() {
   setup_existing_project existing-caddy
-  local fx="$TMP/existing-caddy-fixture" before out started list_before routes_before routes_after
+  local fx="$TMP/existing-caddy-fixture" before out started list_before routes_before routes_after existing_before routes_now
   mkdir -p "$fx"
   chmod 755 "$fx"
   ADMIN_PORT=$(free_port)
@@ -1358,6 +1585,7 @@ CADDYFILE
     caddy:2.10 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --resume >/dev/null
   wait_until "existing caddy admin API" 30 caddy_admin_ready
   wait_until "existing caddy HTTPS" 45 proxy_https_ready
+  existing_before=$(other_host_response)
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")
   list_before=$(docker_list)
   routes_before=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
@@ -1385,6 +1613,61 @@ CADDYFILE
 
   grep -q "reverse_proxy zerostack-control:8080" "$out" || die "[existing-caddy] the lines for the Caddyfile are missing"
   exercise_existing_install existing-caddy "$out"
+  check_preview existing-caddy "$SITE_ID" "$CSRF"
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed by the installation"
+
+  if (cd "$CUR_DIR" && dc exec -T control zerostack admin remove-routes --yes) >"$TMP/existing-caddy-remove-running.log" 2>&1; then
+    cat "$TMP/existing-caddy-remove-running.log" >&2
+    die "[existing-caddy] remove-routes accepted a running control"
+  fi
+  grep -q "control is running" "$TMP/existing-caddy-remove-running.log" && grep -q "stop control" "$TMP/existing-caddy-remove-running.log" \
+    || die "[existing-caddy] running-control refusal is unclear: $(cat "$TMP/existing-caddy-remove-running.log")"
+  if ! curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null | grep -q '"zero-panel"'; then
+    die "[existing-caddy] panel route disappeared while control was running"
+  fi
+  ok "[existing-caddy] remove-routes refuses while control answers and says to stop control first"
+
+  doc_stop_control existing-caddy
+  doc_admin_remove_routes existing-caddy
+  grep -q "written once by deploy/install.sh" "$REMOVE_ROUTES_LOG" || die "[existing-caddy] remove-routes did not warn about the panel route: $(cat "$REMOVE_ROUTES_LOG")"
+  grep -q "Restarting control" "$REMOVE_ROUTES_LOG" || die "[existing-caddy] remove-routes did not explain rollback: $(cat "$REMOVE_ROUTES_LOG")"
+  grep -q "Removed" "$REMOVE_ROUTES_LOG" || die "[existing-caddy] remove-routes removed nothing: $(cat "$REMOVE_ROUTES_LOG")"
+  wait_until "[existing-caddy] panel, site and preview routes gone" 45 zero_routes_gone
+  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  same_json "$routes_now" "$routes_before" || die "[existing-caddy] other routes changed or ours remain: $routes_now"
+  wait_until "[existing-caddy] saved Caddy configuration clean" 20 caddy_autosave_clean
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy was restarted by remove-routes"
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed after remove-routes"
+  ok "[existing-caddy] admin remove-routes deleted only our route ids; saved config clean; panel/site/preview not routed, existing route same, proxy not restarted"
+
+  # Rollback path: restarting control restores site and preview routes and certificates; the
+  # panel route was added by the installer and stays gone (the command warned).
+  dc start control >/dev/null 2>&1 || die "[existing-caddy] could not start control for rollback"
+  wait_healthy control 90
+  wait_until "[existing-caddy] site and preview routes restored by control" 90 zero_site_routes_back
+  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  if printf '%s' "$routes_now" | grep -q '"zero-panel"'; then die "[existing-caddy] panel route came back unexpectedly"; fi
+  if ! printf '%s' "$routes_now" | grep -q 'zerostack-site-'; then die "[existing-caddy] site routes did not come back: $routes_now"; fi
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed after rollback"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy was restarted on rollback"
+  ok "[existing-caddy] restarting control restored site and preview routes from the database; panel route stayed gone as warned"
+
+  doc_stop_control existing-caddy
+  doc_admin_remove_routes existing-caddy
+  wait_until "[existing-caddy] routes gone again" 45 zero_routes_gone
+  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  same_json "$routes_now" "$routes_before" || die "[existing-caddy] other routes changed after second removal: $routes_now"
+  wait_until "[existing-caddy] saved Caddy configuration clean after second removal" 20 caddy_autosave_clean
+  doc_compose_down existing-caddy
+  [ -z "$(dc ps -aq 2>/dev/null || true)" ] || die "[existing-caddy] compose down left containers"
+  wait_until "[existing-caddy] routes gone after compose down" 30 zero_routes_gone
+  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  same_json "$routes_now" "$routes_before" || die "[existing-caddy] Caddy routes changed by compose down: $routes_now"
+  wait_until "[existing-caddy] saved Caddy configuration clean after compose down" 20 caddy_autosave_clean
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy was restarted by removal"
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed after compose down"
+  grep -q "Removed" "$REMOVE_ROUTES_LOG" || die "[existing-caddy] second remove-routes removed nothing: $(cat "$REMOVE_ROUTES_LOG")"
+  ok "[existing-caddy] guide removal left no route ids or saved-config leftovers; control restart brings sites back; proxy not restarted"
   cleanup_instance
 }
 
@@ -1434,6 +1717,7 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
 PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
+check_traefik_owner_helpers
 check_version_and_ref
 check_port_helpers
 check_one_installation

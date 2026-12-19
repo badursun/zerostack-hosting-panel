@@ -49,11 +49,13 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 exec python3 - "$@" <<'ZEROSTACK_PY'
 import errno
+import grp
 import ipaddress
 import itertools
 import json
 import os
 import platform
+import pwd
 import re
 import shlex
 import shutil
@@ -76,6 +78,9 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(-rc\.[1-9][0-9]{0,3})?$")
 PANEL_ROUTE_ID = "zero-panel"
 PANEL_ROUTE_FILE = "zero-panel.yml"
+# Saved beside compose.yml when the installer changes the Traefik dynamic directory's owner,
+# so the removal guide can put the original owner, group and mode back.
+TRAEFIK_OWNER_FILE = "traefik-dir-owner"
 # Left in the installation folder until the stack is healthy for the first time, so running the
 # same command again continues a failed attempt instead of refusing it as an existing installation.
 INCOMPLETE_MARKER = ".zerostack-install-incomplete"
@@ -1065,6 +1070,64 @@ def writable_by_uid_65532(path):
     return False
 
 
+def uid_label(uid):
+    try:
+        return f"{uid} ({pwd.getpwuid(uid).pw_name})"
+    except (KeyError, OverflowError):
+        return str(uid)
+
+
+def gid_label(gid):
+    try:
+        return f"{gid} ({grp.getgrgid(gid).gr_name})"
+    except (KeyError, OverflowError):
+        return str(gid)
+
+
+def has_posix_acl(path):
+    try:
+        names = os.listxattr(path)
+    except (AttributeError, OSError):
+        return False
+    return any(name.startswith("system.posix_acl_") for name in names)
+
+
+def write_access_notes(path, st):
+    """What changing only the owner to UID 65532 does to other writers.
+
+    The group is kept, so group/other write access survives; a non-root owner who is not
+    protected by group/other write can lose owner access, and a POSIX ACL needs checking.
+    """
+    mode = st.st_mode
+    group_write = bool(mode & stat.S_IWGRP and mode & stat.S_IXGRP)
+    other_write = bool(mode & stat.S_IWOTH and mode & stat.S_IXOTH)
+    notes = []
+    if group_write and st.st_gid != 65532:
+        notes.append(f"the directory is writable by group {gid_label(st.st_gid)}; only its owner changes to UID 65532, "
+                     "the group stays, so members of that group keep write access.")
+    if st.st_uid not in (0, 65532) and (mode & stat.S_IWUSR) and not group_write and not other_write:
+        notes.append(f"UID {uid_label(st.st_uid)} currently owns and writes to it; after the owner changes to UID 65532 "
+                     "that user loses write access unless it is root or gets access through a group or ACL.")
+    if has_posix_acl(path):
+        notes.append(f"{path} has a POSIX ACL; check with getfacl that UID 65532 and other writers keep access after the owner change.")
+    return notes
+
+
+def write_traefik_owner_file(owner_file, path, st):
+    lines = [
+        "# Written by deploy/install.sh so the removal guide can restore this directory's",
+        "# original owner, group and mode after ZeroStack changed its owner to UID 65532.",
+        f"path={shlex.quote(path)}",
+        f"uid={st.st_uid}",
+        f"gid={st.st_gid}",
+        f"mode={stat.S_IMODE(st.st_mode):04o}",
+    ]
+    fd = os.open(owner_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(owner_file, 0o600)
+
+
 def host_rules(text, domain):
     """Whether a Traefik rule names the domain."""
     for m in re.finditer(r"Host(?:SNI)?\s*\(([^)]*)\)", text, flags=re.I):
@@ -1245,6 +1308,12 @@ def detect_traefik(c, o, containers):
     probe_addr = f"{name}:{target_ports[0]}"
     findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
 
+    chown_dir = host_dir if host_dir and os.path.isdir(host_dir) and not writable_by_uid_65532(host_dir) else None
+    chown_info, chown_notes = None, []
+    if chown_dir:
+        st = os.stat(chown_dir)
+        chown_info = {"uid": st.st_uid, "gid": st.st_gid, "mode": stat.S_IMODE(st.st_mode)}
+        chown_notes = write_access_notes(chown_dir, st)
     return {
         "mode": "traefik",
         "container": c,
@@ -1259,7 +1328,10 @@ def detect_traefik(c, o, containers):
         "probe_addr": probe_addr,
         "findings": findings,
         "blockers": blockers,
-        "chown_dir": host_dir if host_dir and os.path.isdir(host_dir) and not writable_by_uid_65532(host_dir) else None,
+        "chown_dir": chown_dir,
+        "chown_info": chown_info,
+        "chown_notes": chown_notes,
+        "owner_file": os.path.join(o.dir, TRAEFIK_OWNER_FILE),
         "panel_route_file": os.path.join(host_dir, PANEL_ROUTE_FILE) if host_dir else None,
     }
 
@@ -1549,8 +1621,14 @@ def build_plan(d, o, preview, preview_note):
         plan = ["Will do:"]
         if mode == "traefik":
             if d.get("chown_dir"):
-                plan.append(f"  - Give the directory {d['chown_dir']} to UID 65532, as which ZeroStack runs: chown 65532:65532 {d['chown_dir']}")
-                plan.append("    (the directory only, not the files in it; Traefik needs no restart)")
+                info = d.get("chown_info") or {}
+                uid, gid = info.get("uid", 0), info.get("gid", 0)
+                plan.append(f"  - Change the owner of {d['chown_dir']} from owner {uid_label(uid)}, group {gid_label(gid)}, "
+                            f"mode {info.get('mode', 0):04o}, to UID 65532: chown 65532 {d['chown_dir']}")
+                plan.append(f"    (the group {gid_label(gid)} stays, so its members keep access; the directory only, not the files in it; Traefik needs no restart)")
+                plan.append(f"    Original owner, group and mode are saved in {d['owner_file']} and restored by the removal guide.")
+                for note in d.get("chown_notes") or []:
+                    plan.append("  Note: " + note)
             plan.append(f"  - Write the panel route file {d['panel_route_file']} (new file, router/service zero-panel)")
         else:
             plan.append(f"  - Add the panel route (id zero-panel) to Caddy HTTP server \"{d['server']}\" through its admin API")
@@ -1875,8 +1953,13 @@ def install(o, d, preview):
         if d["mode"] == "traefik":
             if d.get("chown_dir") and not continuing:
                 before = os.stat(d["chown_dir"])
-                os.chown(d["chown_dir"], 65532, 65532)
+                for note in write_access_notes(d["chown_dir"], before):
+                    warn(note)
+                os.chown(d["chown_dir"], 65532, -1)
                 undo.append(lambda: os.chown(d["chown_dir"], before.st_uid, before.st_gid))
+                owner_file = d["owner_file"]
+                write_traefik_owner_file(owner_file, d["chown_dir"], before)
+                undo.append(lambda: os.unlink(owner_file) if os.path.exists(owner_file) else None)
                 if not writable_by_uid_65532(d["chown_dir"]):
                     raise Fail(f"{d['chown_dir']} is not writable for its owner; run `chmod u+rwx {d['chown_dir']}` first")
             if not (continuing and os.path.exists(d["panel_route_file"])):
@@ -2130,8 +2213,8 @@ def check_requirements(o):
         say("Nothing was installed and nothing was changed.")
         raise SystemExit(1)
     if d.get("chown_dir") and o.yes and not o.check:
-        die(f"UID 65532 cannot write to {d['chown_dir']}; run `chown 65532:65532 {d['chown_dir']}` and start again "
-            "(without --yes the installer asks and does it). Nothing was changed.")
+        die(f"UID 65532 cannot write to {d['chown_dir']}; run `chown 65532 {d['chown_dir']}` (the owner only; the group stays) "
+            "and start again (without --yes the installer asks and does it). Nothing was changed.")
     return d
 
 

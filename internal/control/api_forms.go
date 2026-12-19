@@ -48,6 +48,9 @@ func (s *Server) formsUnavailable(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) writeFormsError(w http.ResponseWriter, r *http.Request, err error) {
+	if s.writeDiskFull(w, r, err) {
+		return
+	}
 	var fe *forms.Error
 	if errors.As(err, &fe) {
 		status := http.StatusUnprocessableEntity
@@ -68,8 +71,7 @@ func (s *Server) writeFormsError(w http.ResponseWriter, r *http.Request, err err
 		writeError(w, http.StatusNotFound, "forms.message_not_found", nil)
 		return
 	}
-	s.log.Error("forms request failed", "method", r.Method, "path", r.URL.Path, "error", err)
-	writeError(w, http.StatusInternalServerError, "internal", nil)
+	s.writeInternal(w, r, err)
 }
 
 func (s *Server) mailReady(r *http.Request) bool {

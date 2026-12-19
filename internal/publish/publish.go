@@ -113,6 +113,10 @@ func Fingerprint(files map[string]*content.Entry) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// Progress reports how many publishable files of an archive have been processed so far.
+// It may be called from several ingest workers; calls are serialized and done never decreases.
+type Progress func(done, total int)
+
 // Report summarizes an archive publication.
 type Report struct {
 	Files        int                 `json:"files"`
@@ -124,8 +128,23 @@ type Report struct {
 
 const maxReportedSkips = 50
 
+// ingestWorkers bounds the parallel writes (each does its own file fsync) so a publication
+// with thousands of small files uses the disk queue without overwhelming it.
+func ingestWorkers() int {
+	n := runtime.GOMAXPROCS(0)
+	if n < 4 {
+		n = 4
+	}
+	if n > 8 {
+		n = 8
+	}
+	return n
+}
+
 // ingest streams a validated archive into the store and returns the files of a generation.
-func (p *Publisher) ingest(ctx context.Context, site, zipPath string) (map[string]*content.Entry, Report, error) {
+// Workers write and fsync their files in parallel; the objects directory is fsynced once
+// after every file finished, before any index or manifest can refer to them.
+func (p *Publisher) ingest(ctx context.Context, site, zipPath string, onProgress Progress) (map[string]*content.Entry, Report, error) {
 	plan, err := archive.Inspect(zipPath, p.Limits)
 	if err != nil {
 		return nil, Report{}, err
@@ -137,27 +156,84 @@ func (p *Publisher) ingest(ctx context.Context, site, zipPath string) (map[strin
 	}
 	files := make(map[string]*content.Entry, len(plan.Files))
 	mtime := p.now().UTC().Truncate(time.Second)
-	for _, f := range plan.Files {
-		if err := ctx.Err(); err != nil {
-			return nil, rep, err
+	total := len(plan.Files)
+	if onProgress != nil {
+		onProgress(0, total)
+	}
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan archive.File)
+	var mu sync.Mutex
+	var firstErr error
+	doneCount := 0
+	setErr := func(err error) {
+		mu.Lock()
+		if firstErr == nil {
+			firstErr = err
+			cancel()
 		}
-		rc, err := plan.Open(f)
-		if err != nil {
-			return nil, rep, err
-		}
-		hash, size, err := p.store.PutObject(site, rc)
-		rc.Close()
-		if err != nil {
-			var ae *archive.Error
-			if errors.As(err, &ae) {
-				return nil, rep, err
+		mu.Unlock()
+	}
+	var wg sync.WaitGroup
+	for range ingestWorkers() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for f := range jobs {
+				if workCtx.Err() != nil {
+					continue
+				}
+				rc, err := plan.Open(f)
+				if err != nil {
+					setErr(err)
+					continue
+				}
+				hash, size, err := p.store.PutObjectStage(site, rc)
+				closeErr := rc.Close()
+				if err == nil {
+					err = closeErr
+				}
+				if err != nil {
+					var ae *archive.Error
+					if errors.As(err, &ae) {
+						setErr(err)
+					} else {
+						setErr(fmt.Errorf("store %s: %w", f.URLPath, err))
+					}
+					continue
+				}
+				e := &content.Entry{SHA256: hash, Size: size, MTime: mtime,
+					Type: p.typeOfObject(site, f.URLPath, hash), Cache: policy.CacheClass(f.URLPath)}
+				mu.Lock()
+				files[f.URLPath] = e
+				rep.Files++
+				rep.Bytes += size
+				doneCount++
+				if onProgress != nil {
+					onProgress(doneCount, total)
+				}
+				mu.Unlock()
 			}
-			return nil, rep, fmt.Errorf("store %s: %w", f.URLPath, err)
+		}()
+	}
+feed:
+	for _, f := range plan.Files {
+		select {
+		case jobs <- f:
+		case <-workCtx.Done():
+			break feed
 		}
-		files[f.URLPath] = &content.Entry{SHA256: hash, Size: size, MTime: mtime,
-			Type: p.typeOfObject(site, f.URLPath, hash), Cache: policy.CacheClass(f.URLPath)}
-		rep.Files++
-		rep.Bytes += size
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return nil, rep, firstErr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, rep, err
+	}
+	if err := p.store.SyncObjects(site); err != nil {
+		return nil, rep, fmt.Errorf("sync objects %s: %w", site, err)
 	}
 	return files, rep, p.derive(ctx, site, files)
 }
@@ -173,7 +249,7 @@ func (p *Publisher) derive(ctx context.Context, site string, files map[string]*c
 		go func() {
 			defer wg.Done()
 			for j := range jobs {
-				enc, err := p.store.Derive(site, j.e.SHA256, j.e.Type, j.e.Size, p.BrotliQuality)
+				enc, err := p.store.DeriveStaged(site, j.e.SHA256, j.e.Type, j.e.Size, p.BrotliQuality)
 				if err != nil {
 					p.log.Warn("precompression failed; serving identity", "site", site, "sha256", j.e.SHA256, "error", err)
 					continue
@@ -192,7 +268,13 @@ func (p *Publisher) derive(ctx context.Context, site string, files map[string]*c
 	}
 	close(jobs)
 	wg.Wait()
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := p.store.SyncDerived(site); err != nil {
+		p.log.Warn("derived files could not be synced; serving identity on restart", "site", site, "error", err)
+	}
+	return nil
 }
 
 // change is one publication: the files of the new generation and, optionally, new redirect

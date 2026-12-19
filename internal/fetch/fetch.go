@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 )
 
 // Error is a refusal with a stable code.
@@ -151,6 +153,9 @@ func (f *Fetcher) Download(ctx context.Context, rawURL, dst string) (string, err
 	}
 	if err != nil {
 		os.Remove(dst)
+		if diskfull.IsFull(err) {
+			return "", err
+		}
 		return "", ErrFailed
 	}
 	if n > f.MaxBytes {

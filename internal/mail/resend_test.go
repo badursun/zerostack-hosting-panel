@@ -1,7 +1,9 @@
 package mail
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -150,5 +152,75 @@ func TestResendConflictIsFlaggedForTheService(t *testing.T) {
 	res, _ := p.Send(context.Background(), testMessage(), "k")
 	if !res.Conflict || res.Outcome != Transient {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestResendRequestBodyCarriesInlineLogoAttachment(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"re_logo"}`))
+	}))
+	defer srv.Close()
+	_, _, html, err := RenderTemplate("en", TemplateForm, FormData{
+		Subject: "New message from Example Bakery",
+		Site:    "Example Bakery",
+		Messages: []FormMessage{{
+			Page: "/contact", Received: "19 December 2026 15:04",
+			Fields: []FormField{{Name: "name", Value: "Ada"}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := testMessage()
+	m.HTML = html
+	res, err := resendProvider(t, srv.URL).Send(context.Background(), m, "inline-logo-key")
+	if err != nil || res.Outcome != Accepted {
+		t.Fatalf("result %+v err %v", res, err)
+	}
+	bodyHTML, _ := gotBody["html"].(string)
+	if !strings.Contains(bodyHTML, `src="cid:`+MailLogoContentID+`"`) || strings.Contains(bodyHTML, `src="http`) {
+		t.Fatalf("html does not reference the inline logo by cid only: %s", bodyHTML)
+	}
+	rawAttachments, ok := gotBody["attachments"].([]any)
+	if !ok || len(rawAttachments) != 1 {
+		t.Fatalf("attachments = %#v, want exactly one inline logo", gotBody["attachments"])
+	}
+	att, _ := rawAttachments[0].(map[string]any)
+	if att["filename"] != MailLogoFilename || att["content_id"] != MailLogoContentID || att["content_type"] != "image/png" {
+		t.Fatalf("attachment fields = %#v", att)
+	}
+	if _, hasPath := att["path"]; hasPath {
+		t.Fatalf("attachment must be embedded content, not a remote path: %#v", att)
+	}
+	content, _ := att["content"].(string)
+	decoded, err := base64.StdEncoding.DecodeString(content)
+	if err != nil {
+		t.Fatalf("attachment content is not base64: %v", err)
+	}
+	if !bytes.Equal(decoded, logoPNG()) || len(decoded) > 10*1024 {
+		t.Fatalf("attachment content is not the embedded %d-byte PNG", len(logoPNG()))
+	}
+	if !bytes.HasPrefix(decoded, []byte("\x89PNG\r\n\x1a\n")) {
+		t.Fatal("attachment content is not a PNG")
+	}
+}
+
+func TestResendMessageWithoutLogoHasNoAttachments(t *testing.T) {
+	var rawBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&rawBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"re_plain"}`))
+	}))
+	defer srv.Close()
+	m := testMessage() // HTML has no cid reference
+	if res, err := resendProvider(t, srv.URL).Send(context.Background(), m, "plain-key"); err != nil || res.Outcome != Accepted {
+		t.Fatalf("send: %+v %v", res, err)
+	}
+	if _, ok := rawBody["attachments"]; ok {
+		t.Fatalf("plain message should not carry an attachment: %#v", rawBody["attachments"])
 	}
 }

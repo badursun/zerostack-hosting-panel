@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
+	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 	"github.com/badursun/zerostack-hosting-panel/internal/gitsrc"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
@@ -45,6 +46,9 @@ func hookSecret(site string) string { return "git.hook." + site }
 
 // writeSourceError maps fetch/git refusals; everything else goes to writeDomainError.
 func (s *Server) writeSourceError(w http.ResponseWriter, r *http.Request, err error) {
+	if s.writeDiskFull(w, r, err) {
+		return
+	}
 	var fe *fetch.Error
 	var ge *gitsrc.Error
 	switch {
@@ -592,6 +596,9 @@ func errorCode(err error) string {
 		return ge.Code
 	case errors.As(err, &pe):
 		return pe.Code
+	}
+	if diskfull.IsFull(err) {
+		return "disk_full"
 	}
 	return "internal"
 }

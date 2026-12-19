@@ -195,9 +195,11 @@ func (s *Store) Touch(ctx context.Context, id string) error {
 		return ErrSessionInvalid
 	}
 	if now.Sub(time.UnixMilli(last)) > time.Minute {
-		_, err = s.w.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?`, now.UnixMilli(), h)
+		// A failed freshness update (for example a full disk) must not invalidate a session
+		// that was just read as valid; the user still needs to reach the panel to free space.
+		_, _ = s.w.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?`, now.UnixMilli(), h)
 	}
-	return err
+	return nil
 }
 
 // EndSession deletes one session.

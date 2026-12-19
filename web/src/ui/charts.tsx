@@ -78,8 +78,9 @@ export function BarChart({ title, bars, format, headers }: { title: string; bars
   )
 }
 
-/** A share of 100 over time as a line; `null` leaves a gap. onPoint tells what is pointed at. */
-export function ShareLine({ values, onPoint }: { values: (number | null)[]; onPoint: (index: number | null) => void }) {
+/** A share of 100 over time as a line; `null` leaves a gap. onPoint tells what is pointed at.
+ * `summary` is the same series in words (lowest, highest, last) for screen readers. */
+export function ShareLine({ values, onPoint, summary }: { values: (number | null)[]; onPoint: (index: number | null) => void; summary: string }) {
   const [at, setAt] = useState<number | null>(null)
   const point = (i: number | null) => {
     setAt(i)
@@ -100,11 +101,14 @@ export function ShareLine({ values, onPoint }: { values: (number | null)[]; onPo
     return Math.min(values.length - 1, Math.max(0, Math.round(((e.clientX - box.left) / box.width) * last)))
   }
   return (
-    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="h-10 w-full touch-pan-y border-b" onPointerMove={(e) => point(index(e))} onPointerDown={(e) => point(index(e))} onPointerLeave={() => point(null)}>
-      {at !== null && <line x1={(at / last) * 100} x2={(at / last) * 100} y1="0" y2="100" className="stroke-muted-foreground" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
-      {parts.map((p, i) => (
-        <polyline key={i} points={p} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-      ))}
-    </svg>
+    <>
+      <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="h-10 w-full touch-pan-y border-b" onPointerMove={(e) => point(index(e))} onPointerDown={(e) => point(index(e))} onPointerLeave={() => point(null)}>
+        {at !== null && <line x1={(at / last) * 100} x2={(at / last) * 100} y1="0" y2="100" className="stroke-muted-foreground" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
+        {parts.map((p, i) => (
+          <polyline key={i} points={p} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        ))}
+      </svg>
+      <span className="sr-only">{summary}</span>
+    </>
   )
 }

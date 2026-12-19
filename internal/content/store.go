@@ -22,23 +22,53 @@ import (
 )
 
 // Store writes to the content store. Only the control process uses it; origin only reads.
-type Store struct{ Root string }
+type Store struct {
+	Root string
+	// SyncObserver, when non-nil, is called after an object file's own fsync. It is nil in
+	// production; tests use it to verify that all files are durable before the directory sync.
+	SyncObserver func(kind, target string)
+	// FileSync, when non-nil, replaces the temporary file's fsync call. It is nil in
+	// production; tests use it to inject sync failures.
+	FileSync func(*os.File) error
+}
 
 func (s Store) abs(rel string) string { return filepath.Join(s.Root, filepath.FromSlash(rel)) }
 
 // PutObject stores data as a content-addressed object of site and returns its hash.
-// Existing objects are reused.
+// Existing objects are reused. The object's file and its directory entry are durable before
+// it returns.
 func (s Store) PutObject(site string, r io.Reader) (hash string, size int64, err error) {
+	hash, size, created, err := s.putObject(site, r)
+	if err != nil {
+		return "", 0, err
+	}
+	if created {
+		if err := s.SyncObjects(site); err != nil {
+			return "", 0, err
+		}
+	}
+	return hash, size, nil
+}
+
+// PutObjectStage writes an object and fsyncs its file, but not the objects directory. A batch
+// caller (publication ingest) must call SyncObjects once after all its PutObjectStage calls
+// and before an index or manifest refers to any of them.
+func (s Store) PutObjectStage(site string, r io.Reader) (hash string, size int64, err error) {
+	hash, size, _, err = s.putObject(site, r)
+	return hash, size, err
+}
+
+func (s Store) putObject(site string, r io.Reader) (hash string, size int64, created bool, err error) {
 	if !ValidSiteID(site) {
-		return "", 0, fmt.Errorf("invalid site id %q", site)
+		return "", 0, false, fmt.Errorf("invalid site id %q", site)
 	}
 	dir := s.abs(SiteDir(site) + "/objects")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	defer func() {
 		if err != nil {
@@ -49,32 +79,60 @@ func (s Store) PutObject(site string, r io.Reader) (hash string, size int64, err
 	h := sha256.New()
 	size, err = io.Copy(io.MultiWriter(tmp, h), r)
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	hash = hex.EncodeToString(h.Sum(nil))
 	final := filepath.Join(dir, hash)
 	if _, statErr := os.Stat(final); statErr == nil {
 		tmp.Close()
 		os.Remove(tmp.Name())
-		return hash, size, nil
+		return hash, size, false, nil
 	}
 	if err = tmp.Chmod(0o644); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
-	if err = tmp.Sync(); err != nil {
-		return "", 0, err
+	syncFile := func() error { return tmp.Sync() }
+	if s.FileSync != nil {
+		syncFile = func() error { return s.FileSync(tmp) }
+	}
+	if err = syncFile(); err != nil {
+		return "", 0, false, err
+	}
+	if s.SyncObserver != nil {
+		s.SyncObserver("file", final)
 	}
 	if err = tmp.Close(); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	if err = os.Rename(tmp.Name(), final); err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
-	return hash, size, fsutil.SyncDir(dir)
+	return hash, size, true, nil
+}
+
+// SyncObjects fsyncs a site's objects directory once after a batch of PutObjectStage calls.
+func (s Store) SyncObjects(site string) error {
+	if !ValidSiteID(site) {
+		return fmt.Errorf("invalid site id %q", site)
+	}
+	err := fsutil.SyncDir(s.abs(SiteDir(site) + "/objects"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // PutDerived stores a precompressed representation of an object.
 func (s Store) PutDerived(site, hash, enc string, data []byte) error {
+	if err := s.PutDerivedStage(site, hash, enc, data); err != nil {
+		return err
+	}
+	return s.SyncDerived(site)
+}
+
+// PutDerivedStage writes a derived representation and fsyncs its file without fsyncing the
+// derived directory; SyncDerived does that once for a batch.
+func (s Store) PutDerivedStage(site, hash, enc string, data []byte) error {
 	if !ValidSiteID(site) || !ValidHash(hash) {
 		return errors.New("invalid site or hash")
 	}
@@ -85,7 +143,19 @@ func (s Store) PutDerived(site, hash, enc string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(s.abs(DerivedPath(site, hash, enc)), data, 0o644)
+	return fsutil.WriteFileAtomicNoDirSync(s.abs(DerivedPath(site, hash, enc)), data, 0o644)
+}
+
+// SyncDerived fsyncs a site's derived directory once after PutDerivedStage calls.
+func (s Store) SyncDerived(site string) error {
+	if !ValidSiteID(site) {
+		return fmt.Errorf("invalid site id %q", site)
+	}
+	err := fsutil.SyncDir(s.abs(SiteDir(site) + "/derived"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // WriteIndex validates and writes an index generation. Generations are immutable: an existing
@@ -139,6 +209,16 @@ const MaxCompressSize = 32 << 20
 // Derive makes sure the precompressed representations of an object exist and returns their
 // sizes. Existing derivatives (same content in an earlier generation) are reused.
 func (s Store) Derive(site, hash, contentType string, size int64, brotliQuality int) (map[string]int64, error) {
+	return s.derive(site, hash, contentType, size, brotliQuality, false)
+}
+
+// DeriveStaged is Derive without fsyncing the derived directory per file; a batch caller calls
+// SyncDerived once after all DeriveStaged calls.
+func (s Store) DeriveStaged(site, hash, contentType string, size int64, brotliQuality int) (map[string]int64, error) {
+	return s.derive(site, hash, contentType, size, brotliQuality, true)
+}
+
+func (s Store) derive(site, hash, contentType string, size int64, brotliQuality int, staged bool) (map[string]int64, error) {
 	if !policy.Compressible(contentType) || size < policy.MinCompressSize || size > MaxCompressSize {
 		return nil, nil
 	}
@@ -157,8 +237,14 @@ func (s Store) Derive(site, hash, contentType string, size int64, brotliQuality 
 	}
 	out = map[string]int64{}
 	for enc, b := range Compress(data, brotliQuality) {
-		if err := s.PutDerived(site, hash, enc, b); err != nil {
-			return nil, err
+		var werr error
+		if staged {
+			werr = s.PutDerivedStage(site, hash, enc, b)
+		} else {
+			werr = s.PutDerived(site, hash, enc, b)
+		}
+		if werr != nil {
+			return nil, werr
 		}
 		out[enc] = int64(len(b))
 	}

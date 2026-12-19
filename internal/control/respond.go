@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
@@ -34,6 +35,26 @@ func writeConflict(w http.ResponseWriter, current any) {
 		"error":   apiError{Code: revision.ConflictCode},
 		"current": current,
 	})
+}
+
+// writeDiskFull is the single place a local out-of-space failure becomes an API error: every
+// write path answers 507 with disk_full so the panel can show what happened and what to do.
+func (s *Server) writeDiskFull(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !diskfull.IsFull(err) {
+		return false
+	}
+	s.log.Error("disk full", "method", r.Method, "path", r.URL.Path, "error", err)
+	writeError(w, http.StatusInsufficientStorage, "disk_full", nil)
+	return true
+}
+
+// writeInternal logs an unexpected failure; an out-of-space cause is still reported as disk_full.
+func (s *Server) writeInternal(w http.ResponseWriter, r *http.Request, err error) {
+	if s.writeDiskFull(w, r, err) {
+		return
+	}
+	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+	writeError(w, http.StatusInternalServerError, "internal", nil)
 }
 
 // maxJSONBody caps request bodies of JSON endpoints.

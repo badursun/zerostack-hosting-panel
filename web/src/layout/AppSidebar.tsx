@@ -52,17 +52,20 @@ export function AppSidebar() {
     { to: '/mail-log', label: t('nav.mailLog'), icon: Mails },
     { to: '/settings', label: t('nav.settings'), icon: Settings2 },
   ]
-  const item = (to: string, label: string, Icon: typeof Globe, badge?: React.ReactNode) => (
-    <SidebarMenuItem key={to}>
-      <SidebarMenuButton asChild isActive={to === '/' ? pathname === '/' : pathname.startsWith(to)} tooltip={label} className="pointer-coarse:min-h-11">
-        <Link to={to} onClick={() => setOpenMobile(false)}>
-          <Icon />
-          <span>{label}</span>
-        </Link>
-      </SidebarMenuButton>
-      {badge && <SidebarMenuBadge className="pointer-coarse:top-3!">{badge}</SidebarMenuBadge>}
-    </SidebarMenuItem>
-  )
+  const item = (to: string, label: string, Icon: typeof Globe, badge?: React.ReactNode) => {
+    const active = to === '/' ? pathname === '/' : pathname.startsWith(to)
+    return (
+      <SidebarMenuItem key={to}>
+        <SidebarMenuButton asChild isActive={active} tooltip={label} className="pointer-coarse:min-h-11">
+          <Link to={to} aria-current={active ? 'page' : undefined} onClick={() => setOpenMobile(false)}>
+            <Icon />
+            <span>{label}</span>
+          </Link>
+        </SidebarMenuButton>
+        {badge && <SidebarMenuBadge className="pointer-coarse:top-3!">{badge}</SidebarMenuBadge>}
+      </SidebarMenuItem>
+    )
+  }
   return (
     <Sidebar collapsible="icon" variant="inset">
       <SidebarHeader>
@@ -83,7 +86,7 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarTraffic />
         <SidebarGroup className="py-0">
-          <SidebarMenu>{nav.map((n) => item(n.to, n.label, n.icon, n.badge))}</SidebarMenu>
+          <SidebarMenu aria-label={t('nav.label')}>{nav.map((n) => item(n.to, n.label, n.icon, n.badge))}</SidebarMenu>
         </SidebarGroup>
         <SidebarBusiest />
         <SidebarConnections />

@@ -28,8 +28,15 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" style="background:#f4f4f5;">
 <tr><td align="center" class="page" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="card" style="max-width:560px;background:#ffffff;border:1px solid #e4e4e7;border-top:4px solid #d97706;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-<tr><td class="pad muted" style="padding:24px 32px 0;font-size:13px;line-height:20px;font-weight:600;color:#71717a;">ZeroStack</td></tr>
-<tr><td class="pad text" style="padding:8px 32px 0;font-size:22px;line-height:30px;font-weight:700;color:#18181b;">Expires in 5 days</td></tr>
+<tr><td class="pad" style="padding:24px 32px 0;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+<tr>
+<td width="32" valign="middle" style="width:32px;line-height:0;"><img src="cid:zerostack-logo@zerostack" width="32" height="32" alt="" style="display:block;width:32px;height:32px;border:0;outline:none;text-decoration:none;"></td>
+<td valign="middle" class="text" style="padding-left:10px;font-size:18px;line-height:24px;font-weight:700;color:#18181b;">ZeroStack</td>
+</tr>
+</table>
+</td></tr>
+<tr><td class="pad text" style="padding:18px 32px 0;font-size:22px;line-height:30px;font-weight:700;color:#18181b;">Expires in 5 days</td></tr>
 <tr><td class="pad text" style="padding:12px 32px 0;font-size:16px;line-height:24px;color:#18181b;">Hosting for <strong>Example Site</strong> ends soon. You can extend it by one year in the panel.</td></tr>
 <tr><td class="pad" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 <tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">Site</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;vertical-align:top;">Example Site</td></tr>

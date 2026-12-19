@@ -33,6 +33,13 @@ const (
 // TemplateForm is the contact form notification template (P12). It uses the shared layout.
 const TemplateForm = "form"
 
+// Templates for the admin notices that used to build their own HTML. Both use the shared
+// layout, so every e-mail the panel sends carries the same header and card.
+const (
+	TemplateQuarantineReport = "quarantine_report"
+	TemplateHealthDaily      = "health_daily"
+)
+
 // TemplateName maps an event threshold to its template folder.
 func TemplateName(threshold string) string {
 	switch threshold {
@@ -129,6 +136,33 @@ type FormData struct {
 	Subject  string
 	Site     string
 	Messages []FormMessage
+}
+
+// QuarantineReportSite is one site row in the daily quarantine report.
+type QuarantineReportSite struct {
+	Site      string
+	CountText string
+}
+
+// QuarantineReportData is what the quarantine report template receives. Lines holds the plain
+// text lines (built from the message catalog), while Sites drives the HTML rows.
+type QuarantineReportData struct {
+	Sites []QuarantineReportSite
+	Lines []string
+}
+
+// HealthDailySite is one worsened site in the daily health notice.
+type HealthDailySite struct {
+	Site   string
+	Domain string
+	Reason string
+}
+
+// HealthDailyData is what the daily health notice template receives. Lines holds the plain
+// text lines; Sites drives the HTML rows.
+type HealthDailyData struct {
+	Sites []HealthDailySite
+	Lines []string
 }
 
 // FieldLabel turns a visitor's form field name into a readable label: underscores become

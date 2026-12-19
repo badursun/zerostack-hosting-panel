@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 )
 
+// SyncObserver, when non-nil, is called after each successful file (atomic write) or
+// directory sync. It is nil in production; tests use it to verify durability ordering.
+var SyncObserver func(kind, path string)
+
 // WriteFileAtomic writes data to path so that readers see either the old or the new file,
 // never a partial one: temp file in the same directory, fsync, rename, fsync directory.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
@@ -19,6 +23,21 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return f.Commit()
+}
+
+// WriteFileAtomicNoDirSync is WriteFileAtomic without the final directory fsync. Use it only
+// in a batch where the caller fsyncs the containing directory once before the files become
+// visible (for example content objects promised by an index written afterwards).
+func WriteFileAtomicNoDirSync(path string, data []byte, perm os.FileMode) error {
+	f, err := CreateAtomic(path, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Abort()
+		return err
+	}
+	return f.CommitNoDirSync()
 }
 
 // AtomicFile is a temp file that replaces its target on Commit.
@@ -43,8 +62,9 @@ func CreateAtomic(path string, perm os.FileMode) (*AtomicFile, error) {
 	return &AtomicFile{File: f, target: path}, nil
 }
 
-// Commit flushes and renames the temp file over the target.
-func (a *AtomicFile) Commit() error {
+// CommitNoDirSync flushes the temp file and renames it over the target without fsyncing the
+// containing directory; the caller must fsync it once before other files refer to this one.
+func (a *AtomicFile) CommitNoDirSync() error {
 	if a.done {
 		return fmt.Errorf("atomic file %s already finished", a.target)
 	}
@@ -54,12 +74,23 @@ func (a *AtomicFile) Commit() error {
 		os.Remove(a.Name())
 		return err
 	}
+	if SyncObserver != nil {
+		SyncObserver("file", a.target)
+	}
 	if err := a.Close(); err != nil {
 		os.Remove(a.Name())
 		return err
 	}
 	if err := os.Rename(a.Name(), a.target); err != nil {
 		os.Remove(a.Name())
+		return err
+	}
+	return nil
+}
+
+// Commit flushes and renames the temp file over the target and fsyncs its directory.
+func (a *AtomicFile) Commit() error {
+	if err := a.CommitNoDirSync(); err != nil {
 		return err
 	}
 	return SyncDir(filepath.Dir(a.target))
@@ -82,5 +113,9 @@ func SyncDir(dir string) error {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	err = d.Sync()
+	if err == nil && SyncObserver != nil {
+		SyncObserver("dir", dir)
+	}
+	return err
 }

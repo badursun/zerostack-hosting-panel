@@ -2,6 +2,7 @@ package mail
 
 import (
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,34 @@ func goldenCases() []goldenCase {
 		}},
 		{"test", func(lang string) any {
 			return TestData{Date: formatDateLocalized(lang, "2026-12-18"), Time: "09:00", PanelURL: "https://panel.example.com/"}
+		}},
+		{tplOwner30, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysLeft: 30}
+		}},
+		{tplOwner7, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysLeft: 7}
+		}},
+		{tplOwner1, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysLeft: 1}
+		}},
+		{tplOwnerExpired, func(lang string) any {
+			return OwnerRenewalData{Site: "Example Site", Domain: "example.com", Expires: formatDateLocalized(lang, "2027-01-01"), DaysAgo: 1}
+		}},
+		{TemplateQuarantineReport, func(lang string) any {
+			line := strings.NewReplacer("{site}", "Example Bakery", "{count}", "20").Replace(i18n.Text(lang, "forms.report.site"))
+			count := strings.ReplaceAll(i18n.Text(lang, "forms.report.count"), "{count}", "20")
+			return QuarantineReportData{
+				Sites: []QuarantineReportSite{{Site: "Example Bakery", CountText: count}},
+				Lines: []string{line},
+			}
+		}},
+		{TemplateHealthDaily, func(lang string) any {
+			reason := i18n.Text(lang, "health.reason.broken_links")
+			line := strings.NewReplacer("{site}", "Example Bakery", "{domain}", "bakery.example.com", "{reason}", reason).Replace(i18n.Text(lang, "health.mail.site"))
+			return HealthDailyData{
+				Sites: []HealthDailySite{{Site: "Example Bakery", Domain: "bakery.example.com", Reason: reason}},
+				Lines: []string{line},
+			}
 		}},
 		{TemplateForm, func(lang string) any {
 			return FormData{
@@ -135,6 +164,22 @@ func TestTemplateNameMapping(t *testing.T) {
 	} {
 		if got := TemplateName(in); got != want {
 			t.Errorf("TemplateName(%q)=%q want %q", in, got, want)
+		}
+	}
+}
+
+func TestEveryMailTemplateHasAGoldenCase(t *testing.T) {
+	have := map[string]bool{}
+	for _, tc := range goldenCases() {
+		have[tc.name] = true
+	}
+	entries, err := fs.ReadDir(i18n.MailFS(), i18n.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && !have[entry.Name()] {
+			t.Errorf("mail template %q has no golden case (add it so it is kept on the shared layout)", entry.Name())
 		}
 	}
 }

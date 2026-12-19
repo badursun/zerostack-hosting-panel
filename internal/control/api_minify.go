@@ -241,11 +241,7 @@ func (s *Server) minifyJob(ctx context.Context, raw json.RawMessage) error {
 	res, err := s.pub.SetMinify(ctx, p.SiteID, p.Generation, p.Enabled, p.KeepFiles,
 		filepath.Join(s.cfg.DataDir, "control", "tmp"), func(st publish.MinifyStep) { s.minify.step(p.SiteID, st) })
 	if err != nil {
-		reason := "internal"
-		var pe *publish.Error
-		if errors.As(err, &pe) {
-			reason = pe.Code
-		}
+		reason := errorCode(err)
 		s.minify.end(p.SiteID, &publish.MinifyStep{Kind: "error", Reason: reason})
 		return err
 	}

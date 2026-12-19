@@ -15,6 +15,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/fslock"
 	"github.com/badursun/zerostack-hosting-panel/internal/logging"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
@@ -63,7 +64,18 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log := logging.New(stderr, "text", cfg.LogLevel)
-	m := backup.New(control.BackupStore(cfg), cfg.S3Prefix, nil, nil, filepath.Join(cfg.DataDir, "control", "tmp"), key, log)
+	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return fail(err)
+	}
+	// Hold the temp directory shared while this restore runs: a control starting meanwhile
+	// sees the lock and keeps its leftover files; once this process exits, the next start cleans.
+	tempLock, err := fslock.LockShared(tmpDir)
+	if err != nil {
+		return fail(fmt.Errorf("lock temporary directory: %w", err))
+	}
+	defer tempLock.Close()
+	m := backup.New(control.BackupStore(cfg), cfg.S3Prefix, nil, nil, tmpDir, key, log)
 	if *list {
 		ids, err := m.SnapshotIDs(ctx)
 		if err != nil {

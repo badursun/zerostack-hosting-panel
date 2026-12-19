@@ -191,6 +191,7 @@ type CreateInput struct {
 	Source      string // the uploaded file's name, shown in the release list
 	OwnerEmail  string
 	OwnerNotice bool
+	OnProgress  Progress
 }
 
 // Create publishes a new site from a ZIP. Nothing is visible until everything succeeded;
@@ -227,7 +228,7 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 	id := newSiteID()
 	unlock := p.lock(id)
 	defer unlock()
-	files, rep, err := p.ingest(ctx, id, in.ZipPath)
+	files, rep, err := p.ingest(ctx, id, in.ZipPath, in.OnProgress)
 	if err != nil {
 		return Site{}, rep, err
 	}
@@ -261,16 +262,26 @@ func (p *Publisher) ReplaceContent(ctx context.Context, id, zipPath, source stri
 	return p.DeployContent(ctx, id, zipPath, "replace", source)
 }
 
+// ReplaceContentProgress is ReplaceContent with a per-file progress callback.
+func (p *Publisher) ReplaceContentProgress(ctx context.Context, id, zipPath, source string, onProgress Progress) (Report, error) {
+	return p.DeployContentProgress(ctx, id, zipPath, "replace", source, onProgress)
+}
+
 // DeployContent replaces every file of a site with an archive's content, recording why
 // (replace, url, git) and from where in the release catalog.
 func (p *Publisher) DeployContent(ctx context.Context, id, zipPath, reason, source string) (Report, error) {
+	return p.DeployContentProgress(ctx, id, zipPath, reason, source, nil)
+}
+
+// DeployContentProgress is DeployContent with a per-file progress callback.
+func (p *Publisher) DeployContentProgress(ctx context.Context, id, zipPath, reason, source string, onProgress Progress) (Report, error) {
 	unlock := p.lock(id)
 	defer unlock()
 	_, gen, err := p.CurrentIndex(ctx, id)
 	if err != nil {
 		return Report{}, err
 	}
-	files, rep, err := p.ingest(ctx, id, zipPath)
+	files, rep, err := p.ingest(ctx, id, zipPath, onProgress)
 	if err != nil {
 		return rep, err
 	}

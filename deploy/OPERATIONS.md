@@ -132,5 +132,79 @@ docker compose logs --tail 100 origin     # the sites
 
 ## Removing ZeroStack
 
-`docker compose down` stops it and keeps all data in Docker volumes. Deleting the volumes deletes every site
-and the panel for good; only the backups in your storage are left.
+**Before you start.** Make sure you have a recent backup in your storage and keep `.env` (its `ZEROSTACK_SECRET_KEY`)
+if you may restore. Messages from contact forms are not in the backups; messages still waiting or held back live in
+the `control` volume and are lost when the volumes are deleted.
+
+While `control` runs it writes ZeroStack's routes back. Stop it first, remove only the routes ZeroStack wrote, then
+run `docker compose down`. Plain `docker compose down` keeps all data in Docker volumes. Deleting the volumes is
+optional, comes last and is **irreversible**: it deletes every site, form setting and the panel, leaving only the
+backups in your storage. To delete the data too, use `docker compose down -v` instead of `docker compose down` as the
+last command.
+
+The commands below run in the installation folder (`/opt/zerostack` after `deploy/install.sh`).
+
+### On a server of its own (standalone)
+
+ZeroStack's own Caddy runs in the same Compose project. `docker compose down` stops it together with the panel and
+the sites; there is no separate proxy and no route file left behind:
+
+```sh
+docker compose down
+```
+
+### Next to an existing Traefik
+
+```sh
+docker compose stop control
+docker compose run --rm --no-deps control admin remove-routes
+docker compose down
+```
+
+`admin remove-routes` lists first and asks before removing; add `--yes` when there is no terminal (for example in a
+script). It removes only ZeroStack's files in the watched dynamic directory (`TRAEFIK_DYNAMIC_DIR` in `.env`,
+`/traefik` inside the container): `zero-panel.yml` written by `deploy/install.sh`, `zerostack-origin.yml`,
+`zerostack-s_<site>.yml` and `zerostack-cert-s_<site>.yml`. Every file's router/service names and upstream are checked
+before it is removed; symbolic links are not followed, paths outside the directory are never touched, and a file that
+does not look like ZeroStack's is skipped and named. If control answers on its health address the command stops
+without deleting and tells you to stop it; if it cannot check (for example in a one-off container) it says so—make
+sure `control` is stopped first. Running the command again after an interruption is safe.
+
+If `deploy/install.sh` changed the owner of the dynamic directory to UID 65532, it saved the original owner, group and
+mode in `/opt/zerostack/traefik-dir-owner` (it keeps the original group when it changes the owner). Restore them after
+`docker compose down`:
+```sh
+sudo sh -c 'if [ -f /opt/zerostack/traefik-dir-owner ]; then . /opt/zerostack/traefik-dir-owner && chown "$uid:$gid" "$path" && chmod "$mode" "$path"; fi'
+```
+Adjust the path if you installed to another folder with `--dir`.
+
+### Next to an existing Caddy
+
+```sh
+docker compose stop control
+docker compose run --rm --no-deps control admin remove-routes
+docker compose down
+```
+
+`admin remove-routes` uses Caddy's Admin API and removes only ZeroStack's IDs: routes `zero-panel` and
+`zerostack-site-*` (the preview route is `zerostack-site-s_preview`), and certificates `zerostack-cert-*`. It deletes
+by `@id`, so the order of routes does not matter; an already missing ID (404) is not an error, and other routes and
+certificates are left alone. Caddy saves the change in its own configuration, so the removed routes do not come back
+on restart. If you added the panel block to your Caddyfile as the installer asked, remove that block too and reload
+or restart Caddy; the Admin API route is separate from the Caddyfile.
+
+### Putting routes back (undo)
+
+`admin remove-routes` does not touch the database, and the volumes stay until you delete them. If you stopped or
+removed the routes by mistake, start ZeroStack again:
+
+```sh
+docker compose up -d
+```
+
+Restarting control writes the site, preview and certificate routes again from the database; nothing has to be
+published again. The panel route is the one exception: `deploy/install.sh` wrote it once and control does not store
+it. If `admin remove-routes` removed it (the command warns before doing so), put it back as shown in
+[the Traefik README](compose/traefik/README.md) (`zero-panel.yml`, router and service `zero-panel` to
+`http://zerostack-control:8080`) or in [the Caddy README](compose/caddy/README.md) (the panel block in your
+Caddyfile, then reload Caddy), and open the panel again.

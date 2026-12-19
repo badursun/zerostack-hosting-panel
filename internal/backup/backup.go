@@ -23,12 +23,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
@@ -149,8 +149,8 @@ func ErrorCode(err error) string {
 		return pe.Code
 	case errors.Is(err, content.ErrMismatch), errors.Is(err, fs.ErrNotExist):
 		return "backup.site_damaged"
-	case errors.Is(err, syscall.ENOSPC):
-		return "backup.disk_full"
+	case diskfull.IsFull(err):
+		return "disk_full"
 	case errors.As(err, &status):
 		denied, noBucket := Refused(err)
 		if noBucket {

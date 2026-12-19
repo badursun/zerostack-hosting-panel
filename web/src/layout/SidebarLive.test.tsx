@@ -70,6 +70,13 @@ it('shows the week and the hour that is pointed at', async () => {
   fireEvent.pointerEnter(hours[6 * 24 + 11]!)
   expect(card).toHaveTextContent('5,678')
   expect(await screen.findByTitle('1 sites need a look')).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: '1 sites need a look' })).toBeInTheDocument()
+  // The week is described in words: each day's total and its busiest hour, not a hidden grid.
+  const description = document.getElementById(card.getAttribute('aria-describedby')!)
+  expect(description).not.toBeNull()
+  expect(description).toHaveTextContent('Wed: 0 requests, busiest 00:00')
+  expect(description).toHaveTextContent('Tue: 1,234 requests, busiest 10:00')
+  expect(description?.querySelector('table')).toBeNull()
 })
 
 it('opens the busiest sites and the settings of a service', async () => {

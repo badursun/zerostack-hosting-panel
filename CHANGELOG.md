@@ -7,6 +7,33 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- The installer shows the Traefik dynamic directory's original owner, group and mode in its plan before changing only
+  its owner to UID 65532, keeps the group so existing group writers stay able to write, warns when a non-root owner or
+  POSIX ACL could lose access, saves the original values in `/opt/zerostack/traefik-dir-owner`, and the removal guide
+  restores them after `docker compose down`.
+- When the server disk is full, every write path (ZIP and file uploads, the file editor, publishing and replacing a
+  site, WebP conversion, minification, Git/URL sources and SQLite writes) now answers HTTP 507 with the single
+  `disk_full` code and an English/Turkish message saying to free space; failed writes remove their partial temporary
+  files. Signing in, deleting a suspended site and the cleanup jobs keep working on a full disk via a reserved file
+  sized from the current manifest (twice its size plus WAL room, at least 512 KB, capped at 32 MB); deleting a
+  suspended site frees its files within a few minutes when garbage collection runs, and the message says so.
+- A ZIP with `?` or `#` in a file name was accepted by archive validation and then failed with HTTP 500 when the
+  content index refused the path. The archive check now uses the same URL-path rule and refuses such a name with 422
+  naming the entry, before any site folder is created.
+- Temporary files and directories left in `control/tmp` by an interrupted upload, Git/URL import, backup, image or
+  minify run are removed when control starts, matching only the known temporary names and regular files/directories.
+  Control and admin restore hold a shared lock on the directory while they use it; cleanup takes an exclusive lock
+  and skips the directory while another process is alive, then removes the leftovers on the next start after it
+  exits. Symbolic links are not followed.
+- A control restart during a backup no longer leaves the job shown as running for ten minutes: each runner stores a
+  start nonce with its claimed jobs and holds a lock file; startup immediately requeues jobs whose previous owner is
+  gone, skips jobs whose owner is still alive during an update overlap, and a graceful shutdown requeues its own
+  running jobs. The same job never runs twice.
+- Publishing an archive with thousands of files writes and fsyncs the files in a bounded worker pool and fsyncs the
+  objects and derivatives directories once at the end instead of once per file, without lowering durability: the
+  new generation is committed only after every file is durable, and an aborted ingest keeps the previous release.
+  ZIP create/replace requests can send `X-Progress-Id` and poll `GET /api/progress/{id}` for the number of processed
+  files (`{done,total,running}`).
 - Analysis no longer reports the panel's own form paths (`/_zerostack/form`, its helper script and token path) as
   missing links on a site's pages. When forms are off, it says that the form cannot be sent and where to turn them on;
   invented panel paths and real missing files are still listed.
@@ -83,6 +110,9 @@ All notable changes to this project are documented here. The format follows
   inside Monaco. The build checks that, and `pnpm audit --prod` runs in CI.
 
 ### Added
+- `zerostack admin remove-routes` lists and removes only ZeroStack's own routes and certificates from an existing
+  Traefik or Caddy, and the removal guide covers standalone, Traefik and Caddy installations, including how
+  restarting control restores site routes but not the installer-written panel route.
 - The side menu shows what should always be in view: the requests of the last 7 days hour by hour, the busiest sites
   with their week as a line, and whether Cloudflare, the backup storage and e-mail work.
 - The e-mail address of a site's owner, entered with a new site or under Subscription. If switched on, the owner is told
