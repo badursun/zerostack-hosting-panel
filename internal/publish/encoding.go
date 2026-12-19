@@ -2,6 +2,8 @@ package publish
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 
@@ -34,7 +36,7 @@ func (p *Publisher) typeOfObject(site, urlPath, hash string) string {
 
 // refreshTypes updates the stored Content-Type of text entries in files using the object
 // bytes. Entries whose type is unchanged keep their pointer; changed ones are cloned.
-func (p *Publisher) refreshTypes(site string, files map[string]*content.Entry) (bool, error) {
+func (p *Publisher) refreshTypes(site string, files map[string]*content.Entry) bool {
 	changed := false
 	for path, e := range files {
 		base := policy.MIMEType(path)
@@ -49,13 +51,13 @@ func (p *Publisher) refreshTypes(site string, files map[string]*content.Entry) (
 			changed = true
 		}
 	}
-	return changed, nil
+	return changed
 }
 
 // MigrateEncodings gives sites published before encoding detection the right Content-Type
 // without a new upload: each site whose current index still has old types gets one new
 // generation with the same files, bytes and derivatives. It returns how many sites changed and
-// is safe to run more than once.
+// is safe to run more than once. A site that cannot be changed does not hold up the others.
 func (p *Publisher) MigrateEncodings(ctx context.Context) (int, error) {
 	rows, err := p.db.W.QueryContext(ctx, `SELECT id FROM sites WHERE deleted_at IS NULL AND current_generation > 0 ORDER BY id`)
 	if err != nil {
@@ -75,19 +77,20 @@ func (p *Publisher) MigrateEncodings(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	updated := 0
+	var failed []error
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return updated, err
 		}
 		ok, err := p.migrateSiteEncodings(ctx, id)
 		if err != nil {
-			return updated, err
+			failed = append(failed, fmt.Errorf("site %s: %w", id, err))
 		}
 		if ok {
 			updated++
 		}
 	}
-	return updated, nil
+	return updated, errors.Join(failed...)
 }
 
 func (p *Publisher) migrateSiteEncodings(ctx context.Context, id string) (bool, error) {
@@ -98,9 +101,8 @@ func (p *Publisher) migrateSiteEncodings(ctx context.Context, id string) (bool, 
 		return false, err
 	}
 	files := maps.Clone(ix.Files)
-	changed, err := p.refreshTypes(id, files)
-	if err != nil || !changed {
-		return false, err
+	if !p.refreshTypes(id, files) {
+		return false, nil
 	}
 	redirects := ix.Redirects
 	_, err = p.commit(ctx, id, gen, change{files: files, dirs: ix.Dirs, redirects: &redirects, reason: "encoding", source: "encoding"})

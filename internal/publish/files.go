@@ -193,9 +193,14 @@ func (p *Publisher) WriteFile(ctx context.Context, id, path, ifMatch string, dat
 		if cur != nil {
 			label = textenc.CharsetFromType(cur.Type)
 			if label != "" {
-				hadBOM := false
-				if old, err := os.ReadFile(p.store.ObjectFile(id, cur.SHA256)); err == nil {
-					hadBOM = textenc.HasBOM(label, old)
+				old, err := os.ReadFile(p.store.ObjectFile(id, cur.SHA256))
+				if err != nil {
+					return err
+				}
+				hadBOM := textenc.HasBOM(label, old)
+				// Whoever changes what the page says about its encoding wants it in that encoding.
+				if says := textenc.DeclaredEncoding(path, data); !hadBOM && says != "" && says != textenc.DeclaredEncoding(path, old) && !strings.HasPrefix(says, "utf-16") {
+					label = says
 				}
 				if !strings.EqualFold(label, "utf-8") {
 					encoded, err := textenc.Encode(label, string(data))
@@ -309,7 +314,7 @@ func (p *Publisher) Rename(ctx context.Context, id, from, to string) error {
 			}
 			delete(files, from)
 			ne := cloneEntry(e)
-			ne.Type = policy.MIMEType(dst)
+			ne.Type = p.typeOfObject(id, dst, e.SHA256)
 			ne.Cache = policy.CacheClass(dst)
 			files[dst] = ne
 			return nil

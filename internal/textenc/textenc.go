@@ -77,14 +77,21 @@ func Inspect(p string, r io.Reader) (Info, error) {
 	if label := bomLabel(prefix); label != "" {
 		return Info{Charset: label, ValidUTF8: label == "utf-8"}, nil
 	}
-	valid, err := validUTF8Stream(prefix, r)
+	ascii := &asciiReader{r: r, only: isASCII(prefix)}
+	valid, err := validUTF8Stream(prefix, ascii)
 	if err != nil {
 		return Info{}, err
 	}
-	if valid {
-		return Info{Charset: "utf-8", ValidUTF8: true}, nil
-	}
 	decl := DeclaredEncoding(p, prefix)
+	if valid {
+		// Plain ASCII is the same in almost every encoding, so here the file's own word counts: scripts
+		// and styles without a name of their own take the encoding of the page, forms are sent in it,
+		// and ISO-2022-JP looks like ASCII.
+		if ascii.only && decl != "" && !strings.HasPrefix(decl, "utf-16") {
+			return Info{Charset: decl, Declared: decl, ValidUTF8: true}, nil
+		}
+		return Info{Charset: "utf-8", Declared: decl, ValidUTF8: true}, nil
+	}
 	return Info{Charset: decl, Declared: decl, ValidUTF8: false}, nil
 }
 
@@ -95,6 +102,27 @@ func InspectBytes(p string, data []byte) Info {
 		return Info{}
 	}
 	return info
+}
+
+func isASCII(b []byte) bool {
+	for _, c := range b {
+		if c >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiReader notes whether everything that was read through it is ASCII.
+type asciiReader struct {
+	r    io.Reader
+	only bool
+}
+
+func (a *asciiReader) Read(p []byte) (int, error) {
+	n, err := a.r.Read(p)
+	a.only = a.only && isASCII(p[:n])
+	return n, err
 }
 
 func validUTF8Stream(prefix []byte, r io.Reader) (bool, error) {
@@ -170,7 +198,7 @@ func HasBOM(label string, data []byte) bool {
 	return len(bom) > 0 && bytes.HasPrefix(data, bom)
 }
 
-// PrependsBOM adds label's byte order mark unless data already starts with it.
+// PrependBOM adds label's byte order mark unless data already starts with it.
 func PrependBOM(label string, data []byte) []byte {
 	bom := bomBytes(label)
 	if len(bom) == 0 || bytes.HasPrefix(data, bom) {
@@ -196,6 +224,8 @@ func Canonical(label string) string {
 
 var (
 	charsetRe = regexp.MustCompile(`(?i)^\s*@charset\s+["']([^"']+)["']\s*;`)
+	// As loosely as browsers read it: old pages write "charset = windows-1254" or leave out the semicolon.
+	contentRe = regexp.MustCompile(`(?i)charset\s*=\s*["']?([^\s"';]+)`)
 	xmlEncRe  = regexp.MustCompile(`(?i)^\s*<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']`)
 )
 
@@ -247,8 +277,8 @@ func declaredHTML(prefix []byte) string {
 				}
 			}
 			if strings.EqualFold(strings.TrimSpace(httpEquiv), "content-type") && content != "" {
-				if _, params, err := mime.ParseMediaType(content); err == nil {
-					if label := Canonical(params["charset"]); label != "" {
+				if m := contentRe.FindStringSubmatch(content); m != nil {
+					if label := Canonical(m[1]); label != "" {
 						return label
 					}
 				}

@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- Pages, styles and scripts in windows-1254, ISO-8859-x, Shift_JIS, GBK, EUC-KR, KOI8-R, UTF-16 and other encodings
+  showed wrong letters, because everything was sent as UTF-8. The encoding is now found (byte order mark, UTF-8, the
+  file's own statement) and named to the browser; the files stay as they are, published sites are corrected once. The
+  editor opens and saves such files in their encoding, and the analysis lists them.
 - Addresses that differ from a file, folder or redirect rule only in upper and lower case, as Windows servers accept
   them, lead to the right one instead of "not found". The analysis lists such links.
 - A first start with Docker Compose could fail with "file exists", because both containers filled the same new
