@@ -11,7 +11,6 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/revision"
-	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
 
 // Counts are the numbers the panel shows for one site's forms.
@@ -61,15 +60,15 @@ func (s *Service) requireStore() error {
 	return nil
 }
 
-// SiteVersion identifies a site's forms state including its stored Turnstile secret.
+// SiteVersion identifies a site's forms state including its stored Turnstile secret row.
 func (s *Service) SiteVersion(ctx context.Context, site SiteInfo) string {
-	secretHash := ""
+	secretRev := "none"
 	if s.secrets != nil {
-		if v, err := s.secrets.Get(ctx, TurnstileSecretName(site.ID)); err == nil {
-			secretHash = TurnstileSecretFingerprint(v)
+		if v, err := s.secrets.Revision(ctx, TurnstileSecretName(site.ID)); err == nil {
+			secretRev = v
 		}
 	}
-	return FormsVersionWithSecret(site.FormsEnabled, site.Settings, secretHash)
+	return FormsVersionWithSecret(site.FormsEnabled, site.Settings, secretRev)
 }
 
 // UpdateSiteForms saves the forms switch and settings for trusted internal callers.
@@ -110,17 +109,15 @@ func (s *Service) updateSiteForms(ctx context.Context, siteID, version string, c
 			}
 		}
 		if check {
-			curSecretHash := ""
+			curSecretRev := "none"
 			if s.secrets != nil {
-				v, serr := s.secrets.GetTx(ctx, tx, TurnstileSecretName(siteID))
-				if serr != nil && !errors.Is(serr, secrets.ErrNotFound) {
+				v, serr := s.secrets.RevisionTx(ctx, tx, TurnstileSecretName(siteID))
+				if serr != nil {
 					return serr
 				}
-				if serr == nil {
-					curSecretHash = TurnstileSecretFingerprint(v)
-				}
+				curSecretRev = v
 			}
-			curVersion := FormsVersionWithSecret(curEnabled != 0, curSettings, curSecretHash)
+			curVersion := FormsVersionWithSecret(curEnabled != 0, curSettings, curSecretRev)
 			if version == "" || version != curVersion {
 				return refusal(revision.ConflictCode)
 			}

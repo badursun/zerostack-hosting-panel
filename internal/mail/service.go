@@ -289,11 +289,9 @@ func (s *Service) removeProviderLocked(ctx context.Context, name string) (Settin
 	} else {
 		st.Resend = ResendConfig{}
 	}
-	// The order first: nothing may be sent with half of a configuration.
-	if err := s.store.Save(ctx, st); err != nil {
-		return Settings{}, err
-	}
-	if err := s.store.forgetSecret(ctx, name); err != nil {
+	// The order and the forgotten secret change in one transaction: nothing may be sent with
+	// half of a configuration and no secret is left behind for a disconnected provider.
+	if err := s.store.save(ctx, st, name); err != nil {
 		return Settings{}, err
 	}
 	return s.store.Load(ctx)

@@ -127,10 +127,12 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
   }
   async function createSecret() {
     try {
-      const r = await api<{ secret: string }>('POST', `/api/sites/${site.id}/source/webhook`, {})
+      const r = await api<{ secret: string; version?: string }>('POST', `/api/sites/${site.id}/source/webhook`, {})
       setSecret(r.secret)
       // Update in place: a refetch must not hide the secret, which is shown only once.
-      qc.setQueryData<GitSource>([...keys.site(site.id), 'source'], (old) => (old ? { ...old, webhook_ready: true } : old))
+      qc.setQueryData<GitSource>([...keys.site(site.id), 'source'], (old) =>
+        old ? { ...old, webhook_ready: true, ...(r.version ? { version: r.version } : {}) } : old,
+      )
     } catch (err) {
       setError(errorMessage(t, err))
     }

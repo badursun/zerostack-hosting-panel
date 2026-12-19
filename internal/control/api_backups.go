@@ -77,9 +77,13 @@ func (s *Server) backupsOverview(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	version, err := s.storageVersion(ctx, st, source)
+	if err != nil {
+		return nil, err
+	}
 	m := s.backups.Load()
 	out := map[string]any{"configured": m != nil, "keep": backup.Keep, "runs": runs, "snapshots": []string{}, "time": s.cfg.BackupTime, "source": source,
-		"storage_version": storageVersion(st)}
+		"storage_version": version}
 	if m != nil {
 		st.SecretKey = "" // write-only
 		out["storage"] = st

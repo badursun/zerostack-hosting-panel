@@ -236,22 +236,20 @@ func (s *Server) panelBase() string {
 	return "https://" + s.cfg.PanelHost
 }
 
-// sourceVersion hashes the repository connection only: deploy time, last error and generated
-// key/webhook state do not belong to it.
-func sourceVersion(configured bool, repo, branch, subdir string, autoDeploy bool, accountID string) string {
-	if !configured {
-		return revision.Of(struct {
-			Configured bool `json:"configured"`
-		}{false})
-	}
+// sourceVersion hashes the repository connection and the revision tokens of its deploy key
+// and webhook secret (derived from their random nonces, never from the secret values). Deploy
+// time and last error do not belong to it.
+func sourceVersion(configured bool, repo, branch, subdir string, autoDeploy bool, accountID, keyRev, hookRev string) string {
 	return revision.Of(struct {
-		Configured bool   `json:"configured"`
-		Repo       string `json:"repo"`
-		Branch     string `json:"branch"`
-		Subdir     string `json:"subdir"`
-		AutoDeploy bool   `json:"auto_deploy"`
-		AccountID  string `json:"account_id"`
-	}{true, repo, branch, subdir, autoDeploy, accountID})
+		Configured   bool   `json:"configured"`
+		Repo         string `json:"repo"`
+		Branch       string `json:"branch"`
+		Subdir       string `json:"subdir"`
+		AutoDeploy   bool   `json:"auto_deploy"`
+		AccountID    string `json:"account_id"`
+		KeyRevision  string `json:"key_revision"`
+		HookRevision string `json:"hook_revision"`
+	}{configured, repo, branch, subdir, autoDeploy, accountID, keyRev, hookRev})
 }
 
 var errSourceStale = errors.New("git source changed elsewhere")
@@ -278,7 +276,15 @@ func (s *Server) loadSourceView(ctx context.Context, id string) (sourceView, err
 			v.SSH = p.SSH
 		}
 	}
-	v.Version = sourceVersion(v.Configured, v.Repo, v.Branch, v.Subdir, v.AutoDeploy, v.AccountID)
+	keyRev, err := s.secrets.Revision(ctx, keySecret(id))
+	if err != nil {
+		return sourceView{}, err
+	}
+	hookRev, err := s.secrets.Revision(ctx, hookSecret(id))
+	if err != nil {
+		return sourceView{}, err
+	}
+	v.Version = sourceVersion(v.Configured, v.Repo, v.Branch, v.Subdir, v.AutoDeploy, v.AccountID, keyRev, hookRev)
 	if pem, err := s.secrets.Get(ctx, keySecret(id)); err == nil {
 		v.PublicKey, _ = gitsrc.PublicKeyOf([]byte(pem), "zerostack "+id)
 	}
@@ -359,7 +365,15 @@ func (s *Server) saveSourceVersioned(ctx context.Context, id string, src gitsrc.
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if in.Version == "" || in.Version != sourceVersion(configured, repo, branch, subdir, auto, accountID) {
+		keyRev, err := s.secrets.RevisionTx(ctx, tx, keySecret(id))
+		if err != nil {
+			return err
+		}
+		hookRev, err := s.secrets.RevisionTx(ctx, tx, hookSecret(id))
+		if err != nil {
+			return err
+		}
+		if in.Version == "" || in.Version != sourceVersion(configured, repo, branch, subdir, auto, accountID, keyRev, hookRev) {
 			return errSourceStale
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO site_sources (site_id, repo, branch, subdir, auto_deploy, account_id, updated_at)
@@ -427,19 +441,25 @@ func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request) {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if version == "" || version != sourceVersion(configured, repo, branch, subdir, auto, accountID) {
+		keyRev, err := s.secrets.RevisionTx(r.Context(), tx, keySecret(id))
+		if err != nil {
+			return err
+		}
+		hookRev, err := s.secrets.RevisionTx(r.Context(), tx, hookSecret(id))
+		if err != nil {
+			return err
+		}
+		if version == "" || version != sourceVersion(configured, repo, branch, subdir, auto, accountID, keyRev, hookRev) {
 			return errSourceStale
 		}
-		if !configured {
-			return nil
+		if _, err := tx.ExecContext(r.Context(), `DELETE FROM site_sources WHERE site_id = ?`, id); err != nil {
+			return err
 		}
-		_, err = tx.ExecContext(r.Context(), `DELETE FROM site_sources WHERE site_id = ?`, id)
-		return err
+		if err := s.secrets.DeleteTx(r.Context(), tx, keySecret(id)); err != nil {
+			return err
+		}
+		return s.secrets.DeleteTx(r.Context(), tx, hookSecret(id))
 	})
-	if err == nil {
-		_ = s.secrets.Delete(r.Context(), keySecret(id))
-		_ = s.secrets.Delete(r.Context(), hookSecret(id))
-	}
 	s.audited(r, "site.source_removed", id, err, nil)
 	if err != nil {
 		if errors.Is(err, errSourceStale) {
@@ -467,7 +487,11 @@ func (s *Server) newDeployKey(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"public_key": pub})
+	out := map[string]any{"public_key": pub}
+	if view, verr := s.loadSourceView(r.Context(), id); verr == nil {
+		out["version"] = view.Version
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) newWebhookSecret(w http.ResponseWriter, r *http.Request) {
@@ -486,7 +510,11 @@ func (s *Server) newWebhookSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Shown once; afterwards only "a secret is set" is visible.
-	writeJSON(w, http.StatusOK, map[string]any{"secret": secret, "webhook_url": s.panelBase() + "/hooks/git/" + id})
+	out := map[string]any{"secret": secret, "webhook_url": s.panelBase() + "/hooks/git/" + id}
+	if view, verr := s.loadSourceView(r.Context(), id); verr == nil {
+		out["version"] = view.Version
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // deployGit clones the configured branch and publishes it as a release.

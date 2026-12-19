@@ -95,37 +95,39 @@ type Settings struct {
 	version string // hash of the stored settings and secrets, set by Store.Load
 }
 
-// SettingsVersion returns the version of the complete mail configuration (including secret
-// values through a hash). It changes only when the configuration itself changes, not when a
-// reminder or test mail is sent.
+// SettingsVersion returns the version of the complete mail configuration, including the
+// revision tokens of its stored secrets (derived from their random nonces, never from the
+// secret values or hints). It changes only when the configuration or a secret itself changes,
+// not when a reminder or test mail is sent.
 func SettingsVersion(st Settings) string {
 	if st.version != "" {
 		return st.version
 	}
-	return settingsVersion(st, "")
+	return settingsVersion(st, "none", "none")
 }
 
-func settingsVersion(st Settings, secretHash string) string {
+func settingsVersion(st Settings, smtpSecretRev, resendSecretRev string) string {
 	return revision.Of(struct {
-		Primary          string   `json:"primary"`
-		FallbackEnabled  bool     `json:"fallback_enabled"`
-		DigestEnabled    bool     `json:"digest_enabled"`
-		HealthDaily      bool     `json:"health_daily_enabled"`
-		Recipients       []string `json:"recipients"`
-		RetentionDays    int      `json:"retention_days"`
-		Language         string   `json:"language"`
-		FormMailsPerHour int      `json:"form_mails_per_hour"`
-		FormMailsPerDay  int      `json:"form_mails_per_day"`
-		SMTPHost         string   `json:"smtp_host"`
-		SMTPPort         int      `json:"smtp_port"`
-		SMTPUsername     string   `json:"smtp_username"`
-		SMTPTLS          string   `json:"smtp_tls"`
-		SMTPFrom         string   `json:"smtp_from"`
-		ResendFrom       string   `json:"resend_from"`
-		SecretHash       string   `json:"secret_hash"`
+		Primary            string   `json:"primary"`
+		FallbackEnabled    bool     `json:"fallback_enabled"`
+		DigestEnabled      bool     `json:"digest_enabled"`
+		HealthDaily        bool     `json:"health_daily_enabled"`
+		Recipients         []string `json:"recipients"`
+		RetentionDays      int      `json:"retention_days"`
+		Language           string   `json:"language"`
+		FormMailsPerHour   int      `json:"form_mails_per_hour"`
+		FormMailsPerDay    int      `json:"form_mails_per_day"`
+		SMTPHost           string   `json:"smtp_host"`
+		SMTPPort           int      `json:"smtp_port"`
+		SMTPUsername       string   `json:"smtp_username"`
+		SMTPTLS            string   `json:"smtp_tls"`
+		SMTPFrom           string   `json:"smtp_from"`
+		ResendFrom         string   `json:"resend_from"`
+		SMTPSecretRevision string   `json:"smtp_secret_revision"`
+		ResendSecretRev    string   `json:"resend_secret_revision"`
 	}{st.Primary, st.FallbackEnabled, st.DigestEnabled, st.HealthDaily, st.Recipients, st.RetentionDays,
 		st.Language, st.FormMailsPerHour, st.FormMailsPerDay, st.SMTP.Host, st.SMTP.Port, st.SMTP.Username,
-		st.SMTP.TLS, st.SMTP.From, st.Resend.From, secretHash})
+		st.SMTP.TLS, st.SMTP.From, st.Resend.From, smtpSecretRev, resendSecretRev})
 }
 
 // Configured reports whether the SMTP provider has everything needed to send.
@@ -446,27 +448,37 @@ func (st *Store) Load(ctx context.Context) (Settings, error) {
 	s.SMTP.From = get(keySMTPFrom, "")
 	s.Resend.From = get(keyResendFrom, "")
 
-	var pw, key string
 	if v, err := st.secrets.Get(ctx, secretSMTPPassword); err == nil {
-		s.SMTP.PasswordSet, s.SMTP.PasswordHint, pw = true, secrets.Hint(v), v
+		s.SMTP.PasswordSet, s.SMTP.PasswordHint = true, secrets.Hint(v)
 	} else if !errors.Is(err, secrets.ErrNotFound) {
 		return s, err
 	}
 	if v, err := st.secrets.Get(ctx, secretResendAPIKey); err == nil {
-		s.Resend.APIKeySet, s.Resend.APIKeyHint, key = true, secrets.Hint(v), v
+		s.Resend.APIKeySet, s.Resend.APIKeyHint = true, secrets.Hint(v)
 	} else if !errors.Is(err, secrets.ErrNotFound) {
 		return s, err
 	}
-	s.version = settingsVersion(s, revision.Of(struct {
-		Password string `json:"password"`
-		APIKey   string `json:"api_key"`
-	}{pw, key}))
+	smtpRev, err := st.secrets.Revision(ctx, secretSMTPPassword)
+	if err != nil {
+		return s, err
+	}
+	resendRev, err := st.secrets.Revision(ctx, secretResendAPIKey)
+	if err != nil {
+		return s, err
+	}
+	s.version = settingsVersion(s, smtpRev, resendRev)
 	return s, nil
 }
 
 // Save stores the validated settings. A non-empty Password or APIKey replaces the stored
-// secret; an empty one keeps the existing secret.
+// secret; an empty one keeps the existing secret. Settings and secrets share one transaction.
 func (st *Store) Save(ctx context.Context, s Settings) error {
+	return st.save(ctx, s, "")
+}
+
+// save stores the settings and secrets atomically; forget names a provider whose secret is
+// removed in the same transaction (used when a provider is disconnected).
+func (st *Store) save(ctx context.Context, s Settings, forget string) error {
 	recipients, err := json.Marshal(s.Recipients)
 	if err != nil {
 		return err
@@ -492,19 +504,6 @@ func (st *Store) Save(ctx context.Context, s Settings) error {
 		{keySMTPFrom, s.SMTP.From},
 		{keyResendFrom, s.Resend.From},
 	}
-	// Write secrets first: if the settings row cannot be saved, the old target never pairs
-	// with a new password (and a new target never runs with the old password). The box has
-	// its own writer connection, so it cannot share this transaction.
-	if s.SMTP.Password != "" {
-		if err := st.secrets.Set(ctx, secretSMTPPassword, s.SMTP.Password); err != nil {
-			return err
-		}
-	}
-	if s.Resend.APIKey != "" {
-		if err := st.secrets.Set(ctx, secretResendAPIKey, s.Resend.APIKey); err != nil {
-			return err
-		}
-	}
 	return st.db.Tx(ctx, func(tx *sql.Tx) error {
 		for _, e := range kv {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
@@ -512,15 +511,28 @@ func (st *Store) Save(ctx context.Context, s Settings) error {
 				return err
 			}
 		}
+		if s.SMTP.Password != "" {
+			if err := st.secrets.SetTx(ctx, tx, secretSMTPPassword, s.SMTP.Password); err != nil {
+				return err
+			}
+		}
+		if s.Resend.APIKey != "" {
+			if err := st.secrets.SetTx(ctx, tx, secretResendAPIKey, s.Resend.APIKey); err != nil {
+				return err
+			}
+		}
+		switch forget {
+		case ProviderSMTP:
+			if err := st.secrets.DeleteTx(ctx, tx, secretSMTPPassword); err != nil {
+				return err
+			}
+		case ProviderResend:
+			if err := st.secrets.DeleteTx(ctx, tx, secretResendAPIKey); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
-}
-
-func (st *Store) forgetSecret(ctx context.Context, provider string) error {
-	if provider == ProviderSMTP {
-		return st.secrets.Delete(ctx, secretSMTPPassword)
-	}
-	return st.secrets.Delete(ctx, secretResendAPIKey)
 }
 
 // PublicPagesLanguage returns the stored public pages language ("" when unset).

@@ -488,3 +488,84 @@ func TestBackupStorageSecretFailureRollsBack(t *testing.T) {
 		t.Fatalf("retry after rollback: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestVersionConflictMailPasswordOnly(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	body := func(password string) string {
+		return `{"primary":"","fallback_enabled":false,"digest_enabled":true,"recipients":[],"retention_days":180,"language":"auto","form_mails_per_hour":60,"form_mails_per_day":500,` +
+			`"smtp":{"host":"smtp.example.com","port":587,"username":"user","tls":"starttls","from":"no-reply@example.com","password":"` + password + `"},"resend":{"from":"","api_key":""}}`
+	}
+	first := withVersion(body("old-password-1234"), "version", e.mailVersion(t, cookie))
+	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: first}); rec.Code != 200 {
+		t.Fatalf("initial mail settings: %d %s", rec.Code, rec.Body.String())
+	}
+	v1 := e.mailVersion(t, cookie)
+	// Change only the password; the version must move because the secret row was rewritten.
+	second := withVersion(body("new-password-5678"), "version", v1)
+	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: second}); rec.Code != 200 {
+		t.Fatalf("password-only change: %d %s", rec.Code, rec.Body.String())
+	}
+	conflict := expectConflict(t, e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(body(""), "version", v1)}))
+	cur, _ := conflict["current"].(map[string]any)
+	if cur["version"] == v1 || cur["version"] == "" {
+		t.Fatalf("password-only change did not change the mail version: %v", cur)
+	}
+}
+
+func TestVersionConflictBackupStorageSecretOnly(t *testing.T) {
+	s3 := s3fake.New(t, time.Now)
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	body := func(secret string) string {
+		return `{"endpoint":"` + s3.URL + `/` + s3fake.Bucket + `","bucket":"","region":"","access_key":"key","secret_key":"` + secret + `","prefix":"one"}`
+	}
+	v0 := e.storageVersion(t, cookie)
+	if rec := e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(body("first-secret"), "version", v0)}); rec.Code != 200 {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
+	}
+	v1 := e.storageVersion(t, cookie)
+	// Only the secret changes; the configuration fields are identical.
+	if rec := e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(body("second-secret"), "version", v1)}); rec.Code != 200 {
+		t.Fatalf("secret-only change: %d %s", rec.Code, rec.Body.String())
+	}
+	conflict := expectConflict(t, e.do(req{method: "PUT", path: "/api/backups/storage", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(body(""), "version", v1)}))
+	cur, _ := conflict["current"].(map[string]any)
+	if cur["storage_version"] == v1 || cur["storage_version"] == "" {
+		t.Fatalf("secret-only change did not change the storage version: %v", cur)
+	}
+}
+
+func TestVersionConflictGitSecrets(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	id := e.createSite(cookie, csrf, "G", "git-secrets-version.example.com")
+	source := `{"repo":"https://github.com/example/site.git","branch":"main","subdir":"","auto_deploy":false,"account_id":""}`
+	v0 := e.sourceVersion(t, cookie, id)
+	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/source", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(source, "version", v0)}); rec.Code != 200 {
+		t.Fatalf("save source: %d %s", rec.Code, rec.Body.String())
+	}
+	v1 := e.sourceVersion(t, cookie, id)
+	if rec := e.do(req{method: "POST", path: "/api/sites/" + id + "/source/webhook", cookie: cookie, csrf: csrf, origin: origin, body: "{}"}); rec.Code != 200 {
+		t.Fatalf("create webhook secret: %d %s", rec.Code, rec.Body.String())
+	}
+	conflict := expectConflict(t, e.do(req{method: "PUT", path: "/api/sites/" + id + "/source", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(source, "version", v1)}))
+	if cur, _ := conflict["current"].(map[string]any); cur["version"] == v1 || cur["version"] == "" {
+		t.Fatalf("webhook secret change did not change the source version: %v", cur)
+	}
+	v2 := e.sourceVersion(t, cookie, id)
+	if rec := e.do(req{method: "POST", path: "/api/sites/" + id + "/source/key", cookie: cookie, csrf: csrf, origin: origin, body: "{}"}); rec.Code != 200 {
+		t.Fatalf("create deploy key: %d %s", rec.Code, rec.Body.String())
+	}
+	conflict = expectConflict(t, e.do(req{method: "PUT", path: "/api/sites/" + id + "/source", cookie: cookie, csrf: csrf, origin: origin,
+		body: withVersion(source, "version", v2)}))
+	if cur, _ := conflict["current"].(map[string]any); cur["version"] == v2 || cur["version"] == "" {
+		t.Fatalf("deploy key change did not change the source version: %v", cur)
+	}
+}

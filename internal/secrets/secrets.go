@@ -147,6 +147,38 @@ func Hint(value string) string {
 	return "••••" + value[len(value)-4:]
 }
 
+// Revision returns an opaque token that changes whenever the secret row is written. It is
+// derived from the row's random nonce (or the constant "none" when absent), never from the
+// secret value, so it can be part of a version sent to a client without leaking the secret.
+func (b *Box) Revision(ctx context.Context, name string) (string, error) {
+	return b.revisionWith(ctx, b.r, name)
+}
+
+// RevisionTx is Revision through the caller's transaction.
+func (b *Box) RevisionTx(ctx context.Context, tx *sql.Tx, name string) (string, error) {
+	return b.revisionWith(ctx, tx, name)
+}
+
+func (b *Box) revisionWith(ctx context.Context, q rowQuerier, name string) (string, error) {
+	var keyID string
+	var nonce []byte
+	err := q.QueryRowContext(ctx, `SELECT key_id, nonce FROM secrets WHERE name = ?`, name).Scan(&keyID, &nonce)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "none", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	h.Write([]byte("zerostack/secret-revision\x00"))
+	h.Write([]byte(name))
+	h.Write([]byte{0})
+	h.Write([]byte(keyID))
+	h.Write([]byte{0})
+	h.Write(nonce)
+	return hex.EncodeToString(h.Sum(nil)[:16]), nil
+}
+
 // Delete removes a secret.
 func (b *Box) Delete(ctx context.Context, name string) error {
 	_, err := b.w.ExecContext(ctx, `DELETE FROM secrets WHERE name = ?`, name)

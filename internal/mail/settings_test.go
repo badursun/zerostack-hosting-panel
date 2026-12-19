@@ -205,7 +205,7 @@ func TestSettingsCredentialTargetChangeRequiresPassword(t *testing.T) {
 	}
 }
 
-func TestSettingsSaveWritesSecretBeforeSettings(t *testing.T) {
+func TestSettingsSaveIsAtomicWithSecret(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
 	st := Settings{
@@ -225,13 +225,14 @@ func TestSettingsSaveWritesSecretBeforeSettings(t *testing.T) {
 	if _, err := e.svc.UpdateSettings(ctx, changed); err == nil {
 		t.Fatal("settings update unexpectedly succeeded")
 	}
-	// The secret was written first; the old host is still stored and never paired with the new password.
+	// The settings update failed, so its transaction rolled back the new secret too: the old
+	// host stays paired with the old password.
 	got, err := e.svc.store.smtpPassword(ctx, SMTPConfig{})
-	if err != nil || got != "second-password-2222" {
-		t.Fatalf("secret order: %q %v", got, err)
+	if err != nil || got != "first-password-1111" {
+		t.Fatalf("secret after rollback: %q %v", got, err)
 	}
 	loaded, err := e.svc.LoadSettings(ctx)
-	if err != nil || loaded.SMTP.Host != "127.0.0.1" {
+	if err != nil || loaded.SMTP.Host != "127.0.0.1" || loaded.SMTP.PasswordHint != "••••1111" {
 		t.Fatalf("settings changed despite failure: %+v %v", loaded.SMTP, err)
 	}
 }

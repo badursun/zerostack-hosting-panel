@@ -44,16 +44,28 @@ func (st storageSettings) client() *backup.S3 {
 	return &backup.S3{Endpoint: st.Endpoint, Region: st.Region, Bucket: st.Bucket, AccessKey: st.AccessKey, SecretKey: st.SecretKey}
 }
 
-// storageVersion hashes the complete stored storage configuration including its secret.
-func storageVersion(st storageSettings) string {
+// storageVersion hashes the stored storage configuration and, for panel-managed storage, the
+// revision token of its secret row (derived from the nonce, never from the secret value). An
+// environment-configured storage carries no secret material in its version.
+func (s *Server) storageVersion(ctx context.Context, st storageSettings, source string) (string, error) {
+	rev := "none"
+	switch source {
+	case "env":
+		rev = "env"
+	case "panel":
+		var err error
+		if rev, err = s.secrets.Revision(ctx, storageSecret); err != nil {
+			return "", err
+		}
+	}
 	return revision.Of(struct {
-		Endpoint  string `json:"endpoint"`
-		Region    string `json:"region"`
-		Bucket    string `json:"bucket"`
-		Prefix    string `json:"prefix"`
-		AccessKey string `json:"access_key"`
-		SecretKey string `json:"secret_key"`
-	}{st.Endpoint, st.Region, st.Bucket, st.Prefix, st.AccessKey, st.SecretKey})
+		Endpoint       string `json:"endpoint"`
+		Region         string `json:"region"`
+		Bucket         string `json:"bucket"`
+		Prefix         string `json:"prefix"`
+		AccessKey      string `json:"access_key"`
+		SecretRevision string `json:"secret_revision"`
+	}{st.Endpoint, st.Region, st.Bucket, st.Prefix, st.AccessKey, rev}), nil
 }
 
 // writeBackupStorageConflict answers a stale storage save with the complete current overview.
@@ -191,7 +203,10 @@ func (s *Server) connectStorage(ctx context.Context, in *storageSettings, versio
 	if source == "env" {
 		return errStorageEnv
 	}
-	curVersion := storageVersion(cur)
+	curVersion, err := s.storageVersion(ctx, cur, source)
+	if err != nil {
+		return err
+	}
 	if version == "" || version != curVersion {
 		return errStorageStale
 	}
@@ -276,7 +291,11 @@ func (s *Server) deleteBackupStorage(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if version == "" || version != storageVersion(cur) {
+		curVersion, err := s.storageVersion(r.Context(), cur, source)
+		if err != nil {
+			return err
+		}
+		if version == "" || version != curVersion {
 			return errStorageStale
 		}
 		expectedRaw := ""
