@@ -48,6 +48,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 exec python3 - "$@" <<'ZEROSTACK_PY'
+import errno
 import ipaddress
 import itertools
 import json
@@ -73,10 +74,21 @@ DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 PANEL_ROUTE_ID = "zero-panel"
 PANEL_ROUTE_FILE = "zero-panel.yml"
+# Left in the installation folder until the stack is healthy for the first time, so running the
+# same command again continues a failed attempt instead of refusing it as an existing installation.
+INCOMPLETE_MARKER = ".zerostack-install-incomplete"
 
 
 class Fail(Exception):
     pass
+
+
+class ComposeFailed(Fail):
+    """docker compose up did not finish; holds the process result for the report."""
+
+    def __init__(self, result):
+        super().__init__("docker compose up failed")
+        self.result = result
 
 
 # --- the screen: colours, a line along the steps and a moving sign at a terminal; plain text in a
@@ -259,6 +271,96 @@ def port_open(port):
         return True
     except OSError:
         return False
+
+
+def port_bind_busy(port, address, family):
+    """Tries to bind the wildcard address without SO_REUSEADDR and closes it at once.
+
+    Without SO_REUSEADDR a listener on a single address blocks the wildcard bind (macOS allows
+    it when both sides set SO_REUSEADDR, which is why it is not set here). EACCES on a privileged
+    port only means this process is not root; that is not proof that the port is taken.
+    """
+    s = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        if family == socket.AF_INET6:
+            try:
+                s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            except OSError:
+                pass
+        s.bind((address, int(port)))
+        return False
+    except OSError as e:
+        if e.errno == errno.EADDRINUSE:
+            return True
+        if port < 1024 and e.errno in (errno.EACCES, errno.EPERM):
+            return False
+        if e.errno in (errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.ENOPROTOOPT):
+            return False
+        return False
+    finally:
+        try:
+            s.close()
+        except OSError:
+            pass
+
+
+def port_bind_busy_any(port):
+    if port_bind_busy(port, "0.0.0.0", socket.AF_INET):
+        return True
+    if socket.has_ipv6:
+        try:
+            if port_bind_busy(port, "::", socket.AF_INET6):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def port_proc_listening(port):
+    """Linux: any socket in LISTEN on the port, on any address and by any user."""
+    for name in ("tcp", "tcp6"):
+        path = f"/proc/net/{name}"
+        try:
+            with open(path, encoding="ascii", errors="replace") as f:
+                next(f, None)
+                for line in f:
+                    fields = line.split()
+                    if len(fields) < 4 or fields[3] != "0A":
+                        continue
+                    try:
+                        local_port = int(fields[1].rsplit(":", 1)[1], 16)
+                    except (IndexError, ValueError):
+                        continue
+                    if local_port == int(port):
+                        return True
+        except OSError:
+            continue
+    return False
+
+
+def port_ss_listening(port):
+    if not shutil.which("ss"):
+        return False
+    p = run(["ss", "-Hltn", f"sport = :{port}"])
+    return p.returncode == 0 and bool((p.stdout or "").strip())
+
+
+def port_busy(port):
+    """Whether publishing 0.0.0.0:port would collide with something.
+
+    Connection tests miss listeners that do not answer (for example Tailscale on 443 or a socket
+    that never accepts), so a real bind on the wildcard addresses and the operating system's
+    listening-socket tables are checked too.
+    """
+    if port_open(port):
+        return True
+    if port_bind_busy_any(port):
+        return True
+    if port_proc_listening(port):
+        return True
+    if port_ss_listening(port):
+        return True
+    return False
 
 
 class Options:
@@ -519,6 +621,18 @@ def host_process_names(port):
             elif line.startswith("p") and cmd:
                 names.append(cmd)
                 cmd = None
+    if not names and platform.system() == "Darwin" and shutil.which("netstat"):
+        # lsof hides sockets of other users; netstat still names them (for example io.tailscale.ipn).
+        p = run(["netstat", "-anv", "-p", "tcp"])
+        for line in p.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 11 or not parts[0].startswith("tcp") or parts[5] != "LISTEN":
+                continue
+            if not parts[3].endswith(f".{port}"):
+                continue
+            proc = parts[10].rsplit(":", 1)[0] if ":" in parts[10] else parts[10]
+            if proc and proc not in names:
+                names.append(proc)
     out = []
     for n in names:
         if n and n not in out:
@@ -1312,7 +1426,8 @@ def detect_environment(o):
     for c in https_owners + http_owners:
         owner_map[c.get("Id")] = c
     owners = list(owner_map.values())
-    busy_ports = [p for p in (o.http_port, o.https_port) if port_open(p)]
+    busy_ports = [p for p in (o.http_port, o.https_port)
+                  if port_busy(p) or (p == o.http_port and http_owners) or (p == o.https_port and https_owners)]
     if not owners:
         if not busy_ports:
             return {"mode": "standalone"}
@@ -1367,6 +1482,7 @@ def detect_environment(o):
 
 def build_plan(d, o, preview, preview_note):
     mode = d["mode"]
+    continuing = incomplete_install(o.dir)
     findings = list(d.get("findings") or [])
     plan = []
     not_touch = []
@@ -1374,7 +1490,8 @@ def build_plan(d, o, preview, preview_note):
         findings = ["Found:", f"  Ports {o.http_port} and {o.https_port} are free: no existing web server."]
         plan = [
             "Will do:",
-            f"  - Create {o.dir} with compose.yml, Caddyfile and .env (mode 0600)",
+            (f"  - Continue the unfinished installation in {o.dir} (compose.yml, Caddyfile and .env refreshed; secret key and volumes kept)" if continuing
+             else f"  - Create {o.dir} with compose.yml, Caddyfile and .env (mode 0600)"),
             f"  - Start ZeroStack with its own Caddy on ports {o.http_port} and {o.https_port}",
             f"  - Image: {o.image}",
             f"  - Data: Docker volumes {o.project}_*",
@@ -1395,7 +1512,8 @@ def build_plan(d, o, preview, preview_note):
         else:
             plan.append(f"  - Add the panel route (id zero-panel) to Caddy HTTP server \"{d['server']}\" through its admin API")
         plan += [
-            f"  - Create {o.dir} with compose.yml and .env (mode 0600)",
+            (f"  - Continue the unfinished installation in {o.dir} (compose.yml and .env refreshed; secret key and volumes kept)" if continuing
+             else f"  - Create {o.dir} with compose.yml and .env (mode 0600)"),
             f"  - Start ZeroStack containers on network \"{d['network']}\" as zerostack-control and zerostack-origin",
             f"  - Image: {o.image}",
             f"  - Data: Docker volumes {o.project}_*",
@@ -1522,14 +1640,82 @@ def compose_up(dir_path):
     return compose(dir_path, "up", "-d", "--wait", "--wait-timeout", "180")
 
 
+def existing_env_value(dir_path, key):
+    try:
+        with open(os.path.join(dir_path, ".env"), encoding="utf-8") as f:
+            for line in f:
+                name, sep, value = line.strip().partition("=")
+                if sep and name == key:
+                    return value.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def mask_secret_text(text, values):
+    """Masks setup codes, .env values and long tokens in text shown to the user."""
+    text = re.sub(r"(?i)(setup[_ ]?code[\"'\s:=]+)[A-Za-z0-9_-]{4,}", r"\1***", text)
+    for value in sorted({v for v in values if v}, key=len, reverse=True):
+        pattern = r"(?<![A-Za-z0-9_])" + re.escape(value) + r"(?![A-Za-z0-9_])"
+        text = re.sub(pattern, "***", text)
+    text = re.sub(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{28,}={0,2}(?![A-Za-z0-9_-])", "***", text)
+    return text
+
+
+def compose_error_details(result, values):
+    raw = "\n".join(part for part in (result.stderr or "", result.stdout or "") if part and part.strip())
+    raw = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw)
+    lines = []
+    for raw_line in raw.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.fullmatch(r"(?:Container|Network|Volume) \S+ (?:Starting|Waiting|Created|Running|Stopping|Removing|Stopped|Removed|Healthy|Unhealthy)", line):
+            continue
+        masked = mask_secret_text(line, values)
+        if not lines or lines[-1] != masked:
+            lines.append(masked)
+    return lines[-6:]
+
+
+def compose_failure_kind(result):
+    output = ((result.stderr or "") + "\n" + (result.stdout or "")).lower()
+    if re.search(r"unhealthy|dependency failed to start|did not become healthy|wait-timeout|health check|healthcheck", output):
+        return "unhealthy"
+    return "start"
+
+
+def report_compose_failure(dir_path, result, env_values):
+    kind = compose_failure_kind(result)
+    lines = compose_error_details(result, env_values)
+    say("")
+    if kind == "unhealthy":
+        say("The containers started but did not become healthy in time.")
+    else:
+        say("Docker could not start the containers.")
+    if lines:
+        say("Docker said:")
+        for line in lines:
+            say(f"  {line}")
+    down = compose(dir_path, "down", "--remove-orphans")
+    if down.returncode != 0:
+        say("The containers could not be stopped cleanly; the next run will try again.")
+    say(f"The folder {dir_path} and its volumes are kept (no data was deleted); fix the cause above and run the same command again to continue.")
+
+
 def install(o, d, preview):
     say("")
     os.umask(0o077)
     dir_path = o.dir
+    continuing = incomplete_install(dir_path)
     undo = []  # what brings back the state before, last thing first; empty once containers start
     try:
-        os.makedirs(dir_path, mode=0o700, exist_ok=False)
-        undo.append(lambda: shutil.rmtree(dir_path, ignore_errors=True))
+        if continuing:
+            say(f"Continuing the unfinished installation in {dir_path}.")
+            os.makedirs(dir_path, mode=0o700, exist_ok=True)
+        else:
+            os.makedirs(dir_path, mode=0o700, exist_ok=False)
+            undo.append(lambda: shutil.rmtree(dir_path, ignore_errors=True))
         if d["mode"] == "standalone":
             fetch_asset("deploy/compose/standalone/compose.yml", o, os.path.join(dir_path, "compose.yml"))
             fetch_asset("deploy/compose/standalone/Caddyfile", o, os.path.join(dir_path, "Caddyfile"))
@@ -1545,11 +1731,13 @@ def install(o, d, preview):
                 p = docker("pull", "-q", o.image)
                 if p.returncode != 0:
                     raise Fail(f"could not get {o.image}")
-        with Working("Making the secret key", "Secret key made"):
-            p = docker("run", "--rm", "--network", "none", o.image, "admin", "gen-key")
-            key = (p.stdout or "").strip()
-            if p.returncode != 0 or len(key) < 40:
-                raise Fail("could not create the secret key")
+        key = existing_env_value(dir_path, "ZEROSTACK_SECRET_KEY") if continuing else ""
+        if len(key) < 40:
+            with Working("Making the secret key", "Secret key made"):
+                p = docker("run", "--rm", "--network", "none", o.image, "admin", "gen-key")
+                key = (p.stdout or "").strip()
+                if p.returncode != 0 or len(key) < 40:
+                    raise Fail("could not create the secret key")
 
         env_lines = [
             "# Keep an offline copy of this file: without the secret key, stored passwords and backups cannot be read.",
@@ -1585,33 +1773,42 @@ def install(o, d, preview):
             ]
         env_lines.append(f"# Every other setting: https://github.com/{REPO}/blob/main/deploy/CONFIGURATION.md")
         write_env_file(os.path.join(dir_path, ".env"), env_lines)
+        env_values = [line.split("=", 1)[1] for line in env_lines if "=" in line and not line.startswith("#")]
 
         if d["mode"] == "traefik":
-            if d.get("chown_dir"):
+            if d.get("chown_dir") and not continuing:
                 before = os.stat(d["chown_dir"])
                 os.chown(d["chown_dir"], 65532, 65532)
                 undo.append(lambda: os.chown(d["chown_dir"], before.st_uid, before.st_gid))
                 if not writable_by_uid_65532(d["chown_dir"]):
                     raise Fail(f"{d['chown_dir']} is not writable for its owner; run `chmod u+rwx {d['chown_dir']}` first")
-            write_traefik_panel_route(d, o)
-            undo.append(lambda: os.unlink(d["panel_route_file"]))
+            if not (continuing and os.path.exists(d["panel_route_file"])):
+                write_traefik_panel_route(d, o)
+                undo.append(lambda: os.unlink(d["panel_route_file"]))
         elif d["mode"] == "caddy":
-            caddy_add_panel_route(d, o)
-            undo.append(lambda: caddy_remove_panel_route(d))
+            if not continuing:
+                caddy_add_panel_route(d, o)
+                undo.append(lambda: caddy_remove_panel_route(d))
 
         if d["mode"] != "standalone":
             done(f"Panel address added to {d['mode'].capitalize()}")
+        marker = os.path.join(dir_path, INCOMPLETE_MARKER)
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write(f"project={o.project}\nmode={d['mode']}\n")
+        os.chmod(marker, 0o600)
         undo.clear()
         try:
             with Working("Starting, this can take a minute or two", "Panel and site server started"):
-                if compose_up(dir_path).returncode != 0:
-                    raise Fail("not healthy")
-        except Fail:
-            say("")
-            say("The containers did not become healthy. Everything is left in place to look at:")
-            say(f"  cd {dir_path} && docker compose logs")
-            say("When the cause is gone: docker compose up -d")
+                up = compose_up(dir_path)
+                if up.returncode != 0:
+                    raise ComposeFailed(up)
+        except ComposeFailed as e:
+            report_compose_failure(dir_path, e.result, env_values)
             raise SystemExit(1)
+        try:
+            os.unlink(marker)
+        except OSError as e:
+            warn(f"could not remove {marker}: {e}; the next run would continue this installation")
         code = setup_code_from_logs(dir_path)
         say("")
         global rail
@@ -1664,29 +1861,38 @@ DEFAULT_DIR = "/opt/zerostack"
 SYSTEMD_SIGNS = ("/etc/systemd/system/zerostack-control.service", "/etc/zerostack/zerostack.env")
 
 
-def existing_installation(containers):
+def incomplete_install(dir_path):
+    return os.path.isfile(os.path.join(dir_path, INCOMPLETE_MARKER))
+
+
+def existing_installation(containers, ignore_dir=""):
     """Where ZeroStack is on this server already, as lines to show; empty when it is not.
 
     One server has one ZeroStack: two on the same web server remove each other's routes. Stopped containers
     count too. They are told by the image's own setting and the command, so neither another image name nor
-    another project name hides them."""
+    another project name hides them. Containers of an unfinished attempt in ignore_dir do not count."""
+    ignore_real = os.path.realpath(ignore_dir) if ignore_dir and incomplete_install(ignore_dir) else ""
     for c in containers:
         conf = c.get("Config") or {}
         env = dict(e.partition("=")[::2] for e in conf.get("Env") or [])
         if "ZEROSTACK_DATA_DIR" not in env or (conf.get("Cmd") or [""])[0] not in ("control", "origin"):
             continue
         labels = conf.get("Labels") or {}
+        working_dir = labels.get("com.docker.compose.project.working_dir")
+        if ignore_real and working_dir and os.path.realpath(working_dir) == ignore_real:
+            continue
         lines = [f"Docker container {container_name(c)}" + ("" if (c.get("State") or {}).get("Running") else " (stopped)")]
-        if labels.get("com.docker.compose.project.working_dir"):
-            lines.append(f"Folder: {labels['com.docker.compose.project.working_dir']}")
+        if working_dir:
+            lines.append(f"Folder: {working_dir}")
         if env.get("ZEROSTACK_PANEL_HOST"):
             lines.append(f"Panel: https://{env['ZEROSTACK_PANEL_HOST']}")
         return lines
     for path in SYSTEMD_SIGNS:
         if os.path.exists(path):
             return [f"Installed with systemd: {path}"]
-    if all(os.path.exists(os.path.join(DEFAULT_DIR, f)) for f in ("compose.yml", ".env")):
-        return [f"Folder: {DEFAULT_DIR}"]
+    if not (ignore_real and os.path.realpath(DEFAULT_DIR) == ignore_real):
+        if all(os.path.exists(os.path.join(DEFAULT_DIR, f)) for f in ("compose.yml", ".env")):
+            return [f"Folder: {DEFAULT_DIR}"]
     return []
 
 
@@ -1701,9 +1907,9 @@ def all_containers():
         raise Fail((p.stderr or "could not read docker inspect output").strip())
 
 
-def refuse_second(usable):
+def refuse_second(usable, ignore_dir=""):
     try:
-        found = existing_installation(all_containers() if usable else [])
+        found = existing_installation(all_containers() if usable else [], ignore_dir)
     except Fail as e:
         die(str(e))
     if found:
@@ -1753,11 +1959,18 @@ def basics(o):
         parent = os.path.dirname(parent)
     if not os.access(parent, os.W_OK):
         add("missing", f"The right to write to {parent}", "Start this with sudo.")
+    continuing = incomplete_install(o.dir)
     if os.path.exists(o.dir):
-        add("missing", f"{o.dir} exists already", "Nothing was changed there. Move it away, or choose another folder with --dir.")
+        if continuing:
+            add("note", f"{o.dir} holds an unfinished installation; running the same command continues it")
+        else:
+            add("missing", f"{o.dir} exists already", "Nothing was changed there. Move it away, or choose another folder with --dir.")
     if usable:
         if docker("volume", "inspect", f"{o.project}_control").returncode == 0:
-            add("missing", f"The data of an earlier installation is still there (Docker volume {o.project}_control)", "It was not touched.")
+            if continuing:
+                add("note", f"The data volumes of the unfinished installation ({o.project}_*) are kept")
+            else:
+                add("missing", f"The data of an earlier installation is still there (Docker volume {o.project}_control)", "It was not touched.")
         if not os.environ.get("ZEROSTACK_IMAGE"):
             if docker("manifest", "inspect", o.image).returncode == 0:
                 add("ok", f"{o.image} can be downloaded")
@@ -1771,7 +1984,7 @@ def check_requirements(o):
     say("Nothing is changed while looking.")
     with Working("Looking", "Looked at this server"):
         rows, usable = basics(o)
-    refuse_second(usable)
+    refuse_second(usable, o.dir if incomplete_install(o.dir) else "")
     for state, what, how in rows:
         if state == "ok":
             done(what)
@@ -1791,7 +2004,7 @@ def check_requirements(o):
         except Fail as e:
             die(str(e))
     else:
-        busy = [p for p in (o.http_port, o.https_port) if port_open(p)]
+        busy = [p for p in (o.http_port, o.https_port) if port_busy(p)]
         names = [n for p in busy for n in host_process_names(p)]
         if busy:
             warn(f"Port {busy[0]} is in use" + (f" by {', '.join(dict.fromkeys(names))}" if names else "") + "; more about it once Docker works")
