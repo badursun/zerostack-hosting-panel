@@ -1260,7 +1260,7 @@
   "cloudflare.guide.title": "Token nasıl oluşturulur",
   "cloudflare.guide.open": "Cloudflare’in token formunu açın",
   "cloudflare.guide.openHint": "Şu satırlar hazır gelir:",
-  "cloudflare.guide.add": "İki satırı elle ekleyin (isteğe bağlı)",
+  "cloudflare.guide.add": "Satırları elle ekleyin (isteğe bağlı)",
   "cloudflare.guide.addHint": "Permissions bölümünde “+ Add more” deyin, “Zone” seçin ve ekleyin:",
   "cloudflare.guide.zones": "Zone Resources bölümünde alan adlarını seçin",
   "cloudflare.guide.zonesHint": "Tümü ya da yalnızca panelin ilgileneceği alan adları.",
