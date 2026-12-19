@@ -4,6 +4,13 @@ ZeroStack adds one route per site to your running Caddy through its Admin API. R
 the ID `zerostack-site-<site id>`; ZeroStack never reads, replaces or reloads anything else.
 Caddy obtains and renews certificates as usual.
 
+To remove ZeroStack, stop `control`, run
+`docker compose run --rm --no-deps control admin remove-routes` (it lists and asks first; add
+`--yes` for scripts), then `docker compose down`. It removes only routes `zero-panel` and
+`zerostack-site-*` and certificates `zerostack-cert-*` through the Admin API; remove the panel
+block from your Caddyfile if you added one. See
+[Removing ZeroStack](../../OPERATIONS.md#removing-zerostack).
+
 ## Automatic setup with Docker
 
 When Caddy runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
