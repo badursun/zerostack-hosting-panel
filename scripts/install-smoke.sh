@@ -17,6 +17,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/api-version.sh
+. "$ROOT/scripts/api-version.sh"
 IMAGE=${ZEROSTACK_IMAGE:-zerostack:install-smoke}
 PANEL_HOST=panel.example.com
 SITE_HOST=smoke.example.com
@@ -297,9 +299,18 @@ check_traffic() { # check_traffic <label>
 }
 
 enable_forms_and_check() { # enable_forms_and_check <label> <site id> <csrf>
-  local label=$1 siteid=$2 csrf=$3 code
+  local label=$1 siteid=$2 csrf=$3 code version body
   code=$(panel -X PUT -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $csrf" \
     -H 'Content-Type: application/json' -d '{"enabled":true}' \
+    -o "$CUR_DIR/forms-unversioned.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites/$siteid/forms" || true)
+  [ "$code" = 409 ] || die "[$label] enabling forms without a version returned HTTP $code (want 409): $(cat "$CUR_DIR/forms-unversioned.json" 2>/dev/null || true)"
+  code=$(panel -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" \
+    -o "$CUR_DIR/forms-get.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites/$siteid/forms" || true)
+  [ "$code" = 200 ] || die "[$label] reading forms returned HTTP $code: $(cat "$CUR_DIR/forms-get.json" 2>/dev/null || true)"
+  version=$(api_version "$(cat "$CUR_DIR/forms-get.json")" version)
+  body=$(api_with_version '{"enabled":true}' "$version")
+  code=$(panel -X PUT -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $csrf" \
+    -H 'Content-Type: application/json' -d "$body" \
     -o "$CUR_DIR/forms.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites/$siteid/forms" || true)
   [ "$code" = 200 ] || die "[$label] enabling forms returned HTTP $code: $(cat "$CUR_DIR/forms.json" 2>/dev/null || true)"
   wait_until "[$label] /_zerostack/form-helper.js through proxy" 60 site_form_helper_serves

@@ -4,6 +4,9 @@
 # API, edits a file, suspends and resumes it, and checks what origin serves at each step.
 set -euo pipefail
 
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/api-version.sh
+. "$ROOT/scripts/api-version.sh"
 BIN=${BIN:-./bin/zerostack}
 WORK=$(mktemp -d)
 CONTROL_PORT=${CONTROL_PORT:-18480}
@@ -70,7 +73,9 @@ expect "asp not served" 404 "$(code "${S[@]}" "$ORIGIN/hakkimizda.asp")"
 expect "unknown host" 404 "$(code -H 'Host: other.example.com' "$ORIGIN/")"
 expect "panel not reachable via origin" 404 "$(code "${S[@]}" "$ORIGIN/api/health")"
 
-curl -fs "${A[@]}" -H 'Content-Type: application/json' -X PUT -d '{"redirects":[{"from":"/hakkimizda.asp","to":"/about/","code":301}]}' \
+REDIRECTS=$(curl -fs "${A[@]}" "$PANEL/api/sites/$ID/redirects") || fail "redirects version"
+curl -fs "${A[@]}" -H 'Content-Type: application/json' -X PUT \
+  -d "$(api_with_version '{"redirects":[{"from":"/hakkimizda.asp","to":"/about/","code":301}]}' "$(api_version "$REDIRECTS" version)")" \
   "$PANEL/api/sites/$ID/redirects" >/dev/null || fail "redirects"
 sleep 0.5
 expect "legacy redirect" "/about/" "$(curl -s -o /dev/null -w '%{redirect_url}' "${S[@]}" "$ORIGIN/hakkimizda.asp" | sed 's#^http://[^/]*##')"

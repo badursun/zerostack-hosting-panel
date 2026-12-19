@@ -17,6 +17,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/api-version.sh
+. "$ROOT/scripts/api-version.sh"
 CONTAINER=zs-systemd
 VERSION_A=v0.1.0
 VERSION_B=v0.2.0
@@ -633,7 +635,10 @@ deadline=$(( $(date +%s) + 120 ))
 while [ "$(date +%s)" -lt "$deadline" ]; do
   v=$(control_version)
   if [ "$v" = "$VERSION_C" ] && [ "$wrote" = 0 ]; then
-    request PUT /api/settings -H 'Content-Type: application/json' -d '{"public_pages_language":"tr"}' || die "trial settings write failed"
+    request GET /api/settings || die "trial settings read failed"
+    [ "$CODE" = 200 ] || die "reading a setting during the vC trial returned HTTP $CODE: $RESP"
+    trial_body=$(api_with_version '{"public_pages_language":"tr"}' "$(api_version "$RESP" version)")
+    request PUT /api/settings -H 'Content-Type: application/json' -d "$trial_body" || die "trial settings write failed"
     [ "$CODE" = 200 ] || die "writing a setting during the vC trial returned HTTP $CODE: $RESP"
     wrote=1
     ok "wrote a setting through the vC trial panel"

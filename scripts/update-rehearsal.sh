@@ -22,6 +22,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/api-version.sh
+. "$ROOT/scripts/api-version.sh"
 PROJECT=zs-rehearsal
 VERSION_A=v0.1.0
 VERSION_B=v0.2.0
@@ -621,9 +623,11 @@ PY
 }
 
 put_language() { # put_language <code> -> prints HTTP code
-  local lang=$1
+  local lang=$1 body
+  panel -o "$CUR_DIR/settings-version.json" "$PANEL/api/settings" >/dev/null 2>&1 || true
+  body=$(api_with_version "{\"public_pages_language\":\"$lang\"}" "$(api_version "$(cat "$CUR_DIR/settings-version.json" 2>/dev/null || true)" version)")
   panel -X PUT -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
-    -d "{\"public_pages_language\":\"$lang\"}" \
+    -d "$body" \
     -o "$CUR_DIR/settings.json" -w '%{http_code}' "$PANEL/api/settings" || true
 }
 

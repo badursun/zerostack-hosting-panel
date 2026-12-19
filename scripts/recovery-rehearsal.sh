@@ -19,6 +19,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/api-version.sh
+. "$ROOT/scripts/api-version.sh"
 STAMP="$(date +%s)-$$"
 PROJECT="zs-recovery-${STAMP}"
 export COMPOSE_PROJECT_NAME="$PROJECT"
@@ -200,6 +202,22 @@ api_ok() { # api_ok <label> <method> <path> <data|""> <outfile> <want code>
   mkdir -p "$dir"
   code=$(api_call "$method" "$path" "$data" "$out")
   [ "$code" = "$want" ] || die "$label: HTTP $code (want $want): $(cat "$out" 2>/dev/null || true)"
+}
+
+versioned_body() { # versioned_body <get path> <version key> <json body> [field=version] -> prints body
+  local get=$1 key=$2 body=$3 field=${4:-version} code version
+  local file="$TMP/version-get.json"
+  mkdir -p "$TMP"
+  code=$(api_call GET "$get" "" "$file")
+  [ "$code" = 200 ] || die "read $get before write: HTTP $code: $(cat "$file" 2>/dev/null || true)"
+  version=$(api_version "$(cat "$file")" "$key")
+  api_with_version "$body" "$version" "$field"
+}
+
+api_ok_versioned() { # api_ok_versioned <label> <method> <path> <get path> <version key> <field> <body> <outfile> <want code>
+  local label=$1 method=$2 path=$3 get=$4 key=$5 field=$6 body=$7 out=$8 want=$9
+  body=$(versioned_body "$get" "$key" "$body" "$field")
+  api_ok "$label" "$method" "$path" "$body" "$out" "$want"
 }
 
 site_http() { # site_http <host> <path> <headerfile> <bodyfile> [curl args...] -> prints HTTP code
@@ -871,11 +889,13 @@ SITE_B_ID=$(create_site "Bakım" "$SITE_B" "2024-06-01" "2029-05-31" "bakim@exam
 wait_until "site A served through the old proxy" 90 site_serves "$SITE_A" "/" "$SITE_MARKER"
 ok "sites created; site A served through the old proxy"
 
-api_ok "site A second domain" PATCH "/api/sites/$SITE_A_ID" \
+api_ok_versioned "site A second domain" PATCH "/api/sites/$SITE_A_ID" \
+  "/api/sites/$SITE_A_ID" site.details_version details_version \
   "{\"domains\":[{\"name\":\"$SITE_A\",\"primary\":true,\"redirect\":false},{\"name\":\"$SITE_A2\",\"primary\":false,\"redirect\":false}]}" \
   "$TMP/site-a-patch.json" 200
 wait_until "site A second domain served" 60 site_serves "$SITE_A2" "/" "$SITE_MARKER"
-api_ok "site A redirects" PUT "/api/sites/$SITE_A_ID/redirects" \
+api_ok_versioned "site A redirects" PUT "/api/sites/$SITE_A_ID/redirects" \
+  "/api/sites/$SITE_A_ID/redirects" version version \
   '{"redirects":[{"from":"/eski","to":"/yeni","code":301}]}' "$TMP/redirects.json" 200
 redirect_ok() {
   local code
@@ -900,8 +920,10 @@ json.dump(settings, open(sys.argv[2], "w"), ensure_ascii=False)
 page = {"use_default": False, "page": {"template": "logo", "title": "Bakımdayız", "text": "Kısa bir bakım başladı.\nTeşekkür ederiz.", "logo": logo}}
 json.dump(page, open(sys.argv[3], "w"), ensure_ascii=False)
 PY
-api_ok "global holding settings" PUT /api/settings "$(cat "$TMP/settings-payload.json")" "$TMP/settings-put.json" 200
-api_ok "site B holding page" PUT "/api/sites/$SITE_B_ID/holding" "$(cat "$TMP/holding-payload.json")" "$TMP/holding-put.json" 200
+api_ok_versioned "global holding settings" PUT /api/settings \
+  /api/settings version version "$(cat "$TMP/settings-payload.json")" "$TMP/settings-put.json" 200
+api_ok_versioned "site B holding page" PUT "/api/sites/$SITE_B_ID/holding" \
+  "/api/sites/$SITE_B_ID/holding" holding.version version "$(cat "$TMP/holding-payload.json")" "$TMP/holding-put.json" 200
 api_ok "site B maintenance" POST "/api/sites/$SITE_B_ID/state" \
   '{"state":"maintenance","maintenance_until":"2030-01-01T00:00:00Z"}' "$TMP/state-b.json" 200
 maintenance_ok() {
@@ -912,10 +934,11 @@ maintenance_ok() {
 wait_until "site B maintenance page with logo through the old proxy" 60 maintenance_ok
 ok "maintenance page and logo are served"
 
-api_ok "mail settings" PUT /api/mail/settings \
+api_ok_versioned "mail settings" PUT /api/mail/settings /api/mail/settings version version \
   "{\"primary\":\"smtp\",\"fallback_enabled\":false,\"digest_enabled\":false,\"recipients\":[\"admin@example.com\"],\"retention_days\":30,\"language\":\"en\",\"form_mails_per_hour\":60,\"form_mails_per_day\":500,\"smtp\":{\"host\":\"127.0.0.1\",\"port\":2525,\"username\":\"mailer\",\"tls\":\"starttls\",\"from\":\"no-reply@example.com\",\"password\":\"$MAIL_PASSWORD\"},\"resend\":{\"from\":\"\",\"api_key\":\"\"}}" \
   "$TMP/mail-put.json" 200
-api_ok "site A forms settings and Turnstile key" PUT "/api/sites/$SITE_A_ID/forms" \
+api_ok_versioned "site A forms settings and Turnstile key" PUT "/api/sites/$SITE_A_ID/forms" \
+  "/api/sites/$SITE_A_ID/forms" version version \
   "{\"enabled\":true,\"settings\":{\"recipients\":[\"form@example.com\"],\"subject\":\"Kafe formu {site}\",\"thanks_path\":\"/tesekkurler\",\"retention_days\":90,\"mails_per_hour\":7,\"turnstile_site_key\":\"$TURNSTILE_SITE_KEY\"},\"turnstile_secret\":\"$TURNSTILE_SECRET\"}" \
   "$TMP/forms-put.json" 200
 api_ok "form test message" POST "/api/sites/$SITE_A_ID/forms/test" '{}' "$TMP/forms-test.json" 200
@@ -937,7 +960,8 @@ plan = json.load(open(sys.argv[1]))
 if not plan.get("images"):
     raise SystemExit("images plan has no image to convert")
 PY
-api_ok "convert images to WebP" POST "/api/sites/$SITE_A_ID/images" \
+api_ok_versioned "convert images to WebP" POST "/api/sites/$SITE_A_ID/images" \
+  "/api/sites/$SITE_A_ID/images/plan" version version \
   "{\"generation\":$IMAGES_GEN,\"keep_images\":[],\"keep_files\":[]}" "$TMP/images-start.json" 202
 wait_perf_job "WebP conversion" images
 wait_until "WebP image served" 60 origin_file_is "$SITE_A" "/img/hero.webp" 200 "image/webp"
@@ -952,7 +976,8 @@ plan = json.load(open(sys.argv[1]))
 if not plan.get("files") or plan.get("before", 0) <= plan.get("after", 0):
     raise SystemExit(f"minify plan has no worthwhile files: {plan}")
 PY
-api_ok "enable minify" PUT "/api/sites/$SITE_A_ID/minify" \
+api_ok_versioned "enable minify" PUT "/api/sites/$SITE_A_ID/minify" \
+  "/api/sites/$SITE_A_ID/minify/plan" version version \
   "{\"generation\":$MINIFY_GEN,\"enabled\":true,\"keep_files\":[]}" "$TMP/minify-start.json" 202
 wait_perf_job "minify" minify
 minified_ok() {
@@ -977,7 +1002,8 @@ log "connecting MinIO to the old project network and making a backup from the pa
 OLD_NETWORK=$(project_network)
 [ -n "$OLD_NETWORK" ] || OLD_NETWORK="${PROJECT}_default"
 docker network connect --alias minio "$OLD_NETWORK" "$MINIO_CONTAINER" >/dev/null
-api_ok "backup storage from the panel" PUT /api/backups/storage \
+api_ok_versioned "backup storage from the panel" PUT /api/backups/storage \
+  /api/backups storage_version version \
   "{\"endpoint\":\"http://minio:9000\",\"region\":\"$S3_REGION\",\"bucket\":\"$BUCKET\",\"prefix\":\"$S3_PREFIX\",\"access_key\":\"$S3_ACCESS\",\"secret_key\":\"$S3_SECRET\"}" \
   "$TMP/storage-put.json" 200
 api_ok "run backup" POST /api/backups/run '{}' "$TMP/backup-run.json" 202
