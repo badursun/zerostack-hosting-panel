@@ -28,7 +28,8 @@ All notable changes to this project are documented here. The format follows
   inside Monaco. The build checks that, and `pnpm audit --prod` runs in CI.
 
 ### Added
-- Site owner e-mail and expiry notice (P12, ADR-0021): New site takes an optional site owner e-mail address; Subscription edits it and switches "Send the expiry notice to the site owner". The existing planner sends the owner 30/7/1-day and expired notices in English or Turkish through the same log, from the site name, without any panel link or internal text; admin reminders and the combined digest stay separate, and the same event is never sent twice. Migration 0018 adds owner_email, owner_notice, forms_enabled and forms_settings to sites, all carried in SiteMeta and backups.
+- The e-mail address of a site's owner, entered with a new site or under Subscription. If switched on, the owner is told
+  30, 7 and 1 day before the end date and once after it, in English or Turkish, from the name of the site.
 - An overview as the first page: sites and subscriptions, traffic of 24 hours, 7 and 30 days, the load of the server, what
   ends next and what needs a look. Requests and bytes are counted for each site, never addresses or pages.
 - Forms and e-mail, for every site: switch forms on, choose who gets the messages, connect the forms of a site to the
@@ -36,27 +37,22 @@ All notable changes to this project are documented here. The format follows
 - A helper for contact forms, served at `/_zerostack/form-helper.js`: one script line and `data-zerostack-form` send a form
   without reloading the page, keep what was typed when it fails, and need no other service. Short guides in
   `deploy/guides`, English and Turkish.
-- Contact form server (P12, ADR-0021): `ZEROSTACK_FORMS_ADDR` serves `/_zerostack/form/token`, `/_zerostack/form` and the helper
-  for active sites with forms on, from a separate `control/forms.db` with encrypted message fields and bounded storage. Requests
-  are protected in order (host, Origin, trusted-proxy and Cloudflare visitor address, address/site buckets, body and work slots,
-  trap, one-use tokens with renewal, Turnstile, address and quarantine limits); the panel API manages settings, messages, test
-  messages, summary and pruning, and delivery batches waiting messages through the mail services with retries, limits, a
-  reserved share for reminders and daily quarantine reports.
-- Cloudflare Turnstile setup for forms: the Forms sheet has a Turnstile section that previews and asks before using a
-  shared `ZeroStack N` widget (up to 10 domains a widget, 20 widgets an account; widgets not created by ZeroStack are
-  never changed), or accepts two manual keys tested against Cloudflare. Turning Turnstile off keeps the keys, domain
-  changes and site deletion update the shared widget, and a wrong or missing secret holds messages with a warning in the
-  panel instead of failing silently. The token guide now lists the account-level Turnstile permission and the updated
-  Cloudflare permission names, and checks connected tokens for it. The Cloudflare calls are covered with a fake API;
-  a real Cloudflare account was not tried.
-- Contact form routing: Caddy and Traefik providers send only `/_zerostack/*` on each site domain to the forms listener
-  (`ZEROSTACK_FORMS_UPSTREAM`, derived from `ZEROSTACK_ORIGIN_UPSTREAM` when old installations do not set it; `off` removes
-  the path route). Preview and panel hosts keep no forms path; Compose, the container image, systemd notes, the installer
-  smoke test and the e2e server expose and verify the forms listener.
+- Messages from contact forms are received by the panel itself, kept encrypted in a database of their own and sent through
+  your e-mail service, with new attempts when it is down. Limits for each visitor and site, one-time tokens and a trap
+  field keep bots away; what looks suspicious is held back for you to look at, not thrown away. Reminders keep a share
+  of the sending limits.
+- Cloudflare Turnstile as an extra check for forms, set up with a connected Cloudflare account after showing what changes,
+  or with two keys by hand. Sites share widgets, because the free plan has few; widgets that this installation did not
+  make are never changed. A problem is shown in the panel and messages are held back meanwhile. The token guide names the
+  extra permission. Not yet tried with a real Cloudflare account.
+- Caddy and Traefik send only `/_zerostack/*` of a site with forms to the panel's forms listener. Existing installations get
+  this with the update; `ZEROSTACK_FORMS_UPSTREAM` is for other set-ups, `off` removes the route.
 - Suspended sites show a page of your own: plain, with a logo or with contact details; one for all sites or another for
   one site, with a preview. A site can be put into maintenance, which can end by itself at a chosen time, also while the
   panel is down. The contact details are also used in the notices to site owners.
-- Code minification (P8 extension, ADR-0020): HTML, CSS and JavaScript can be served as smaller copies per site, off by default. Source files never change and stay the objects for the editor, downloads, Git, backups and analysis. `GET /api/sites/{id}/minify/plan` lists files with reasons and Brotli 11 before/after; `PUT /api/sites/{id}/minify` enables or disables it as a queued job with WebP-style progress lines and chosen files left out. Origin serves the optional `serve` object with its own ETag, Content-Length, Range and encodings; GC, backup/restore, rollback, Optimize and load tests handle it, and an older origin ignores the field and serves the source. esbuild Transform handles JS/CSS (no bundling or target lowering, licence comments kept); tdewolff/minify handles HTML keeping document tags, end tags, quotes, default attributes, special comments, inline spacing and inline scripts/styles as written. Files with syntax errors, an integrity checksum, over 5 MB or not smaller after Brotli are left alone. Enabling or turning off is a release.
+- Smaller HTML, CSS and JavaScript for a site, off by default. The plan shows every file with its size before and after,
+  and files can be left out. The files themselves never change: the editor, downloads, Git and backups keep the originals.
+  Files with syntax errors, with an integrity checksum, over 5 MB or that would not get smaller are left alone.
 - First steps after an installation: the one-time code and a password, whether the server has what it needs, then
   e-mail, Cloudflare and backups, each of which can wait. They can be opened again from the settings.
 - The ZeroStack logo in the panel, on the sign-in page and in the README.
@@ -87,7 +83,9 @@ All notable changes to this project are documented here. The format follows
   HTML, CSS and JavaScript, as a new release. What would change is shown first, and pictures and files can
   be left out. The progress runs line by line, and the result shows before and
   after, per page too. The originals stay.
-- Cloudflare attack and bot protection: in a site's Cloudflare sheet each has its own tool and sheet. Under attack mode covers only this site's addresses, explains when the proxy is off, and while on shows a prominent badge with its duration in the site summary. Bot protection is confirmed first with the sites of the whole domain it affects, a warning about the panel and webhooks, and every setting that changes or is left alone; turning off offers the same. A missing permission shows the tool as unavailable and leads to the token check.
+- Cloudflare's under attack mode for the addresses of one site, with a badge and its duration while it is on, and bot
+  protection, which first shows every site of the domain it affects and each setting that changes. A missing permission
+  leads to the token check.
 - What is replaced is shown the same way everywhere, line by line: now → after, old in red, new in green. DNS
   corrections, the record a domain needs and a changed main address use it.
 - The addresses of a site are a list with signs for DNS and SSL. Changing the main address starts from the one
