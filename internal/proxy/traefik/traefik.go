@@ -118,7 +118,7 @@ func (p *Provider) routerConfig(r proxy.Route) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if forms != "" && r.Site != proxy.PreviewSite {
+	if forms != "" && r.Site != proxy.PreviewSite && !r.NoForms {
 		// The forms router matches only /_zerostack/* on this site's domains; the site router
 		// keeps handling every other path. The explicit priority wins over the host rule.
 		routers["zerostack-forms-"+r.Site] = map[string]any{
@@ -132,19 +132,21 @@ func (p *Provider) routerConfig(r proxy.Route) ([]byte, error) {
 	return json.MarshalIndent(map[string]any{"http": map[string]any{"routers": routers}}, "", "  ")
 }
 
-func (p *Provider) serviceConfig() ([]byte, error) {
+func (p *Provider) serviceConfig(withForms bool) ([]byte, error) {
 	lb := func(upstream string) map[string]any {
 		return map[string]any{"loadBalancer": map[string]any{
 			"servers": []map[string]string{{"url": upstream}}, "passHostHeader": true,
 		}}
 	}
 	services := map[string]any{serviceName: lb(p.Upstream)}
-	forms, err := p.formsURL()
-	if err != nil {
-		return nil, err
-	}
-	if forms != "" {
-		services[formsServiceName] = lb(forms)
+	if withForms {
+		forms, err := p.formsURL()
+		if err != nil {
+			return nil, err
+		}
+		if forms != "" {
+			services[formsServiceName] = lb(forms)
+		}
 	}
 	return json.MarshalIndent(map[string]any{"http": map[string]any{"services": services}}, "", "  ")
 }
@@ -174,10 +176,18 @@ func (p *Provider) certPath(site string) string {
 
 // Apply writes the service file, one file per desired site, and removes stale site files.
 func (p *Provider) Apply(_ context.Context, desired []proxy.Route) error {
-	if _, err := p.formsURL(); err != nil {
+	forms, err := p.formsURL()
+	if err != nil {
 		return err
 	}
-	svc, err := p.serviceConfig()
+	anyForms := false
+	for _, r := range desired {
+		if r.Validate() == nil && r.Site != proxy.PreviewSite && !r.NoForms {
+			anyForms = true
+			break
+		}
+	}
+	svc, err := p.serviceConfig(forms != "" && anyForms)
 	if err != nil {
 		return err
 	}

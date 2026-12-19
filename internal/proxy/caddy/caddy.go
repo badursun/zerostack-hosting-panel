@@ -88,7 +88,7 @@ type route struct {
 
 func (p *Provider) build(r proxy.Route) route {
 	forms := p.formsDial()
-	if forms == "" || r.Site == proxy.PreviewSite {
+	if forms == "" || r.Site == proxy.PreviewSite || r.NoForms {
 		return route{
 			ID:    r.ID(),
 			Match: []map[string]any{{"host": r.Domains}},

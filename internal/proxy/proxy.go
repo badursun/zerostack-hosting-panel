@@ -52,6 +52,8 @@ func FormsUpstreamFromOrigin(origin string) string {
 type Route struct {
 	Site    string
 	Domains []string // validated, normalized ASCII host names
+	// NoForms keeps the /_zerostack/ path on origin (forms off for this site).
+	NoForms bool
 	// Cert, when set, is served for the domains it covers. The proxy keeps obtaining its own
 	// certificates for the others.
 	Cert *Certificate

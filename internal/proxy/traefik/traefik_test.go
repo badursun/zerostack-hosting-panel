@@ -185,7 +185,21 @@ func TestFormsRouterAndCleanup(t *testing.T) {
 	if _, exists := svc["zerostack-forms"]; exists {
 		t.Fatal("forms service left after disable")
 	}
+	// A site with forms off has no forms router, and when no site uses forms the forms
+	// service is gone too.
 	p.FormsUpstream = "http://zerostack-control:8082"
+	offRoute := proxy.Route{Site: "s_a", Domains: []string{"a.example.com", "www.a.example.com"}, NoForms: true}
+	if err := p.Apply(ctx, []proxy.Route{offRoute, preview}); err != nil {
+		t.Fatal(err)
+	}
+	routers = read("zerostack-s_a.yml")["http"].(map[string]any)["routers"].(map[string]any)
+	if _, exists := routers["zerostack-forms-s_a"]; exists {
+		t.Fatal("forms router written for a forms-off site")
+	}
+	svc = read("zerostack-origin.yml")["http"].(map[string]any)["services"].(map[string]any)
+	if _, exists := svc["zerostack-forms"]; exists {
+		t.Fatal("forms service kept when no site uses forms")
+	}
 	p.FormsUpstream = "not a url"
 	if err := p.Apply(ctx, nil); err == nil {
 		t.Fatal("invalid forms upstream accepted")

@@ -114,6 +114,10 @@ func TestFormsRouteOnlyUnderFormsPathAndNotPreview(t *testing.T) {
 	}
 	// Preview host never gets the forms path route.
 	p.FormsUpstream = "http://zerostack-control:8082"
+	noForms := p.build(proxy.Route{Site: "s_off", Domains: []string{"off.example.com"}, NoForms: true})
+	if raw, _ := json.Marshal(noForms); strings.Contains(string(raw), "subroute") || strings.Contains(string(raw), "zerostack-control") {
+		t.Fatalf("forms-off route has forms path: %s", raw)
+	}
 	preview := p.build(proxy.Route{Site: proxy.PreviewSite, Domains: []string{"p.example.com"}})
 	if raw, _ := json.Marshal(preview); strings.Contains(string(raw), "subroute") || strings.Contains(string(raw), "zerostack-control") {
 		t.Fatalf("preview route has forms path: %s", raw)
