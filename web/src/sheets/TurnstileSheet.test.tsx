@@ -328,6 +328,13 @@ it('tests a bad secret, keeps the sheet open and shows the error', async () => {
   expect(onClose).not.toHaveBeenCalled()
 })
 
+it('warns when an earlier attempt may have left a widget in Cloudflare', async () => {
+  status = baseStatus({ orphan_warning: true })
+  show()
+  const sheet = within(await screen.findByRole('dialog', { name: 'Turnstile protection' }))
+  expect(await sheet.findByText(/may have been left behind in Cloudflare/)).toBeInTheDocument()
+})
+
 it('turns Turnstile off after asking and keeps the keys', async () => {
   status = baseStatus({ enabled: true, site_key: '0xOLD', secret_set: true })
   const onClose = show(makeForms({ turnstile_site_key: '0xOLD', turnstile_secret_set: true }))

@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- If Cloudflare created a Turnstile widget but its answer was lost or saving it failed, a retry made a second
+  “ZeroStack” widget and left the first one orphaned. The intended widget name and a random marker for this
+  installation are saved before creating; a retry adopts only one exact match, gets its secret with GET (rotating
+  it if needed) and warns when an earlier attempt may have left a widget behind.
 - The Turnstile sheet kept working silently on “Preview setup” and “Use this widget”: both buttons now show what
   they are doing, ignore a second click, keep the plan area, and show errors in place. Applying keeps the sheet open
   with the widget and domains, and the sheet says when forms are off with a shortcut to turn them on.

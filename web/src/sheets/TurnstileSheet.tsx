@@ -377,6 +377,11 @@ function TurnstileBody({
       </p>
       {!forms.enabled && <FormsOffNotice onEnableForms={onEnableForms} />}
       <ProblemNotice problem={status.problem} />
+      {(status.orphan_warning || plan?.orphan_warning) && (
+        <Notice kind="warn">
+          <p>{t('forms.turnstile.orphanWarning')}</p>
+        </Notice>
+      )}
 
       {status.enabled && (
         <section className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4" aria-label={t('forms.turnstile.statusOn')}>

@@ -8,7 +8,7 @@ import (
 )
 
 // TurnstileWidget is one Turnstile widget returned by the account API. Secret is only
-// returned by Create, Get and Update; List omits it.
+// returned by Create, Get, Update and RotateSecret; List omits it.
 type TurnstileWidget struct {
 	Sitekey string   `json:"sitekey"`
 	Secret  string   `json:"secret,omitempty"`
@@ -68,6 +68,16 @@ func (c *Client) UpdateTurnstileWidget(ctx context.Context, token, accountID, si
 func (c *Client) DeleteTurnstileWidget(ctx context.Context, token, accountID, sitekey string) error {
 	_, err := c.do(ctx, http.MethodDelete, turnstilePath(accountID)+"/"+url.PathEscape(sitekey), nil, nil, token, turnstilePermission, nil)
 	return err
+}
+
+// RotateTurnstileSecret makes a new secret for a widget and returns the widget with it. The old
+// secret stops working immediately; this is only a fallback for adopting a widget whose Get answer
+// did not include the secret.
+func (c *Client) RotateTurnstileSecret(ctx context.Context, token, accountID, sitekey string) (TurnstileWidget, error) {
+	var out TurnstileWidget
+	body := map[string]any{"invalidate_immediately": true}
+	_, err := c.do(ctx, http.MethodPost, turnstilePath(accountID)+"/"+url.PathEscape(sitekey)+"/rotate_secret", nil, body, token, turnstilePermission, &out)
+	return out, err
 }
 
 // CheckTurnstilePermission reports whether the token may edit Turnstile widgets of the
