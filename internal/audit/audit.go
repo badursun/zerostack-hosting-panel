@@ -124,7 +124,21 @@ func where(f Filter, includeQuery bool) (string, []any, bool) {
 	return " AND " + strings.Join(parts, " AND "), args, true
 }
 
-const selectAudit = `SELECT id, at, actor, ip, action, target, result, details FROM audit_log`
+const (
+	auditColumns = `SELECT id, at, actor, ip, action, target, result, details`
+	selectAudit  = auditColumns + ` FROM audit_log`
+)
+
+// auditTable picks the table access for a list query. A date range without an equality filter
+// would make SQLite read audit_log_at_id and sort the whole range by id; temp_store is
+// memory, so a big range could exhaust the container. Walking the primary key backwards
+// keeps the same id order and applies the date filter while reading.
+func auditTable(f Filter) string {
+	if f.FromMs > 0 && f.ToMs > 0 && f.Action == "" && f.Group == "" && f.Result == "" && f.Site == "" {
+		return "audit_log NOT INDEXED"
+	}
+	return "audit_log"
+}
 
 func scanEntry(rows *sql.Rows) (Entry, error) {
 	var e Entry
@@ -157,7 +171,7 @@ func (l *Log) List(ctx context.Context, f Filter) ([]Entry, *string, error) {
 		return l.listSearch(ctx, f, out)
 	}
 	cond, args, _ := where(f, true)
-	q := selectAudit
+	q := auditColumns + " FROM " + auditTable(f)
 	q += " WHERE 1 = 1" + cond
 	if f.Cursor > 0 {
 		q += " AND id < ?"
@@ -203,7 +217,8 @@ func (l *Log) listSearch(ctx context.Context, f Filter, out []Entry) ([]Entry, *
 			batch = left
 		}
 		cond, args, _ := where(f, false)
-		q := selectAudit + " WHERE 1 = 1" + cond
+		q := auditColumns + " FROM " + auditTable(f)
+		q += " WHERE 1 = 1" + cond
 		if cur > 0 {
 			q += " AND id < ?"
 			args = append(args, cur)
@@ -277,28 +292,34 @@ func (l *Log) CountOlderThan(ctx context.Context, cutoffMs int64) (int64, error)
 }
 
 // ExpiredMonths lists the distinct UTC months ("YYYY-MM") that have entries older than cutoff.
+// It walks the at index in order and collapses months in Go; DISTINCT would build a temp B-tree.
 func (l *Log) ExpiredMonths(ctx context.Context, cutoffMs int64) ([]string, error) {
-	rows, err := l.r.QueryContext(ctx, `SELECT DISTINCT strftime('%Y-%m', at / 1000, 'unixepoch') FROM audit_log
-		WHERE at < ? ORDER BY 1`, cutoffMs)
+	rows, err := l.r.QueryContext(ctx, `SELECT at FROM audit_log WHERE at < ? ORDER BY at`, cutoffMs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []string
+	last := ""
 	for rows.Next() {
-		var m string
-		if err := rows.Scan(&m); err != nil {
+		var at int64
+		if err := rows.Scan(&at); err != nil {
 			return nil, err
 		}
-		out = append(out, m)
+		m := time.UnixMilli(at).UTC().Format("2006-01")
+		if m != last {
+			out = append(out, m)
+			last = m
+		}
 	}
 	return out, rows.Err()
 }
 
-// StreamRange calls fn for every entry with fromMs <= at < toMs in id order. It is used to
-// build an archive before deleting the same range.
+// StreamRange calls fn for every entry with fromMs <= at < toMs in time order (at, then id).
+// It is used to build an archive before deleting the same range. Ordering by (at, id) is
+// satisfied by audit_log_at_id without a temporary sort; the indexes are checked in tests.
 func (l *Log) StreamRange(ctx context.Context, fromMs, toMs int64, fn func(Entry) error) error {
-	rows, err := l.r.QueryContext(ctx, selectAudit+` WHERE at >= ? AND at < ? ORDER BY id ASC`, fromMs, toMs)
+	rows, err := l.r.QueryContext(ctx, selectAudit+` WHERE at >= ? AND at < ? ORDER BY at ASC, id ASC`, fromMs, toMs)
 	if err != nil {
 		return err
 	}
@@ -331,7 +352,7 @@ func (l *Log) DeleteRangeUpTo(ctx context.Context, fromMs, toMs, maxID int64, ba
 	var total int64
 	for {
 		res, err := l.w.ExecContext(ctx, `DELETE FROM audit_log WHERE id IN
-			(SELECT id FROM audit_log WHERE at >= ? AND at < ? AND id <= ? ORDER BY id LIMIT ?)`,
+			(SELECT id FROM audit_log WHERE at >= ? AND at < ? AND id <= ? ORDER BY at, id LIMIT ?)`,
 			fromMs, toMs, maxID, batch)
 		if err != nil {
 			return total, err

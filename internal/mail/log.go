@@ -103,12 +103,15 @@ func (s *Service) Log(ctx context.Context, f LogFilter) (LogPage, error) {
 		like := "%" + likeEscaper.Replace(f.Query) + "%"
 		args = append(args, like, like)
 	}
+	// mail_attempts is read in primary-key order. NOT INDEXED stops the planner from choosing
+	// a filter index and then sorting the whole filtered set by id in memory when a time or
+	// site filter is present; the keyset page stays a bounded rowid walk.
 	q := `SELECT a.id, a.started_at, a.finished_at, a.provider, a.attempt_no, a.outcome, a.provider_fault,
 		a.provider_message_id, a.error_sanitized, a.fallback_of_attempt_id,
 		m.id, m.state, m.recipient, m.subject,
 		e.id, e.key, e.threshold, e.period_expires_on, e.site_id,
 		s.name, s.deleted_at
-		FROM mail_attempts a
+		FROM mail_attempts a NOT INDEXED
 		JOIN mail_messages m ON m.id = a.message_id
 		JOIN notification_events e ON e.id = m.event_id
 		LEFT JOIN sites s ON s.id = e.site_id`

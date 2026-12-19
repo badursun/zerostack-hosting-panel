@@ -68,7 +68,7 @@ func (c originCert) view(site publish.Site) *originCertView {
 }
 
 func (s *Server) originCerts(ctx context.Context) ([]originCert, error) {
-	rows, err := s.db.W.QueryContext(ctx, `SELECT site_id, account_id, cert_id, key_ref, chain, hosts, not_after, created_at, renew_error
+	rows, err := s.db.R.QueryContext(ctx, `SELECT site_id, account_id, cert_id, key_ref, chain, hosts, not_after, created_at, renew_error
 		FROM site_origin_certs ORDER BY site_id`)
 	if err != nil {
 		return nil, err

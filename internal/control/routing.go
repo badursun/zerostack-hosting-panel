@@ -74,11 +74,11 @@ func newChecker(cfg *config.Config, token string) (*proxy.Checker, error) {
 
 // desiredRoutes reads the routes every published site should have.
 func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
-	certs, err := s.proxyCerts(ctx) // before the next query: there is one write connection
+	certs, err := s.proxyCerts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.W.QueryContext(ctx, `SELECT d.site_id, d.domain, s.forms_enabled FROM site_domains d JOIN sites s ON s.id = d.site_id
+	rows, err := s.db.R.QueryContext(ctx, `SELECT d.site_id, d.domain, s.forms_enabled FROM site_domains d JOIN sites s ON s.id = d.site_id
 		WHERE s.deleted_at IS NULL AND s.current_generation > 0 ORDER BY d.site_id, d.is_primary DESC, d.domain`)
 	if err != nil {
 		return nil, err

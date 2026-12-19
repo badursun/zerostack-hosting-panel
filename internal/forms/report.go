@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"html"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,11 +54,38 @@ func (s *Service) SendQuarantineReport(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	since := now.Add(-24 * time.Hour).UnixMilli()
-	rows, err := s.store.R.QueryContext(ctx, `SELECT site_id, max(c) FROM (
-		SELECT site_id, received_at / 3600000 AS bucket, count(*) AS c
-		FROM form_messages WHERE state = 'quarantine' AND received_at >= ?
-		GROUP BY site_id, bucket) GROUP BY site_id HAVING max(c) >= ? ORDER BY site_id`, since, quarantineFillPerHour)
+	// Walk the quarantine rows in received_at order and count their hourly buckets in Go.
+	// The old double GROUP BY built temp B-trees over every quarantine row of the day.
+	rows, err := s.store.R.QueryContext(ctx, `SELECT site_id, received_at FROM form_messages
+		WHERE state = 'quarantine' AND received_at >= ? ORDER BY received_at`, since)
 	if err != nil {
+		return false, err
+	}
+	type quarantineSite struct {
+		buckets map[int64]int
+		max     int
+	}
+	bySite := map[string]*quarantineSite{}
+	for rows.Next() {
+		var siteID string
+		var at int64
+		if err := rows.Scan(&siteID, &at); err != nil {
+			rows.Close()
+			return false, err
+		}
+		qs := bySite[siteID]
+		if qs == nil {
+			qs = &quarantineSite{buckets: map[int64]int{}}
+			bySite[siteID] = qs
+		}
+		bucket := at / 3600000
+		qs.buckets[bucket]++
+		if qs.buckets[bucket] > qs.max {
+			qs.max = qs.buckets[bucket]
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return false, err
 	}
 	type filled struct {
@@ -65,18 +93,12 @@ func (s *Service) SendQuarantineReport(ctx context.Context) (bool, error) {
 		count int
 	}
 	var sites []filled
-	for rows.Next() {
-		var f filled
-		if err := rows.Scan(&f.site, &f.count); err != nil {
-			rows.Close()
-			return false, err
+	for siteID, qs := range bySite {
+		if qs.max >= quarantineFillPerHour {
+			sites = append(sites, filled{site: siteID, count: qs.max})
 		}
-		sites = append(sites, f)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
+	slices.SortFunc(sites, func(a, b filled) int { return strings.Compare(a.site, b.site) })
 	if len(sites) == 0 {
 		return false, nil
 	}
