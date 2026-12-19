@@ -1,13 +1,30 @@
 import { expect, test } from '@playwright/test'
-import { request as httpRequest } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { strToU8, zipSync } from 'fflate'
 import { chooseOption, originGet, signIn, watchConsole } from './helpers'
 import { startSMTP } from './smtp'
 
 const formsPort = Number(process.env.E2E_FORMS_PORT ?? 18582)
 
+/** The web server in front: the site from origin, /_zerostack/ from the forms listener. */
+async function startWebServer(host: string, address: string) {
+  const server = createServer((req, res) => {
+    const forms = req.url?.startsWith('/_zerostack/')
+    const headers = { ...req.headers, host, 'x-forwarded-for': address, ...(req.headers.origin ? { origin: `https://${host}` } : {}) }
+    const up = httpRequest({ host: '127.0.0.1', port: forms ? formsPort : Number(process.env.E2E_ORIGIN_PORT ?? 18581), path: req.url, method: req.method, headers }, (answer) => {
+      res.writeHead(answer.statusCode ?? 502, answer.headers)
+      answer.pipe(res)
+    })
+    up.on('error', () => res.writeHead(502).end())
+    req.pipe(up)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, stop: () => (server.closeAllConnections(), server.close()) }
+}
+
 /** What a visitor's browser sends without JavaScript: such a message is held back. */
-function post(host: string, fields: Record<string, string>) {
+function post(host: string, address: string, fields: Record<string, string>) {
   return new Promise<number>((resolve, reject) => {
     const body = new URLSearchParams(fields).toString()
     const req = httpRequest(
@@ -16,7 +33,7 @@ function post(host: string, fields: Record<string, string>) {
         port: formsPort,
         path: '/_zerostack/form',
         method: 'POST',
-        headers: { Host: host, Origin: `https://${host}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body), Accept: 'application/json' },
+        headers: { Host: host, 'X-Forwarded-For': address, Origin: `https://${host}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body), Accept: 'application/json' },
       },
       (res) => {
         res.resume()
@@ -28,13 +45,15 @@ function post(host: string, fields: Record<string, string>) {
   })
 }
 
-test('forms: switch on, connect, test, look at a held back message and send it', async ({ page }, info) => {
+test('forms: switch on, connect, test, a visitor writes, look at a held back message and send it', async ({ page, browser }, info) => {
   test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
   test.setTimeout(60_000)
   page.setDefaultTimeout(10_000)
   const problems = watchConsole(page)
   const smtp = await startSMTP()
   const domain = `forms-${info.project.name}-${Date.now()}.example.com`
+  // An address may leave three messages at once; the runs must not use up each other's.
+  const address = info.project.name === 'desktop' ? '203.0.113.21' : '203.0.113.22'
   const settings = async (primary: string) => {
     const session = (await (await page.request.get('/api/session')).json()) as { csrf_token: string }
     const res = await page.request.put('/api/mail/settings', {
@@ -83,8 +102,27 @@ test('forms: switch on, connect, test, look at a held back message and send it',
     await expect(page.getByText('Sent to owner@example.com.')).toBeVisible()
     expect(smtp.mails).toHaveLength(1)
 
+    // A visitor fills in the connected form in a browser of their own; it arrives as an e-mail.
+    const web = await startWebServer(domain, address)
+    const visitor = await browser.newPage()
+    try {
+      await visitor.goto(web.url)
+      await visitor.locator('input[name=email]').fill('ada@example.com')
+      await visitor.locator('textarea').fill('Greetings from a visitor: ğüşıöç')
+      await visitor.waitForTimeout(2200) // as long as a person takes at least; faster is held back
+      await visitor.getByRole('button', { name: 'Send' }).click()
+      await expect(visitor.getByRole('status')).toHaveText('Thank you. Your message has been sent.')
+      await expect(visitor.locator('textarea')).toHaveValue('')
+    } finally {
+      await visitor.close()
+      web.stop()
+    }
+    await expect.poll(() => smtp.mails.length).toBe(2)
+    const parts = smtp.mails[1]!.split(/\r\n\r\n/).map((p) => Buffer.from(p.split('\r\n--')[0]!.replace(/\s/g, ''), 'base64').toString('utf8'))
+    expect(parts.join('\n')).toContain('Greetings from a visitor: ğüşıöç')
+
     // A message without the helper is held back, read here as plain text, and sent by hand.
-    expect(await post(domain, { email: 'visitor@example.com', message: '<b>Hello</b>' })).toBe(200)
+    expect(await post(domain, address, { email: 'visitor@example.com', message: '<b>Hello</b>' })).toBe(200)
     await sheet.getByRole('button', { name: /^Messages/ }).click()
     const list = page.getByRole('dialog', { name: 'Messages' })
     await chooseOption(list.getByLabel('Show'), 'Held back')
@@ -93,10 +131,10 @@ test('forms: switch on, connect, test, look at a held back message and send it',
     await expect(message.getByText('<b>Hello</b>')).toBeVisible()
     await page.screenshot({ path: info.outputPath('message.png') })
     await message.getByRole('button', { name: 'Send' }).click()
-    await expect.poll(() => smtp.mails.length).toBe(2)
+    await expect.poll(() => smtp.mails.length).toBe(3)
     await expect(list.getByText('No messages like this.')).toBeVisible()
     await chooseOption(list.getByLabel('Show'), 'All messages')
-    await expect(list.getByRole('list', { name: 'Messages' }).getByRole('button', { name: /Sent/ })).toHaveCount(2, { timeout: 10_000 })
+    await expect(list.getByRole('list', { name: 'Messages' }).getByRole('button', { name: /Sent/ })).toHaveCount(3, { timeout: 10_000 })
     await page.screenshot({ path: info.outputPath('messages.png') })
     await page.keyboard.press('Escape')
     await page.screenshot({ path: info.outputPath('forms.png') })
