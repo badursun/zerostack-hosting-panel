@@ -236,6 +236,9 @@ function editable({ settings }: SiteForms) {
   return rest
 }
 
+/** The stored English default: an unchanged subject follows the e-mail language on the server. */
+const DEFAULT_SUBJECT = 'New message from {site}'
+
 function FormSettingsSheet({ site, forms, open, onClose }: PartProps) {
   return open ? <FormSettings site={site} forms={forms} onClose={onClose} /> : null
 }
@@ -243,7 +246,8 @@ function FormSettingsSheet({ site, forms, open, onClose }: PartProps) {
 function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const { t } = useI18n()
   const old = forms.settings
-  const [subject, setSubject] = useState(old.subject)
+  const oldSubject = old.subject === '' || old.subject === DEFAULT_SUBJECT ? '' : old.subject
+  const [subject, setSubject] = useState(oldSubject)
   const [thanks, setThanks] = useState(old.thanks_path)
   const [retention, setRetention] = useState(String(old.retention_days))
   const [perHour, setPerHour] = useState(String(old.mails_per_hour))
@@ -252,7 +256,7 @@ function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const wrongNumber = number < 1 || number > 60 ? t('errors.forms.invalid_mails_per_hour') : ''
   const path = thanks.trim()
   const wrongPath = path !== '' && (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) ? t('errors.forms.invalid_thanks_path') : ''
-  const changed = subject.trim() !== old.subject || path !== old.thanks_path || Number(retention) !== old.retention_days || number !== old.mails_per_hour
+  const changed = subject.trim() !== oldSubject || path !== old.thanks_path || Number(retention) !== old.retention_days || number !== old.mails_per_hour
   const ok = changed && !wrongNumber && !wrongPath
   return (
     <StackableSheet open onOpenChange={(o) => !o && onClose()} title={t('forms.settings.title')} size="md" busy={save.isPending} footer={<SaveButton form="forms-settings" disabled={!ok || save.isPending} />}>
@@ -268,7 +272,15 @@ function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
         }}
       >
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
-        <Field id="forms-subject" label={t('forms.settings.subject')} hint={t('forms.settings.subjectHint', { site: '{site}' })} maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} />
+        <Field
+          id="forms-subject"
+          label={t('forms.settings.subject')}
+          hint={t('forms.settings.subjectHint', { site: '{site}' })}
+          placeholder={t('forms.settings.subjectDefault', { site: '{site}' })}
+          maxLength={200}
+          value={subject}
+          onChange={(e) => setSubject(e.target.value)}
+        />
         <Field
           id="forms-thanks"
           label={t('forms.settings.thanks')}

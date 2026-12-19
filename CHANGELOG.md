@@ -60,6 +60,10 @@ All notable changes to this project are documented here. The format follows
   switched on, an e-mail tells you once a day which sites got worse.
 - Forms and e-mail, for every site: switch forms on, choose who gets the messages, connect the forms of a site to the
   panel, read, send or delete messages, and send a test message.
+- Messages from contact forms arrive as e-mails in the same layout as renewal reminders: first the fields and the
+  message, then the page and time, in English or Turkish. Field names are shown as labels, visitor text stays plain and
+  links in it are not clickable. When you have not written a subject of your own, the default subject follows the
+  language of the e-mail; a subject you wrote stays as it is.
 - A helper for contact forms, served at `/_zerostack/form-helper.js`: one script line and `data-zerostack-form` send a form
   without reloading the page, keep what was typed when it fails, and need no other service. Short guides in
   `deploy/guides`, English and Turkish.

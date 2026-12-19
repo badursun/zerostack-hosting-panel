@@ -39,6 +39,8 @@
   "forms.mail.page": "Sayfa",
   "forms.mail.received": "Alındı",
   "forms.mail.messageOf": "Mesaj {index} / {count}",
+  "forms.mail.subject": "{site} sitesinden yeni mesaj",
+  "forms.mail.empty": "(boş)",
   "forms.test.name": "Test",
   "forms.test.message": "Bu, form panelinden gönderilen bir test mesajıdır.",
   "forms.report.subject": "Form karantina raporu",

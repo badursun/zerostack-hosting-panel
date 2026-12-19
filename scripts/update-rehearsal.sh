@@ -26,7 +26,7 @@ PROJECT=zs-rehearsal
 VERSION_A=v0.1.0
 VERSION_B=v0.2.0
 VERSION_C=v0.3.0
-PANEL_HOST=127.0.0.1
+PANEL_HOST=panel.example.com
 SITE_HOST=rehearsal.example.com
 SITE_MARKER=update-rehearsal-site-ok
 ADMIN_USER=admin
@@ -41,19 +41,21 @@ mkdir -p "$CUR_DIR"
 IMAGE=""
 RELEASE_PID=""
 LOAD_PID=""
-CONTROL_PORT=""
-ORIGIN_PORT=""
-ORIGIN_ADMIN_PORT=""
+HTTP_PORT=""
+HTTPS_PORT=""
 RELEASE_PORT=""
 ARCH=""
 CSRF=""
 PANEL=""
+CA_CERT="$TMP/caddy-ca.crt"
 
 log() { printf '== %s\n' "$*"; }
 ok() { printf 'ok  %s\n' "$*"; }
 
 dc() {
-  docker compose -p "$PROJECT" -f "$CUR_DIR/compose.yml" --project-directory "$CUR_DIR" --env-file "$CUR_DIR/.env" "$@"
+  local files=(-f "$CUR_DIR/compose.yml")
+  [ -f "$CUR_DIR/override.yml" ] && files+=(-f "$CUR_DIR/override.yml")
+  docker compose -p "$PROJECT" "${files[@]}" --project-directory "$CUR_DIR" --env-file "$CUR_DIR/.env" "$@"
 }
 
 die() {
@@ -62,7 +64,7 @@ die() {
     echo "--- compose ps" >&2
     dc ps >&2 2>/dev/null || true
     echo "--- compose logs" >&2
-    dc logs --tail 80 control origin >&2 2>/dev/null || true
+    dc logs --tail 80 control origin caddy >&2 2>/dev/null || true
   fi
   if [ -f "$TMP/release.log" ]; then
     echo "--- release server log" >&2
@@ -88,7 +90,7 @@ cleanup() {
     dc down --volumes --remove-orphans >/dev/null 2>&1 || true
   fi
   # Fallback by exact own names in case the compose file could not be parsed.
-  for v in "${PROJECT}_control" "${PROJECT}_content" "${PROJECT}_releases"; do
+  for v in "${PROJECT}_control" "${PROJECT}_content" "${PROJECT}_releases" "${PROJECT}_caddy_data" "${PROJECT}_caddy_config"; do
     docker volume rm "$v" >/dev/null 2>&1 || true
   done
   docker network rm "${PROJECT}_default" >/dev/null 2>&1 || true
@@ -310,85 +312,38 @@ PY
 }
 
 write_compose() {
-  CONTROL_PORT=$(free_port)
-  ORIGIN_PORT=$(free_port)
-  ORIGIN_ADMIN_PORT=$(free_port)
-  [ "$ORIGIN_PORT" != "$CONTROL_PORT" ] && [ "$ORIGIN_ADMIN_PORT" != "$CONTROL_PORT" ] && [ "$ORIGIN_ADMIN_PORT" != "$ORIGIN_PORT" ] || die "port allocation clash"
+  HTTP_PORT=$(free_port)
+  HTTPS_PORT=$(free_port)
+  [ "$HTTP_PORT" != "$HTTPS_PORT" ] || die "port allocation clash"
   local secret
   secret=$(openssl rand -base64 32 | tr -d '\r\n')
+  cp "$ROOT/deploy/compose/standalone/compose.yml" "$CUR_DIR/compose.yml"
+  cp "$ROOT/deploy/compose/standalone/Caddyfile" "$CUR_DIR/Caddyfile"
+  chmod 644 "$CUR_DIR/compose.yml" "$CUR_DIR/Caddyfile"
   cat >"$CUR_DIR/.env" <<ENVFILE
 ZEROSTACK_PANEL_HOST=$PANEL_HOST
-ZEROSTACK_DEV=true
 ZEROSTACK_SECRET_KEY=$secret
-ZEROSTACK_PROXY=none
+ZEROSTACK_IMAGE=$IMAGE
+ZEROSTACK_HTTP_PORT=$HTTP_PORT
+ZEROSTACK_HTTPS_PORT=$HTTPS_PORT
+ZEROSTACK_CADDY_OPTION=local_certs
 ZEROSTACK_PREVIEW_HOST=off
-ZEROSTACK_TRUSTED_PROXIES=127.0.0.1/32
-ZEROSTACK_BUSINESS_TZ=UTC
-ZEROSTACK_LOG_FORMAT=text
-ZEROSTACK_LOG_LEVEL=info
-ZEROSTACK_ORIGIN_RELOAD=200ms
-ZEROSTACK_ORIGIN_ADMIN_ADDR=0.0.0.0:8091
 ZEROSTACK_UPDATE_MODE=in-app
 ZEROSTACK_UPDATE_URL=https://$RELEASE_HOST:$RELEASE_PORT
 ENVFILE
-  cat >"$CUR_DIR/compose.yml" <<COMPOSEFILE
-name: $PROJECT
-
-x-zerostack: &zerostack
-  image: $IMAGE
-  env_file: .env
-  user: "65532:65532"
-  read_only: true
-  cap_drop: [ALL]
-  security_opt: [no-new-privileges:true]
-  restart: unless-stopped
-
+  # Only the test release server: its CA in the control container and its host alias.
+  cat >"$CUR_DIR/override.yml" <<OVERRIDEFILE
 services:
   control:
-    <<: *zerostack
-    command: ["control"]
     volumes:
-      - control:/var/lib/zerostack/control
-      - content:/var/lib/zerostack/content
-      - releases:/var/lib/zerostack/releases
       - $TMP/tls:/certs:ro
     environment:
       SSL_CERT_FILE: /certs/ca.crt
     extra_hosts:
       - "$RELEASE_HOST:host-gateway"
-    ports:
-      - "127.0.0.1:$CONTROL_PORT:8080"
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "control"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
-      start_period: 5s
-
-  origin:
-    <<: *zerostack
-    command: ["origin"]
-    volumes:
-      # nocopy: only control fills the new volumes, or both at once get in each other's way.
-      - content:/var/lib/zerostack/content:ro,nocopy
-      - releases:/var/lib/zerostack/releases:ro,nocopy
-    ports:
-      - "127.0.0.1:$ORIGIN_PORT:8081"
-      - "127.0.0.1:$ORIGIN_ADMIN_PORT:8091"
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "origin"]
-      interval: 2s
-      timeout: 5s
-      retries: 30
-      start_period: 5s
-
-volumes:
-  control:
-  content:
-  releases:
-COMPOSEFILE
-  chmod 644 "$CUR_DIR/.env" "$CUR_DIR/compose.yml"
-  PANEL="http://$PANEL_HOST:$CONTROL_PORT"
+OVERRIDEFILE
+  chmod 644 "$CUR_DIR/.env" "$CUR_DIR/override.yml"
+  PANEL="https://$PANEL_HOST"
 }
 
 container_id() { # container_id <service>
@@ -427,6 +382,14 @@ wait_healthy() { # wait_healthy <service> <seconds>
   die "$svc healthcheck not healthy after ${limit}s (last: $st)"
 }
 
+copy_caddy_ca() {
+  local cid
+  cid=$(container_id caddy)
+  [ -n "$cid" ] || die "caddy container not found"
+  wait_until "caddy local CA" 30 docker cp "$cid:/data/caddy/pki/authorities/local/root.crt" "$CA_CERT"
+  chmod 644 "$CA_CERT"
+}
+
 extract_setup_code() {
   local cid logs token
   cid=$(container_id control)
@@ -443,11 +406,13 @@ wait_setup_code() {
 }
 
 panel() {
-  curl -sS --noproxy '*' --max-time 30 -b "$CUR_DIR/cookies" -c "$CUR_DIR/cookies" -H "Origin: $PANEL" "$@"
+  curl -sS --noproxy '*' --cacert "$CA_CERT" --connect-to "$PANEL_HOST:443:127.0.0.1:$HTTPS_PORT" \
+    --max-time 30 -b "$CUR_DIR/cookies" -c "$CUR_DIR/cookies" -H "Origin: $PANEL" "$@"
 }
 
 control_version() {
-  curl -s --noproxy '*' --max-time 2 "$PANEL/api/health" 2>/dev/null | python3 -c '
+  curl -s --noproxy '*' --cacert "$CA_CERT" --connect-to "$PANEL_HOST:443:127.0.0.1:$HTTPS_PORT" \
+    --max-time 2 "$PANEL/api/health" 2>/dev/null | python3 -c '
 import json, sys
 try:
     print(json.load(sys.stdin).get("version", ""))
@@ -457,7 +422,7 @@ except Exception:
 }
 
 origin_version() {
-  curl -s --noproxy '*' --max-time 2 "http://127.0.0.1:$ORIGIN_ADMIN_PORT/healthz" 2>/dev/null | python3 -c '
+  dc exec -T caddy wget -q -T 2 -O - http://origin:8091/healthz 2>/dev/null | python3 -c '
 import json, sys
 try:
     print(json.load(sys.stdin).get("version", ""))
@@ -481,7 +446,8 @@ wait_version() { # wait_version control|origin <expected> <seconds>
 
 site_ok() {
   local body
-  body=$(curl -s --noproxy '*' --max-time 3 -H "Host: $SITE_HOST" "http://127.0.0.1:$ORIGIN_PORT/" 2>/dev/null || true)
+  body=$(curl -s --noproxy '*' --cacert "$CA_CERT" --connect-to "$SITE_HOST:443:127.0.0.1:$HTTPS_PORT" \
+    --max-time 3 "https://$SITE_HOST/" 2>/dev/null || true)
   case "$body" in
     *"$SITE_MARKER"*) return 0 ;;
     *) return 1 ;;
@@ -542,11 +508,20 @@ apply_update() { # apply_update <version> -> prints HTTP code, body in apply.jso
 start_load() {
   rm -f "$TMP/load.stop" "$TMP/load.ready" "$TMP/load.result"
   cat >"$TMP/load.py" <<'PY'
-import http.client, json, os, sys, threading, time
-host, port, site, marker, stop_file, ready_file, result_file = (
+import http.client, json, os, socket, ssl, sys, threading, time
+site, port, marker, ca, stop_file, ready_file, result_file = (
     sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7])
+context = ssl.create_default_context(cafile=ca)
 lock = threading.Lock()
 stats = {"total": 0, "failed": 0, "errors": []}
+
+class LocalHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        raw = socket.create_connection(("127.0.0.1", self.port), self.timeout)
+        self.sock = self._context.wrap_socket(raw, server_hostname=site)
+
+def new_conn():
+    return LocalHTTPS(site, port, context=context, timeout=5)
 
 def record(ok, err=None):
     with lock:
@@ -568,7 +543,7 @@ def worker_keepalive():
     while not os.path.exists(stop_file):
         try:
             if conn is None:
-                conn = http.client.HTTPConnection(host, port, timeout=5)
+                conn = new_conn()
             try:
                 attempt(conn)
                 record(True)
@@ -579,7 +554,7 @@ def worker_keepalive():
                     conn.close()
                 except Exception:
                     pass
-                conn = http.client.HTTPConnection(host, port, timeout=5)
+                conn = new_conn()
                 attempt(conn)
                 record(True)
         except Exception as e:
@@ -593,7 +568,7 @@ def worker_keepalive():
 
 def worker_new():
     while not os.path.exists(stop_file):
-        conn = http.client.HTTPConnection(host, port, timeout=5)
+        conn = new_conn()
         try:
             attempt(conn)
             record(True)
@@ -620,7 +595,7 @@ with lock:
     data = dict(stats)
 json.dump(data, open(result_file, "w"))
 PY
-  python3 "$TMP/load.py" 127.0.0.1 "$ORIGIN_PORT" "$SITE_HOST" "$SITE_MARKER" \
+  python3 "$TMP/load.py" "$SITE_HOST" "$HTTPS_PORT" "$SITE_MARKER" "$CA_CERT" \
     "$TMP/load.stop" "$TMP/load.ready" "$TMP/load.result" >"$TMP/load.log" 2>&1 &
   LOAD_PID=$!
   wait_until "load generator ready" 20 test -f "$TMP/load.ready"
@@ -686,16 +661,18 @@ build_image
 prepare_vc_overlay
 write_compose
 
-log "starting compose project $PROJECT (control+origin on random localhost ports)"
+log "starting deploy/compose/standalone as $PROJECT behind Caddy on 127.0.0.1:$HTTPS_PORT"
 if ! dc up -d >"$CUR_DIR/up.log" 2>&1; then
   cat "$CUR_DIR/up.log" >&2
   die "docker compose up failed"
 fi
+wait_healthy caddy 120
+copy_caddy_ca
 wait_healthy control 180
 wait_healthy origin 180
 wait_version control "$VERSION_A" 60
 wait_version origin "$VERSION_A" 60
-ok "control and origin run $VERSION_A"
+ok "control and origin run $VERSION_A behind Caddy over HTTPS"
 
 setup_admin
 publish_site
@@ -801,6 +778,7 @@ case "$out" in
   *) die "admin rollback did not fall back to the embedded binary: $out" ;;
 esac
 dc up -d >/dev/null 2>&1 || die "compose up after admin rollback failed"
+wait_healthy caddy 120
 wait_healthy control 180
 wait_healthy origin 180
 wait_version control "$VERSION_A" 60

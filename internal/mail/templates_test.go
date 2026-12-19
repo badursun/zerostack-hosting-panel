@@ -50,6 +50,20 @@ func goldenCases() []goldenCase {
 		{"test", func(lang string) any {
 			return TestData{Date: formatDateLocalized(lang, "2026-12-18"), Time: "09:00", PanelURL: "https://panel.example.com/"}
 		}},
+		{TemplateForm, func(lang string) any {
+			return FormData{
+				Subject: strings.ReplaceAll(i18n.Text(lang, "forms.mail.subject"), "{site}", "Example Bakery"), Site: "Example Bakery",
+				Messages: []FormMessage{{
+					Page: "/contact", Received: i18n.FormatDate(lang, 2026, 12, 19) + " 15:04",
+					Fields: []FormField{
+						{Name: "name", Value: "Ada Lovelace"},
+						{Name: "email", Value: "ada@example.com"},
+						{Name: "message", Value: "Hello,\nCould I order a cake for Friday?\n\nThanks!"},
+						{Name: "phone", Value: ""},
+					},
+				}},
+			}
+		}},
 	}
 }
 
