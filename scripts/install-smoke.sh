@@ -606,6 +606,33 @@ run_installer() {
   grep -q "is in use" "$TMP/refused.log" || die "[$proxy] did not say why: $(cat "$TMP/refused.log")"
   ok "[$proxy] refuses a wrong domain and a port in use"
 
+  python3 - "$HTTPS_PORT" <<'PY'
+import socket, sys, time
+port = int(sys.argv[1])
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", port))
+s.listen(1)
+c = socket.create_connection(("127.0.0.1", port))
+a, _ = s.accept()
+a.close()
+c.settimeout(1)
+try:
+    while c.recv(4096):
+        pass
+except OSError:
+    pass
+c.close()
+s.close()
+time.sleep(0.1)
+PY
+  if ! installer --domain "$PANEL_HOST" --check >"$TMP/check-timewait.log" 2>&1; then
+    cat "$TMP/check-timewait.log" >&2
+    die "[$proxy] --check refused a port that only has TIME_WAIT left"
+  fi
+  [ ! -e "$CUR_DIR" ] || die "[$proxy] a refused check created the install folder"
+  ok "[$proxy] --check accepts a port left in TIME_WAIT by a closed connection"
+
   local listener_ip first_key
   listener_ip=$(local_address)
   [ -n "$listener_ip" ] || die "[$proxy] no address other than 127.0.0.1 is available for the non-accepting listener test"
@@ -684,6 +711,7 @@ WRAPPER
   grep -q "could not start the containers" "$TMP/failed-start.log" || die "[$proxy] a compose start failure was not named: $(cat "$TMP/failed-start.log")"
   grep -q "same command again" "$TMP/failed-start.log" || die "[$proxy] a compose failure did not say how to continue: $(cat "$TMP/failed-start.log")"
   grep -Eq "address already in use|ports are not available|failed to bind|port is already allocated" "$TMP/failed-start.log" || die "[$proxy] the real compose error was not shown: $(cat "$TMP/failed-start.log")"
+  grep -q "$HTTPS_PORT" "$TMP/failed-start.log" || die "[$proxy] the conflicting port number was masked out of the compose error: $(cat "$TMP/failed-start.log")"
   [ -f "$CUR_DIR/.zerostack-install-incomplete" ] || die "[$proxy] a compose failure lost its continuation marker"
   [ "$(sed -n 's/^ZEROSTACK_SECRET_KEY=//p' "$CUR_DIR/.env" | head -n 1)" = "$first_key" ] || die "[$proxy] a failed compose run changed the secret key"
   [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$CUR_PROJECT")" ] || die "[$proxy] a compose failure left containers"
@@ -858,7 +886,7 @@ PYTHON
 
 check_port_helpers() {
   (cd "$TMP" && python3 - <<'PY'
-import errno, socket
+import errno, socket, time
 import installer
 class Probe:
     def __init__(self, *args, **kwargs):
@@ -878,9 +906,28 @@ try:
     assert installer.port_bind_busy(443, "0.0.0.0", socket.AF_INET) is True, "EADDRINUSE is a busy port"
 finally:
     installer.socket.socket = orig
+# A server that closed its accepted connection leaves the port in TIME_WAIT: it must not count as busy.
+listener = socket.socket()
+listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+listener.bind(("127.0.0.1", 0))
+listener.listen(1)
+tw_port = listener.getsockname()[1]
+client = socket.create_connection(("127.0.0.1", tw_port))
+accepted, _ = listener.accept()
+accepted.close()
+client.settimeout(1)
+try:
+    while client.recv(4096):
+        pass
+except OSError:
+    pass
+client.close()
+listener.close()
+time.sleep(0.1)
+assert installer.port_busy(tw_port) is False, "a port with only TIME_WAIT left is not a listener"
 PY
   ) || die "port detection helpers"
-  ok "a privileged port that cannot be bound without root is not reported as busy"
+  ok "a privileged port that cannot be bound without root is not reported as busy, and TIME_WAIT is not busy"
 }
 
 check_one_installation() { # what counts as ZeroStack being here

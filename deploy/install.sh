@@ -317,11 +317,13 @@ def port_bind_busy_any(port):
 
 
 def port_proc_listening(port):
-    """Linux: any socket in LISTEN on the port, on any address and by any user."""
+    """Linux: LISTEN sockets on the port on any address, by any user. None when /proc is unreadable."""
+    readable = False
     for name in ("tcp", "tcp6"):
         path = f"/proc/net/{name}"
         try:
             with open(path, encoding="ascii", errors="replace") as f:
+                readable = True
                 next(f, None)
                 for line in f:
                     fields = line.split()
@@ -335,32 +337,67 @@ def port_proc_listening(port):
                         return True
         except OSError:
             continue
-    return False
+    return False if readable else None
 
 
 def port_ss_listening(port):
     if not shutil.which("ss"):
-        return False
+        return None
     p = run(["ss", "-Hltn", f"sport = :{port}"])
-    return p.returncode == 0 and bool((p.stdout or "").strip())
+    if p.returncode != 0:
+        return None
+    return bool((p.stdout or "").strip())
+
+
+def port_netstat_listening(port):
+    """macOS and BSD: LISTEN sockets from netstat. None when netstat is not available."""
+    if platform.system() not in ("Darwin", "FreeBSD", "OpenBSD", "NetBSD") or not shutil.which("netstat"):
+        return None
+    p = run(["netstat", "-anv", "-p", "tcp"])
+    if p.returncode != 0:
+        return None
+    for line in (p.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) < 6 or not parts[0].startswith("tcp") or parts[5] != "LISTEN":
+            continue
+        local = parts[3]
+        sep = "." if platform.system() == "Darwin" else ":"
+        try:
+            local_port = int(local.rsplit(sep, 1)[1])
+        except (IndexError, ValueError):
+            continue
+        if local_port == int(port):
+            return True
+    return False
+
+
+def port_listening_os(port):
+    """Whether an operating system table shows a LISTEN socket on the port (None if it cannot be read)."""
+    if platform.system() == "Darwin":
+        probes = (port_proc_listening, port_netstat_listening, port_ss_listening)
+    else:
+        probes = (port_proc_listening, port_ss_listening, port_netstat_listening)
+    for probe in probes:
+        result = probe(port)
+        if result is not None:
+            return result
+    return None
 
 
 def port_busy(port):
     """Whether publishing 0.0.0.0:port would collide with something.
 
     Connection tests miss listeners that do not answer (for example Tailscale on 443 or a socket
-    that never accepts), so a real bind on the wildcard addresses and the operating system's
-    listening-socket tables are checked too.
+    that never accepts), so the operating system's LISTEN table is checked as well. The real
+    wildcard bind is only the fallback when no table can be read: without SO_REUSEADDR it also
+    fails on a connection in TIME_WAIT, which is not a listener on the port.
     """
     if port_open(port):
         return True
-    if port_bind_busy_any(port):
-        return True
-    if port_proc_listening(port):
-        return True
-    if port_ss_listening(port):
-        return True
-    return False
+    listening = port_listening_os(port)
+    if listening is not None:
+        return listening
+    return port_bind_busy_any(port)
 
 
 class Options:
@@ -1652,8 +1689,20 @@ def existing_env_value(dir_path, key):
     return ""
 
 
+def secret_env_values(env_lines):
+    """Values of secret-looking .env keys; ports, hosts and image names stay readable in errors."""
+    values = []
+    for line in env_lines:
+        if line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        if any(word in name.upper() for word in ("SECRET", "KEY", "TOKEN", "PASSWORD", "PASSWD")) and value:
+            values.append(value)
+    return values
+
+
 def mask_secret_text(text, values):
-    """Masks setup codes, .env values and long tokens in text shown to the user."""
+    """Masks setup codes, secret values and long tokens in text shown to the user."""
     text = re.sub(r"(?i)(setup[_ ]?code[\"'\s:=]+)[A-Za-z0-9_-]{4,}", r"\1***", text)
     for value in sorted({v for v in values if v}, key=len, reverse=True):
         pattern = r"(?<![A-Za-z0-9_])" + re.escape(value) + r"(?![A-Za-z0-9_])"
@@ -1773,7 +1822,7 @@ def install(o, d, preview):
             ]
         env_lines.append(f"# Every other setting: https://github.com/{REPO}/blob/main/deploy/CONFIGURATION.md")
         write_env_file(os.path.join(dir_path, ".env"), env_lines)
-        env_values = [line.split("=", 1)[1] for line in env_lines if "=" in line and not line.startswith("#")]
+        secret_values = secret_env_values(env_lines)
 
         if d["mode"] == "traefik":
             if d.get("chown_dir") and not continuing:
@@ -1803,7 +1852,7 @@ def install(o, d, preview):
                 if up.returncode != 0:
                     raise ComposeFailed(up)
         except ComposeFailed as e:
-            report_compose_failure(dir_path, e.result, env_values)
+            report_compose_failure(dir_path, e.result, secret_values)
             raise SystemExit(1)
         try:
             os.unlink(marker)
