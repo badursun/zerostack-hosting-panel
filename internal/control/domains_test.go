@@ -56,7 +56,7 @@ func TestDomainCheckAndCertificateRetry(t *testing.T) {
 	cookie, csrf := e.login()
 	id := e.createSite(cookie, csrf, "D", "example.com")
 	patch := e.do(req{method: "PATCH", path: "/api/sites/" + id, cookie: cookie, csrf: csrf, origin: origin,
-		body: `{"domains":[{"name":"example.com","primary":true,"redirect":false},{"name":"new.example.net","primary":false,"redirect":true},{"name":"nodns.example.net","primary":false,"redirect":true}]}`})
+		body: withVersion(`{"domains":[{"name":"example.com","primary":true,"redirect":false},{"name":"new.example.net","primary":false,"redirect":true},{"name":"nodns.example.net","primary":false,"redirect":true}]}`, "details_version", e.siteDetailsVersion(t, cookie, id))})
 	if patch.Code != 200 {
 		t.Fatalf("domains: %s", patch.Body.String())
 	}
@@ -116,7 +116,7 @@ func TestDomainCheckAndCertificateRetry(t *testing.T) {
 
 	// Changing the primary domain keeps what is known about the domains that stay.
 	patch = e.do(req{method: "PATCH", path: "/api/sites/" + id, cookie: cookie, csrf: csrf, origin: origin,
-		body: `{"domains":[{"name":"example.com","primary":false,"redirect":true},{"name":"new.example.net","primary":true,"redirect":false}]}`})
+		body: withVersion(`{"domains":[{"name":"example.com","primary":false,"redirect":true},{"name":"new.example.net","primary":true,"redirect":false}]}`, "details_version", e.siteDetailsVersion(t, cookie, id))})
 	if patch.Code != 200 || !strings.Contains(patch.Body.String(), `"tls_state":"ready"`) {
 		t.Fatalf("primary change: %s", patch.Body.String())
 	}

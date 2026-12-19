@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { CalendarPlus, FileText, Power, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,10 +10,12 @@ import { keys, siteApi } from '@/api/hooks'
 import type { Site, SiteNotifications } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { isEmail } from '@/lib/email'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { DatePicker } from '@/ui/date-picker'
+import { ConflictNotice } from '@/ui/conflict'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { RenewalBadge, StateBadge, Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
@@ -182,16 +184,56 @@ function Action({ title, text, button }: { title: string; text: string; button: 
 function Dates({ site }: { site: Site }) {
   const { t } = useI18n()
   const toast = useToast()
+  const qc = useQueryClient()
   const refresh = useRefreshSite(site.id)
   const [opens, setOpens] = useState(site.opens_on)
   const [expires, setExpires] = useState(site.expires_on)
+  const [conflict, setConflict] = useState<{ current: Site; changes: string[] } | null>(null)
   const save = useMutation({
-    mutationFn: () => siteApi.update(site.id, { opens_on: opens, expires_on: expires }),
+    mutationFn: (v: { opens: string; expires: string; version: string }) =>
+      siteApi.update(site.id, { opens_on: v.opens, expires_on: v.expires, details_version: v.version }),
     onSuccess: async () => {
+      setConflict(null)
       await refresh()
       toast(t('common.saved'))
     },
   })
+  const send = (nextOpens: string, nextExpires: string, version: string, base: { opens: string; expires: string }) => {
+    setConflict(null)
+    save.mutate(
+      { opens: nextOpens, expires: nextExpires, version },
+      {
+        onError: (e) => {
+          const cur = conflictCurrent<{ site: Site }>(e)
+          if (cur?.site) {
+            const current = cur.site
+            setConflict({
+              current,
+              changes: objectChanges(
+                t,
+                { opens_on: base.opens, expires_on: base.expires },
+                { opens_on: current.opens_on, expires_on: current.expires_on },
+                { opens_on: t('sites.col.opens'), expires_on: t('sites.col.expires') },
+              ),
+            })
+          }
+        },
+      },
+    )
+  }
+  const reload = () => {
+    if (!conflict) return
+    qc.setQueryData(keys.site(site.id), conflict.current)
+    setOpens(conflict.current.opens_on)
+    setExpires(conflict.current.expires_on)
+    save.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (!conflict) return
+    const current = conflict.current
+    send(opens, expires, current.details_version ?? '', { opens: current.opens_on, expires: current.expires_on })
+  }
   const changed = opens !== site.opens_on || expires !== site.expires_on
   return (
     <Section title={t('subscription.dates')}>
@@ -199,10 +241,14 @@ function Dates({ site }: { site: Site }) {
         className="grid gap-3"
         onSubmit={(e) => {
           e.preventDefault()
-          save.mutate()
+          send(opens, expires, site.details_version ?? '', { opens: site.opens_on, expires: site.expires_on })
         }}
       >
-        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        {conflict ? (
+          <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
+        ) : (
+          <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor="opens">{t('sites.col.opens')}</Label>
@@ -213,7 +259,7 @@ function Dates({ site }: { site: Site }) {
             <DatePicker id="expires" value={expires} onChange={setExpires} required />
           </div>
         </div>
-        <Button type="submit" variant="outline" className="w-fit" disabled={!changed || save.isPending}>
+        <Button type="submit" variant="outline" className="w-fit" disabled={(!changed && !conflict) || save.isPending}>
           {t('subscription.saveDates')}
         </Button>
       </form>
@@ -224,16 +270,59 @@ function Dates({ site }: { site: Site }) {
 function OwnerNotice({ site }: { site: Site }) {
   const { t } = useI18n()
   const toast = useToast()
+  const qc = useQueryClient()
   const refresh = useRefreshSite(site.id)
   const [email, setEmail] = useState(site.owner_email ?? '')
   const [notice, setNotice] = useState(site.owner_notice ?? false)
+  const [conflict, setConflict] = useState<{ current: Site; changes: string[] } | null>(null)
   const save = useMutation({
-    mutationFn: () => siteApi.update(site.id, { owner_email: email.trim(), owner_notice: notice }),
+    mutationFn: (v: { email: string; notice: boolean; version: string }) =>
+      siteApi.update(site.id, { owner_email: v.email, owner_notice: v.notice, details_version: v.version }),
     onSuccess: async () => {
+      setConflict(null)
       await refresh()
       toast(t('common.saved'))
     },
   })
+  const send = (nextEmail: string, nextNotice: boolean, version: string, base: { email: string; notice: boolean }) => {
+    setConflict(null)
+    save.mutate(
+      { email: nextEmail.trim(), notice: nextNotice, version },
+      {
+        onError: (e) => {
+          const cur = conflictCurrent<{ site: Site }>(e)
+          if (cur?.site) {
+            const current = cur.site
+            setConflict({
+              current,
+              changes: objectChanges(
+                t,
+                { owner_email: base.email, owner_notice: base.notice },
+                { owner_email: current.owner_email ?? '', owner_notice: current.owner_notice ?? false },
+                { owner_email: t('subscription.ownerEmail'), owner_notice: t('subscription.ownerNotice') },
+              ),
+            })
+          }
+        },
+      },
+    )
+  }
+  const reload = () => {
+    if (!conflict) return
+    qc.setQueryData(keys.site(site.id), conflict.current)
+    setEmail(conflict.current.owner_email ?? '')
+    setNotice(conflict.current.owner_notice ?? false)
+    save.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (!conflict) return
+    const current = conflict.current
+    send(email, notice, current.details_version ?? '', {
+      email: current.owner_email ?? '',
+      notice: current.owner_notice ?? false,
+    })
+  }
   const trimmed = email.trim()
   const error = trimmed !== '' && !isEmail(trimmed)
     ? t('errors.site.invalid_owner_email')
@@ -248,10 +337,14 @@ function OwnerNotice({ site }: { site: Site }) {
         onSubmit={(e) => {
           e.preventDefault()
           if (error) return
-          save.mutate()
+          send(email, notice, site.details_version ?? '', { email: site.owner_email ?? '', notice: site.owner_notice ?? false })
         }}
       >
-        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        {conflict ? (
+          <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
+        ) : (
+          <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        )}
         <Field
           id="owner-email"
           type="email"
@@ -276,11 +369,10 @@ function OwnerNotice({ site }: { site: Site }) {
             <span className="text-muted-foreground block text-xs">{t('subscription.ownerNoticeHint')}</span>
           </span>
         </label>
-        <Button type="submit" variant="outline" className="w-fit max-sm:w-full" disabled={!changed || save.isPending}>
+        <Button type="submit" variant="outline" className="w-fit max-sm:w-full" disabled={(!changed && !conflict) || save.isPending}>
           {t('subscription.saveOwner')}
         </Button>
       </form>
     </Section>
   )
 }
-

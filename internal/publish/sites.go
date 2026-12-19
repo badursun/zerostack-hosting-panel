@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 	"github.com/badursun/zerostack-hosting-panel/internal/sites"
 )
 
@@ -49,6 +51,35 @@ type Site struct {
 	OwnerNotice      bool     `json:"owner_notice"`
 	CreatedAt        int64    `json:"created_at"`
 	UpdatedAt        int64    `json:"updated_at"`
+	// DetailsVersion identifies the editable details (name, dates, owner and domains) for
+	// optimistic concurrency. Observations such as health, certificates or a publication do
+	// not change it.
+	DetailsVersion string `json:"details_version"`
+}
+
+// DetailsVersionOf returns the version of the editable details of a site. Domain order and
+// observed DNS/TLS fields are left out, so two equal details always hash equally.
+func DetailsVersionOf(s Site) string {
+	type domain struct {
+		Name     string `json:"name"`
+		Primary  bool   `json:"primary"`
+		Redirect bool   `json:"redirect"`
+	}
+	type details struct {
+		Name        string   `json:"name"`
+		OpensOn     string   `json:"opens_on"`
+		ExpiresOn   string   `json:"expires_on"`
+		OwnerEmail  string   `json:"owner_email"`
+		OwnerNotice bool     `json:"owner_notice"`
+		Domains     []domain `json:"domains"`
+	}
+	ds := make([]domain, 0, len(s.Domains))
+	for _, d := range s.Domains {
+		ds = append(ds, domain{Name: d.Name, Primary: d.Primary, Redirect: d.Redirect})
+	}
+	slices.SortFunc(ds, func(a, b domain) int { return strings.Compare(a.Name, b.Name) })
+	return revision.Of(details{Name: s.Name, OpensOn: s.OpensOn, ExpiresOn: s.ExpiresOn,
+		OwnerEmail: s.OwnerEmail, OwnerNotice: s.OwnerNotice, Domains: ds})
 }
 
 // normalizeOwnerEmail trims and checks a single bare address; empty clears it.
@@ -319,7 +350,13 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 			out[i].Domains = append(out[i].Domains, d)
 		}
 	}
-	return out, drows.Err()
+	if err := drows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].DetailsVersion = DetailsVersionOf(out[i])
+	}
+	return out, nil
 }
 
 // DomainInput is one domain in a details update.
@@ -331,21 +368,35 @@ type DomainInput struct {
 
 // DetailsInput updates a site's details. Nil fields are left unchanged.
 type DetailsInput struct {
-	Name        *string        `json:"name"`
-	OpensOn     *string        `json:"opens_on"`
-	ExpiresOn   *string        `json:"expires_on"`
-	Domains     *[]DomainInput `json:"domains"`
-	OwnerEmail  *string        `json:"owner_email"`
-	OwnerNotice *bool          `json:"owner_notice"`
+	Name           *string        `json:"name"`
+	OpensOn        *string        `json:"opens_on"`
+	ExpiresOn      *string        `json:"expires_on"`
+	Domains        *[]DomainInput `json:"domains"`
+	OwnerEmail     *string        `json:"owner_email"`
+	OwnerNotice    *bool          `json:"owner_notice"`
+	DetailsVersion string         `json:"details_version"`
 }
 
-// UpdateDetails changes name, dates and domains.
+// UpdateDetails changes name, dates and domains for trusted internal callers.
 func (p *Publisher) UpdateDetails(ctx context.Context, id string, in DetailsInput) (Site, error) {
+	return p.updateDetails(ctx, id, in, false)
+}
+
+// UpdateDetailsVersion changes name, dates and domains only when the caller read the same
+// details version. A missing or stale version gets a conflict carrying the current site.
+func (p *Publisher) UpdateDetailsVersion(ctx context.Context, id string, in DetailsInput) (Site, error) {
+	return p.updateDetails(ctx, id, in, true)
+}
+
+func (p *Publisher) updateDetails(ctx context.Context, id string, in DetailsInput, check bool) (Site, error) {
 	unlock := p.lock(id)
 	defer unlock()
 	cur, err := p.Get(ctx, id)
 	if err != nil {
 		return Site{}, err
+	}
+	if check && (in.DetailsVersion == "" || in.DetailsVersion != cur.DetailsVersion) {
+		return Site{}, revision.NewConflict(map[string]any{"site": cur})
 	}
 	name, opens, expires := cur.Name, cur.OpensOn, cur.ExpiresOn
 	if in.Name != nil {
@@ -560,9 +611,37 @@ func checkRedirects(rules []content.Redirect, allowExternal bool) error {
 	return nil
 }
 
-// SetRedirects replaces a site's redirect rules and publishes them atomically with the
-// current files. Loops and chains through other rules are refused.
+// RedirectsVersion returns the version of a complete redirect rule list. The order of rules
+// is part of it because the list is shown and saved as a whole.
+func RedirectsVersion(rules []content.Redirect) string {
+	type rule struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+		Code int    `json:"code"`
+	}
+	out := make([]rule, 0, len(rules))
+	for _, r := range rules {
+		code := r.Code
+		if code == 0 {
+			code = 301
+		}
+		out = append(out, rule{From: r.From, To: r.To, Code: code})
+	}
+	return revision.Of(out)
+}
+
+// SetRedirects replaces a site's redirect rules for trusted internal callers.
 func (p *Publisher) SetRedirects(ctx context.Context, id string, rules []content.Redirect, allowExternal bool) error {
+	return p.setRedirects(ctx, id, "", false, rules, allowExternal)
+}
+
+// SetRedirectsVersion replaces the complete redirect rule list only when the caller read the
+// same version. A missing or stale version gets a conflict carrying the current rules.
+func (p *Publisher) SetRedirectsVersion(ctx context.Context, id, version string, rules []content.Redirect, allowExternal bool) error {
+	return p.setRedirects(ctx, id, version, true, rules, allowExternal)
+}
+
+func (p *Publisher) setRedirects(ctx context.Context, id, version string, check bool, rules []content.Redirect, allowExternal bool) error {
 	if err := checkRedirects(rules, allowExternal); err != nil {
 		return err
 	}
@@ -574,6 +653,19 @@ func (p *Publisher) SetRedirects(ctx context.Context, id string, rules []content
 	}
 	if ix == nil {
 		return ErrNotFound
+	}
+	if check {
+		cur, err := p.redirects(ctx, id)
+		if err != nil {
+			return err
+		}
+		if cur == nil {
+			cur = []content.Redirect{}
+		}
+		curVer := RedirectsVersion(cur)
+		if version == "" || version != curVer {
+			return revision.NewConflict(map[string]any{"redirects": cur, "version": curVer})
+		}
 	}
 	_, err = p.commit(ctx, id, gen, change{files: ix.Files, dirs: ix.Dirs, redirects: &rules, reason: "redirects", tx: func(t *sql.Tx) error {
 		if _, err := t.ExecContext(ctx, `DELETE FROM site_redirects WHERE site_id = ?`, id); err != nil {

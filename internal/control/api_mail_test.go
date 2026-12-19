@@ -120,7 +120,7 @@ func TestMailSettingsAPIMasksSecretsAndValidates(t *testing.T) {
 		`{"primary":"smtp","recipients":["bad"],"retention_days":180,"language":"auto","smtp":{"host":"127.0.0.1","port":2525,"username":"","tls":"none","from":"no-reply@example.com","password":""},"resend":{"from":"","api_key":""}}`: "mail.invalid_recipient",
 		`{"primary":"smtp","recipients":[],"retention_days":180,"language":"auto","smtp":{"host":"smtp.example.com","port":25,"username":"","tls":"none","from":"no-reply@example.com","password":""},"resend":{"from":"","api_key":""}}`: "mail.smtp_none_not_localhost",
 	} {
-		rec := e.do(authed("PUT", "/api/mail/settings", body))
+		rec := e.do(authed("PUT", "/api/mail/settings", withVersion(body, "version", e.mailVersion(t, cookie))))
 		if rec.Code != 422 || errCode(t, rec) != code {
 			t.Fatalf("want %s: %d %s", code, rec.Code, rec.Body.String())
 		}
@@ -130,7 +130,7 @@ func TestMailSettingsAPIMasksSecretsAndValidates(t *testing.T) {
 	body := `{"primary":"smtp","fallback_enabled":false,"digest_enabled":false,"recipients":["ops@example.com","admin@example.com"],"retention_days":90,"language":"tr",` +
 		`"smtp":{"host":"10.0.0.5","port":587,"username":"user","tls":"starttls","from":"ZeroStack <no-reply@example.com>","password":"` + secret + `"},` +
 		`"resend":{"from":"","api_key":""}}`
-	rec = e.do(authed("PUT", "/api/mail/settings", body))
+	rec = e.do(authed("PUT", "/api/mail/settings", withVersion(body, "version", e.mailVersion(t, cookie))))
 	if rec.Code != 200 {
 		t.Fatalf("put settings: %d %s", rec.Code, rec.Body.String())
 	}
@@ -155,7 +155,7 @@ func TestMailSettingsAPIMasksSecretsAndValidates(t *testing.T) {
 	body2 := `{"primary":"smtp","fallback_enabled":false,"digest_enabled":true,"recipients":["ops@example.com"],"retention_days":90,"language":"tr",` +
 		`"smtp":{"host":"10.0.0.5","port":587,"username":"user","tls":"starttls","from":"ZeroStack <no-reply@example.com>","password":""},` +
 		`"resend":{"from":"","api_key":""}}`
-	rec = e.do(authed("PUT", "/api/mail/settings", body2))
+	rec = e.do(authed("PUT", "/api/mail/settings", withVersion(body2, "version", e.mailVersion(t, cookie))))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"password_set":true`) || !strings.Contains(rec.Body.String(), `"digest_enabled":true`) {
 		t.Fatalf("keep secret: %d %s", rec.Code, rec.Body.String())
 	}
@@ -165,7 +165,7 @@ func TestMailTestEndpointAndRateLimit(t *testing.T) {
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	port, messages := startPlainSMTP(t)
-	rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: mailSettingsBody(port, "")})
+	rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(mailSettingsBody(port, ""), "version", e.mailVersion(t, cookie))})
 	if rec.Code != 200 {
 		t.Fatalf("settings: %d %s", rec.Code, rec.Body.String())
 	}
@@ -195,6 +195,7 @@ func TestMailTestEndpointAndRateLimit(t *testing.T) {
 	// No provider configured: clear settings and send a test.
 	clear := `{"primary":"","fallback_enabled":false,"digest_enabled":true,"recipients":["admin@example.com"],"retention_days":180,"language":"auto",` +
 		`"smtp":{"host":"","port":587,"username":"","tls":"starttls","from":"","password":""},"resend":{"from":"","api_key":""}}`
+	clear = withVersion(clear, "version", e.mailVersion(t, cookie))
 	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: clear}); rec.Code != 200 {
 		t.Fatalf("clear settings: %d %s", rec.Code, rec.Body.String())
 	}
@@ -210,7 +211,7 @@ func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	port, messages := startPlainSMTP(t)
-	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: mailSettingsBody(port, "")}); rec.Code != 200 {
+	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(mailSettingsBody(port, ""), "version", e.mailVersion(t, cookie))}); rec.Code != 200 {
 		t.Fatalf("settings: %d %s", rec.Code, rec.Body.String())
 	}
 	siteID := e.createSite(cookie, csrf, "Mail Site", "mail.example.com")

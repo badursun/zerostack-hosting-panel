@@ -19,6 +19,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 func (s *Server) siteRoutes() []route {
@@ -57,7 +58,10 @@ func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 	var pe *publish.Error
 	var ae *archive.Error
 	var he *holding.Error
+	var rc *revision.Conflict
 	switch {
+	case errors.As(err, &rc):
+		writeConflict(w, rc.Current)
 	case errors.As(err, &he):
 		writeError(w, http.StatusUnprocessableEntity, he.Code, nil)
 	case errors.As(err, &pe):
@@ -65,7 +69,7 @@ func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		switch {
 		case pe.Code == "site.not_found" || pe.Code == "files.not_found" || pe.Code == "release.not_found" || pe.Code == "backup.not_found":
 			status = http.StatusNotFound
-		case pe.Code == "files.conflict" || pe.Code == "files.exists" || pe.Code == "domain.taken" || pe.Code == "site.conflict" || pe.Code == "backup.busy":
+		case pe.Code == "files.conflict" || pe.Code == "files.exists" || pe.Code == "domain.taken" || pe.Code == "site.conflict" || pe.Code == "backup.busy" || pe.Code == revision.ConflictCode:
 			status = http.StatusConflict
 		}
 		writeError(w, status, pe.Code, pe.Params)
@@ -93,7 +97,10 @@ func (s *Server) audited(r *http.Request, action, site string, err error, detail
 		var pe *publish.Error
 		var ae *archive.Error
 		var cfe *cloudflare.Error
+		var rc *revision.Conflict
 		switch {
+		case errors.As(err, &rc):
+			details["error"] = rc.Error()
 		case errors.As(err, &pe):
 			details["error"] = pe.Code
 		case errors.As(err, &ae):
@@ -230,7 +237,7 @@ func (s *Server) updateSite(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	site, err := s.pub.UpdateDetails(r.Context(), r.PathValue("id"), in)
+	site, err := s.pub.UpdateDetailsVersion(r.Context(), r.PathValue("id"), in)
 	s.audited(r, "site.update", r.PathValue("id"), err, nil)
 	if s.forms != nil {
 		s.forms.InvalidateSite(r.PathValue("id"))
@@ -344,17 +351,18 @@ func (s *Server) getRedirects(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"redirects": rules})
+	writeJSON(w, http.StatusOK, map[string]any{"redirects": rules, "version": publish.RedirectsVersion(rules)})
 }
 
 func (s *Server) putRedirects(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Redirects []content.Redirect `json:"redirects"`
+		Version   string             `json:"version"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	err := s.pub.SetRedirects(r.Context(), r.PathValue("id"), in.Redirects, s.cfg.AllowExternalRedirects)
+	err := s.pub.SetRedirectsVersion(r.Context(), r.PathValue("id"), in.Version, in.Redirects, s.cfg.AllowExternalRedirects)
 	s.audited(r, "site.redirects", r.PathValue("id"), err, map[string]any{"count": len(in.Redirects)})
 	if err != nil {
 		s.writeDomainError(w, r, err)

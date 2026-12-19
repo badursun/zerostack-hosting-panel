@@ -59,9 +59,10 @@ test('forms: switch on, connect, test, a visitor writes, look at a held back mes
     return { 'X-CSRF-Token': session.csrf_token, Origin: new URL(page.url()).origin }
   }
   const connectMail = async () => {
+    const current = (await (await page.request.get('/api/mail/settings')).json()) as { version?: string }
     const res = await page.request.put('/api/mail/settings', {
       headers: await headers(),
-      data: { primary: 'smtp', recipients: [], retention_days: 90, language: 'auto', smtp: { host: '127.0.0.1', port: smtp.port, username: '', tls: 'none', from: 'noreply@example.com' } },
+      data: { primary: 'smtp', recipients: [], retention_days: 90, language: 'auto', smtp: { host: '127.0.0.1', port: smtp.port, username: '', tls: 'none', from: 'noreply@example.com' }, version: current.version ?? '' },
     })
     expect(res.status(), await res.text()).toBe(200)
   }
@@ -145,7 +146,8 @@ test('forms: switch on, connect, test, a visitor writes, look at a held back mes
     expect(problems).toEqual([])
   } finally {
     // The server is shared with the other tests, which expect no e-mail service.
-    const removed = await page.request.delete('/api/mail/services/smtp', { headers: await headers() })
+    const current = (await (await page.request.get('/api/mail/settings')).json()) as { version?: string }
+    const removed = await page.request.delete('/api/mail/services/smtp', { headers: await headers(), data: { version: current.version ?? '' } })
     expect.soft(removed.status()).toBe(200)
     smtp.stop()
   }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
 
@@ -90,6 +91,41 @@ type Settings struct {
 	FormMailsPerDay  int          `json:"form_mails_per_day"`
 	SMTP             SMTPConfig   `json:"smtp"`
 	Resend           ResendConfig `json:"resend"`
+
+	version string // hash of the stored settings and secrets, set by Store.Load
+}
+
+// SettingsVersion returns the version of the complete mail configuration (including secret
+// values through a hash). It changes only when the configuration itself changes, not when a
+// reminder or test mail is sent.
+func SettingsVersion(st Settings) string {
+	if st.version != "" {
+		return st.version
+	}
+	return settingsVersion(st, "")
+}
+
+func settingsVersion(st Settings, secretHash string) string {
+	return revision.Of(struct {
+		Primary          string   `json:"primary"`
+		FallbackEnabled  bool     `json:"fallback_enabled"`
+		DigestEnabled    bool     `json:"digest_enabled"`
+		HealthDaily      bool     `json:"health_daily_enabled"`
+		Recipients       []string `json:"recipients"`
+		RetentionDays    int      `json:"retention_days"`
+		Language         string   `json:"language"`
+		FormMailsPerHour int      `json:"form_mails_per_hour"`
+		FormMailsPerDay  int      `json:"form_mails_per_day"`
+		SMTPHost         string   `json:"smtp_host"`
+		SMTPPort         int      `json:"smtp_port"`
+		SMTPUsername     string   `json:"smtp_username"`
+		SMTPTLS          string   `json:"smtp_tls"`
+		SMTPFrom         string   `json:"smtp_from"`
+		ResendFrom       string   `json:"resend_from"`
+		SecretHash       string   `json:"secret_hash"`
+	}{st.Primary, st.FallbackEnabled, st.DigestEnabled, st.HealthDaily, st.Recipients, st.RetentionDays,
+		st.Language, st.FormMailsPerHour, st.FormMailsPerDay, st.SMTP.Host, st.SMTP.Port, st.SMTP.Username,
+		st.SMTP.TLS, st.SMTP.From, st.Resend.From, secretHash})
 }
 
 // Configured reports whether the SMTP provider has everything needed to send.
@@ -410,16 +446,21 @@ func (st *Store) Load(ctx context.Context) (Settings, error) {
 	s.SMTP.From = get(keySMTPFrom, "")
 	s.Resend.From = get(keyResendFrom, "")
 
+	var pw, key string
 	if v, err := st.secrets.Get(ctx, secretSMTPPassword); err == nil {
-		s.SMTP.PasswordSet, s.SMTP.PasswordHint = true, secrets.Hint(v)
+		s.SMTP.PasswordSet, s.SMTP.PasswordHint, pw = true, secrets.Hint(v), v
 	} else if !errors.Is(err, secrets.ErrNotFound) {
 		return s, err
 	}
 	if v, err := st.secrets.Get(ctx, secretResendAPIKey); err == nil {
-		s.Resend.APIKeySet, s.Resend.APIKeyHint = true, secrets.Hint(v)
+		s.Resend.APIKeySet, s.Resend.APIKeyHint, key = true, secrets.Hint(v), v
 	} else if !errors.Is(err, secrets.ErrNotFound) {
 		return s, err
 	}
+	s.version = settingsVersion(s, revision.Of(struct {
+		Password string `json:"password"`
+		APIKey   string `json:"api_key"`
+	}{pw, key}))
 	return s, nil
 }
 

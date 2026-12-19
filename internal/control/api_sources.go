@@ -22,6 +22,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/gitsrc"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
 
@@ -208,6 +209,7 @@ type sourceView struct {
 	LastCommit   string     `json:"last_commit,omitempty"`
 	LastDeployAt *time.Time `json:"last_deploy_at,omitempty"`
 	LastError    string     `json:"last_error,omitempty"`
+	Version      string     `json:"version"`
 }
 
 type sourceRow struct {
@@ -234,21 +236,38 @@ func (s *Server) panelBase() string {
 	return "https://" + s.cfg.PanelHost
 }
 
-func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if _, err := s.pub.Get(r.Context(), id); err != nil {
-		s.writeDomainError(w, r, err)
-		return
+// sourceVersion hashes the repository connection only: deploy time, last error and generated
+// key/webhook state do not belong to it.
+func sourceVersion(configured bool, repo, branch, subdir string, autoDeploy bool, accountID string) string {
+	if !configured {
+		return revision.Of(struct {
+			Configured bool `json:"configured"`
+		}{false})
+	}
+	return revision.Of(struct {
+		Configured bool   `json:"configured"`
+		Repo       string `json:"repo"`
+		Branch     string `json:"branch"`
+		Subdir     string `json:"subdir"`
+		AutoDeploy bool   `json:"auto_deploy"`
+		AccountID  string `json:"account_id"`
+	}{true, repo, branch, subdir, autoDeploy, accountID})
+}
+
+var errSourceStale = errors.New("git source changed elsewhere")
+
+func (s *Server) loadSourceView(ctx context.Context, id string) (sourceView, error) {
+	if _, err := s.pub.Get(ctx, id); err != nil {
+		return sourceView{}, err
 	}
 	v := sourceView{WebhookURL: s.panelBase() + "/hooks/git/" + id}
 	var lastAt sql.NullInt64
-	err := s.db.R.QueryRowContext(r.Context(), `SELECT repo, branch, subdir, auto_deploy, last_commit, last_deploy_at, last_error, coalesce(account_id, '')
+	err := s.db.R.QueryRowContext(ctx, `SELECT repo, branch, subdir, auto_deploy, last_commit, last_deploy_at, last_error, coalesce(account_id, '')
 		FROM site_sources WHERE site_id = ?`, id).Scan(&v.Repo, &v.Branch, &v.Subdir, &v.AutoDeploy, &v.LastCommit, &lastAt, &v.LastError, &v.AccountID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		s.writeDomainError(w, r, err)
-		return
+		return sourceView{}, err
 	default:
 		v.Configured = true
 		if lastAt.Valid {
@@ -259,13 +278,32 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
 			v.SSH = p.SSH
 		}
 	}
-	if pem, err := s.secrets.Get(r.Context(), keySecret(id)); err == nil {
+	v.Version = sourceVersion(v.Configured, v.Repo, v.Branch, v.Subdir, v.AutoDeploy, v.AccountID)
+	if pem, err := s.secrets.Get(ctx, keySecret(id)); err == nil {
 		v.PublicKey, _ = gitsrc.PublicKeyOf([]byte(pem), "zerostack "+id)
 	}
-	if _, err := s.secrets.Get(r.Context(), hookSecret(id)); err == nil {
+	if _, err := s.secrets.Get(ctx, hookSecret(id)); err == nil {
 		v.WebhookReady = true
 	}
+	return v, nil
+}
+
+func (s *Server) getSource(w http.ResponseWriter, r *http.Request) {
+	v, err := s.loadSourceView(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) writeSourceConflict(w http.ResponseWriter, r *http.Request, id string) {
+	v, err := s.loadSourceView(r.Context(), id)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeConflict(w, v)
 }
 
 func (s *Server) putSource(w http.ResponseWriter, r *http.Request) {
@@ -283,9 +321,13 @@ func (s *Server) putSource(w http.ResponseWriter, r *http.Request) {
 		s.writeSourceError(w, r, err)
 		return
 	}
-	err = s.saveSource(r.Context(), id, src, in)
+	err = s.saveSourceVersioned(r.Context(), id, src, in)
 	s.audited(r, "site.source", id, err, map[string]any{"repo": src.Repo, "branch": src.Branch, "auto_deploy": in.AutoDeploy})
 	if err != nil {
+		if errors.Is(err, errSourceStale) {
+			s.writeSourceConflict(w, r, id)
+			return
+		}
 		s.writeDomainError(w, r, err)
 		return
 	}
@@ -298,6 +340,36 @@ type sourceInput struct {
 	Subdir     string `json:"subdir"`
 	AutoDeploy bool   `json:"auto_deploy"`
 	AccountID  string `json:"account_id"`
+	Version    string `json:"version"`
+}
+
+// saveSourceVersioned saves the connection in one transaction, checking the version of the
+// stored row it replaces. Missing or stale versions are refused.
+func (s *Server) saveSourceVersioned(ctx context.Context, id string, src gitsrc.Source, in sourceInput) error {
+	var account any
+	if in.AccountID != "" {
+		account = in.AccountID
+	}
+	return s.db.Tx(ctx, func(tx *sql.Tx) error {
+		var repo, branch, subdir, accountID string
+		var auto bool
+		err := tx.QueryRowContext(ctx, `SELECT repo, branch, subdir, auto_deploy, coalesce(account_id, '') FROM site_sources WHERE site_id = ?`, id).
+			Scan(&repo, &branch, &subdir, &auto, &accountID)
+		configured := err == nil
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if in.Version == "" || in.Version != sourceVersion(configured, repo, branch, subdir, auto, accountID) {
+			return errSourceStale
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO site_sources (site_id, repo, branch, subdir, auto_deploy, account_id, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET
+			host_key = CASE WHEN site_sources.repo = excluded.repo THEN site_sources.host_key ELSE '' END,
+			repo = excluded.repo, branch = excluded.branch, subdir = excluded.subdir, auto_deploy = excluded.auto_deploy,
+			account_id = excluded.account_id, updated_at = excluded.updated_at`,
+			id, src.Repo, src.Branch, src.Subdir, in.AutoDeploy, account, time.Now().UnixMilli())
+		return err
+	})
 }
 
 // parseSource validates a source; a connected account is only accepted for its own host.
@@ -336,13 +408,44 @@ func (s *Server) saveSource(ctx context.Context, id string, src gitsrc.Source, i
 
 func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	_, err := s.db.W.ExecContext(r.Context(), `DELETE FROM site_sources WHERE site_id = ?`, id)
+	version := ""
+	if r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {
+		var in struct {
+			Version string `json:"version"`
+		}
+		if !readJSON(w, r, &in) {
+			return
+		}
+		version = in.Version
+	}
+	err := s.db.Tx(r.Context(), func(tx *sql.Tx) error {
+		var repo, branch, subdir, accountID string
+		var auto bool
+		err := tx.QueryRowContext(r.Context(), `SELECT repo, branch, subdir, auto_deploy, coalesce(account_id, '') FROM site_sources WHERE site_id = ?`, id).
+			Scan(&repo, &branch, &subdir, &auto, &accountID)
+		configured := err == nil
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if version == "" || version != sourceVersion(configured, repo, branch, subdir, auto, accountID) {
+			return errSourceStale
+		}
+		if !configured {
+			return nil
+		}
+		_, err = tx.ExecContext(r.Context(), `DELETE FROM site_sources WHERE site_id = ?`, id)
+		return err
+	})
 	if err == nil {
 		_ = s.secrets.Delete(r.Context(), keySecret(id))
 		_ = s.secrets.Delete(r.Context(), hookSecret(id))
 	}
 	s.audited(r, "site.source_removed", id, err, nil)
 	if err != nil {
+		if errors.Is(err, errSourceStale) {
+			s.writeSourceConflict(w, r, id)
+			return
+		}
 		s.writeDomainError(w, r, err)
 		return
 	}

@@ -56,6 +56,7 @@ type MinifyFile struct {
 // MinifyPlan is what turning minification on would touch. Making it changes nothing.
 type MinifyPlan struct {
 	Generation int64        `json:"generation"`
+	Version    string       `json:"version"`
 	Enabled    bool         `json:"enabled"`
 	Files      []MinifyFile `json:"files"`
 	Before     int64        `json:"before"` // Brotli 11 size of the files that would be minified

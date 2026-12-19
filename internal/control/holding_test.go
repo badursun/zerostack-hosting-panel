@@ -43,6 +43,7 @@ func TestHoldingSettingsLogoAndPreview(t *testing.T) {
 		"holding_page":    page,
 		"contact_details": map[string]string{"name": "Gallery", "phone": "+1 555", "email": "hello@example.com", "website": "example.com"},
 	})
+	body = []byte(withVersion(string(body), "version", e.settingsVersion(t, cookie)))
 	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: string(body)}); rec.Code != 200 {
 		t.Fatalf("settings: %d %s", rec.Code, rec.Body.String())
 	}
@@ -60,10 +61,10 @@ func TestHoldingSettingsLogoAndPreview(t *testing.T) {
 	}
 	// A page that names a logo that was never uploaded is refused.
 	bad, _ := json.Marshal(map[string]any{"holding_page": map[string]any{"template": "logo", "logo": holding.Logo{SHA256: strings.Repeat("a", 64), Size: 10, Type: "image/png"}}})
-	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: string(bad)}); rec.Code != 422 || errCode(t, rec) != "holding.logo_missing" {
+	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(string(bad), "version", e.settingsVersion(t, cookie))}); rec.Code != 422 || errCode(t, rec) != "holding.logo_missing" {
 		t.Fatalf("missing logo save: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"contact_details":{"email":"nope"}}`}); rec.Code != 422 || errCode(t, rec) != "holding.invalid_contact_email" {
+	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(`{"contact_details":{"email":"nope"}}`, "version", e.settingsVersion(t, cookie))}); rec.Code != 422 || errCode(t, rec) != "holding.invalid_contact_email" {
 		t.Fatalf("bad contact: %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -115,6 +116,7 @@ func TestSiteHoldingAndMaintenanceAPI(t *testing.T) {
 	}
 	own := map[string]any{"use_default": false, "page": map[string]any{"template": "contact", "title": "Own title", "text": "Own text"}}
 	body, _ := json.Marshal(own)
+	body = []byte(withVersion(string(body), "version", e.holdingVersion(t, cookie, id)))
 	rec = e.do(req{method: "PUT", path: "/api/sites/" + id + "/holding", cookie: cookie, csrf: csrf, origin: origin, body: string(body)})
 	if rec.Code != 200 {
 		t.Fatalf("put site holding: %d %s", rec.Code, rec.Body.String())
@@ -124,10 +126,11 @@ func TestSiteHoldingAndMaintenanceAPI(t *testing.T) {
 	}
 	// A logo can be used by the site override too.
 	withLogo, _ := json.Marshal(map[string]any{"use_default": false, "page": map[string]any{"template": "logo", "logo": logo.Logo}})
-	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/holding", cookie: cookie, csrf: csrf, origin: origin, body: string(withLogo)}); rec.Code != 200 {
+	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/holding", cookie: cookie, csrf: csrf, origin: origin, body: withVersion(string(withLogo), "version", e.holdingVersion(t, cookie, id))}); rec.Code != 200 {
 		t.Fatalf("logo site holding: %d %s", rec.Code, rec.Body.String())
 	}
 	reset, _ := json.Marshal(map[string]any{"use_default": true})
+	reset = []byte(withVersion(string(reset), "version", e.holdingVersion(t, cookie, id)))
 	rec = e.do(req{method: "PUT", path: "/api/sites/" + id + "/holding", cookie: cookie, csrf: csrf, origin: origin, body: string(reset)})
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"use_default":true`) {
 		t.Fatalf("reset site holding: %d %s", rec.Code, rec.Body.String())

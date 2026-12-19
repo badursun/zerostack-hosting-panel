@@ -10,8 +10,10 @@ import type { FormsTurnstilePlan, Site, SiteForms, SiteFormsTurnstile } from '@/
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText, codeText } from '@/lib/cloudflare'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { BeforeAfter } from '@/ui/before-after'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { useToast } from '@/ui/toast'
@@ -238,7 +240,38 @@ function TurnstileBody({
   const [applied, setApplied] = useState<Applied | null>(null)
   const [confirmApply, setConfirmApply] = useState(false)
   const [confirmOff, setConfirmOff] = useState(false)
+  const [conflict, setConflict] = useState<{ current: SiteForms; action: 'save' | 'off'; changes: string[] } | null>(null)
   const previewLock = useRef(false)
+  const onFormsConflict = (e: unknown, action: 'save' | 'off'): boolean => {
+    const cur = conflictCurrent<SiteForms>(e)
+    if (!cur) return false
+    setConflict({
+      current: cur,
+      action,
+      changes: objectChanges(
+        t,
+        { enabled: forms.enabled, ...forms.settings },
+        { enabled: cur.enabled, ...cur.settings },
+        { enabled: t('forms.receive.switch'), turnstile_site_key: t('forms.turnstile.rowTitle'), turnstile_secret_set: t('forms.turnstile.rowTitle') },
+      ),
+    })
+    return true
+  }
+  const conflictReload = () => {
+    if (!conflict) return
+    qc.setQueryData(keys.forms(site.id), conflict.current)
+    setSiteKey(conflict.current.settings.turnstile_site_key)
+    setSecret('')
+    void qc.invalidateQueries({ queryKey: [...keys.forms(site.id), 'turnstile'] })
+    save.reset()
+    turnOff.reset()
+    setConflict(null)
+  }
+  const conflictApplyMine = () => {
+    if (!conflict) return
+    if (conflict.action === 'off') turnOff.mutate(conflict.current.version ?? '')
+    else save.mutate(conflict.current.version ?? '')
+  }
 
   const preview = useMutation({
     mutationFn: () => formsTurnstileApi.preview(site.id),
@@ -260,15 +293,17 @@ function TurnstileBody({
     mutationFn: (confirm: string) => formsTurnstileApi.apply(site.id, confirm),
   })
   const turnOff = useMutation({
-    mutationFn: () => formsApi.save(site.id, { settings: { ...editable(forms), turnstile_site_key: '' } }),
+    mutationFn: (version: string) => formsApi.save(site.id, { settings: { ...editable(forms), turnstile_site_key: '' } }, version),
     onSuccess: async () => {
       setConfirmOff(false)
+      setConflict(null)
       toast(t('forms.turnstile.offSaved'))
       await refresh()
       onClose()
     },
     onError: (err) => {
       setConfirmOff(false)
+      if (onFormsConflict(err, 'off')) return
       toast(errorMessage(t, err), 'error')
     },
   })
@@ -278,7 +313,7 @@ function TurnstileBody({
     onError: (err) => toast(errorMessage(t, err), 'error'),
   })
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: (version: string) => {
       const trimmedKey = siteKey.trim()
       const trimmedSecret = secret.trim()
       return formsApi.save(site.id, {
@@ -287,14 +322,18 @@ function TurnstileBody({
           turnstile_site_key: trimmedKey,
           ...(trimmedSecret ? { turnstile_secret: trimmedSecret } : {}),
         },
-      })
+      }, version)
     },
     onSuccess: async () => {
+      setConflict(null)
       toast(t('forms.turnstile.saved'))
       await refresh()
       onClose()
     },
-    onError: (err) => toast(errorMessage(t, err), 'error'),
+    onError: (err) => {
+      if (onFormsConflict(err, 'save')) return
+      toast(errorMessage(t, err), 'error')
+    },
   })
 
   const keyChanged = siteKey.trim() !== status.site_key || secret.trim() !== ''
@@ -377,6 +416,9 @@ function TurnstileBody({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 text-sm">
+      {conflict && (
+        <ConflictNotice changes={conflict.changes} onReload={conflictReload} onApplyMine={conflictApplyMine} busy={save.isPending || turnOff.isPending} />
+      )}
       <p className="text-muted-foreground flex items-start gap-2">
         <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
         {t('forms.turnstile.desc')}
@@ -511,7 +553,7 @@ function TurnstileBody({
             {test.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
             {test.isPending ? t('forms.turnstile.manual.testing') : t('forms.turnstile.manual.test')}
           </Button>
-          <Button type="button" disabled={!canSave || busy || !keyChanged} aria-busy={save.isPending || undefined} onClick={() => save.mutate()}>
+          <Button type="button" disabled={!canSave || busy || !keyChanged} aria-busy={save.isPending || undefined} onClick={() => save.mutate(forms.version ?? '')}>
             {save.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
             {save.isPending ? t('forms.turnstile.manual.saving') : t('forms.turnstile.manual.save')}
           </Button>
@@ -525,7 +567,7 @@ function TurnstileBody({
         description={<p>{t('forms.turnstile.turnOffDesc')}</p>}
         confirmLabel={t('forms.turnstile.turnOff')}
         onConfirm={async () => {
-          turnOff.mutate()
+          turnOff.mutate(forms.version ?? '')
         }}
       />
       <ConfirmDialog

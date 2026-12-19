@@ -337,7 +337,8 @@ func TestHealthDailyMailOnlyWhenWorseAndOffByDefault(t *testing.T) {
 		}
 		body["health_daily_enabled"] = enabled
 		b, _ := json.Marshal(body)
-		if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: string(b)}); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"health_daily_enabled":`+strconvBool(enabled)) {
+		raw := withVersion(string(b), "version", e.mailVersion(t, cookie))
+		if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin, body: raw}); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"health_daily_enabled":`+strconvBool(enabled)) {
 			t.Fatalf("mail settings: %d %s", rec.Code, rec.Body.String())
 		}
 	}

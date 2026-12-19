@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 // Counts are the numbers the panel shows for one site's forms.
@@ -110,6 +111,90 @@ func (s *Service) UpdateSiteForms(ctx context.Context, siteID string, enabled *b
 	}
 	s.InvalidateSite(siteID)
 	if secretChanged || nextSettings.TurnstileSiteKey != cur.Settings.TurnstileSiteKey {
+		s.clearTurnstileIssue(ctx, siteID)
+	}
+	return s.SiteByID(ctx, siteID)
+}
+
+// UpdateSiteFormsVersion saves the forms switch and settings only when the caller read the
+// same version. The comparison and the update share one write transaction so two concurrent
+// saves cannot both win; a missing or stale version is refused with a conflict.
+func (s *Service) UpdateSiteFormsVersion(ctx context.Context, siteID, version string, enabled *bool, settings *Settings, turnstileSecret *string) (SiteInfo, error) {
+	if err := s.requireStore(); err != nil {
+		return SiteInfo{}, err
+	}
+	var nextSettings Settings
+	var prevTurnstileKey string
+	err := s.main.Tx(ctx, func(tx *sql.Tx) error {
+		var curEnabled int
+		var raw sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT forms_enabled, forms_settings FROM sites WHERE id = ? AND deleted_at IS NULL`, siteID).
+			Scan(&curEnabled, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return refusal("site.not_found")
+		}
+		if err != nil {
+			return err
+		}
+		curSettings := DefaultSettings()
+		if raw.Valid {
+			curSettings, err = ParseSettings(json.RawMessage(raw.String))
+			if err != nil {
+				return err
+			}
+		}
+		curVersion := FormsVersion(curEnabled != 0, curSettings)
+		if version == "" || version != curVersion {
+			return refusal(revision.ConflictCode)
+		}
+		nextEnabled := curEnabled != 0
+		if enabled != nil {
+			nextEnabled = *enabled
+		}
+		nextSettings = curSettings
+		if settings != nil {
+			norm, verr := ValidateSettings(*settings)
+			if verr != nil {
+				return verr
+			}
+			nextSettings = norm
+		}
+		rawNext, err := json.Marshal(nextSettings)
+		if err != nil {
+			return err
+		}
+		enabledInt := 0
+		if nextEnabled {
+			enabledInt = 1
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE sites SET forms_enabled = ?, forms_settings = ?, updated_at = ?
+			WHERE id = ? AND deleted_at IS NULL`, enabledInt, string(rawNext), s.now().UnixMilli(), siteID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return refusal("site.not_found")
+		}
+		prevTurnstileKey = curSettings.TurnstileSiteKey
+		return nil
+	})
+	if err != nil {
+		return SiteInfo{}, err
+	}
+	secretChanged := false
+	if turnstileSecret != nil {
+		if sec := strings.TrimSpace(*turnstileSecret); sec != "" {
+			if s.secrets == nil {
+				return SiteInfo{}, errors.New("forms: secrets box is not configured")
+			}
+			if err := s.secrets.Set(ctx, TurnstileSecretName(siteID), sec); err != nil {
+				return SiteInfo{}, err
+			}
+			secretChanged = true
+		}
+	}
+	s.InvalidateSite(siteID)
+	if secretChanged || nextSettings.TurnstileSiteKey != prevTurnstileKey {
 		s.clearTurnstileIssue(ctx, siteID)
 	}
 	return s.SiteByID(ctx, siteID)

@@ -10,8 +10,11 @@ import type { Site, SiteForms } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { isEmail } from '@/lib/email'
+import { mergeLocalOverRemote } from '@/lib/merge'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { EmailTags } from '@/ui/email-tags'
 import { ErrorAlert, Field } from '@/ui/form'
 import { Notice } from '@/ui/notice'
@@ -199,28 +202,107 @@ function ReceiveSheet({ site, forms, open, onClose }: PartProps) {
 
 function Receive({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const { t } = useI18n()
+  const qc = useQueryClient()
   const [enabled, setEnabled] = useState(forms.enabled)
   const [owner, setOwner] = useState(forms.owner_email)
   const [others, setOthers] = useState(forms.settings.recipients)
+  const [conflict, setConflict] = useState<
+    | { kind: 'forms'; current: SiteForms; changes: string[] }
+    | { kind: 'site'; current: Site; changes: string[] }
+    | null
+  >(null)
   const save = useSave(site, onClose)
   const email = owner.trim()
   const wrong = email !== '' && !isEmail(email) ? t('errors.site.invalid_owner_email') : ''
   const changed = enabled !== forms.enabled || email !== forms.owner_email || others.join() !== forms.settings.recipients.join()
+  const labels = formsFieldLabels(t)
+  const siteLabels = {
+    name: t('new.name'),
+    opens_on: t('sites.col.opens'),
+    expires_on: t('sites.col.expires'),
+    owner_email: t('subscription.ownerEmail'),
+    owner_notice: t('subscription.ownerNotice'),
+    domains: t('domains.title'),
+  }
+  function merged(remote: SiteForms) {
+    const base = { enabled: forms.enabled, owner_email: forms.owner_email, recipients: forms.settings.recipients }
+    const local = { enabled, owner_email: email, recipients: others }
+    const current = { enabled: remote.enabled, owner_email: remote.owner_email, recipients: remote.settings.recipients }
+    return mergeLocalOverRemote(base, local, current)
+  }
+  function submit(remote: SiteForms, siteVersion = site.details_version ?? '') {
+    setConflict(null)
+    const next = merged(remote)
+    const updateOwner = next.owner_email !== remote.owner_email
+    save.mutate(
+      async () => {
+        if (updateOwner) await siteApi.update(site.id, { owner_email: next.owner_email, details_version: siteVersion })
+        return formsApi.save(
+          site.id,
+          { enabled: next.enabled, settings: { ...editable(remote), recipients: next.recipients } },
+          remote.version ?? '',
+        )
+      },
+      {
+        onError: (e) => {
+          const curForms = conflictCurrent<SiteForms>(e)
+          if (curForms) {
+            setConflict({
+              kind: 'forms',
+              current: curForms,
+              changes: objectChanges(t, formsSnapshot(forms), formsSnapshot(curForms), labels),
+            })
+            return
+          }
+          const curSite = conflictCurrent<{ site: Site }>(e)
+          if (curSite?.site) {
+            setConflict({
+              kind: 'site',
+              current: curSite.site,
+              changes: objectChanges(t, siteDetailsSnapshot(site), siteDetailsSnapshot(curSite.site), siteLabels),
+            })
+          }
+        },
+      },
+    )
+  }
+  const reload = () => {
+    if (!conflict) return
+    if (conflict.kind === 'forms') {
+      const cur = conflict.current
+      qc.setQueryData(keys.forms(site.id), cur)
+      setEnabled(cur.enabled)
+      setOwner(cur.owner_email)
+      setOthers(cur.settings.recipients)
+    } else {
+      qc.setQueryData(keys.site(site.id), conflict.current)
+      setOwner(conflict.current.owner_email ?? '')
+      void qc.invalidateQueries({ queryKey: keys.forms(site.id) })
+    }
+    save.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (!conflict) return
+    if (conflict.kind === 'forms') submit(conflict.current)
+    else submit(forms, conflict.current.details_version ?? '')
+  }
   return (
-    <StackableSheet open onOpenChange={(o) => !o && onClose()} title={t('forms.receive.title')} size="md" busy={save.isPending} footer={<SaveButton form="forms-receive" disabled={!changed || !!wrong || save.isPending} />}>
+    <StackableSheet open onOpenChange={(o) => !o && onClose()} title={t('forms.receive.title')} size="md" busy={save.isPending} footer={<SaveButton form="forms-receive" disabled={(!changed && !conflict) || !!wrong || save.isPending} />}>
       <form
         id="forms-receive"
         className="grid gap-6"
         onSubmit={(e) => {
           e.preventDefault()
-          if (wrong || !changed) return
-          save.mutate(async () => {
-            if (email !== forms.owner_email) await siteApi.update(site.id, { owner_email: email })
-            return formsApi.save(site.id, { enabled, settings: { ...editable(forms), recipients: others } })
-          })
+          if (wrong || (!changed && !conflict)) return
+          submit(forms)
         }}
       >
-        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        {conflict ? (
+          <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
+        ) : (
+          <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        )}
         <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
           <input type="checkbox" className="accent-primary mt-0.5 size-5 shrink-0" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           <span>
@@ -251,6 +333,35 @@ function editable({ settings }: SiteForms) {
   return rest
 }
 
+function formsFieldLabels(t: Translate): Record<string, string> {
+  return {
+    enabled: t('forms.receive.switch'),
+    owner_email: t('forms.receive.owner'),
+    recipients: t('forms.receive.others'),
+    subject: t('forms.settings.subject'),
+    thanks_path: t('forms.settings.thanks'),
+    retention_days: t('forms.settings.retention'),
+    mails_per_hour: t('forms.settings.perHour'),
+    turnstile_site_key: t('forms.turnstile.rowTitle'),
+  }
+}
+
+function formsSnapshot(f: SiteForms) {
+  const { turnstile_secret_set: _, ...settings } = f.settings
+  return { enabled: f.enabled, owner_email: f.owner_email, ...settings }
+}
+
+function siteDetailsSnapshot(s: Site) {
+  return {
+    name: s.name,
+    opens_on: s.opens_on,
+    expires_on: s.expires_on,
+    owner_email: s.owner_email ?? '',
+    owner_notice: s.owner_notice ?? false,
+    domains: s.domains.map((d) => ({ name: d.name, primary: d.primary, redirect: d.redirect })),
+  }
+}
+
 /** The stored English default: an unchanged subject follows the e-mail language on the server. */
 const DEFAULT_SUBJECT = 'New message from {site}'
 
@@ -260,12 +371,14 @@ function FormSettingsSheet({ site, forms, open, onClose }: PartProps) {
 
 function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const { t } = useI18n()
+  const qc = useQueryClient()
   const old = forms.settings
   const oldSubject = old.subject === '' || old.subject === DEFAULT_SUBJECT ? '' : old.subject
   const [subject, setSubject] = useState(oldSubject)
   const [thanks, setThanks] = useState(old.thanks_path)
   const [retention, setRetention] = useState(String(old.retention_days))
   const [perHour, setPerHour] = useState(String(old.mails_per_hour))
+  const [conflict, setConflict] = useState<{ current: SiteForms; changes: string[] } | null>(null)
   const save = useSave(site, onClose)
   const number = /^\d{1,2}$/.test(perHour.trim()) ? Number(perHour) : 0
   const wrongNumber = number < 1 || number > 60 ? t('errors.forms.invalid_mails_per_hour') : ''
@@ -273,20 +386,59 @@ function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const wrongPath = path !== '' && (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) ? t('errors.forms.invalid_thanks_path') : ''
   const changed = subject.trim() !== oldSubject || path !== old.thanks_path || Number(retention) !== old.retention_days || number !== old.mails_per_hour
   const ok = changed && !wrongNumber && !wrongPath
+  const labels = formsFieldLabels(t)
+  function localSettings(): ReturnType<typeof editable> {
+    return { ...editable(forms), subject: subject.trim(), thanks_path: path, retention_days: Number(retention), mails_per_hour: number }
+  }
+  function submit(remote: SiteForms) {
+    setConflict(null)
+    const merged = mergeLocalOverRemote(editable(forms), localSettings(), editable(remote))
+    save.mutate(
+      () => formsApi.save(site.id, { settings: merged }, remote.version ?? ''),
+      {
+        onError: (e) => {
+          const cur = conflictCurrent<SiteForms>(e)
+          if (cur) {
+            setConflict({
+              current: cur,
+              changes: objectChanges(t, formsSnapshot(forms), formsSnapshot(cur), labels),
+            })
+          }
+        },
+      },
+    )
+  }
+  const reload = () => {
+    if (!conflict) return
+    const cur = conflict.current
+    qc.setQueryData(keys.forms(site.id), cur)
+    const s = cur.settings
+    setSubject(s.subject === '' || s.subject === DEFAULT_SUBJECT ? '' : s.subject)
+    setThanks(s.thanks_path)
+    setRetention(String(s.retention_days))
+    setPerHour(String(s.mails_per_hour))
+    save.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (conflict) submit(conflict.current)
+  }
   return (
-    <StackableSheet open onOpenChange={(o) => !o && onClose()} title={t('forms.settings.title')} size="md" busy={save.isPending} footer={<SaveButton form="forms-settings" disabled={!ok || save.isPending} />}>
+    <StackableSheet open onOpenChange={(o) => !o && onClose()} title={t('forms.settings.title')} size="md" busy={save.isPending} footer={<SaveButton form="forms-settings" disabled={(!ok && !conflict) || save.isPending} />}>
       <form
         id="forms-settings"
         className="grid gap-6"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!ok) return
-          save.mutate(() =>
-            formsApi.save(site.id, { settings: { ...editable(forms), subject: subject.trim(), thanks_path: path, retention_days: Number(retention), mails_per_hour: number } }),
-          )
+          if (!ok && !conflict) return
+          submit(forms)
         }}
       >
-        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        {conflict ? (
+          <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
+        ) : (
+          <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        )}
         <Field
           id="forms-subject"
           label={t('forms.settings.subject')}

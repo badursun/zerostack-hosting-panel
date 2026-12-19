@@ -8,6 +8,7 @@ import { keys, siteApi, useFiles, useText } from '@/api/hooks'
 import type { FileInfo, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { clearEditorDraft, getEditorDraft, setEditorDraft } from '@/lib/drafts'
 import { formatBytes } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
@@ -79,16 +80,33 @@ function EditorBody({
   // The newest text, updated synchronously on every keystroke: a save pressed right after
   // typing must not send a state value React has not rendered yet.
   const latest = useRef<string | null>(null)
-  const edit = useCallback((v: string) => {
-    latest.current = v
-    setValue(v)
-  }, [])
+  const baseRef = useRef<string | null>(null)
+  const etagRef = useRef('')
+  const edit = useCallback(
+    (v: string) => {
+      latest.current = v
+      setValue(v)
+      if (!file.editable) return
+      if (baseRef.current !== null && v === baseRef.current) clearEditorDraft(site.id, file.path)
+      else setEditorDraft(site.id, file.path, { content: v, etag: etagRef.current })
+    },
+    [file.editable, file.path, site.id],
+  )
 
   const loaded = text.data
   if (loaded && base === null) {
-    setBase(loaded.content)
-    setValue(loaded.content)
-    setEtag(loaded.file.etag)
+    const draft = file.editable ? getEditorDraft(site.id, file.path) : undefined
+    if (draft && draft.content !== loaded.content) {
+      // A draft left by a session that ended elsewhere: the server content stays the base,
+      // while the ETag the draft was written against makes a changed file conflict normally.
+      setBase(loaded.content)
+      setValue(draft.content)
+      setEtag(draft.etag)
+    } else {
+      setBase(loaded.content)
+      setValue(loaded.content)
+      setEtag(loaded.file.etag)
+    }
   }
   // The first adopted text is also the newest until the user types.
   useEffect(() => {
@@ -99,6 +117,13 @@ function EditorBody({
   useEffect(() => {
     onGuard({ dirty, ask: () => setConfirmClose(true) })
   }, [dirty, onGuard])
+  useEffect(() => {
+    baseRef.current = base
+    etagRef.current = etag
+  }, [base, etag])
+  useEffect(() => {
+    if (base !== null && !dirty && file.editable) clearEditorDraft(site.id, file.path)
+  }, [base, dirty, file.editable, file.path, site.id])
   useEffect(() => {
     if (!dirty) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
@@ -113,6 +138,10 @@ function EditorBody({
     setError('')
     try {
       const r = await siteApi.writeText(site.id, file.path, content, withTag)
+      clearEditorDraft(site.id, file.path)
+      latest.current = content
+      baseRef.current = content
+      etagRef.current = r.file.etag
       setEtag(r.file.etag)
       setBase(content)
       qc.setQueryData(keys.text(site.id, file.path), { file: r.file, content })
@@ -134,12 +163,21 @@ function EditorBody({
     setConflict(false)
     const r = await text.refetch()
     if (r.data) {
+      clearEditorDraft(site.id, file.path)
       latest.current = r.data.content
+      baseRef.current = r.data.content
+      etagRef.current = r.data.file.etag
       setBase(r.data.content)
       setValue(r.data.content)
       setEtag(r.data.file.etag)
       setRevision((n) => n + 1)
     }
+  }
+  function discardAndClose() {
+    clearEditorDraft(site.id, file.path)
+    setConfirmClose(false)
+    latest.current = null
+    onClose()
   }
 
   const header = (
@@ -179,7 +217,7 @@ function EditorBody({
       {header}
       {confirmClose && (
         <Bar text={t('editor.discardQuestion')}>
-          <Button size="sm" variant="destructive" onClick={onClose}>
+          <Button size="sm" variant="destructive" onClick={discardAndClose}>
             {t('editor.discard')}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setConfirmClose(false)}>

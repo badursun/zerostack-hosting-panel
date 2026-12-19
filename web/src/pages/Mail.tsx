@@ -11,10 +11,13 @@ import { api } from '@/api/client'
 import type { MailLogPage, MailProvider, MailSettings, MailTestResult } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { isEmail, isSender } from '@/lib/email'
 import { formatDateTime } from '@/lib/format'
+import { sameValue } from '@/lib/merge'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { EmailTags } from '@/ui/email-tags'
 import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { brand, MailOutcomeStatus } from '@/ui/mail'
@@ -31,6 +34,7 @@ function payload(saved: MailSettings, change: Partial<MailSettings>, secret: { p
   const s = { ...saved, ...change }
   const plain = s.smtp.tls === 'none' // no sign-in without encryption
   return {
+    version: saved.version ?? '',
     primary: s.primary,
     fallback_enabled: s.fallback_enabled,
     digest_enabled: s.digest_enabled,
@@ -57,6 +61,32 @@ function useSaveMail() {
     qc.setQueryData(key, data)
     return data
   }
+}
+
+function mailState(s: MailSettings) {
+  const { version: _v, smtp, resend, ...rest } = s
+  const { configured: _sc, password_set: _sp, password_hint: _sh, ...smtpFields } = smtp
+  const { configured: _rc, api_key_set: _ak, api_key_hint: _ah, ...resendFields } = resend
+  return { ...rest, smtp: smtpFields, resend: resendFields }
+}
+
+function mailChanges(t: ReturnType<typeof useI18n>['t'], base: MailSettings, current: MailSettings): string[] {
+  return objectChanges(t, mailState(base), mailState(current), {
+    primary: t('mail.services'),
+    fallback_enabled: t('mail.services'),
+    digest_enabled: t('mail.digest'),
+    health_daily_enabled: t('mail.health'),
+    recipients: t('mail.recipients'),
+    retention_days: t('audit.retention.days'),
+    language: t('mail.language'),
+    smtp: t('mail.services'),
+    resend: t('mail.services'),
+    host: t('mail.smtp.host'),
+    port: t('mail.smtp.port'),
+    username: t('mail.smtp.username'),
+    tls: t('mail.smtp.tls'),
+    from: t('mail.from'),
+  })
 }
 
 /** Renewal reminders by e-mail: the services in their order, who gets them, and, once there can be
@@ -113,13 +143,47 @@ function Services({ saved }: { saved: MailSettings }) {
   const [editing, setEditing] = useState<MailProvider | null>(null)
   const [testing, setTesting] = useState<MailProvider | null>(null)
   const [removing, setRemoving] = useState<MailProvider | null>(null)
+  const [conflict, setConflict] = useState<{ current: MailSettings; changes: string[]; next?: MailProvider[]; remove?: MailProvider } | null>(null)
   const { active, rows, missing } = arrange(saved)
   const reorder = useMutation({
-    mutationFn: (next: MailProvider[]) => store(payload(saved, orderOf(next))),
-    onError: (e) => toast(errorMessage(t, e), 'error'),
+    mutationFn: (v: { remote: MailSettings; next: MailProvider[] }) => store(payload(v.remote, orderOf(v.next))),
+    onSuccess: () => setConflict(null),
+    onError: (e, v) => {
+      const cur = conflictCurrent<MailSettings>(e)
+      if (cur) setConflict({ current: cur, changes: mailChanges(t, saved, cur), next: v.next })
+      else toast(errorMessage(t, e), 'error')
+    },
   })
+  async function removeProvider(provider: MailProvider, remote: MailSettings) {
+    setConflict(null)
+    try {
+      const data = await api<MailSettings>('DELETE', `/api/mail/services/${provider}`, { version: remote.version ?? '' })
+      qc.setQueryData(key, data)
+      toast(t('common.saved'))
+    } catch (e) {
+      const cur = conflictCurrent<MailSettings>(e)
+      if (cur) setConflict({ current: cur, changes: mailChanges(t, saved, cur), remove: provider })
+      else toast(errorMessage(t, e), 'error')
+    }
+  }
+  const reload = () => {
+    if (!conflict) return
+    qc.setQueryData(key, conflict.current)
+    reorder.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (!conflict) return
+    if (conflict.remove) void removeProvider(conflict.remove, conflict.current)
+    else if (conflict.next) reorder.mutate({ remote: conflict.current, next: conflict.next })
+  }
   return (
     <SettingsCard title={t('mail.services')} description={t('mail.services.hint')}>
+      {conflict && (
+        <div className="mb-3">
+          <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={reorder.isPending} />
+        </div>
+      )}
       {rows.length === 0 && <p className="text-muted-foreground mb-3 text-sm">{t('mail.services.empty')}</p>}
       {rows.length > 0 && (
         <ol aria-label={t('mail.services')} className="mb-3 grid gap-2">
@@ -145,7 +209,7 @@ function Services({ saved }: { saved: MailSettings }) {
                       disabled={reorder.isPending}
                       aria-label={t(place === 0 ? 'mail.service.down' : 'mail.service.up', { provider: brand[p] })}
                       title={t(place === 0 ? 'mail.service.down' : 'mail.service.up', { provider: brand[p] })}
-                      onClick={() => reorder.mutate(active.toReversed())}
+                      onClick={() => reorder.mutate({ remote: saved, next: active.toReversed() })}
                     >
                       {place === 0 ? <ArrowDown aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
                     </Button>
@@ -160,7 +224,7 @@ function Services({ saved }: { saved: MailSettings }) {
                     <Send aria-hidden="true" />
                     {t('mail.test.send')}
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={reorder.isPending} onClick={() => reorder.mutate(on ? active.filter((x) => x !== p) : [...active, p])}>
+                  <Button size="sm" variant="ghost" disabled={reorder.isPending} onClick={() => reorder.mutate({ remote: saved, next: on ? active.filter((x) => x !== p) : [...active, p] })}>
                     {on ? t('mail.service.pause') : t('mail.service.use')}
                   </Button>
                   <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(p)}>
@@ -203,7 +267,7 @@ function Services({ saved }: { saved: MailSettings }) {
         destructive
         description={<p>{t('mail.service.removeExplain')}</p>}
         onConfirm={async () => {
-          qc.setQueryData(key, await api<MailSettings>('DELETE', `/api/mail/services/${removing}`))
+          if (removing) await removeProvider(removing, saved)
         }}
       />
     </SettingsCard>
@@ -232,32 +296,60 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
             ? t('errors.mail.smtp_none_not_localhost')
             : '',
   }
+  const qc = useQueryClient()
+  const [conflict, setConflict] = useState<{ current: MailSettings; changes: string[] } | null>(null)
   const save = useMutation({
-    mutationFn: () =>
-      store(
-        payload(
-          saved,
-          // A new service joins at the end of the order; an existing one keeps its place.
-          { smtp, resend, ...(saved[service].configured ? {} : orderOf([...arrange(saved).active, service])) },
-          service === 'smtp' ? { password: secret } : { api_key: secret },
-        ),
-      ),
+    mutationFn: (v: { remote: MailSettings; change: Partial<MailSettings>; secret: { password?: string; api_key?: string } }) =>
+      store(payload(v.remote, v.change, v.secret)),
     onSuccess: () => {
+      setConflict(null)
       toast(t('common.saved'))
       onClose()
     },
+    onError: (e) => {
+      const cur = conflictCurrent<MailSettings>(e)
+      if (cur) setConflict({ current: cur, changes: mailChanges(t, saved, cur) })
+    },
   })
+  function submit(remote: MailSettings) {
+    setConflict(null)
+    const nextSmtp = sameValue(smtp, saved.smtp) ? remote.smtp : smtp
+    const nextResend = sameValue(resend, saved.resend) ? remote.resend : resend
+    const change: Partial<MailSettings> = {
+      smtp: nextSmtp,
+      resend: nextResend,
+      // A new service joins at the end of the order; an existing one keeps its place.
+      ...(remote[service].configured ? {} : orderOf([...arrange(remote).active, service])),
+    }
+    save.mutate({ remote, change, secret: service === 'smtp' ? { password: secret } : { api_key: secret } })
+  }
+  const reload = () => {
+    if (!conflict) return
+    qc.setQueryData(key, conflict.current)
+    setSmtp(conflict.current.smtp)
+    setResend(conflict.current.resend)
+    setSecret('')
+    save.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (conflict) submit(conflict.current)
+  }
   return (
     <form
       className="grid gap-5"
       onSubmit={(e) => {
         e.preventDefault()
         setChecked(true)
-        if (!wrong.from && !wrong.host) save.mutate()
+        if (!wrong.from && !wrong.host) submit(saved)
       }}
     >
       <p className="text-muted-foreground text-sm">{t(`mail.${service}.hint`)}</p>
-      <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+      {conflict ? (
+        <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
+      ) : (
+        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+      )}
       {service === 'smtp' ? (
         <SmtpFields smtp={smtp} change={(patch) => setSmtp({ ...smtp, ...patch })} password={secret} setPassword={setSecret} wrong={wrong} checked={checked} />
       ) : (
@@ -401,11 +493,32 @@ function TestMail({ service, saved }: { service: MailProvider; saved: MailSettin
 /** Who gets the reminders. Every change is stored at once, so nothing is lost by leaving. */
 function Reminders({ saved }: { saved: MailSettings }) {
   const { t } = useI18n()
+  const qc = useQueryClient()
   const store = useSaveMail()
-  const save = useMutation({ mutationFn: (change: Partial<MailSettings>) => store(payload(saved, change)) })
+  const [conflict, setConflict] = useState<{ current: MailSettings; changes: string[]; change: Partial<MailSettings> } | null>(null)
+  const save = useMutation({
+    mutationFn: (v: { remote: MailSettings; change: Partial<MailSettings> }) => store(payload(v.remote, v.change)),
+    onSuccess: () => setConflict(null),
+    onError: (e, v) => {
+      const cur = conflictCurrent<MailSettings>(e)
+      if (cur) setConflict({ current: cur, changes: mailChanges(t, saved, cur), change: v.change })
+    },
+  })
+  const reload = () => {
+    if (!conflict) return
+    qc.setQueryData(key, conflict.current)
+    save.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (conflict) save.mutate({ remote: conflict.current, change: conflict.change })
+  }
   return (
     <SettingsCard title={t('mail.reminders')} description={t('mail.reminders.hint')}>
       <div className="grid max-w-xl gap-5">
+        {conflict && (
+          <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
+        )}
         {saved.primary !== '' && saved.recipients.length === 0 && <p className="text-sm font-medium text-[var(--status-warn-fg)]">{t('mail.recipients.missing')}</p>}
         <EmailTags
           id="mail-recipients"
@@ -414,7 +527,7 @@ function Reminders({ saved }: { saved: MailSettings }) {
           max={20}
           value={saved.recipients}
           busy={save.isPending}
-          onChange={(recipients) => save.mutateAsync({ recipients })}
+          onChange={(recipients) => save.mutateAsync({ remote: saved, change: { recipients } })}
         />
         <div className="grid gap-1.5">
           <Label htmlFor="mail-language">{t('mail.language')}</Label>
@@ -423,7 +536,7 @@ function Reminders({ saved }: { saved: MailSettings }) {
             className="w-fit"
             disabled={save.isPending}
             value={saved.language}
-            onChange={(language) => save.mutate({ language })}
+            onChange={(language) => save.mutate({ remote: saved, change: { language } })}
             options={[
               { value: 'auto', label: t('mail.language.auto') },
               { value: 'en', label: t('language.en') },
@@ -432,20 +545,20 @@ function Reminders({ saved }: { saved: MailSettings }) {
           />
         </div>
         <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
-          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={save.isPending} checked={saved.digest_enabled} onChange={(e) => save.mutate({ digest_enabled: e.target.checked })} />
+          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={save.isPending} checked={saved.digest_enabled} onChange={(e) => save.mutate({ remote: saved, change: { digest_enabled: e.target.checked } })} />
           <span>
             {t('mail.digest')}
             <span className="text-muted-foreground block text-xs">{t('mail.digest.hint')}</span>
           </span>
         </label>
         <label className="pointer-coarse:min-h-11 flex items-start gap-3 text-sm">
-          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={save.isPending} checked={saved.health_daily_enabled} onChange={(e) => save.mutate({ health_daily_enabled: e.target.checked })} />
+          <input type="checkbox" className="accent-primary size-5 shrink-0" disabled={save.isPending} checked={saved.health_daily_enabled} onChange={(e) => save.mutate({ remote: saved, change: { health_daily_enabled: e.target.checked } })} />
           <span>
             {t('mail.health')}
             <span className="text-muted-foreground block text-xs">{t('mail.health.hint')}</span>
           </span>
         </label>
-        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        <ErrorAlert message={save.isError && !conflict ? errorMessage(t, save.error) : ''} />
       </div>
     </SettingsCard>
   )
@@ -456,14 +569,35 @@ const keepDays = [30, 90, 180, 365]
 /** The log has its own page; here are only the last attempt and how long the log is kept. */
 function LogSettings({ saved }: { saved: MailSettings }) {
   const { t, lang } = useI18n()
+  const qc = useQueryClient()
   const store = useSaveMail()
   const [shorter, setShorter] = useState<number | null>(null)
+  const [conflict, setConflict] = useState<{ current: MailSettings; changes: string[]; days: number } | null>(null)
   const last = useQuery({ queryKey: ['mail', 'log', 'last'], queryFn: () => api<MailLogPage>('GET', '/api/mail/log?limit=1').then((r) => r.entries[0] ?? null) })
-  const save = useMutation({ mutationFn: (retention_days: number) => store(payload(saved, { retention_days })) })
+  const save = useMutation({
+    mutationFn: (v: { remote: MailSettings; days: number }) => store(payload(v.remote, { retention_days: v.days })),
+    onSuccess: () => setConflict(null),
+    onError: (e, v) => {
+      const cur = conflictCurrent<MailSettings>(e)
+      if (cur) setConflict({ current: cur, changes: mailChanges(t, saved, cur), days: v.days })
+    },
+  })
   const options = [...new Set([...keepDays, saved.retention_days])].toSorted((a, b) => a - b)
+  const reload = () => {
+    if (!conflict) return
+    qc.setQueryData(key, conflict.current)
+    save.reset()
+    setConflict(null)
+  }
+  const applyMine = () => {
+    if (conflict) save.mutate({ remote: conflict.current, days: conflict.days })
+  }
   return (
     <SettingsCard title={t('mail.log')} description={t('mail.log.settingsHint')}>
       <div className="grid max-w-xl gap-5">
+        {conflict && (
+          <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
+        )}
         {last.data && (
           <div className="grid gap-1 border p-3 text-sm">
             <span className="text-muted-foreground text-xs">{t('mail.log.last', { time: formatDateTime(lang, last.data.started_at) })}</span>
@@ -490,12 +624,12 @@ function LogSettings({ saved }: { saved: MailSettings }) {
             onChange={(value) => {
               const days = Number(value)
               if (days < saved.retention_days) setShorter(days)
-              else save.mutate(days)
+              else save.mutate({ remote: saved, days })
             }}
             options={options.map((d) => ({ value: String(d), label: t('audit.retention.daysOption', { count: d }) }))}
           />
         </div>
-        <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+        <ErrorAlert message={save.isError && !conflict ? errorMessage(t, save.error) : ''} />
       </div>
       <ConfirmDialog
         open={shorter !== null}
@@ -504,7 +638,7 @@ function LogSettings({ saved }: { saved: MailSettings }) {
         confirmLabel={t('mail.log.shorten')}
         destructive
         description={<p>{t('mail.log.shortenExplain', { count: shorter ?? 0 })}</p>}
-        onConfirm={() => save.mutateAsync(shorter ?? saved.retention_days)}
+        onConfirm={() => save.mutateAsync({ remote: saved, days: shorter ?? saved.retention_days })}
       />
     </SettingsCard>
   )

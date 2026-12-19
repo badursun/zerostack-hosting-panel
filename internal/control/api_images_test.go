@@ -44,7 +44,13 @@ func TestConvertSiteImages(t *testing.T) {
 	if plan.Code != 200 || !strings.Contains(plan.Body.String(), `"path":"/a.jpg"`) {
 		t.Fatalf("plan: %d %s", plan.Code, plan.Body.String())
 	}
-	if rec := runPerfPost(t, e, cookie, csrf, path, `{"generation":1}`); rec.Code != 202 {
+	var planView struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(plan.Body.Bytes(), &planView); err != nil || planView.Version == "" {
+		t.Fatalf("plan version: %s", plan.Body.String())
+	}
+	if rec := runPerfPost(t, e, cookie, csrf, path, withVersion(`{"generation":1}`, "version", planView.Version)); rec.Code != 202 {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
 	}
 	if v := getPerformance(t, e, cookie, site); !v.Pending[JobImages] || v.Images != nil {

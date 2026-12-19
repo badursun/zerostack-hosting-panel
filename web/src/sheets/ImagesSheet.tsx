@@ -8,10 +8,12 @@ import type { ImagesPlan, ImageStep, ImagesResult, Site, SitePerformance } from 
 import { errorMessage } from '@/i18n/errors'
 import type { Language, MessageKey, Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { formatPercent } from '@/lib/performance'
 import { ChoiceList } from '@/ui/choice-list'
 import { Console, type ConsoleLine } from '@/ui/console'
+import { ConflictNotice } from '@/ui/conflict'
 import { ErrorAlert } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
@@ -79,13 +81,34 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
   const [again, setAgain] = useState(false)
   const [keepImages, setKeepImages] = useState<Paths>(none)
   const [keepFiles, setKeepFiles] = useState<Paths>(none)
+  const [conflict, setConflict] = useState<{ current: ImagesPlan; changes: string[] } | null>(null)
   const refresh = () => qc.refetchQueries({ queryKey: keys.performance(site.id) })
   const start = useMutation({
     mutationFn: async (plan: ImagesPlan) => {
-      await performanceApi.images(site.id, { generation: plan.generation, keep_images: [...keepImages], keep_files: [...keepFiles] })
+      await performanceApi.images(site.id, {
+        generation: plan.generation,
+        version: plan.version,
+        keep_images: [...keepImages],
+        keep_files: [...keepFiles],
+      })
       await refresh()
     },
+    onMutate: () => setConflict(null),
     onSuccess: () => setAgain(false),
+    onError: (e, plan) => {
+      const cur = conflictCurrent<ImagesPlan>(e)
+      if (cur) {
+        setConflict({
+          current: cur,
+          changes: objectChanges(
+            t,
+            { generation: plan.generation },
+            { generation: cur.generation },
+            { generation: t('conflict.contentVersion') },
+          ),
+        })
+      }
+    },
   })
   const stop = useMutation({ mutationFn: () => performanceApi.imagesStop(site.id), onSettled: refresh })
   const running = start.isPending || !!data.pending.images
@@ -138,10 +161,25 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
         <Steps step={step} labels={[t('images.step.choose'), t('images.step.run'), t('performance.step.result')]} />
-        {broken && (
-          <Notice kind="bad">
-            <p role="alert">{start.isError ? errorMessage(t, start.error) : t(last?.reason === 'site.conflict' ? 'images.line.conflict' : 'images.line.error')}</p>
-          </Notice>
+        {conflict ? (
+          <ConflictNotice
+            changes={conflict.changes}
+            busy={running}
+            onReload={() => {
+              qc.setQueryData(['images-plan', site.id], conflict.current)
+              setKeepImages(none)
+              setKeepFiles(none)
+              start.reset()
+              setConflict(null)
+            }}
+            onApplyMine={() => start.mutate(conflict.current)}
+          />
+        ) : (
+          broken && (
+            <Notice kind="bad">
+              <p role="alert">{start.isError ? errorMessage(t, start.error) : t(last?.reason === 'site.conflict' ? 'images.line.conflict' : 'images.line.error')}</p>
+            </Notice>
+          )
         )}
         {stopped && <Notice kind="warn">{t('images.line.stopped')}</Notice>}
         {step === 1 && query.isFetching && <ToolRunning title={t('images.planning')} hint={t('images.planningHint')} />}

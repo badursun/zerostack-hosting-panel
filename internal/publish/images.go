@@ -104,6 +104,7 @@ type UnusedImage struct {
 // ImagesPlan is what a conversion would touch. Making it changes nothing.
 type ImagesPlan struct {
 	Generation  int64          `json:"generation"`
+	Version     string         `json:"version"`
 	Images      []PlannedImage `json:"images"`
 	Files       []PlannedFile  `json:"files"`
 	Unused      []UnusedImage  `json:"unused"` // the first maxImageResults

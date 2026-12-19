@@ -80,7 +80,8 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := s.backups.Load()
-	out := map[string]any{"configured": m != nil, "keep": backup.Keep, "runs": runs, "snapshots": []string{}, "time": s.cfg.BackupTime, "source": source}
+	out := map[string]any{"configured": m != nil, "keep": backup.Keep, "runs": runs, "snapshots": []string{}, "time": s.cfg.BackupTime, "source": source,
+		"storage_version": storageVersion(st)}
 	if m != nil {
 		st.SecretKey = "" // write-only
 		out["storage"] = st

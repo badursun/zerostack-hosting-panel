@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,12 +12,41 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 type settingsView struct {
 	PublicPagesLanguage string          `json:"public_pages_language"`
 	HoldingPage         holding.Page    `json:"holding_page"`
 	ContactDetails      holding.Contact `json:"contact_details"`
+	Version             string          `json:"version"`
+}
+
+func settingsVersion(v settingsView) string {
+	return revision.Of(struct {
+		PublicPagesLanguage string          `json:"public_pages_language"`
+		HoldingPage         holding.Page    `json:"holding_page"`
+		ContactDetails      holding.Contact `json:"contact_details"`
+	}{v.PublicPagesLanguage, v.HoldingPage, v.ContactDetails})
+}
+
+func (s *Server) settingsFrom(ctx context.Context, q publish.QueryRower) (settingsView, error) {
+	v := settingsView{PublicPagesLanguage: "en"}
+	var lang string
+	err := q.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'public_pages_language'`).Scan(&lang)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return settingsView{}, err
+	}
+	if lang != "" {
+		v.PublicPagesLanguage = lang
+	}
+	page, contact, err := s.pub.HoldingSettingsQ(ctx, q)
+	if err != nil {
+		return settingsView{}, err
+	}
+	v.HoldingPage, v.ContactDetails = page, contact
+	v.Version = settingsVersion(v)
+	return v, nil
 }
 
 func (s *Server) settingsRoutes() []route {
@@ -42,22 +72,11 @@ func (s *Server) getSystem(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	v := settingsView{PublicPagesLanguage: "en"}
-	var lang string
-	err := s.db.R.QueryRowContext(r.Context(), `SELECT value FROM settings WHERE key = 'public_pages_language'`).Scan(&lang)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		s.writeDomainError(w, r, err)
-		return
-	}
-	if lang != "" {
-		v.PublicPagesLanguage = lang
-	}
-	page, contact, err := s.pub.HoldingSettings(r.Context())
+	v, err := s.settingsFrom(r.Context(), s.db.R)
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	v.HoldingPage, v.ContactDetails = page, contact
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -65,7 +84,10 @@ type settingsInput struct {
 	PublicPagesLanguage *string          `json:"public_pages_language"`
 	HoldingPage         *holding.Page    `json:"holding_page"`
 	ContactDetails      *holding.Contact `json:"contact_details"`
+	Version             string           `json:"version"`
 }
+
+var errStaleSettings = errors.New("settings changed elsewhere")
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var in settingsInput
@@ -122,6 +144,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UnixMilli()
 	err = s.db.Tx(r.Context(), func(tx *sql.Tx) error {
+		current, err := s.settingsFrom(r.Context(), tx)
+		if err != nil {
+			return err
+		}
+		if in.Version == "" || in.Version != current.Version {
+			return errStaleSettings
+		}
 		upsert := func(key, value string) error {
 			_, err := tx.ExecContext(r.Context(), `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
 				ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, value, now)
@@ -144,6 +173,16 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	if errors.Is(err, errStaleSettings) {
+		current, cerr := s.settingsFrom(r.Context(), s.db.R)
+		if cerr != nil {
+			s.writeDomainError(w, r, cerr)
+			return
+		}
+		writeConflict(w, current)
+		s.audited(r, "settings.update", "", revision.NewConflict(nil), nil)
+		return
+	}
 	if err == nil {
 		err = s.pub.WriteManifest(r.Context(), "")
 	}

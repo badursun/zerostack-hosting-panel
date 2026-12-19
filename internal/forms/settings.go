@@ -5,7 +5,18 @@ import (
 	"net/mail"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
+
+// FormsVersion hashes a site's editable forms state (switch and settings). Form message
+// counters, replies and Turnstile checks are not part of it.
+func FormsVersion(enabled bool, st Settings) string {
+	return revision.Of(struct {
+		Enabled  bool     `json:"enabled"`
+		Settings Settings `json:"settings"`
+	}{enabled, st})
+}
 
 // Error is a refusal with a stable code and optional parameters for the API.
 type Error struct {

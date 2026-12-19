@@ -16,11 +16,14 @@ import type { CloudflareSiteStatus, Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
+import { conflictCurrent, keyedChanges } from '@/lib/conflict'
 import { bareDomain, validDomain } from '@/lib/domain'
 import { formatDateTime } from '@/lib/format'
+import { sameValue } from '@/lib/merge'
 import { BeforeAfter } from '@/ui/before-after'
 import { BrandIcon } from '@/ui/brand-icon'
 import { ConfirmDialog } from '@/ui/confirm'
+import { ConflictNotice } from '@/ui/conflict'
 import { DomainInput, domainProblem } from '@/ui/domain-input'
 import { ErrorAlert, Field, Section } from '@/ui/form'
 import { Select } from '@/ui/select'
@@ -59,12 +62,79 @@ function Domains({ site }: { site: Site }) {
   const [cloud, setCloud] = useState(false)
   const [removing, setRemoving] = useState<Domain | null>(null)
   const [promoting, setPromoting] = useState<Domain | null>(null)
+  const [conflict, setConflict] = useState<{ base: Row[]; attempt: Row[]; current: Site; changes: string[] } | null>(null)
 
-  const apply = async (domains: Row[]) => {
-    await siteApi.update(site.id, { domains })
-    await refresh()
-    void qc.invalidateQueries({ queryKey: keys.cloudflareSite(site.id) })
-    toast(t('common.saved'))
+  const mergeRows = (base: Row[], local: Row[], current: Row[]): Row[] => {
+    const out = current.map((r) => ({ ...r }))
+    for (const b of base) {
+      if (!local.some((r) => r.name === b.name)) {
+        const at = out.findIndex((r) => r.name === b.name)
+        if (at >= 0) out.splice(at, 1)
+      }
+    }
+    for (const l of local) {
+      const b = base.find((r) => r.name === l.name)
+      if (!b || !sameValue(b, l)) {
+        const at = out.findIndex((r) => r.name === l.name)
+        if (at >= 0) out[at] = { ...l }
+        else out.push({ ...l })
+      }
+    }
+    return out
+  }
+
+  const apply = async (domains: Row[], version = site.details_version ?? '', baseRows = rowsOf(site), keepOpen = false) => {
+    setConflict(null)
+    try {
+      await siteApi.update(site.id, { domains, details_version: version })
+      await refresh()
+      void qc.invalidateQueries({ queryKey: keys.cloudflareSite(site.id) })
+      toast(t('common.saved'))
+    } catch (e) {
+      const cur = conflictCurrent<{ site: Site }>(e)
+      if (cur?.site) {
+        const currentRows = rowsOf(cur.site)
+        setConflict({
+          base: baseRows,
+          attempt: domains,
+          current: cur.site,
+          changes: keyedChanges(t, baseRows, currentRows, (r) => r.name, (r) => r.name, t('new.domain')),
+        })
+        if (!keepOpen) {
+          setChanging(false)
+          setRemoving(null)
+          setPromoting(null)
+        }
+        throw e
+      }
+      toast(errorMessage(t, e), 'error')
+      throw e
+    }
+  }
+  const reloadConflict = () => {
+    if (!conflict) return
+    qc.setQueryData(keys.site(site.id), conflict.current)
+    void invalidateSites(qc)
+    setAdding(false)
+    setChanging(false)
+    setRemoving(null)
+    setPromoting(null)
+    setConflict(null)
+  }
+  const applyMine = async () => {
+    if (!conflict) return
+    const currentRows = rowsOf(conflict.current)
+    const merged = mergeRows(conflict.base, conflict.attempt, currentRows)
+    setConflict(null)
+    try {
+      await apply(merged, conflict.current.details_version ?? '', currentRows)
+      setAdding(false)
+      setChanging(false)
+      setRemoving(null)
+      setPromoting(null)
+    } catch {
+      /* the newer conflict is stored by apply; the form stays open */
+    }
   }
   const show = (r: { site: Site }) => {
     qc.setQueryData(keys.site(site.id), r.site)
@@ -88,13 +158,20 @@ function Domains({ site }: { site: Site }) {
   })
   const toggle = useMutation({
     mutationFn: (d: Domain) => apply(rowsOf(site).map((r) => (r.name === d.name ? { ...r, redirect: !d.redirect } : r))),
-    onError: (e) => toast(errorMessage(t, e), 'error'),
   })
   const checkedAt = Math.max(0, ...site.domains.map((d) => d.checked_at ?? 0))
   const managed = !!system.data && system.data.proxy !== 'none'
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-7">
+      {conflict && (
+        <ConflictNotice
+          changes={conflict.changes}
+          onReload={reloadConflict}
+          onApplyMine={() => void applyMine()}
+          busy={false}
+        />
+      )}
       <Section
         title={t('domains.list')}
         action={
@@ -193,13 +270,17 @@ function Domains({ site }: { site: Site }) {
             onRetry={(name) => retry.mutate(name)}
             checking={check.isPending}
             onCheck={() => check.mutate()}
-            onAdd={(row) => apply([...rowsOf(site), row])}
+            conflict={adding && conflict ? conflict : null}
+            onReloadConflict={reloadConflict}
+            onApplyMineConflict={() => void applyMine()}
+            conflictBusy={false}
+            onAdd={(row) => apply([...rowsOf(site), row], site.details_version ?? '', rowsOf(site), true)}
             onClose={() => setAdding(false)}
           />
         )}
       </StackableSheet>
       <StackableSheet open={changing} onOpenChange={setChanging} title={t('domains.change')} size="md">
-        {changing && <ChangeDomain site={site} onApply={apply} onClose={() => setChanging(false)} />}
+        {changing && <ChangeDomain site={site} onApply={(rows) => apply(rows, site.details_version ?? '', rowsOf(site), false)} onClose={() => setChanging(false)} />}
       </StackableSheet>
       <StackableSheet open={cloud} onOpenChange={setCloud} title={t('settings.nav.cloudflare')} size="md">
         {cloud && cloudflare.data && <CloudflareSitePanel siteId={site.id} status={cloudflare.data} />}
@@ -276,6 +357,10 @@ function AddDomain({
   onCheck,
   onAdd,
   onClose,
+  conflict,
+  onReloadConflict,
+  onApplyMineConflict,
+  conflictBusy,
 }: {
   site: Site
   ips: string[]
@@ -287,6 +372,10 @@ function AddDomain({
   onCheck: () => void
   onAdd: (row: Row) => Promise<void>
   onClose: () => void
+  conflict?: { changes: string[] } | null
+  onReloadConflict: () => void
+  onApplyMineConflict: () => void
+  conflictBusy: boolean
 }) {
   const { t } = useI18n()
   const primary = site.domains.find((d) => d.primary)
@@ -388,7 +477,11 @@ function AddDomain({
         />
         <p className="text-muted-foreground text-xs">{t('domains.addHint')}</p>
       </div>
-      <ErrorAlert message={add.isError ? errorMessage(t, add.error) : ''} />
+      {conflict ? (
+        <ConflictNotice changes={conflict.changes} onReload={onReloadConflict} onApplyMine={onApplyMineConflict} busy={conflictBusy || add.isPending} />
+      ) : (
+        <ErrorAlert message={add.isError ? errorMessage(t, add.error) : ''} />
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={add.isPending}>
           {t('domains.addNext')}

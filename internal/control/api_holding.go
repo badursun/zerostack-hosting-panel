@@ -28,6 +28,7 @@ func (s *Server) putSiteHolding(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		UseDefault bool          `json:"use_default"`
 		Page       *holding.Page `json:"page"`
+		Version    string        `json:"version"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -36,7 +37,7 @@ func (s *Server) putSiteHolding(w http.ResponseWriter, r *http.Request) {
 	if in.Page != nil {
 		page = *in.Page
 	}
-	h, err := s.pub.SetSiteHolding(r.Context(), r.PathValue("id"), in.UseDefault, page)
+	h, err := s.pub.SetSiteHoldingVersion(r.Context(), r.PathValue("id"), in.Version, in.UseDefault, page)
 	details := map[string]any{"holding_use_default": in.UseDefault}
 	if !in.UseDefault {
 		details["holding_template"] = page.Template

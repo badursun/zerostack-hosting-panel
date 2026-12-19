@@ -8,6 +8,7 @@ import { useSessions, useSystem } from '@/api/hooks'
 import { useSession } from '@/auth/session'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isLanguage, LANGUAGES, type MessageKey } from '@/i18n/i18n'
@@ -19,6 +20,7 @@ import { Mail as MailSection } from './Mail'
 import { UpdatePage } from './UpdatePage'
 import { HoldingSettings } from './HoldingSettings'
 import { SettingsCard } from './SettingsCard'
+import { ConflictNotice } from '@/ui/conflict'
 import { ErrorAlert, Field, Row } from '@/ui/form'
 import { Select } from '@/ui/select'
 import { CloudflareIcon } from '@/ui/brand-icon'
@@ -154,29 +156,74 @@ function PublicPages() {
   const { t } = useI18n()
   const toast = useToast()
   const qc = useQueryClient()
-  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<{ public_pages_language: string }>('GET', '/api/settings') })
+  type View = { public_pages_language: string; version?: string }
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api<View>('GET', '/api/settings') })
+  const [selected, setSelected] = useState<string | null>(null)
+  const [conflict, setConflict] = useState<{ current: View; changes: string[] } | null>(null)
   const save = useMutation({
-    mutationFn: (v: string) => api('PUT', '/api/settings', { public_pages_language: v }),
-    onSuccess: () => {
+    mutationFn: (v: { language: string; version: string }) =>
+      api<View>('PUT', '/api/settings', { public_pages_language: v.language, version: v.version }),
+    onSuccess: (r) => {
+      qc.setQueryData(['settings'], r)
+      setSelected(null)
+      setConflict(null)
       toast(t('common.saved'))
-      void qc.invalidateQueries({ queryKey: ['settings'] })
     },
-    onError: (e) => toast(errorMessage(t, e), 'error'),
+    onError: (e, v) => {
+      const cur = conflictCurrent<View>(e)
+      if (cur) {
+        setConflict({
+          current: cur,
+          changes: objectChanges(
+            t,
+            { public_pages_language: settings.data?.public_pages_language ?? 'en' },
+            { public_pages_language: cur.public_pages_language },
+            { public_pages_language: t('settings.publicPages') },
+          ),
+        })
+        return
+      }
+      toast(errorMessage(t, e), 'error')
+      setSelected(null)
+      void v
+    },
   })
+  const send = (language: string, version: string) => {
+    setConflict(null)
+    save.mutate({ language, version })
+  }
   return (
     <SettingsCard title={t('settings.publicPages')} description={t('settings.publicPages.hint')}>
       <Select
         aria-label={t('settings.publicPages')}
         className="w-fit"
-        value={settings.data?.public_pages_language ?? 'en'}
+        value={selected ?? settings.data?.public_pages_language ?? 'en'}
         disabled={!settings.isSuccess || save.isPending}
-        onChange={(value) => save.mutate(value)}
+        onChange={(value) => {
+          setSelected(value)
+          send(value, settings.data?.version ?? '')
+        }}
         options={[
           { value: 'en', label: t('language.en') },
           { value: 'tr', label: t('language.tr') },
           { value: 'auto', label: t('settings.publicPages.auto') },
         ]}
       />
+      {conflict && (
+        <div className="mt-3">
+          <ConflictNotice
+            changes={conflict.changes}
+            busy={save.isPending}
+            onReload={() => {
+              qc.setQueryData(['settings'], conflict.current)
+              setSelected(null)
+              save.reset()
+              setConflict(null)
+            }}
+            onApplyMine={() => send(selected ?? conflict.current.public_pages_language, conflict.current.version ?? '')}
+          />
+        </div>
+      )}
     </SettingsCard>
   )
 }

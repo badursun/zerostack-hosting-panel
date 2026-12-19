@@ -170,13 +170,13 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	check("empty", "/api/sites/"+siteID+"/forms/connect")
 	check("empty", "/api/dashboard")
 	if rec := e.do(req{method: "PUT", path: "/api/sites/" + siteID + "/redirects", cookie: cookie, csrf: csrf, origin: origin,
-		body: `{"redirects":[{"from":"/old","to":"/","code":301}]}`}); rec.Code != 200 {
+		body: withVersion(`{"redirects":[{"from":"/old","to":"/","code":301}]}`, "version", e.redirectsVersion(t, cookie, siteID))}); rec.Code != 200 {
 		t.Fatalf("redirects: %d %s", rec.Code, rec.Body.String())
 	}
 
 	port, _ := startPlainSMTP(t)
 	if rec := e.do(req{method: "PUT", path: "/api/mail/settings", cookie: cookie, csrf: csrf, origin: origin,
-		body: mailSettingsBody(port, "")}); rec.Code != 200 {
+		body: withVersion(mailSettingsBody(port, ""), "version", e.mailVersion(t, cookie))}); rec.Code != 200 {
 		t.Fatalf("mail settings: %d %s", rec.Code, rec.Body.String())
 	}
 	expires := time.Now().UTC().AddDate(0, 0, 5).Format("2006-01-02")

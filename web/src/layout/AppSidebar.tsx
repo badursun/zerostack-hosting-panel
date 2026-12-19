@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ChevronsUpDown, Globe, Languages, LayoutDashboard, LogOut, Mails, Monitor, Moon, Palette, ScrollText, Settings2, ShieldCheck, Sun } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -32,6 +33,8 @@ import { useSites } from '@/api/hooks'
 import { useSession } from '@/auth/session'
 import { isLanguage, LANGUAGES } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
+import { hasDrafts } from '@/lib/drafts'
+import { ConfirmDialog } from '@/ui/confirm'
 import { useTheme } from '@/theme/provider'
 import type { Mode } from '@/theme/theme'
 import { Logo, Wordmark } from './Logo'
@@ -99,8 +102,10 @@ function NavUser() {
   const { session, logout } = useSession()
   const { isMobile } = useSidebar()
   const { theme, setTheme } = useTheme()
+  const [confirmLogout, setConfirmLogout] = useState(false)
   const name = session?.username ?? ''
   return (
+    <>
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
@@ -208,7 +213,12 @@ function NavUser() {
               )}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void logout()}>
+            <DropdownMenuItem
+              onSelect={() => {
+                if (hasDrafts()) setConfirmLogout(true)
+                else void logout()
+              }}
+            >
               <LogOut />
               {t('shell.logout')}
             </DropdownMenuItem>
@@ -216,5 +226,17 @@ function NavUser() {
         </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
+    <ConfirmDialog
+      open={confirmLogout}
+      onOpenChange={setConfirmLogout}
+      title={t('shell.logout')}
+      confirmLabel={t('shell.logout')}
+      destructive
+      description={<p>{t('editor.logoutQuestion')}</p>}
+      onConfirm={async () => {
+        await logout()
+      }}
+    />
+    </>
   )
 }

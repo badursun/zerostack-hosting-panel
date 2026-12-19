@@ -32,6 +32,7 @@
   "setup.mismatch": "Parolalar eşleşmiyor.",
   "setup.submit": "Yöneticiyi oluştur",
   "errors.generic": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
+  "errors.version.conflict": "Bu, siz açtıktan sonra başka bir yerde değiştirildi.",
   "errors.network": "Panele ulaşılamıyor. Bağlantınızı kontrol edin.",
   "errors.auth.invalid_credentials": "Kullanıcı adı veya parola hatalı.",
   "errors.auth.invalid_current_password": "Mevcut parola hatalı.",
@@ -2171,5 +2172,15 @@
   "sidebar.connection.mail": "E-posta",
   "sidebar.state.ok": "Çalışıyor",
   "sidebar.state.problem": "Bakılmalı",
-  "sidebar.state.off": "Bağlı değil"
+  "sidebar.state.off": "Bağlı değil",
+  "conflict.title": "Başka bir yerde değişti",
+  "conflict.explain": "Siz açtıktan sonra başka bir sekmede veya pencerede değiştirildi. Yaptığınız değişiklikler hâlâ burada.",
+  "conflict.changed": "Başka yerde değişenler:",
+  "conflict.loadCurrent": "Güncelini al",
+  "conflict.applyMine": "Benimkini üstüne ekle",
+  "conflict.item.added": "{item} eklendi",
+  "conflict.item.removed": "{item} kaldırıldı",
+  "conflict.item.changed": "{label}: {from} → {to}",
+  "editor.logoutQuestion": "Editörde kaydedilmemiş değişiklikleriniz var. Çıkış yaparsanız bunlar silinir.",
+  "conflict.contentVersion": "İçerik sürümü"
 }

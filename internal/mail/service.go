@@ -16,6 +16,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 	"github.com/badursun/zerostack-hosting-panel/internal/sites"
 )
@@ -25,16 +26,17 @@ var ErrNotConfigured = &Error{Code: "mail.not_configured"}
 
 // Service owns mail settings, reminder planning and delivery.
 type Service struct {
-	db        *db.DB
-	store     *Store
-	cats      i18n.Catalogs
-	jobs      *jobs.Runner
-	log       *slog.Logger
-	panelHost string
-	panelBase string
-	loc       *time.Location
-	now       func() time.Time
-	active    sync.Map // message id → struct{} while this process is sending it
+	db         *db.DB
+	store      *Store
+	cats       i18n.Catalogs
+	jobs       *jobs.Runner
+	log        *slog.Logger
+	panelHost  string
+	panelBase  string
+	loc        *time.Location
+	now        func() time.Time
+	active     sync.Map   // message id → struct{} while this process is sending it
+	settingsMu sync.Mutex // serialises configuration saves with their version checks
 
 	// Test hooks (unexported, set only by tests in this package).
 	smtpRootCAs     *x509.CertPool
@@ -72,6 +74,27 @@ func (s *Service) AvailableLanguages() []string {
 // UpdateSettings validates and saves mail settings. Empty Password/APIKey values keep the
 // stored secrets.
 func (s *Service) UpdateSettings(ctx context.Context, in Settings) (Settings, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	return s.updateSettingsLocked(ctx, in)
+}
+
+// UpdateSettingsVersion saves the complete mail configuration only when the caller read the
+// same version; a missing or stale version is refused with a conflict.
+func (s *Service) UpdateSettingsVersion(ctx context.Context, version string, in Settings) (Settings, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	cur, err := s.store.Load(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	if version == "" || version != cur.version {
+		return Settings{}, refusal(revision.ConflictCode)
+	}
+	return s.updateSettingsLocked(ctx, in)
+}
+
+func (s *Service) updateSettingsLocked(ctx context.Context, in Settings) (Settings, error) {
 	cur, err := s.store.Load(ctx)
 	if err != nil {
 		return Settings{}, err
@@ -225,9 +248,28 @@ type SendTestResult struct {
 	Error             string `json:"error,omitempty"`
 }
 
-// RemoveProvider forgets a provider's settings and secret. If it was in the sending order the
-// other one takes over; without another one sending is off.
+// RemoveProvider forgets a provider's settings and secret for trusted internal callers.
 func (s *Service) RemoveProvider(ctx context.Context, name string) (Settings, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	return s.removeProviderLocked(ctx, name)
+}
+
+// RemoveProviderVersion forgets a provider only when the caller read the same configuration.
+func (s *Service) RemoveProviderVersion(ctx context.Context, version, name string) (Settings, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	cur, err := s.store.Load(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
+	if version == "" || version != cur.version {
+		return Settings{}, refusal(revision.ConflictCode)
+	}
+	return s.removeProviderLocked(ctx, name)
+}
+
+func (s *Service) removeProviderLocked(ctx context.Context, name string) (Settings, error) {
 	if name != ProviderSMTP && name != ProviderResend {
 		return Settings{}, refusal("mail.primary_invalid", nil)
 	}

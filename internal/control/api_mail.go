@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/mail"
+	"github.com/badursun/zerostack-hosting-panel/internal/revision"
 )
 
 func (s *Server) mailRoutes() []route {
@@ -83,6 +84,7 @@ type mailSettingsView struct {
 	AvailableLanguages []string       `json:"available_languages"`
 	SMTP               mailSMTPView   `json:"smtp"`
 	Resend             mailResendView `json:"resend"`
+	Version            string         `json:"version"`
 }
 
 func (s *Server) mailView(st mail.Settings) mailSettingsView {
@@ -100,7 +102,8 @@ func (s *Server) mailView(st mail.Settings) mailSettingsView {
 			Host:       st.SMTP.Host, Port: st.SMTP.Port, Username: st.SMTP.Username, TLS: st.SMTP.TLS, From: st.SMTP.From,
 			PasswordSet: st.SMTP.PasswordSet, PasswordHint: st.SMTP.PasswordHint,
 		},
-		Resend: mailResendView{Configured: st.Resend.Configured(), From: st.Resend.From, APIKeySet: st.Resend.APIKeySet, APIKeyHint: st.Resend.APIKeyHint},
+		Resend:  mailResendView{Configured: st.Resend.Configured(), From: st.Resend.From, APIKeySet: st.Resend.APIKeySet, APIKeyHint: st.Resend.APIKeyHint},
+		Version: mail.SettingsVersion(st),
 	}
 }
 
@@ -135,6 +138,7 @@ type mailSettingsInput struct {
 		From   string `json:"from"`
 		APIKey string `json:"api_key"`
 	} `json:"resend"`
+	Version string `json:"version"`
 }
 
 func (s *Server) putMailSettings(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +156,7 @@ func (s *Server) putMailSettings(w http.ResponseWriter, r *http.Request) {
 		},
 		Resend: mail.ResendConfig{From: in.Resend.From, APIKey: in.Resend.APIKey},
 	}
-	saved, err := s.mailer.UpdateSettings(r.Context(), settings)
+	saved, err := s.mailer.UpdateSettingsVersion(r.Context(), in.Version, settings)
 	details := map[string]any{
 		"mail": true, "primary": saved.Primary, "fallback_enabled": saved.FallbackEnabled,
 		"digest_enabled": saved.DigestEnabled, "health_daily_enabled": saved.HealthDaily, "recipients": len(saved.Recipients),
@@ -160,17 +164,48 @@ func (s *Server) putMailSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audited(r, "settings.update", "", err, details)
 	if err != nil {
+		if s.mailConflict(w, r, err) {
+			return
+		}
 		s.writeMailError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.mailView(saved))
 }
 
+// mailConflict answers a stale mail save with the current settings; false when err is not a conflict.
+func (s *Server) mailConflict(w http.ResponseWriter, r *http.Request, err error) bool {
+	var me *mail.Error
+	if !errors.As(err, &me) || me.Code != revision.ConflictCode {
+		return false
+	}
+	cur, lerr := s.mailer.LoadSettings(r.Context())
+	if lerr != nil {
+		s.writeMailError(w, r, lerr)
+		return true
+	}
+	writeConflict(w, s.mailView(cur))
+	return true
+}
+
 func (s *Server) removeMailService(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("service")
-	saved, err := s.mailer.RemoveProvider(r.Context(), name)
+	version := ""
+	if r.ContentLength != 0 || r.Header.Get("Content-Type") != "" {
+		var in struct {
+			Version string `json:"version"`
+		}
+		if !readJSON(w, r, &in) {
+			return
+		}
+		version = in.Version
+	}
+	saved, err := s.mailer.RemoveProviderVersion(r.Context(), version, name)
 	s.audited(r, "settings.update", "", err, map[string]any{"mail": true, "removed": name, "primary": saved.Primary})
 	if err != nil {
+		if s.mailConflict(w, r, err) {
+			return
+		}
 		s.writeMailError(w, r, err)
 		return
 	}
