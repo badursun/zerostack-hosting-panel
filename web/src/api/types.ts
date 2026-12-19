@@ -16,7 +16,8 @@ export type Domain = {
 export type Site = {
   id: string
   name: string
-  state: 'active' | 'suspended'
+  state: 'active' | 'suspended' | 'maintenance'
+  maintenance_until?: string
   opens_on: string
   expires_on: string
   renewal: 'ok' | 'due_soon' | 'expired'
@@ -27,6 +28,16 @@ export type Site = {
   owner_notice?: boolean
   created_at: number
   updated_at: number
+}
+
+export type HoldingLogo = { sha256: string; size: number; type: 'image/png' | 'image/jpeg' | 'image/webp' }
+export type HoldingPage = { template: 'plain' | 'logo' | 'contact'; title: string; text: string; logo?: HoldingLogo }
+export type HoldingContact = { name: string; phone: string; email: string; website: string }
+export type SiteHolding = { use_default: boolean; page: HoldingPage; default_page: HoldingPage; contact_details: HoldingContact }
+export type PublicPagesSettings = {
+  public_pages_language: string
+  holding_page: HoldingPage
+  contact_details: HoldingContact
 }
 
 export type Report = {

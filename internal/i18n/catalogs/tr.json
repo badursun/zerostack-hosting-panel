@@ -25,5 +25,14 @@
   "mail.label.site": "Site",
   "mail.label.domain": "Adres",
   "mail.label.expires": "Bitiş tarihi",
-  "mail.ownerFooter": "Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız."
+  "mail.ownerFooter": "Bu e-postayı, adresiniz bu site için kayıtlı olduğundan aldınız.",
+  "holding.maintenance.title": "Bu site bakımda",
+  "holding.maintenance.text": "Güncelleme yapıyoruz, kısa süre içinde geri döneceğiz. Lütfen daha sonra tekrar deneyin.",
+  "holding.contact.heading": "İletişim",
+  "holding.contact.phone": "Telefon",
+  "holding.contact.email": "E-posta",
+  "holding.contact.website": "Web sitesi",
+  "mail.label.phone": "Telefon",
+  "mail.label.email": "E-posta",
+  "mail.label.website": "Web sitesi"
 }

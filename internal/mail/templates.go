@@ -8,6 +8,7 @@ import (
 	"strings"
 	texttemplate "text/template"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
 	"github.com/badursun/zerostack-hosting-panel/internal/sites"
 )
@@ -66,6 +67,7 @@ type OwnerRenewalData struct {
 	Expires  string
 	DaysLeft int
 	DaysAgo  int
+	Contact  holding.Contact
 }
 
 // RenewalData is what a single-site reminder template receives.

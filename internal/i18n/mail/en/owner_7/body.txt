@@ -2,4 +2,8 @@ Hello,
 
 The website {{.Site}} ({{.Domain}}) expires on {{.Expires}}. There {{if eq .DaysLeft 1}}is 1 day{{else}}are {{.DaysLeft}} days{{end}} left.
 
-If you want to keep the website online, please contact the person who manages your hosting.
+If you want to keep the website online, please contact {{if .Contact.Name}}{{.Contact.Name}}{{else}}the person who manages your hosting{{end}}.
+{{if .Contact.Phone}}Phone: {{.Contact.Phone}}
+{{end}}{{if .Contact.Email}}E-mail: {{.Contact.Email}}
+{{end}}{{if .Contact.Website}}Website: {{.Contact.Website}}
+{{end}}

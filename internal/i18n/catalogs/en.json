@@ -25,5 +25,14 @@
   "mail.label.site": "Site",
   "mail.label.domain": "Address",
   "mail.label.expires": "End date",
-  "mail.ownerFooter": "You receive this e-mail because your address is kept for this website."
+  "mail.ownerFooter": "You receive this e-mail because your address is kept for this website.",
+  "holding.maintenance.title": "This website is under maintenance",
+  "holding.maintenance.text": "We are making updates and will be back soon. Please check again later.",
+  "holding.contact.heading": "Contact",
+  "holding.contact.phone": "Phone",
+  "holding.contact.email": "E-mail",
+  "holding.contact.website": "Website",
+  "mail.label.phone": "Phone",
+  "mail.label.email": "E-mail",
+  "mail.label.website": "Website"
 }

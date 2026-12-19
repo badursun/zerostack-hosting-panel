@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/archive"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
@@ -28,6 +30,10 @@ func (s *Server) siteRoutes() []route {
 		{http.MethodDelete, "/api/sites/{id}", true, s.deleteSite},
 		{http.MethodPost, "/api/sites/{id}/extend", true, s.extendSite},
 		{http.MethodPost, "/api/sites/{id}/state", true, s.setSiteState},
+		{http.MethodGet, "/api/sites/{id}/holding", true, s.getSiteHolding},
+		{http.MethodPut, "/api/sites/{id}/holding", true, s.putSiteHolding},
+		{http.MethodPost, "/api/holding/logo", true, s.uploadHoldingLogo},
+		{http.MethodGet, "/api/holding/preview", true, s.previewHolding},
 		{http.MethodPost, "/api/sites/{id}/content", true, s.replaceContent},
 		{http.MethodGet, "/api/sites/{id}/redirects", true, s.getRedirects},
 		{http.MethodPut, "/api/sites/{id}/redirects", true, s.putRedirects},
@@ -50,7 +56,10 @@ func (s *Server) siteRoutes() []route {
 func (s *Server) writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	var pe *publish.Error
 	var ae *archive.Error
+	var he *holding.Error
 	switch {
+	case errors.As(err, &he):
+		writeError(w, http.StatusUnprocessableEntity, he.Code, nil)
 	case errors.As(err, &pe):
 		status := http.StatusUnprocessableEntity
 		switch {
@@ -266,18 +275,39 @@ func (s *Server) extendSite(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setSiteState(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		State string `json:"state"`
+		State            string `json:"state"`
+		MaintenanceUntil string `json:"maintenance_until"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	err := s.pub.SetState(r.Context(), r.PathValue("id"), in.State)
-	s.audited(r, "site.state", r.PathValue("id"), err, map[string]any{"state": in.State})
+	var err error
+	details := map[string]any{"state": in.State}
+	if in.State == "maintenance" {
+		var until *time.Time
+		if raw := strings.TrimSpace(in.MaintenanceUntil); raw != "" {
+			t, perr := time.Parse(time.RFC3339, raw)
+			if perr != nil {
+				writeError(w, http.StatusUnprocessableEntity, "site.invalid_maintenance_until", nil)
+				return
+			}
+			until = &t
+			details["maintenance_until"] = t.UTC().Format(time.RFC3339)
+		}
+		err = s.pub.SetMaintenance(r.Context(), r.PathValue("id"), until)
+	} else {
+		err = s.pub.SetState(r.Context(), r.PathValue("id"), in.State)
+	}
+	s.audited(r, "site.state", r.PathValue("id"), err, details)
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"state": in.State})
+	resp := map[string]any{"state": in.State}
+	if d, ok := details["maintenance_until"]; ok {
+		resp["maintenance_until"] = d
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) replaceContent(w http.ResponseWriter, r *http.Request) {

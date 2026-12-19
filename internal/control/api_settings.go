@@ -2,16 +2,21 @@ package control
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/i18n"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
 type settingsView struct {
-	PublicPagesLanguage string `json:"public_pages_language"`
+	PublicPagesLanguage string          `json:"public_pages_language"`
+	HoldingPage         holding.Page    `json:"holding_page"`
+	ContactDetails      holding.Contact `json:"contact_details"`
 }
 
 func (s *Server) settingsRoutes() []route {
@@ -47,11 +52,23 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	if lang != "" {
 		v.PublicPagesLanguage = lang
 	}
+	page, contact, err := s.pub.HoldingSettings(r.Context())
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	v.HoldingPage, v.ContactDetails = page, contact
 	writeJSON(w, http.StatusOK, v)
 }
 
+type settingsInput struct {
+	PublicPagesLanguage *string          `json:"public_pages_language"`
+	HoldingPage         *holding.Page    `json:"holding_page"`
+	ContactDetails      *holding.Contact `json:"contact_details"`
+}
+
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
-	var in settingsView
+	var in settingsInput
 	if !readJSON(w, r, &in) {
 		return
 	}
@@ -60,23 +77,92 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	valid := in.PublicPagesLanguage == "auto"
-	for _, l := range cats.Languages() {
-		valid = valid || l == in.PublicPagesLanguage
+	if in.PublicPagesLanguage != nil {
+		valid := *in.PublicPagesLanguage == "auto"
+		for _, l := range cats.Languages() {
+			valid = valid || l == *in.PublicPagesLanguage
+		}
+		if !valid {
+			writeError(w, http.StatusUnprocessableEntity, "settings.invalid_language", nil)
+			return
+		}
 	}
-	if !valid {
-		writeError(w, http.StatusUnprocessableEntity, "settings.invalid_language", nil)
-		return
+	var pageJSON, contactJSON string
+	if in.HoldingPage != nil {
+		pg, err := holding.NormalizePage(*in.HoldingPage)
+		if err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		if pg.Logo != nil {
+			if _, err := s.pub.HoldingLogoData(r.Context(), *pg.Logo); err != nil {
+				s.writeDomainError(w, r, err)
+				return
+			}
+		}
+		b, err := json.Marshal(pg)
+		if err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		pageJSON = string(b)
 	}
-	_, err = s.db.W.ExecContext(r.Context(), `INSERT INTO settings (key, value, updated_at) VALUES ('public_pages_language', ?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, in.PublicPagesLanguage, time.Now().UnixMilli())
+	if in.ContactDetails != nil {
+		contact, err := holding.NormalizeContact(*in.ContactDetails)
+		if err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		b, err := json.Marshal(contact)
+		if err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		contactJSON = string(b)
+	}
+	now := time.Now().UnixMilli()
+	err = s.db.Tx(r.Context(), func(tx *sql.Tx) error {
+		upsert := func(key, value string) error {
+			_, err := tx.ExecContext(r.Context(), `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+				ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, value, now)
+			return err
+		}
+		if in.PublicPagesLanguage != nil {
+			if err := upsert("public_pages_language", *in.PublicPagesLanguage); err != nil {
+				return err
+			}
+		}
+		if in.HoldingPage != nil {
+			if err := upsert(publish.SettingHoldingPage, pageJSON); err != nil {
+				return err
+			}
+		}
+		if in.ContactDetails != nil {
+			if err := upsert(publish.SettingContactDetails, contactJSON); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err == nil {
 		err = s.pub.WriteManifest(r.Context(), "")
 	}
-	s.audited(r, "settings.update", "", err, map[string]any{"public_pages_language": in.PublicPagesLanguage})
+	details := map[string]any{}
+	if in.PublicPagesLanguage != nil {
+		details["public_pages_language"] = *in.PublicPagesLanguage
+	}
+	if in.HoldingPage != nil {
+		details["holding_template"] = in.HoldingPage.Template
+	}
+	if in.ContactDetails != nil {
+		details["contact_details"] = true
+	}
+	s.audited(r, "settings.update", "", err, details)
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, in)
+	// Answer with the complete current view, as GET does; a caller that changed one field
+	// still gets the other stored settings.
+	s.getSettings(w, r)
 }

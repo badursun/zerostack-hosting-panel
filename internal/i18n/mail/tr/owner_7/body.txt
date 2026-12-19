@@ -2,4 +2,8 @@ Merhaba,
 
 {{.Site}} ({{.Domain}}) adlı sitenin barındırma süresi {{.Expires}} tarihinde doluyor ({{.DaysLeft}} gün kaldı).
 
-Sitenin yayında kalmasını istiyorsanız lütfen barındırmanızı yöneten kişiyle iletişime geçin.
+Sitenin yayında kalmasını istiyorsanız lütfen {{if .Contact.Name}}{{.Contact.Name}} ile{{else}}barındırmanızı yöneten kişiyle{{end}} iletişime geçin.
+{{if .Contact.Phone}}Telefon: {{.Contact.Phone}}
+{{end}}{{if .Contact.Email}}E-posta: {{.Contact.Email}}
+{{end}}{{if .Contact.Website}}Web sitesi: {{.Contact.Website}}
+{{end}}

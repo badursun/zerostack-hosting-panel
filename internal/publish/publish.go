@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,6 +28,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/archive"
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/holding"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
 	"github.com/badursun/zerostack-hosting-panel/internal/sites"
@@ -351,8 +353,16 @@ func (p *Publisher) CurrentIndex(ctx context.Context, site string) (*content.Ind
 func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error {
 	p.manifestMu.Lock()
 	defer p.manifestMu.Unlock()
+	if err := p.materializeLogos(ctx); err != nil {
+		return err
+	}
+	defaultPage, contact, err := p.defaultHolding(ctx)
+	if err != nil {
+		return err
+	}
 	m := &manifest.Manifest{Version: manifest.Version, GeneratedAt: p.now().UTC(), PublicLang: "en",
-		Sites: map[string]manifest.Site{}, Hosts: map[string]manifest.Host{}}
+		Holding: &manifest.Holding{Page: defaultPage, Contact: contact},
+		Sites:   map[string]manifest.Site{}, Hosts: map[string]manifest.Host{}}
 	var lang string
 	if err := p.db.W.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'public_pages_language'`).Scan(&lang); err == nil && lang != "" {
 		m.PublicLang = lang
@@ -369,18 +379,41 @@ func (p *Publisher) WriteManifest(ctx context.Context, changedSite string) error
 		}
 		m.PreviewHost, m.PreviewKey, m.PanelOrigin = p.PreviewHost, hex.EncodeToString(key), p.PanelOrigin
 	}
-	rows, err := p.db.W.QueryContext(ctx, `SELECT id, state, current_generation FROM sites WHERE deleted_at IS NULL AND current_generation > 0`)
+	rows, err := p.db.W.QueryContext(ctx, `SELECT id, state, maintenance, maintenance_until, current_generation, holding_page FROM sites WHERE deleted_at IS NULL AND current_generation > 0`)
 	if err != nil {
 		return err
 	}
+	nowMs := p.now().UnixMilli()
 	for rows.Next() {
-		var id, state string
-		var gen int64
-		if err := rows.Scan(&id, &state, &gen); err != nil {
+		var id, state, rawPage string
+		var maintenance int
+		var until, gen int64
+		if err := rows.Scan(&id, &state, &maintenance, &until, &gen, &rawPage); err != nil {
 			rows.Close()
 			return err
 		}
-		m.Sites[id] = manifest.Site{State: state, Index: gen}
+		ms := manifest.Site{State: state, Index: gen}
+		if strings.TrimSpace(rawPage) != "" {
+			var pg holding.Page
+			if err := json.Unmarshal([]byte(rawPage), &pg); err == nil {
+				if pg, err = holding.NormalizePage(pg); err == nil {
+					ms.Holding = &pg
+				} else {
+					p.log.Warn("site holding page is invalid; using the default", "site", id, "error", err)
+				}
+			}
+		}
+		if maintenance != 0 && (until == 0 || nowMs < until) {
+			// Written as suspended so an origin from before maintenance ignores the new field
+			// and still answers 503; a new origin reads Maintenance and serves its page.
+			ms.State = manifest.StateSuspended
+			ms.Maintenance = &manifest.Maintenance{}
+			if until > 0 {
+				t := time.UnixMilli(until).UTC()
+				ms.Maintenance.Until = &t
+			}
+		}
+		m.Sites[id] = ms
 	}
 	rows.Close()
 	// An interrupted iteration must not publish a manifest that silently lacks sites.

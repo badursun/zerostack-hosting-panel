@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ExternalLink,
   FileCode2,
+  FileText,
   FolderOpen,
   GitBranch,
   Eye,
@@ -155,6 +156,7 @@ export function SiteOverview({ site }: { site: Site }) {
           description={t('subscription.until', { date: formatDate(lang, site.expires_on) })}
           onClick={() => go('subscription')}
         />
+        <Tile icon={FileText} color="amber" title={t('site.holding.title')} description={t('site.holding.tileDesc')} onClick={() => go('holding')} />
       </Group>
 
       <Group title={t('site.group.website')}>

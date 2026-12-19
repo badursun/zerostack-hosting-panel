@@ -69,6 +69,10 @@ func (s *Service) PlanReminders(ctx context.Context) (PlanResult, error) {
 		return result, err
 	}
 	lang := ResolveLanguage(st.Language, publicLang, s.cats)
+	ownerContact, err := s.ownerContact(ctx)
+	if err != nil {
+		return result, err
+	}
 	now := s.clock()
 	today := sites.Today(now, s.loc)
 	nowMs := now.UnixMilli()
@@ -241,7 +245,7 @@ func (s *Service) PlanReminders(ctx context.Context) (PlanResult, error) {
 			if !sr.OwnerNotice || ownerEmail == "" {
 				continue
 			}
-			ownerData := OwnerRenewalData{Site: sr.Name, Domain: sr.Domain, Expires: formatDateLocalized(lang, sr.Expires)}
+			ownerData := OwnerRenewalData{Site: sr.Name, Domain: sr.Domain, Expires: formatDateLocalized(lang, sr.Expires), Contact: ownerContact}
 			if days < 0 {
 				k := OwnerEventKey(sr.ID, sr.Expires, "expired")
 				if existing[k] || -days > ownerExpiredDays {
