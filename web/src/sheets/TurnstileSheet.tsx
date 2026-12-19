@@ -43,7 +43,7 @@ function ProblemNotice({ problem }: { problem: string }) {
 function PlanCard({ plan, onApply, busy }: { plan: FormsTurnstilePlan; onApply: () => void; busy: boolean }) {
   const { t } = useI18n()
   return (
-    <section className="grid gap-3 border p-4 text-sm" aria-label={t('forms.turnstile.plan.title')}>
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4 text-sm" aria-label={t('forms.turnstile.plan.title')}>
       <p className="font-medium">{t('forms.turnstile.plan.title')}</p>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         <dt className="text-muted-foreground">{t('forms.turnstile.plan.account')}</dt>
@@ -57,7 +57,7 @@ function PlanCard({ plan, onApply, busy }: { plan: FormsTurnstilePlan; onApply: 
       {!plan.new_widget && (
         <p className="text-muted-foreground text-xs">{t(`forms.turnstile.plan.action.${plan.action}`, { widget: plan.widget_name })}</p>
       )}
-      <div className="grid gap-1">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
         <p className="text-muted-foreground text-xs">{t('forms.turnstile.plan.oldDomains')}</p>
         <p className="break-words">{domainsText(t, plan.old_domains)}</p>
         <p className="text-muted-foreground text-xs">{t('forms.turnstile.plan.newDomains')}</p>
@@ -204,7 +204,7 @@ function TurnstileBody({
       <ProblemNotice problem={status.problem} />
 
       {status.enabled && (
-        <section className="grid gap-3 border p-4" aria-label={t('forms.turnstile.statusOn')}>
+        <section className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4" aria-label={t('forms.turnstile.statusOn')}>
           <Notice kind="ok">
             <p>{t('forms.turnstile.statusOn')}</p>
             <p className="text-xs break-all">
@@ -227,7 +227,7 @@ function TurnstileBody({
         </section>
       )}
 
-      <section className="grid gap-3 border p-4" aria-label={t('forms.turnstile.cloudflare.title')}>
+      <section className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4" aria-label={t('forms.turnstile.cloudflare.title')}>
         <h3 className="font-medium">{t('forms.turnstile.cloudflare.title')}</h3>
         {!status.cloudflare.configured ? (
           <Notice>
@@ -267,12 +267,12 @@ function TurnstileBody({
         )}
       </section>
 
-      <section className="grid gap-4 border p-4" aria-label={t('forms.turnstile.manual.title')}>
-        <div className="grid gap-1">
+      <section className="grid grid-cols-[minmax(0,1fr)] gap-4 border p-4" aria-label={t('forms.turnstile.manual.title')}>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
           <h3 className="font-medium">{t('forms.turnstile.manual.title')}</h3>
           <p className="text-muted-foreground text-xs">{t('forms.turnstile.manual.desc')}</p>
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
           <p className="text-muted-foreground text-xs">{t('forms.turnstile.manual.domains')}</p>
           <p className="flex flex-wrap gap-1.5">
             {status.domains.map((d) => (
