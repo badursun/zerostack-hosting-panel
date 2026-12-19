@@ -230,6 +230,9 @@ func (s *Server) putSiteForms(w http.ResponseWriter, r *http.Request) {
 		s.writeFormsError(w, r, err)
 		return
 	}
+	// Turning the forms switch changes whether the proxy sends /_zerostack/* to the forms
+	// listener for this site's domains.
+	s.requestReconcile()
 	_ = site
 	view, err := s.formsView(r, id)
 	if err != nil {

@@ -70,7 +70,14 @@ systemctl status zerostack-control.service zerostack-origin.service
 ```
 
 Both services listen on localhost by default (`ZEROSTACK_CONTROL_ADDR=127.0.0.1:8080`,
-`ZEROSTACK_ORIGIN_ADDR=127.0.0.1:8081`); put your reverse proxy in front of them.
+`ZEROSTACK_ORIGIN_ADDR=127.0.0.1:8081`); control also runs the public contact forms listener on
+`127.0.0.1:8082` (`ZEROSTACK_FORMS_ADDR`). Put your reverse proxy in front of them. If you let
+ZeroStack manage Caddy or Traefik (`ZEROSTACK_PROXY=caddy|traefik`), it adds the `/_zerostack/*`
+path route on every site domain to the forms listener itself (`ZEROSTACK_FORMS_UPSTREAM`, by
+default derived from `ZEROSTACK_ORIGIN_UPSTREAM`: origin -> control and 8081 -> 8082). With
+`ZEROSTACK_PROXY=none`, add that path route by hand for site hosts only: never for the panel
+host or the preview host, and forward the real client address (`X-Forwarded-For` or
+`CF-Connecting-IP`) so limits and the daily address salt see the visitor.
 
 ### Updates, restarts and rollback
 
