@@ -403,6 +403,18 @@ func (w *worker) downloadBodies(c *captureState) {
 		if !w.scope.allows(r.URL) {
 			continue
 		}
+		// Re-fetching a response with the original method and body could repeat a side
+		// effect (a POST that creates/updates/deletes something). Only safe methods are
+		// downloaded again; other responses are reported without being saved.
+		method := strings.ToUpper(r.RequestMethod)
+		if method != "" && method != "GET" && method != "HEAD" {
+			r.Fetched = true
+			r.BodyErr = fmt.Errorf("response to %s was not downloaded again to avoid repeating side effects", method)
+			if w.col != nil {
+				w.col.noteDynamic(r.URL)
+			}
+			continue
+		}
 		if w.col != nil && w.col.hasResource(canonicalKey(r.URL)) {
 			r.Fetched = true
 			continue

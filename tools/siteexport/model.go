@@ -179,6 +179,19 @@ func safeSegment(seg string) string {
 	if err != nil {
 		decoded = seg
 	}
+	if sensitivePathSegment(decoded) {
+		ext := path.Ext(decoded)
+		if len(ext) > 10 {
+			ext = ""
+		}
+		for _, r := range ext {
+			if r != '.' && !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') {
+				ext = ""
+				break
+			}
+		}
+		return "s-" + shortHash(decoded) + ext
+	}
 	var b strings.Builder
 	for _, r := range decoded {
 		switch {
@@ -319,7 +332,7 @@ func querySlug(raw, fallback string) string {
 		}
 		// Long or sensitive values (e-mail addresses, tokens, secrets) never go into a
 		// file name; a short digest keeps the path stable and collision-resistant.
-		if sensitiveQuery(k, v) || len(v) > 16 {
+		if sensitiveQuery(k, v) || len(v) >= 16 {
 			parts = append(parts, ks+"-"+shortHash(k+"="+v))
 			continue
 		}

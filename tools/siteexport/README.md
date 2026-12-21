@@ -37,8 +37,18 @@ compared without case, as on IIS), then by SHA-256 of the content. Bodies are st
 and the per-file and total limits are enforced while downloading; only one file at a time is held
 in memory for HTML/CSS rewriting. Only URL-bearing attributes and CSS `url()`/`@import` values are
 rewritten, to relative ASCII paths; all other bytes stay as the server sent them. E-mail and
-token-like query values are redacted from the report and redirect files, and long or sensitive
-query values become a short digest in output file names.
+token-like query values (including fragments and camelCase parameter names such as
+`accessToken`), and e-mail/token-like path segments are redacted from reports and redirects;
+long or sensitive query values and path segments become a short digest in output file names.
+Only safe methods (GET/HEAD) are downloaded again for saving: a captured POST/PUT/DELETE
+response is reported in failures/dynamic endpoints instead of being replayed, so an export
+cannot repeat a side effect.
+
+Known boundaries: the CDP Fetch request gate is installed on each page target. Requests made
+inside cross-origin out-of-process iframes or service-worker targets are not separately
+intercepted, and Chrome resolves host names itself after the Go policy check, leaving a DNS
+rebinding window. Run the tool with a fresh browser profile and on a network where only the
+site being exported should be reachable.
 
 Output:
 

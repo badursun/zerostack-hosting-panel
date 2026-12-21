@@ -7,17 +7,37 @@ import (
 )
 
 var (
-	emailLikeRe    = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}`)
-	sensitiveKeyRe = regexp.MustCompile(`(?i)(^|[_-])(token|secret|password|passwd|pwd|api[_-]?key|access[_-]?key|auth|authorization|session|sid|signature|sig|email|e[_-]?mail|mail|key|code)($|[_-])`)
-	hexTokenRe     = regexp.MustCompile(`(?i)^[0-9a-f]{16,}$`)
-	tokenCharsRe   = regexp.MustCompile(`^[A-Za-z0-9_\-+/=.]+$`)
+	emailLikeRe  = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}`)
+	hexTokenRe   = regexp.MustCompile(`(?i)^[0-9a-f]{16,}$`)
+	tokenCharsRe = regexp.MustCompile(`^[A-Za-z0-9_\-+/=.]+$`)
 )
+
+func sensitiveKey(key string) bool {
+	norm := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(strings.TrimSpace(key)))
+	if norm == "" {
+		return false
+	}
+	switch norm {
+	case "key", "code", "sig", "sid", "otp", "csrf", "xsrf", "pwd":
+		return true
+	}
+	for _, suffix := range []string{
+		"token", "secret", "password", "passwd", "apikey", "accesskey", "privatekey",
+		"sessionid", "session", "signature", "authorization", "auth", "email", "mail",
+	} {
+		if strings.HasSuffix(norm, suffix) {
+			return true
+		}
+	}
+	return false
+}
 
 // sensitiveQuery reports whether a query value must not appear in a report, redirect
 // output, or output file name: e-mail addresses, token-like values (hex or long mixed
-// alphanumeric strings), and values of clearly sensitive parameter names.
+// alphanumeric strings), and values of clearly sensitive parameter names (including
+// camelCase names such as accessToken, sessionId and apiKey).
 func sensitiveQuery(key, value string) bool {
-	if sensitiveKeyRe.MatchString(strings.ToLower(key)) {
+	if sensitiveKey(key) {
 		return value != ""
 	}
 	v := strings.TrimSpace(value)
@@ -75,8 +95,68 @@ func maskRawQuery(raw string) string {
 	return strings.Join(parts, "&")
 }
 
-// maskURLString returns a display form of raw with userinfo and sensitive query values
-// removed. Use it for every URL that is written into a report or redirect file.
+func maskFragment(frag string) string {
+	if frag == "" {
+		return frag
+	}
+	if strings.Contains(frag, "=") || strings.Contains(frag, "&") {
+		parts := strings.Split(frag, "&")
+		for i, part := range parts {
+			keyRaw, valRaw, hasValue := strings.Cut(part, "=")
+			if !hasValue {
+				if sensitiveQuery("", unescapeQueryPart(part)) {
+					parts[i] = "REDACTED"
+				}
+				continue
+			}
+			if sensitiveQuery(unescapeQueryPart(keyRaw), unescapeQueryPart(valRaw)) {
+				parts[i] = keyRaw + "=REDACTED"
+			}
+		}
+		return strings.Join(parts, "&")
+	}
+	if sensitiveQuery("", unescapeQueryPart(frag)) {
+		return "REDACTED"
+	}
+	return frag
+}
+
+// sensitivePathSegment reports whether one URL path segment looks like an e-mail address or
+// an opaque token (hex/base64-like blob without ordinary slug separators). Ordinary file and
+// directory names such as page-token-a1b2c3d4.html are not treated as secrets.
+func sensitivePathSegment(seg string) bool {
+	if emailLikeRe.MatchString(seg) {
+		return true
+	}
+	if len(seg) >= 16 && hexTokenRe.MatchString(seg) {
+		return true
+	}
+	if len(seg) >= 20 && tokenCharsRe.MatchString(seg) && !strings.ContainsAny(seg, "-_") {
+		return true
+	}
+	return false
+}
+
+// maskEscapedPath masks path segments that look like an e-mail address or a token.
+func maskEscapedPath(escaped string) string {
+	if escaped == "" || escaped == "/" {
+		return escaped
+	}
+	parts := strings.Split(escaped, "/")
+	for i, seg := range parts {
+		if seg == "" {
+			continue
+		}
+		if sensitivePathSegment(unescapeQueryPart(seg)) {
+			parts[i] = "REDACTED"
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+// maskURLString returns a display form of raw with userinfo, sensitive query values,
+// sensitive fragments and e-mail/token path segments removed. Use it for every URL that is
+// written into a report or redirect file.
 func maskURLString(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -85,7 +165,13 @@ func maskURLString(raw string) string {
 	if u.User != nil {
 		u.User = url.User("REDACTED")
 	}
+	if masked := maskEscapedPath(u.EscapedPath()); masked != u.EscapedPath() {
+		u.Path = masked
+		u.RawPath = ""
+	}
 	u.RawQuery = maskRawQuery(u.RawQuery)
+	u.Fragment = maskFragment(u.Fragment)
+	u.RawFragment = ""
 	return u.String()
 }
 
@@ -96,9 +182,12 @@ func maskPathQuery(pathQuery string) string {
 	if err != nil {
 		return pathQuery
 	}
-	out := u.EscapedPath()
+	out := maskEscapedPath(u.EscapedPath())
 	if u.RawQuery != "" {
 		out += "?" + maskRawQuery(u.RawQuery)
+	}
+	if u.Fragment != "" {
+		out += "#" + maskFragment(u.Fragment)
 	}
 	return out
 }

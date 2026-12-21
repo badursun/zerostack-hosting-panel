@@ -277,6 +277,15 @@ func (c *collector) markVisited(key string) bool {
 	return true
 }
 
+func (c *collector) noteDynamic(u *url.URL) {
+	if u == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dynamic[u.String()] = true
+}
+
 func (c *collector) noteUnresolved(raw string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

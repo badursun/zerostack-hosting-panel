@@ -199,6 +199,26 @@ func TestMaskingAndFileNames(t *testing.T) {
 	if got := maskURLString("https://user:pw@example.com/"); strings.Contains(got, "user") || strings.Contains(got, "pw") {
 		t.Errorf("userinfo leaked: %s", got)
 	}
+	frag := maskURLString("https://external.example/cb#access_token=securefragmenttoken&email=alice@example.com&state=ok")
+	if strings.Contains(frag, "securefragmenttoken") || !strings.Contains(frag, "state=ok") || !strings.Contains(frag, "REDACTED") {
+		t.Errorf("fragment masking = %s", frag)
+	}
+	camel := maskURLString("https://example.com/p?accessToken=short1&sessionId=short2&apiKey=short3&id=5")
+	for _, secret := range []string{"short1", "short2", "short3"} {
+		if strings.Contains(camel, secret) {
+			t.Errorf("camelCase key value leaked %q: %s", secret, camel)
+		}
+	}
+	if !strings.Contains(camel, "id=5") {
+		t.Errorf("camelCase masking changed a safe value: %s", camel)
+	}
+	pathSeg := pagePath(mustURL(t, "https://example.com/users/alice@example.com/index.html"))
+	if strings.Contains(pathSeg, "alice") {
+		t.Errorf("email path segment leaked into file name: %s", pathSeg)
+	}
+	if maskedPath := maskURLString("https://example.com/users/alice@example.com/page"); strings.Contains(maskedPath, "alice") {
+		t.Errorf("email path segment leaked into report URL: %s", maskedPath)
+	}
 
 	tokenQuery := "https://example.com/page?token=verysecrettoken1234567890&id=5"
 	path := pagePath(mustURL(t, tokenQuery))
@@ -385,6 +405,61 @@ func TestSecurityFixtureBlocksRequestsMasksOutputAndLimits(t *testing.T) {
 	}
 	if !foundMasked {
 		t.Errorf("masked page redirect missing: %+v", red)
+	}
+}
+
+func TestNonGETResponseNotReplayed(t *testing.T) {
+	chrome := findChrome(t)
+	var postHits atomic.Int32
+	page := `<!doctype html><html><body><script>fetch('/api/subscribe',{method:'POST',body:'x'}).then(function(r){return r.text()}).then(function(t){document.body.dataset.r=t})</script></body></html>`
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, page)
+		case "/api/subscribe":
+			postHits.Add(1)
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = io.WriteString(w, "created")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer site.Close()
+	opts := defaultOptions()
+	opts.StartURL = site.URL + "/"
+	opts.Chrome = chrome
+	opts.Concurrency = 1
+	opts.Delay = 10 * time.Millisecond
+	opts.Timeout = 10 * time.Second
+	opts.UserAgent = "ZeroStack-siteexport-test/0.1"
+	col, _, err := runCrawl(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("runCrawl: %v", err)
+	}
+	t.Cleanup(col.cleanup)
+	fs := col.finalize()
+	rep := buildReport(opts, col, fs)
+	if postHits.Load() != 1 {
+		t.Fatalf("POST request ran %d times, want exactly the browser's one", postHits.Load())
+	}
+	foundFailure := false
+	for _, f := range rep.Failures {
+		if strings.Contains(f.URL, "/api/subscribe") && strings.Contains(f.Reason, "side effects") {
+			foundFailure = true
+		}
+	}
+	if !foundFailure {
+		t.Errorf("POST response failure missing: %+v", rep.Failures)
+	}
+	foundDynamic := false
+	for _, e := range rep.DynamicEndpoints {
+		if strings.Contains(e, "/api/subscribe") {
+			foundDynamic = true
+		}
+	}
+	if !foundDynamic {
+		t.Errorf("POST dynamic endpoint missing: %v", rep.DynamicEndpoints)
 	}
 }
 
