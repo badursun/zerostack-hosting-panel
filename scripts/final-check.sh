@@ -185,27 +185,28 @@ while IFS= read -r p; do
   [ -n "$p" ] && PROJECTS+=("$p")
 done <<< "$PROJECTS_RAW"
 
-# Each Playwright project gets four free localhost ports (control, origin, admin, forms) and
-# the picker harness gets one. All sockets stay bound in Python until every port is chosen.
+# Each Playwright project gets five free localhost ports (control, origin, admin, forms,
+# DNS responder) and the picker harness gets one. All sockets stay bound in Python until
+# every port is chosen.
 PORT_LINES=$(python3 - "${#PROJECTS[@]}" "${PROJECTS[@]}" <<'PY'
 import socket, sys
 projects = sys.argv[2:]
 socks = []
 ports = []
-for _ in range(len(projects) * 4 + 1):
+for _ in range(len(projects) * 5 + 1):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.bind(("127.0.0.1", 0))
     socks.append(s)
     ports.append(s.getsockname()[1])
 for i, project in enumerate(projects):
-    base = i * 4
-    print(project, ports[base], ports[base + 1], ports[base + 2], ports[base + 3])
-print("__pickers__", ports[-1], "", "", "")
+    base = i * 5
+    print(project, ports[base], ports[base + 1], ports[base + 2], ports[base + 3], ports[base + 4])
+print("__pickers__", ports[-1], "", "", "", "")
 for s in socks:
     s.close()
 PY
 )
-while read -r name cp op ap fp; do
+while read -r name cp op ap fp dp; do
   [ -z "$name" ] && continue
   if [ "$name" = "__pickers__" ]; then
     printf 'export PICKERS_PORT=%s\n' "$cp" > "$PORTS/pickers.env"
@@ -217,6 +218,7 @@ while read -r name cp op ap fp; do
       printf 'export E2E_ORIGIN_PORT=%s\n' "$op"
       printf 'export E2E_ADMIN_PORT=%s\n' "$ap"
       printf 'export E2E_FORMS_PORT=%s\n' "$fp"
+      printf 'export E2E_DNS_PORT=%s\n' "$dp"
     } > "$PORTS/$safe.env"
   fi
 done <<< "$PORT_LINES"
