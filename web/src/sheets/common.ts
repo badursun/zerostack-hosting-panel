@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { keys } from '@/api/hooks'
+import type { Site } from '@/api/types'
 
 /** Refreshes the site list, the start page and site health after a site was added, removed or changed. */
 export async function invalidateSites(qc: QueryClient, everySite = false) {
@@ -15,6 +16,14 @@ export async function invalidateSites(qc: QueryClient, everySite = false) {
 export function useSitesChanged() {
   const qc = useQueryClient()
   return useCallback(() => invalidateSites(qc), [qc])
+}
+
+/** Shows a site returned by a change right away. A read that started before the change is
+ * cancelled so its older answer cannot overwrite the newer one when it arrives. */
+export async function showSite(qc: QueryClient, site: Site) {
+  await qc.cancelQueries({ queryKey: keys.site(site.id) })
+  qc.setQueryData(keys.site(site.id), site)
+  void invalidateSites(qc)
 }
 
 /** Refreshes a site, the site list, the start page and site health after a change. */

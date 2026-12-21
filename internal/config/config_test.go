@@ -90,11 +90,12 @@ func TestValidation(t *testing.T) {
 	_, err := Load(ModeOrigin, env(map[string]string{
 		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_BUSINESS_TZ": "Mars/Olympus",
 		"ZEROSTACK_LOG_FORMAT": "xml", "ZEROSTACK_LOG_LEVEL": "loud", "ZEROSTACK_PANEL_HOST": "https://x",
+		"ZEROSTACK_DNS_SERVER": "127.0.0.1",
 	}), "")
 	if err == nil {
 		t.Fatal("expected errors")
 	}
-	for _, want := range []string{"BUSINESS_TZ", "LOG_FORMAT", "LOG_LEVEL", "PANEL_HOST"} {
+	for _, want := range []string{"BUSINESS_TZ", "LOG_FORMAT", "LOG_LEVEL", "PANEL_HOST", "DNS_SERVER"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %s in %v", want, err)
 		}

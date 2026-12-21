@@ -70,5 +70,6 @@
   "health.reason.backup_old": "Backup is older than 2 days",
   "health.reason.suspended": "Suspended",
   "health.reason.maintenance": "Maintenance",
-  "health.reason.not_checked": "Not checked yet"
+  "health.reason.not_checked": "Not checked yet",
+  "health.reason.check_failed": "DNS could not be checked"
 }

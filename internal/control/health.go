@@ -40,6 +40,7 @@ const (
 	healthReasonSuspended           = "suspended"
 	healthReasonMaintenance         = "maintenance"
 	healthReasonNotChecked          = "not_checked"
+	healthReasonCheckFailed         = "check_failed"
 	healthDailyDayKey               = "health.daily_day"
 	healthCertWarning               = 14 * 24 * time.Hour
 	healthBackupMaxAge              = 48 * time.Hour
@@ -246,7 +247,7 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 			yellowRank, yellowReason = rank, reason
 		}
 	}
-	checkedAny, tlsUnknown := false, false
+	checkedAny, checkFailed, tlsUnknown := false, false, false
 	if len(f.Domains) == 0 {
 		tlsUnknown = true
 	}
@@ -257,6 +258,9 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 			(d.TLSState != "" && d.TLSState != "unknown")
 		if observed {
 			checkedAny = true
+		}
+		if d.DNSState == "error" {
+			checkFailed = true
 		}
 		lastErr := strings.TrimSpace(d.LastError)
 		if d.ProxyState == "error" || d.DNSState == "mismatch" || d.DNSState == "nxdomain" ||
@@ -309,6 +313,9 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 	}
 	if yellowRank != 0 {
 		return healthYellow, yellowReason
+	}
+	if checkFailed {
+		return healthGrey, healthReasonCheckFailed
 	}
 	if !checkedAny || tlsUnknown {
 		return healthGrey, healthReasonNotChecked

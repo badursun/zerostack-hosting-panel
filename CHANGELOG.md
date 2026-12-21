@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- After a site is created, the DNS and SSL step no longer falls back to "DNS has not been checked yet" when an
+  earlier site read arrives after the check; the check result stays on screen. When the DNS lookup itself fails
+  temporarily, the panel says it could not be checked and that it will be checked again, shows the same state in the
+  site's domain badge and health, and checks again automatically instead of reporting the domain as unchecked.
+  `ZEROSTACK_DNS_SERVER` lets domain checks use a specific DNS server; the browser tests answer lookups from a local
+  responder instead of a public resolver.
 - The installer shows the Traefik dynamic directory's original owner, group and mode in its plan before changing only
   its owner to UID 65532, keeps the group so existing group writers stay able to write, warns when a non-root owner or
   POSIX ACL could lose access, saves the original values in `/opt/zerostack/traefik-dir-owner`, and the removal guide

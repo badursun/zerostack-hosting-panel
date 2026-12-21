@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, ChevronRight, CornerDownRight, Equal, ExternalLink, MoreHorizontal, Pencil, Plus, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -30,9 +30,9 @@ import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
-import { invalidateSites, useRefreshSite } from './common'
+import { invalidateSites, showSite, useRefreshSite } from './common'
 import { CloudflareSitePanel } from './CloudflarePanel'
-import { DomainState } from './DomainSetup'
+import { DomainState, dnsRetryDelayMs } from './DomainSetup'
 
 type Row = { name: string; primary: boolean; redirect: boolean }
 const rowsOf = (site: Site): Row[] => site.domains.map((d) => ({ name: d.name, primary: d.primary, redirect: d.redirect }))
@@ -136,10 +136,7 @@ function Domains({ site }: { site: Site }) {
       /* the newer conflict is stored by apply; the form stays open */
     }
   }
-  const show = (r: { site: Site }) => {
-    qc.setQueryData(keys.site(site.id), r.site)
-    void invalidateSites(qc)
-  }
+  const show = (r: { site: Site }) => showSite(qc, r.site)
   const check = useMutation({
     mutationFn: () => siteApi.checkDomains(site.id),
     onSuccess: (r) => {
@@ -148,6 +145,13 @@ function Domains({ site }: { site: Site }) {
     },
     onError: (e) => toast(errorMessage(t, e), 'error'),
   })
+  const failedDomains = site.domains.some((d) => d.dns_state === 'error') ? site.domains : undefined
+  const runCheck = check.mutate
+  useEffect(() => {
+    if (!failedDomains) return
+    const timer = window.setTimeout(() => runCheck(), dnsRetryDelayMs)
+    return () => window.clearTimeout(timer)
+  }, [failedDomains, runCheck])
   const retry = useMutation({
     mutationFn: (domain: string) => siteApi.retryCertificate(site.id, domain),
     onSuccess: (r) => {

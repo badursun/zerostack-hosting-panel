@@ -70,5 +70,6 @@
   "health.reason.backup_old": "Yedek 2 günden eski",
   "health.reason.suspended": "Kapalı",
   "health.reason.maintenance": "Bakımda",
-  "health.reason.not_checked": "Henüz denetlenmedi"
+  "health.reason.not_checked": "Henüz denetlenmedi",
+  "health.reason.check_failed": "DNS denetlenemedi"
 }

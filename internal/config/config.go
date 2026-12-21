@@ -14,6 +14,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -85,6 +86,7 @@ type Config struct {
 	PublicIPs              string        `env:"ZEROSTACK_PUBLIC_IPS" help:"Comma-separated public IPs the sites' DNS should point to (used to report DNS state)."`
 	ProbeAddr              string        `env:"ZEROSTACK_PROBE_ADDR" help:"host:port of the proxy's HTTPS listener as reachable from control, used to check TLS and routing (e.g. caddy:443)."`
 	ProbeCAFile            string        `env:"ZEROSTACK_PROBE_CA_FILE" help:"Extra PEM root certificates trusted when checking TLS (for internal CAs)."`
+	DNSServer              string        `env:"ZEROSTACK_DNS_SERVER" help:"DNS server (host:port) used when checking site domains; empty uses the system resolver."`
 	BusinessTZ             string        `env:"ZEROSTACK_BUSINESS_TZ" default:"Europe/Istanbul" help:"Time zone for expiry dates, reminders and schedules."`
 	MailTime               string        `env:"ZEROSTACK_MAIL_TIME" default:"09:00" help:"Local time (business time zone) of the daily renewal reminder run, HH:MM."`
 	S3Endpoint             string        `env:"ZEROSTACK_S3_ENDPOINT" help:"S3-compatible storage for backups, e.g. https://<account>.r2.cloudflarestorage.com. Empty: backups are off."`
@@ -311,6 +313,11 @@ func (c *Config) validate() []error {
 	}
 	if c.PanelHost != "" && strings.ContainsAny(c.PanelHost, ":/ ") {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_PANEL_HOST must be a bare host name such as panel.example.com"))
+	}
+	if c.DNSServer != "" {
+		if _, _, err := net.SplitHostPort(c.DNSServer); err != nil {
+			errs = append(errs, fmt.Errorf("ZEROSTACK_DNS_SERVER must be host:port, got %q", c.DNSServer))
+		}
 	}
 	return errs
 }

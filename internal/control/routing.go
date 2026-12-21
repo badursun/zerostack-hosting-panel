@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
@@ -72,7 +74,17 @@ func newChecker(cfg *config.Config, token string) (*proxy.Checker, error) {
 			return nil, errors.New("ZEROSTACK_PROBE_CA_FILE contains no certificates")
 		}
 	}
-	return proxy.NewChecker(ips, cfg.ProbeAddr, roots, token), nil
+	checker := proxy.NewChecker(ips, cfg.ProbeAddr, roots, token)
+	if server := strings.TrimSpace(cfg.DNSServer); server != "" {
+		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "udp", server)
+		}}
+		checker.LookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return resolver.LookupNetIP(ctx, "ip", host)
+		}
+	}
+	return checker, nil
 }
 
 // desiredRoutes reads the routes every published site should have.

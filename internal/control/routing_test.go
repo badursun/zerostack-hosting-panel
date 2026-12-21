@@ -2,6 +2,8 @@ package control
 
 import (
 	"context"
+	"encoding/binary"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,5 +104,56 @@ func TestReconcileProviderDownKeepsContent(t *testing.T) {
 	e.s.db.R.QueryRow(`SELECT proxy_state, last_error FROM site_domains WHERE domain = 'a.example.com'`).Scan(&state, &lastErr)
 	if state != "error" || lastErr == "" {
 		t.Fatalf("proxy failure not reported: %s %q", state, lastErr)
+	}
+}
+
+// answerDNS is a minimal UDP responder for one A record and empty AAAA answers.
+func answerDNS(conn net.PacketConn) {
+	buf := make([]byte, 512)
+	for {
+		n, addr, err := conn.ReadFrom(buf)
+		if err != nil {
+			return
+		}
+		q := buf[:n]
+		if n < 17 || binary.BigEndian.Uint16(q[4:6]) != 1 {
+			continue
+		}
+		i := 12
+		for i < n && q[i] != 0 {
+			i += int(q[i]) + 1
+		}
+		if i+3 > n {
+			continue
+		}
+		qtype := binary.BigEndian.Uint16(q[i+1 : i+3])
+		question := q[12 : i+5]
+		resp := append([]byte{}, q[0], q[1], 0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0)
+		resp = append(resp, question...)
+		if qtype == 1 {
+			resp[7] = 1
+			resp = append(resp, 0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 10)
+		}
+		_, _ = conn.WriteTo(resp, addr)
+	}
+}
+
+func TestCheckerUsesConfiguredDNSServer(t *testing.T) {
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	go answerDNS(conn)
+	c, err := newChecker(&config.Config{PublicIPs: "192.0.2.10", DNSServer: conn.LocalAddr().String()}, "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ips, err := c.LookupIP(context.Background(), "site.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ips) != 1 || ips[0].String() != "192.0.2.10" {
+		t.Fatalf("ips = %v", ips)
 	}
 }
