@@ -48,6 +48,7 @@
   "errors.request.origin": "İstek bu panelden gelmediği için engellendi.",
   "sheet.backTo": "{title} bölümüne dön",
   "sheet.close": "Kapat",
+  "guide.open": "Rehber",
   "sheet.loading": "Yükleniyor",
   "nav.label": "Ana menü",
   "nav.sites": "Siteler",
