@@ -16,7 +16,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_ORIGIN_RELOAD` | `1s` | — | How often origin checks the publication manifest for changes. |
 | `ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE` | `0` | — | Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged. |
 | `ZEROSTACK_SECRET_KEY` | — | control | 32-byte base64 key encrypting stored secrets and backups. Keep an offline copy. (secret; `ZEROSTACK_SECRET_KEY_FILE` is also accepted) |
-| `ZEROSTACK_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | — | Comma-separated CIDRs of reverse proxies whose X-Forwarded-* headers are trusted. |
+| `ZEROSTACK_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | — | Comma-separated CIDRs, addresses or host names (for example the Docker container/service name) of reverse proxies whose X-Forwarded-* headers are trusted; host names are resolved periodically. |
 | `ZEROSTACK_SESSION_IDLE` | `2h` | — | Panel session idle timeout. |
 | `ZEROSTACK_SESSION_MAX` | `12h` | — | Panel session absolute lifetime. |
 | `ZEROSTACK_HSTS` | `true` | — | Send Strict-Transport-Security on panel responses. |

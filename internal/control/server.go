@@ -132,6 +132,28 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	if err != nil {
 		return nil, fmt.Errorf("ZEROSTACK_TRUSTED_PROXIES: %w", err)
 	}
+	if log != nil && proxies.Wide() {
+		log.Warn("ZEROSTACK_TRUSTED_PROXIES trusts a whole network; any container in that network can spoof client addresses. Trust only the proxy container name or its address instead.")
+	}
+	if proxies.HasNames() {
+		if err := proxies.Refresh(ctx); err != nil && log != nil {
+			log.Warn("trusted proxy name could not be resolved; retrying", "error", err)
+		}
+		go func() {
+			t := time.NewTicker(10 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					if err := proxies.Refresh(ctx); err != nil && log != nil {
+						log.Warn("trusted proxy name could not be resolved; retrying", "error", err)
+					}
+				}
+			}
+		}()
+	}
 	if removed, busy, err := cleanupTempOrphans(cfg.DataDir); err != nil {
 		if log != nil {
 			log.Warn("some stale temporary files could not be removed", "error", err)

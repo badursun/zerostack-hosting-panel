@@ -738,7 +738,7 @@ def network_subnets(network):
         if sn and sn not in out:
             out.append(sn)
     if not out:
-        raise Fail(f'network "{network}" has no IPAM subnet; ZeroStack cannot derive ZEROSTACK_TRUSTED_PROXIES')
+        raise Fail(f'network "{network}" has no IPAM subnet')
     return out
 
 
@@ -1307,6 +1307,7 @@ def detect_traefik(c, o, containers):
     target_ports = published_container_ports(c, o.https_port) or ["443"]
     probe_addr = f"{name}:{target_ports[0]}"
     findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
+    findings.append(f"Trusted proxy: container \"{name}\" (its addresses are followed when it restarts)")
 
     chown_dir = host_dir if host_dir and os.path.isdir(host_dir) and not writable_by_uid_65532(host_dir) else None
     chown_info, chown_notes = None, []
@@ -1319,7 +1320,7 @@ def detect_traefik(c, o, containers):
         "container": c,
         "container_name": name,
         "network": network,
-        "trusted_proxies": ",".join(subnets),
+        "trusted_proxies": name,
         "dynamic_dir": host_dir,
         "dynamic_dir_container": directory,
         "containers": containers,
@@ -1430,6 +1431,7 @@ def detect_caddy(c, o):
     subnets = network_subnets(network)
     findings = [f'Existing web server: Docker container "{name}" (image {image}) holds port {o.https_port if published_container_ports(c, o.https_port) else o.http_port}']
     findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
+    findings.append(f"Trusted proxy: container \"{name}\" (its addresses are followed when it restarts)")
     blockers = []
     candidates = caddy_candidates(c, network)
     caddyfile = config_location(c, "/etc/caddy/Caddyfile")
@@ -1462,7 +1464,7 @@ def detect_caddy(c, o):
             "the installer again.")
         return {
             "mode": "caddy", "container": c, "container_name": name, "network": network,
-            "trusted_proxies": ",".join(subnets), "findings": findings, "blockers": blockers,
+            "trusted_proxies": name, "findings": findings, "blockers": blockers,
             "admin_url": None, "server": None, "probe_addr": None, "chown_dir": None,
         }
     host = admin_url.split("//", 1)[1].rsplit(":", 1)[0]
@@ -1487,7 +1489,7 @@ def detect_caddy(c, o):
         "container": c,
         "container_name": name,
         "network": network,
-        "trusted_proxies": ",".join(subnets),
+        "trusted_proxies": name,
         "findings": findings,
         "blockers": blockers,
         "admin_url": admin_url,

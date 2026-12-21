@@ -16,7 +16,9 @@ When Traefik runs in Docker and holds ports 80/443, `deploy/install.sh` can do t
 you. It reads Traefik's static configuration (arguments, environment and mounted config file)
 without changing or restarting it: the file provider directory and `watch`, the HTTPS entry
 point, the certificate resolver (empty when certificates come from files), the shared network
-and its subnet for `ZEROSTACK_TRUSTED_PROXIES`. Then it shows what it found and what it will
+and the Traefik container name for `ZEROSTACK_TRUSTED_PROXIES` (the name is resolved
+periodically, so a restarted proxy with a new address stays trusted; the rest of the network is
+not trusted). Then it shows what it found and what it will
 do, creates `/opt/zerostack`, writes its own panel route file `zero-panel.yml` (a name that
 does not start with `zerostack-`) and starts ZeroStack beside Traefik.
 
