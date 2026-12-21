@@ -12,6 +12,8 @@ When `deploy/install.sh` ran next to a Docker-based Traefik or Caddy, the instal
 still `control` and `origin`. On the shared network they are reachable as `zerostack-control` and
 `zerostack-origin`, so another project's `control` or `origin` container does not clash with them.
 
+The origin's internal health and metrics listener is private: in Docker it listens on the private network (the stack's own network in standalone), and under systemd on localhost; never publish it or attach it to a shared network.
+
 The existing proxy is not restarted or reconfigured by ZeroStack. Behind Traefik, the installer
 writes the panel route to its own file `zero-panel.yml` in the watched dynamic directory; do not
 rename it to start with `zerostack-` (ZeroStack manages that prefix for site routes and certificates
