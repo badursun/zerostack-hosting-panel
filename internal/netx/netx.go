@@ -30,11 +30,21 @@ type proxyState struct {
 
 // ParseProxies parses a comma-separated CIDR, address or host name list.
 func ParseProxies(s string) (Proxies, error) {
+	return ParseProxiesWithResolver(s, func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	})
+}
+
+// ParseProxiesWithResolver is ParseProxies with a custom name resolver (used by tests).
+func ParseProxiesWithResolver(s string, resolve func(context.Context, string) ([]netip.Addr, error)) (Proxies, error) {
+	if resolve == nil {
+		resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		}
+	}
 	st := &proxyState{
 		resolved: map[string][]netip.Addr{},
-		resolve: func(ctx context.Context, host string) ([]netip.Addr, error) {
-			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-		},
+		resolve:  resolve,
 	}
 	for part := range strings.SplitSeq(s, ",") {
 		part = strings.TrimSpace(part)

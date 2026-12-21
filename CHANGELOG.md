@@ -122,9 +122,10 @@ All notable changes to this project are documented here. The format follows
 - Path confinement, traversal and encoding rejection with fuzz tests; server-side source, secrets, executables and
   system files are never published. The code editor uses DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q),
   checked by the build, and CI runs `pnpm audit --prod`.
-- `ZEROSTACK_TRUSTED_PROXIES` accepts the proxy container/service name and follows its addresses when it restarts, so
-  only the web server is trusted rather than the whole shared network; a whole-network CIDR warns, and another
-  container on the shared network cannot spoof `X-Forwarded-For` to bypass login or update throttling.
+- `ZEROSTACK_TRUSTED_PROXIES` accepts the proxy container/service name and follows its addresses when it restarts;
+  a failed lookup keeps the last good address, retries and logs one warning. Only the web server is trusted rather than
+  the whole shared network, a whole-network CIDR warns, and another container on the shared network cannot spoof
+  `X-Forwarded-For` to bypass login or update throttling.
 - Push webhooks refuse unknown sites and sites without a Git source before reading the body; an existing source's
   body is streamed through HMAC and a JSON `ref` parser with a 1.5 MiB bound covering GitHub's 2048-commit payloads,
   and at most four requests process at once.
