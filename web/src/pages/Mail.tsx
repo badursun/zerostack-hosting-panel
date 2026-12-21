@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import type { MailLogPage, MailProvider, MailSettings, MailTestResult } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -59,7 +60,7 @@ function useSaveMail() {
   const qc = useQueryClient()
   return async (body: ReturnType<typeof payload>) => {
     const data = await api<MailSettings>('PUT', '/api/mail/settings', body)
-    qc.setQueryData(key, data)
+    putQueryData(qc, key, data)
     return data
   }
 }
@@ -159,7 +160,7 @@ function Services({ saved }: { saved: MailSettings }) {
     setConflict(null)
     try {
       const data = await api<MailSettings>('DELETE', `/api/mail/services/${provider}`, { version: remote.version ?? '' })
-      qc.setQueryData(key, data)
+      putQueryData(qc, key, data)
       toast(t('common.saved'))
     } catch (e) {
       const cur = conflictCurrent<MailSettings>(e)
@@ -169,7 +170,7 @@ function Services({ saved }: { saved: MailSettings }) {
   }
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     reorder.reset()
     setConflict(null)
   }
@@ -326,7 +327,7 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
   }
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     setSmtp(conflict.current.smtp)
     setResend(conflict.current.resend)
     setSecret('')
@@ -481,16 +482,36 @@ function TestMail({ service, saved }: { service: MailProvider; saved: MailSettin
         {test.isPending ? t('mail.test.sending') : t('mail.test.go')}
       </Button>
       <ErrorAlert message={test.isError ? errorMessage(t, test.error) : ''} />
-      {r && !test.isPending && (
-        <div role="status" className="grid gap-1 text-sm">
-          <span>
-            <Status kind={r.outcome === 'accepted' ? 'ok' : r.outcome === 'timeout' ? 'warn' : 'bad'}>{t(`mail.outcome.${r.outcome}`)}</Status>
-          </span>
-          {r.outcome === 'accepted' && <p className="text-muted-foreground text-xs">{t('mail.accepted.hint')}</p>}
-          {r.error && <p className="text-muted-foreground text-xs break-words">{r.error}</p>}
-        </div>
-      )}
+      {r && !test.isPending && <TestResult result={r} />}
     </form>
+  )
+}
+
+const TEST_REASONS = ['unreachable', 'timeout', 'auth', 'recipient', 'rejected', 'unknown', 'config', 'transient'] as const
+
+/** The human explanation of a test send, with the technical detail folded away. */
+function TestResult({ result: r }: { result: MailTestResult }) {
+  const { t } = useI18n()
+  const reason = TEST_REASONS.includes(r.reason as (typeof TEST_REASONS)[number]) ? (r.reason as (typeof TEST_REASONS)[number]) : null
+  return (
+    <div role="status" className="grid gap-1 text-sm">
+      <span>
+        <Status kind={r.outcome === 'accepted' ? 'ok' : r.outcome === 'timeout' ? 'warn' : 'bad'}>{t(`mail.outcome.${r.outcome}`)}</Status>
+      </span>
+      {r.outcome === 'accepted' && <p className="text-muted-foreground text-xs">{t('mail.accepted.hint')}</p>}
+      {reason && (
+        <>
+          <p className="font-medium">{t(`mail.test.reason.${reason}` as const)}</p>
+          <p className="text-muted-foreground text-xs">{t(`mail.test.next.${reason}` as const)}</p>
+        </>
+      )}
+      {r.error && (
+        <details className="text-xs">
+          <summary className="text-muted-foreground cursor-pointer select-none">{t('mail.test.details')}</summary>
+          <code className="text-muted-foreground mt-1 block break-words">{r.error}</code>
+        </details>
+      )}
+    </div>
   )
 }
 
@@ -510,7 +531,7 @@ function Reminders({ saved }: { saved: MailSettings }) {
   })
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     save.reset()
     setConflict(null)
   }
@@ -589,7 +610,7 @@ function LogSettings({ saved }: { saved: MailSettings }) {
   const options = [...new Set([...keepDays, saved.retention_days])].toSorted((a, b) => a - b)
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     save.reset()
     setConflict(null)
   }

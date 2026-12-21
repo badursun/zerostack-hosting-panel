@@ -224,3 +224,40 @@ func TestObjectFileSyncFailurePreventsPublication(t *testing.T) {
 		t.Fatalf("old release changed by failed ingest: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+func TestCancelledCreateLeavesNothingAndCanRetry(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	files := map[string]string{"index.html": "<h1>cancel</h1>"}
+	for i := range 40 {
+		files[fmt.Sprintf("p-%02d.txt", i)] = fmt.Sprintf("body %d", i)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	_, _, err := f.p.Create(runCtx, CreateInput{Name: "Cancel", Domain: "cancel.example.com", ExpiresOn: "2030-01-01",
+		ZipPath: f.zip(files), OnProgress: func(done, _ int) {
+			if done >= 2 {
+				cancel()
+			}
+		}})
+	if err == nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled create error = %v, want context.Canceled", err)
+	}
+	list, err := f.p.List(ctx)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("cancelled create left sites: %v (%v)", list, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(f.dir, "content", "sites"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err == nil && len(entries) != 0 {
+		t.Fatalf("cancelled create left content: %v", entries)
+	}
+	if _, _, err := f.p.Create(ctx, CreateInput{Name: "Cancel", Domain: "cancel.example.com", ExpiresOn: "2030-01-01",
+		ZipPath: f.zip(map[string]string{"index.html": "<h1>retry</h1>"})}); err != nil {
+		t.Fatalf("retry after cancelled create: %v", err)
+	}
+	if rec := f.get("cancel.example.com", "/"); rec.Code != 200 || rec.Body.String() != "<h1>retry</h1>" {
+		t.Fatalf("retry not served: %d %q", rec.Code, rec.Body.String())
+	}
+}

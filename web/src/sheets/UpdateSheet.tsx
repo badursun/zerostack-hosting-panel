@@ -4,6 +4,7 @@ import { CircleArrowUp, DatabaseBackup, Globe, Power, RotateCcw } from 'lucide-r
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { ApiError, api } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import { keys, updateApi } from '@/api/hooks'
 import { useI18n } from '@/i18n/provider'
 import { updateCodeText, updateErrorText } from '@/lib/update'
@@ -129,7 +130,7 @@ export function UpdateSheet({
         const info = await updateApi.get()
         if (stopped) return
         if (info.version === run!.target) {
-          qc.setQueryData(keys.update, info)
+          putQueryData(qc, keys.update, info)
           addLine('back', 'ok', t('update.console.back', { version: info.version }))
           if (info.trial) {
             // It runs, but is taken back when it does not prove healthy: not a success yet.
@@ -142,14 +143,14 @@ export function UpdateSheet({
           return
         }
         if (info.version === run!.from && info.blocked.includes(run!.target)) {
-          qc.setQueryData(keys.update, info)
+          putQueryData(qc, keys.update, info)
           addLine('error', 'bad', t('update.console.failed', { error: updateCodeText(t, info.job.error || 'update.interrupted') }))
           finish({ kind: 'rolledBack', version: info.version })
           return
         }
         const job = info.job.id === run!.jobId ? info.job : null
         if (job?.state === 'failed') {
-          qc.setQueryData(keys.update, info)
+          putQueryData(qc, keys.update, info)
           const code = job.error || 'update.internal'
           addLine('error', 'bad', t('update.console.failed', { error: updateCodeText(t, code) }))
           if (code === 'update.interrupted') finish({ kind: 'rolledBack', version: info.version })
@@ -202,7 +203,7 @@ export function UpdateSheet({
     setPassword('')
     try {
       const fresh = await updateApi.get()
-      qc.setQueryData(keys.update, fresh)
+      putQueryData(qc, keys.update, fresh)
       if (fresh.available && fresh.release.version) {
         if (fresh.release.version !== version) {
           setFromVersion(fresh.version)

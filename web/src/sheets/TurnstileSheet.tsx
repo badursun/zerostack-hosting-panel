@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
 import { formsApi, formsTurnstileApi, keys } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { FormsTurnstilePlan, Site, SiteForms, SiteFormsTurnstile } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -259,7 +260,7 @@ function TurnstileBody({
   }
   const conflictReload = () => {
     if (!conflict) return
-    qc.setQueryData(keys.forms(site.id), conflict.current)
+    putQueryData(qc, keys.forms(site.id), conflict.current)
     setSiteKey(conflict.current.settings.turnstile_site_key)
     setSecret('')
     void qc.invalidateQueries({ queryKey: [...keys.forms(site.id), 'turnstile'] })

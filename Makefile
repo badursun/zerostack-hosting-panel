@@ -139,6 +139,10 @@ release-files: web ## Release binaries, checksums and unsigned description in di
 	set -e; for arch in amd64 arm64; do \
 	  CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack_linux_$$arch ./cmd/zerostack; \
 	done
+	cp deploy/compose/standalone/compose.yml dist/compose-standalone.yml
+	cp deploy/compose/caddy/compose.yml dist/compose-caddy.yml
+	cp deploy/compose/traefik/compose.yml dist/compose-traefik.yml
+	cp deploy/compose/standalone/Caddyfile dist/Caddyfile
 	go run ./tools/releasesign describe -version $(VERSION) -url $(RELEASE_URL) -dir dist
 
 .PHONY: image

@@ -4,6 +4,7 @@ import { GitBranch, KeyRound, RefreshCw, Rocket, Trash2, Webhook } from 'lucide-
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import { keys, useGitAccounts } from '@/api/hooks'
 import type { GitSource, Report, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
@@ -130,7 +131,7 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
       const r = await api<{ secret: string; version?: string }>('POST', `/api/sites/${site.id}/source/webhook`, {})
       setSecret(r.secret)
       // Update in place: a refetch must not hide the secret, which is shown only once.
-      qc.setQueryData<GitSource>([...keys.site(site.id), 'source'], (old) =>
+      putQueryData<GitSource>(qc, [...keys.site(site.id), 'source'], (old) =>
         old ? { ...old, webhook_ready: true, ...(r.version ? { version: r.version } : {}) } : old,
       )
     } catch (err) {
@@ -163,7 +164,7 @@ function GitForm({ site, source }: { site: Site; source: GitSource }) {
           busy={saving}
           onReload={() => {
             if (!conflict) return
-            qc.setQueryData([...keys.site(site.id), 'source'], conflict.current)
+            putQueryData(qc, [...keys.site(site.id), 'source'], conflict.current)
             setEdited(null)
             setAuto(conflict.current.auto_deploy)
             setError('')

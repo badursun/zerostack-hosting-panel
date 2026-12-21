@@ -253,6 +253,7 @@ func (s *Service) senderFor(st Settings, provider string) string {
 type SendTestResult struct {
 	Outcome           string `json:"outcome"`
 	Provider          string `json:"provider"`
+	Reason            string `json:"reason,omitempty"`
 	ProviderMessageID string `json:"provider_message_id,omitempty"`
 	Error             string `json:"error,omitempty"`
 }
@@ -369,7 +370,15 @@ func (s *Service) SendTest(ctx context.Context, name, recipient string) (SendTes
 		ProviderMessageID: res.ProviderMessageID,
 	}
 	if res.Outcome != Accepted {
-		out.Error = SanitizeError(res.Error, s.secretValues(ctx, st)...)
+		out.Reason = classifySendTest(provider.Name(), res)
+		redact := s.secretValues(ctx, st)
+		if u := strings.TrimSpace(st.SMTP.Username); u != "" {
+			redact = append(redact, u)
+		}
+		if h := strings.TrimSpace(st.SMTP.Host); h != "" {
+			redact = append(redact, h)
+		}
+		out.Error = SanitizeDetail(res.Error, redact...)
 	}
 	return out, nil
 }
@@ -387,4 +396,82 @@ func (s *Service) logf(level slog.Level, msg string, args ...any) {
 	if s.log != nil {
 		s.log.Log(context.Background(), level, msg, args...)
 	}
+}
+
+// classifySendTest turns a provider's technical result into a small stable reason the panel
+// translates into human text with advice for what to do next.
+func classifySendTest(provider string, res Result) string {
+	if res.Outcome == Accepted {
+		return ""
+	}
+	if res.Outcome == Unknown {
+		return "unknown"
+	}
+	msg := strings.ToLower(res.Error)
+	timeout := strings.Contains(msg, "i/o timeout") || strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "timeout")
+	if timeout {
+		return "timeout"
+	}
+	netFailure := strings.Contains(msg, "connection refused") || strings.Contains(msg, "no such host") ||
+		strings.Contains(msg, "network is unreachable") || strings.Contains(msg, "host is unreachable") ||
+		strings.Contains(msg, "read tcp") || strings.Contains(msg, "write tcp") ||
+		strings.Contains(msg, "connection reset") || strings.Contains(msg, "broken pipe") || strings.Contains(msg, "eof")
+	if provider == ProviderResend {
+		status := httpStatus(msg)
+		switch {
+		case strings.Contains(msg, "not configured"), strings.Contains(msg, "invalid sender"),
+			strings.Contains(msg, "cannot encode"), strings.Contains(msg, "cannot build"):
+			return "config"
+		case strings.Contains(msg, "invalid recipient"), strings.Contains(msg, "recipient"):
+			return "recipient"
+		case status == 401 || status == 402 || status == 403:
+			return "auth"
+		case status == 429 || status >= 500:
+			return "transient"
+		case netFailure:
+			return "unreachable"
+		default:
+			return "rejected"
+		}
+	}
+	switch {
+	case strings.Contains(msg, "invalid recipient"), strings.HasPrefix(msg, "rcpt to"):
+		return "recipient"
+	case strings.Contains(msg, "invalid sender"), strings.Contains(msg, "invalid smtp configuration"),
+		strings.Contains(msg, "plain smtp is only allowed"), strings.Contains(msg, "requires tls and a password"),
+		strings.Contains(msg, "starttls is not offered"), strings.Contains(msg, "does not offer auth"),
+		strings.Contains(msg, "build message"):
+		return "config"
+	case strings.HasPrefix(msg, "auth"), strings.Contains(msg, ": auth"), strings.Contains(msg, "authentication"):
+		return "auth"
+	case strings.HasPrefix(msg, "connect"), strings.HasPrefix(msg, "greeting"), strings.HasPrefix(msg, "ehlo"),
+		strings.HasPrefix(msg, "starttls"), strings.HasPrefix(msg, "tls handshake"):
+		return "unreachable"
+	case netFailure:
+		return "unreachable"
+	case strings.HasPrefix(msg, "message"), strings.HasPrefix(msg, "data"), strings.HasPrefix(msg, "mail from"):
+		return "rejected"
+	default:
+		return "unreachable"
+	}
+}
+
+// httpStatus reads the three-digit status after "HTTP " in a provider error, or 0.
+func httpStatus(msg string) int {
+	i := strings.Index(msg, "http ")
+	if i < 0 {
+		return 0
+	}
+	rest := msg[i+5:]
+	if len(rest) < 3 {
+		return 0
+	}
+	n := 0
+	for _, r := range rest[:3] {
+		if r < '0' || r > '9' {
+			return 0
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n
 }

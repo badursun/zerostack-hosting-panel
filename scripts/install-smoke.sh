@@ -305,6 +305,24 @@ check_traffic() { # check_traffic <label>
   ok "[$label] requests are counted in the panel, and the counters are private"
 }
 
+assert_spoofed_xff_cannot_bypass_limit() { # <label> <network> <target>
+  local label=$1 network=$2 target=$3 i code
+  for i in 1 2 3 4 5 6; do
+    code=$(docker run --rm --network "$network" --entrypoint /usr/bin/curl caddy:2.10 \
+      -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+      -H "Host: $PANEL_HOST" -H "Origin: https://$PANEL_HOST" -H 'Content-Type: application/json' \
+      -H "X-Forwarded-For: 198.51.$i.10" \
+      -d '{"username":"'"$ADMIN_USER"'","password":"wrong password 12345"}' \
+      "http://$target:8080/api/session" 2>/dev/null || true)
+    if [ "$i" -le 5 ]; then
+      [ "$code" = 401 ] || die "[$label] same-network spoof request $i returned HTTP $code (want 401)"
+    else
+      [ "$code" = 429 ] || die "[$label] same-network container spoofed X-Forwarded-For and bypassed the login rate limit (HTTP $code, want 429)"
+    fi
+  done
+  ok "[$label] same-network container cannot spoof X-Forwarded-For to bypass the login rate limit"
+}
+
 enable_forms_and_check() { # enable_forms_and_check <label> <site id> <csrf>
   local label=$1 siteid=$2 csrf=$3 code version body
   code=$(panel -X PUT -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $csrf" \
@@ -605,7 +623,7 @@ write_env_and_override() { # write_env_and_override <caddy|traefik>
   cat > "$CUR_DIR/.env" <<ENVFILE
 ZEROSTACK_PANEL_HOST=$PANEL_HOST
 ZEROSTACK_SECRET_KEY=$secret
-ZEROSTACK_TRUSTED_PROXIES=$SUBNET
+ZEROSTACK_TRUSTED_PROXIES=$proxy
 ZEROSTACK_PUBLIC_IPS=127.0.0.1
 ZEROSTACK_BUSINESS_TZ=UTC
 ZEROSTACK_MAIL_TIME=09:00
@@ -694,6 +712,7 @@ run_example() { # run_example <caddy|traefik>
   CSRF=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrf_token"])' "$CUR_DIR/setup.json")
   [ -n "$CSRF" ] || die "[$proxy] setup response missing csrf_token"
   ok "[$proxy] first admin created through the setup token"
+  assert_spoofed_xff_cannot_bypass_limit "$proxy" "$CUR_NETWORK" zerostack-control
 
   code=$(panel -b "$CUR_DIR/cookies" -c "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $CSRF" \
     -F "name=Install Smoke" -F "domain=$SITE_HOST" -F "expires_on=2030-01-01" -F "file=@$TMP/site.zip" \
@@ -898,6 +917,10 @@ WRAPPER
     -o "$CUR_DIR/setup.json" -w '%{http_code}' "https://$PANEL_HOST/api/setup" || true)
   [ "$code" = 200 ] || die "[$proxy] first-install setup returned HTTP $code"
   CSRF=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrf_token"])' "$CUR_DIR/setup.json")
+  local standalone_network
+  standalone_network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(container_ids control)" 2>/dev/null | awk '{print $1}')
+  [ -n "$standalone_network" ] || die "[$proxy] control container network not found"
+  assert_spoofed_xff_cannot_bypass_limit "$proxy" "$standalone_network" control
   code=$(panel -b "$CUR_DIR/cookies" -H "Origin: https://$PANEL_HOST" -H "X-CSRF-Token: $CSRF" \
     -F "name=Install Smoke" -F "domain=$SITE_HOST" -F "expires_on=2030-01-01" -F "file=@$TMP/site.zip" \
     -o "$CUR_DIR/site.json" -w '%{http_code}' "https://$PANEL_HOST/api/sites" || true)
@@ -1127,9 +1150,52 @@ try:
     assert installer.resolve_asset_ref(o, False) == "main", "non-version images keep main"
 finally:
     installer.docker = orig_docker
+
+# latest release resolution must never select a pre-release.
+assert installer.latest_tag_from_url("https://github.com/x/y/releases/tag/v0.2.0") == "v0.2.0"
+assert installer.latest_tag_from_url("https://github.com/x/y/releases/tag/v0.2.0-rc.1") == ""
+assert installer.latest_tag_from_url("https://github.com/x/y/releases/tag/main") == ""
+orig_run = installer.run
+try:
+    installer.run = lambda cmd, env=None, input_text=None: Result(0, "https://github.com/x/y/releases/tag/v0.2.0\n")
+    assert installer.resolve_latest_tag() == "v0.2.0"
+    installer.run = lambda cmd, env=None, input_text=None: Result(0, "https://github.com/x/y/releases/tag/v0.2.0-rc.1\n")
+    try:
+        installer.resolve_latest_tag()
+    except installer.Fail:
+        pass
+    else:
+        raise AssertionError("latest pre-release was accepted")
+finally:
+    installer.run = orig_run
+
+sums = installer.parse_release_sums("a" * 64 + "  compose-caddy.yml\n" + "b" * 64 + "  IMAGE_DIGEST\n")
+assert sums["compose-caddy.yml"] == "a" * 64 and sums["IMAGE_DIGEST"] == "b" * 64
+for bad in ["not-a-hash  file", "x" * 64 + "  ../escape"]:
+    try:
+        installer.parse_release_sums(bad)
+    except installer.Fail:
+        pass
+    else:
+        raise AssertionError("bad SHA256SUMS accepted: " + bad)
+o = installer.Options()
+o.asset_ref, o.release_base = "v0.2.0", "https://example.invalid/release"
+o.release_sums = {"compose-caddy.yml": "0" * 64}
+orig_download = installer.download_release_asset
+try:
+    installer.download_release_asset = lambda o, asset, dest: open(dest, "w").write("wrong content")
+    try:
+        installer.fetch_release_verified(o, "compose-caddy.yml", os.path.join(d, "compose.yml"))
+    except installer.Fail:
+        pass
+    else:
+        raise AssertionError("wrong release checksum was accepted")
+    assert not os.path.exists(os.path.join(d, "compose.yml"))
+finally:
+    installer.download_release_asset = orig_download
 PYTHON
   ) || die "version and compose ref selection"
-  ok "version parsing matches releasesign and compose files follow the installed image's version tag"
+  ok "version parsing, latest-release resolution and release checksum checks"
 }
 
 check_port_helpers() {
@@ -1252,6 +1318,7 @@ exercise_existing_install() { # exercise_existing_install <name> <installer outp
   wait_until "[$name] site HTTPS through existing proxy" 120 site_serves
   ok "[$name] admin and site reachable through the existing proxy over HTTPS"
   enable_forms_and_check "$name" "$SITE_ID" "$CSRF"
+  assert_spoofed_xff_cannot_bypass_limit "$name" "$CUR_NETWORK" zerostack-control
 }
 
 write_existing_traefik_config() { # write_existing_traefik_config <fixture dir> <directory|filename|resolver>
@@ -1386,6 +1453,7 @@ run_existing_traefik() {
   out="$TMP/existing-traefik-install.log"
   if ! run_installer_at_terminal y >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik] installer failed"; fi
   grep -qx "ZEROSTACK_PREVIEW_HOST=panel-preview.example.com" "$CUR_DIR/.env" || die "[existing-traefik] the chosen preview address was not stored"
+  grep -qx "ZEROSTACK_TRUSTED_PROXIES=$CUR_PROXY_CONTAINER" "$CUR_DIR/.env" || die "[existing-traefik] the proxy container name was not stored as the trusted proxy"
   [ -f "$dyn/zero-panel.yml" ] || die "[existing-traefik] panel route file missing"
   case "$(basename "$dyn/zero-panel.yml")" in zerostack-*) die "[existing-traefik] panel route file uses the managed prefix" ;; esac
   grep -q "Host(\`$PANEL_HOST\`)" "$dyn/zero-panel.yml" || die "[existing-traefik] panel route lacks Host rule"
@@ -1605,6 +1673,7 @@ CADDYFILE
   out="$TMP/existing-caddy-install.log"
   if ! run_existing_installer --yes >"$out" 2>&1; then cat "$out" >&2; die "[existing-caddy] installer failed"; fi
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy container was restarted"
+  grep -qx "ZEROSTACK_TRUSTED_PROXIES=$CUR_PROXY_CONTAINER" "$CUR_DIR/.env" || die "[existing-caddy] the proxy container name was not stored as the trusted proxy"
   [ "$(dir_checksum "$fx")" = "$before" ] || die "[existing-caddy] installer changed the Caddyfile"
   routes_after=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
   printf '%s' "$routes_after" | grep -q '"zero-panel"' || die "[existing-caddy] panel route not added through admin API"

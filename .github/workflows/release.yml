@@ -91,6 +91,9 @@ jobs:
       - name: Check as an installation would
         run: |
           "$RUNNER_TEMP/releasesign" verify dist/release.json
+          for f in compose-standalone.yml compose-caddy.yml compose-traefik.yml Caddyfile; do
+            test -s "dist/$f" || { echo "::error::$f is missing from the release"; exit 1; }
+          done
           (cd dist && sha256sum --check SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -109,6 +112,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/zerostack
     steps:
@@ -141,7 +146,8 @@ jobs:
             org.opencontainers.image.title=ZeroStack Hosting Panel
             org.opencontainers.image.description=Lightweight self-hosted control panel for static websites
             org.opencontainers.image.licenses=AGPL-3.0-only
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -166,6 +172,16 @@ jobs:
         with:
           name: signed
           path: dist
+      - name: Add image digest and check as an installation would
+        env:
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          case "$IMAGE_DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::the image job did not report a digest"; exit 1 ;;
+          esac
+          printf '%s\n' "$IMAGE_DIGEST" > dist/IMAGE_DIGEST
+          (cd dist && sha256sum IMAGE_DIGEST >> SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -175,5 +191,6 @@ jobs:
           case "$VERSION" in *-rc.*) kind=(--prerelease --latest=false) ;; *) kind=(--latest) ;; esac
           # Installations look at the newest release: it appears only once every file is there.
           gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file dist/NOTES.md \
-            dist/zerostack_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES
+            dist/zerostack_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
+            dist/compose-standalone.yml dist/compose-caddy.yml dist/compose-traefik.yml dist/Caddyfile dist/IMAGE_DIGEST
           gh release edit "$VERSION" --draft=false "${kind[@]}"

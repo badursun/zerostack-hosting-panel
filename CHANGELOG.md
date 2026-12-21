@@ -12,8 +12,9 @@ All notable changes to this project are documented here. The format follows
   existing Docker Traefik or Caddy without changing its configuration or restarting it; other web servers are
   only reported. It shows
   what it found and will do (`--check` changes nothing), asks before changing anything, refuses a second ZeroStack and
-  says where the first one is, detects ports held by silent listeners, takes its compose files from the installed
-  image's version and continues an unfinished installation when run again. When it changes a Traefik dynamic
+  says where the first one is, detects ports held by silent listeners, takes its compose files and image from the
+  selected GitHub release, verifies the release's `SHA256SUMS`, pulls the image by digest (`IMAGE_DIGEST`) and
+  continues an unfinished installation when run again. When it changes a Traefik dynamic
   directory's owner it saves the original values for the removal guide. `zerostack admin remove-routes` lists and
   removes only ZeroStack's own routes and certificates from an existing Traefik or Caddy; the removal guide covers
   standalone, Traefik and Caddy installations.
@@ -26,7 +27,11 @@ All notable changes to this project are documented here. The format follows
   paths, symlinks, special files, zip bombs, lying headers, duplicates, case conflicts, sizes, unusable names with `?`
   or `#`, `index.html` requirement) and a report of skipped files; GitHub/GitLab accounts, deploy keys and push
   webhooks for deployments; a release catalog with one-click rollback; atomic generations, startup recovery and
-  garbage collection; parallel durable publishing with progress through `X-Progress-Id` and `GET /api/progress/{id}`.
+  garbage collection; parallel durable publishing with progress through `X-Progress-Id` and `GET /api/progress/{id}`,
+  shown in the panel while publishing. Closing the new-site sheet during a publish asks first; cancelling aborts before
+  commit, removes partial content and leaves no site, while a commit already started is still reported once its progress
+  stops; retrying creates one site. An upload over the limit names the file size and the limit, and the new-site,
+  replace and file-upload forms refuse it before sending.
 - **Files, domains and old sites** — browser file manager and Monaco code editor with conflict handling; per-site
   301/308 redirects with loop detection; domains and SSL in one sheet (main domain, aliases, certificates, checks);
   subscription sheet with extend, suspend and delete; pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other
@@ -53,7 +58,9 @@ All notable changes to this project are documented here. The format follows
   per-site limits and quarantine instead of silent loss; reading, sending, deleting and test messages; plain-text
   visitor content in the e-mail; helper scripts, connection guides in `deploy/guides` (English and Turkish) and
   Caddy/Traefik routing of only `/_zerostack/*` with `ZEROSTACK_FORMS_UPSTREAM` override.
-- **Mail, reminders and notices** — SMTP and Resend providers in one ordered list with fallback, test e-mail and log;
+- **Mail, reminders and notices** — SMTP and Resend providers in one ordered list with fallback, test e-mail and log
+  (a failed test says in plain language what went wrong and what to check, with sanitized technical details folded
+  away);
   renewal reminders 30, 7 and 1 day before a site's end date and once after it, optional daily digest, catch-up and
   safe retry/fallback rules that never blindly resend an uncertain message; notices to a site's owner from the site's
   name with the customer's contact details; a shared responsive light/dark e-mail layout with an embedded inline
@@ -77,7 +84,8 @@ All notable changes to this project are documented here. The format follows
   retention.
 - **Performance tools** — per-site analysis with a map of files, heavy pages, missing references and unused files;
   Optimize and WebP conversions planned before anything changes with before/after results and unchanged originals;
-  HTML/CSS/JS minification that leaves syntax errors, integrity-checked, over-5-MB or non-shrinking files alone; a
+  HTML/CSS/JS minification that leaves syntax errors, integrity-checked, over-5-MB or non-shrinking files alone
+  (turning it off shows an error and allows retry if the fresh plan cannot be read); a
   bounded local load test; and a `make bench` harness that appends measured results to `docs/benchmarks.md`.
 - **Panel experience** — collapsible side menu with account menu, language, theme and sign out; stacked URL-addressed
   sheets whose back strip and browser Back close one level at a time; searchable, filterable, paged lists; shared
@@ -123,3 +131,16 @@ All notable changes to this project are documented here. The format follows
 - Path confinement, traversal and encoding rejection with fuzz tests; server-side source, secrets, executables and
   system files are never published. The code editor uses DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q),
   checked by the build, and CI runs `pnpm audit --prod`.
+- `ZEROSTACK_TRUSTED_PROXIES` accepts the proxy container/service name and follows its addresses when it restarts;
+  a failed lookup keeps the last good address, retries and logs one warning. Only the web server is trusted rather than
+  the whole shared network, a whole-network CIDR warns, and another container on the shared network cannot spoof
+  `X-Forwarded-For` to bypass login or update throttling.
+- Push webhooks refuse unknown sites and sites without a Git source before reading the body; an existing source's
+  body is streamed through HMAC and a JSON `ref` parser with a 1.5 MiB bound covering GitHub's 2048-commit payloads,
+  and at most four requests process at once.
+- Source URL and Git downloads reject the complete special-purpose address table, including `0.0.0.0/8`, NAT64, 6to4
+  and IPv4-embedded addresses; when forms are unavailable the API returns only the stable error code and keeps the
+  detailed reason in the server log.
+- The release installer verifies every compose/Caddyfile asset and the image digest against the GitHub release's
+  `SHA256SUMS`, and the latest-release lookup never chooses a pre-release; the GitHub release is the documented trust
+  anchor for Docker installs. The origin health/metrics listener stays on the private network or localhost.

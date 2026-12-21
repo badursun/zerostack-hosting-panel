@@ -50,6 +50,7 @@ fi
 exec python3 - "$@" <<'ZEROSTACK_PY'
 import errno
 import grp
+import hashlib
 import ipaddress
 import itertools
 import json
@@ -64,6 +65,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -76,6 +78,16 @@ DOMAIN_RE = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 # Same version rule as tools/releasesign (without the leading v).
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(-rc\.[1-9][0-9]{0,3})?$")
+# Installation files are release assets; the installer verifies their SHA-256 against the
+# release's SHA256SUMS and pulls the image by the digest named in IMAGE_DIGEST.
+RELEASE_ASSETS = {
+    "deploy/compose/standalone/compose.yml": "compose-standalone.yml",
+    "deploy/compose/caddy/compose.yml": "compose-caddy.yml",
+    "deploy/compose/traefik/compose.yml": "compose-traefik.yml",
+    "deploy/compose/standalone/Caddyfile": "Caddyfile",
+}
+RELEASE_SHA256SUMS = "SHA256SUMS"
+RELEASE_IMAGE_DIGEST = "IMAGE_DIGEST"
 PANEL_ROUTE_ID = "zero-panel"
 PANEL_ROUTE_FILE = "zero-panel.yml"
 # Saved beside compose.yml when the installer changes the Traefik dynamic directory's owner,
@@ -423,6 +435,10 @@ class Options:
         self.cert_resolver = None  # None = detect; "" = no resolver
         self.preview_host = None   # None = default
         self.asset_ref = ""        # tag ref for the compose files; set from the image version label
+        self.release_base = ""     # release download URL once a verified release is prepared
+        self.release_sums = None   # asset name -> sha256 from the release's SHA256SUMS
+        self.release_digest = ""   # image manifest digest from the release's IMAGE_DIGEST
+        self.resolved_image = ""   # pinned image ref (tag@sha256:...) for a release install
         self.http_port = int(os.environ.get("ZEROSTACK_HTTP_PORT") or 80)
         self.https_port = int(os.environ.get("ZEROSTACK_HTTPS_PORT") or 443)
 
@@ -432,6 +448,8 @@ class Options:
 
     @property
     def image(self):
+        if self.resolved_image:
+            return self.resolved_image
         return os.environ.get("ZEROSTACK_IMAGE") or f"{IMAGE_NAME}:{self.version or 'latest'}"
 
     @property
@@ -738,7 +756,7 @@ def network_subnets(network):
         if sn and sn not in out:
             out.append(sn)
     if not out:
-        raise Fail(f'network "{network}" has no IPAM subnet; ZeroStack cannot derive ZEROSTACK_TRUSTED_PROXIES')
+        raise Fail(f'network "{network}" has no IPAM subnet')
     return out
 
 
@@ -1307,6 +1325,7 @@ def detect_traefik(c, o, containers):
     target_ports = published_container_ports(c, o.https_port) or ["443"]
     probe_addr = f"{name}:{target_ports[0]}"
     findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
+    findings.append(f"Trusted proxy: container \"{name}\" (its addresses are followed when it restarts)")
 
     chown_dir = host_dir if host_dir and os.path.isdir(host_dir) and not writable_by_uid_65532(host_dir) else None
     chown_info, chown_notes = None, []
@@ -1319,7 +1338,7 @@ def detect_traefik(c, o, containers):
         "container": c,
         "container_name": name,
         "network": network,
-        "trusted_proxies": ",".join(subnets),
+        "trusted_proxies": name,
         "dynamic_dir": host_dir,
         "dynamic_dir_container": directory,
         "containers": containers,
@@ -1430,6 +1449,7 @@ def detect_caddy(c, o):
     subnets = network_subnets(network)
     findings = [f'Existing web server: Docker container "{name}" (image {image}) holds port {o.https_port if published_container_ports(c, o.https_port) else o.http_port}']
     findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
+    findings.append(f"Trusted proxy: container \"{name}\" (its addresses are followed when it restarts)")
     blockers = []
     candidates = caddy_candidates(c, network)
     caddyfile = config_location(c, "/etc/caddy/Caddyfile")
@@ -1462,7 +1482,7 @@ def detect_caddy(c, o):
             "the installer again.")
         return {
             "mode": "caddy", "container": c, "container_name": name, "network": network,
-            "trusted_proxies": ",".join(subnets), "findings": findings, "blockers": blockers,
+            "trusted_proxies": name, "findings": findings, "blockers": blockers,
             "admin_url": None, "server": None, "probe_addr": None, "chown_dir": None,
         }
     host = admin_url.split("//", 1)[1].rsplit(":", 1)[0]
@@ -1487,7 +1507,7 @@ def detect_caddy(c, o):
         "container": c,
         "container_name": name,
         "network": network,
-        "trusted_proxies": ",".join(subnets),
+        "trusted_proxies": name,
         "findings": findings,
         "blockers": blockers,
         "admin_url": admin_url,
@@ -1663,12 +1683,172 @@ def compose(dir_path, *args):
     return subprocess.run(["docker", "compose", *args], cwd=dir_path, text=True, capture_output=True)
 
 
+def valid_release_ref(ref):
+    """A version tag that can identify a GitHub release (vX.Y.Z or vX.Y.Z-rc.N)."""
+    return ref.startswith("v") and VERSION_RE.match(ref[1:]) is not None
+
+
+def latest_tag_from_url(effective_url):
+    """Return the tag an effective GitHub releases/latest URL points to; never a pre-release."""
+    if not effective_url:
+        return ""
+    tag = effective_url.rstrip("/").rsplit("/", 1)[-1]
+    if not valid_release_ref(tag) or "-rc." in tag:
+        return ""
+    return tag
+
+
+def resolve_latest_tag():
+    url = f"https://github.com/{REPO}/releases/latest"
+    p = run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "-o", "/dev/null",
+             "-w", "%{url_effective}", url])
+    tag = latest_tag_from_url((p.stdout or "").strip()) if p.returncode == 0 else ""
+    if not tag:
+        raise Fail("could not find the latest stable release. Is the server online? "
+                   "Pass --version X.Y.Z, or use --source for a local checkout. Nothing was changed.")
+    return tag
+
+
+def parse_release_sums(text):
+    sums = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            raise Fail("the release's SHA256SUMS has an invalid line")
+        name = parts[1].strip().lstrip("*")
+        if not name or name in (".", "..") or "/" in name or "\\" in name:
+            raise Fail(f"the release's SHA256SUMS has an invalid file name: {name!r}")
+        sums[name] = parts[0]
+    return sums
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_release_asset(o, asset, dest):
+    url = f"{o.release_base}/{asset}"
+    p = run(["curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "120", url, "-o", dest])
+    if p.returncode != 0:
+        raise Fail(f"could not download {asset} for release {o.asset_ref}")
+
+
+def fetch_release_sums(o):
+    fd, tmp = tempfile.mkstemp(prefix="zs-release-sums-")
+    os.close(fd)
+    try:
+        download_release_asset(o, RELEASE_SHA256SUMS, tmp)
+        with open(tmp, encoding="utf-8") as f:
+            return parse_release_sums(f.read())
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def fetch_release_text(o, asset):
+    expected = (o.release_sums or {}).get(asset)
+    if not expected:
+        raise Fail(f"release {o.asset_ref} has no SHA256SUMS entry for {asset}")
+    fd, tmp = tempfile.mkstemp(prefix="zs-release-file-")
+    os.close(fd)
+    try:
+        download_release_asset(o, asset, tmp)
+        if sha256_file(tmp) != expected:
+            raise Fail(f"checksum mismatch for {asset} in release {o.asset_ref}")
+        with open(tmp, encoding="utf-8") as f:
+            return f.read()
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def fetch_release_verified(o, asset, dest):
+    expected = (o.release_sums or {}).get(asset)
+    if not expected:
+        raise Fail(f"release {o.asset_ref} has no SHA256SUMS entry for {asset}")
+    part = dest + ".part"
+    try:
+        download_release_asset(o, asset, part)
+        if sha256_file(part) != expected:
+            raise Fail(f"checksum mismatch for {asset} in release {o.asset_ref}")
+        os.replace(part, dest)
+    finally:
+        try:
+            os.unlink(part)
+        except OSError:
+            pass
+
+
+def prepare_release(o, continuing, dir_path):
+    """Pin a normal install to a verified release tag, checksums and image digest.
+
+    --source and ZEROSTACK_IMAGE are local/development paths and keep their old behaviour.
+    """
+    if o.source or os.environ.get("ZEROSTACK_IMAGE"):
+        o.asset_ref = resolve_asset_ref(o, continuing)
+        return
+    ref = marker_ref(dir_path) if continuing else ""
+    if ref == "main":
+        o.asset_ref = "main"
+        return
+    if ref and not valid_release_ref(ref):
+        ref = ""
+    if not ref:
+        if o.version:
+            ref = f"v{o.version}"
+        else:
+            ref = resolve_latest_tag()
+    if not valid_release_ref(ref):
+        raise Fail(f"release tag {ref!r} is not valid")
+    o.asset_ref = ref
+    o.release_base = f"https://github.com/{REPO}/releases/download/{ref}"
+    o.release_sums = fetch_release_sums(o)
+    required = [RELEASE_IMAGE_DIGEST, *RELEASE_ASSETS.values()]
+    missing = [name for name in required if name not in o.release_sums]
+    if missing:
+        raise Fail(f"release {ref}'s SHA256SUMS is missing: {', '.join(missing)}")
+    digest = fetch_release_text(o, RELEASE_IMAGE_DIGEST).strip()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise Fail(f"release {ref} has an invalid IMAGE_DIGEST")
+    o.release_digest = digest
+    o.resolved_image = f"{IMAGE_NAME}:{ref[1:]}@{digest}"
+
+
+def verify_release_image(o):
+    if not o.release_digest:
+        return
+    p = docker("image", "inspect", "--format", "{{json .RepoDigests}}", o.image)
+    try:
+        digests = json.loads((p.stdout or "").strip() or "[]") if p.returncode == 0 else []
+    except json.JSONDecodeError:
+        digests = []
+    wanted = "@" + o.release_digest
+    if not any(isinstance(d, str) and d.endswith(wanted) for d in digests):
+        raise Fail(f"the downloaded image does not match the release digest {o.release_digest}; nothing was changed")
+
+
 def fetch_asset(rel, o, dest):
     if o.source:
         src = os.path.join(o.source, rel)
         if not os.path.isfile(src):
             raise Fail(f"{rel} was not found in --source {o.source}")
         shutil.copyfile(src, dest)
+    elif o.release_base:
+        asset = RELEASE_ASSETS.get(rel)
+        if not asset:
+            raise Fail(f"{rel} is not a release installer file")
+        fetch_release_verified(o, asset, dest)
     else:
         url = f"https://raw.githubusercontent.com/{REPO}/{o.ref}/{rel}"
         p = run(["curl", "-fsSL", "--proto", "=https", url, "-o", dest])
@@ -1891,11 +2071,17 @@ def install(o, d, preview):
             os.makedirs(dir_path, mode=0o700, exist_ok=False)
             undo.append(lambda: shutil.rmtree(dir_path, ignore_errors=True))
         if not os.environ.get("ZEROSTACK_IMAGE"):
+            if not o.source:
+                prepare_release(o, continuing, dir_path)
             with Working("Getting the image", "Image is here"):
                 p = docker("pull", "-q", o.image)
                 if p.returncode != 0:
                     raise Fail(f"could not get {o.image}")
-        o.asset_ref = resolve_asset_ref(o, continuing)
+                verify_release_image(o)
+            if o.source:
+                o.asset_ref = resolve_asset_ref(o, continuing)
+        else:
+            o.asset_ref = resolve_asset_ref(o, continuing)
         if d["mode"] == "standalone":
             fetch_asset("deploy/compose/standalone/compose.yml", o, os.path.join(dir_path, "compose.yml"))
             fetch_asset("deploy/compose/standalone/Caddyfile", o, os.path.join(dir_path, "Caddyfile"))

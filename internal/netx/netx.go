@@ -2,46 +2,178 @@
 package netx
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 )
 
-// Proxies is a set of trusted proxy networks.
-type Proxies []netip.Prefix
+// Proxies is a set of trusted proxy networks. Entries are CIDRs, addresses or host names
+// (for example a Docker container/service name). Host names are resolved by Refresh and
+// watched by the control server, so a proxy container that restarts with a new address
+// stays trusted; only that container's addresses are trusted, not the whole Docker network.
+type Proxies struct {
+	state *proxyState
+}
 
-// ParseProxies parses a comma-separated CIDR or address list.
+type proxyState struct {
+	mu       sync.RWMutex
+	static   []netip.Prefix
+	names    []string
+	resolved map[string][]netip.Addr
+	resolve  func(ctx context.Context, host string) ([]netip.Addr, error)
+}
+
+// ParseProxies parses a comma-separated CIDR, address or host name list.
 func ParseProxies(s string) (Proxies, error) {
-	var out Proxies
+	return ParseProxiesWithResolver(s, func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	})
+}
+
+// ParseProxiesWithResolver is ParseProxies with a custom name resolver (used by tests).
+func ParseProxiesWithResolver(s string, resolve func(context.Context, string) ([]netip.Addr, error)) (Proxies, error) {
+	if resolve == nil {
+		resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		}
+	}
+	st := &proxyState{
+		resolved: map[string][]netip.Addr{},
+		resolve:  resolve,
+	}
 	for part := range strings.SplitSeq(s, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
-		if !strings.Contains(part, "/") {
-			a, err := netip.ParseAddr(part)
+		if strings.Contains(part, "/") {
+			p, err := netip.ParsePrefix(part)
 			if err != nil {
-				return nil, fmt.Errorf("trusted proxy %q: %w", part, err)
+				return Proxies{}, fmt.Errorf("trusted proxy %q: %w", part, err)
 			}
-			part = netip.PrefixFrom(a, a.BitLen()).String()
+			st.static = append(st.static, p.Masked())
+			continue
 		}
-		p, err := netip.ParsePrefix(part)
-		if err != nil {
-			return nil, fmt.Errorf("trusted proxy %q: %w", part, err)
+		if a, err := netip.ParseAddr(part); err == nil {
+			st.static = append(st.static, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+			continue
 		}
-		out = append(out, p.Masked())
+		if !validProxyName(part) {
+			return Proxies{}, fmt.Errorf("trusted proxy %q: not an address, CIDR or host name", part)
+		}
+		st.names = append(st.names, strings.ToLower(part))
 	}
-	return out, nil
+	return Proxies{state: st}, nil
+}
+
+// validProxyName accepts a DNS host name or Docker container/service name (letters, digits,
+// dots, dashes and underscores; starts and ends with a letter or digit).
+func validProxyName(s string) bool {
+	if s == "" || len(s) > 253 {
+		return false
+	}
+	for i, label := range strings.Split(s, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for j, r := range label {
+			ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-'
+			if !ok || (j == 0 || j == len(label)-1) && (r == '_' || r == '-') {
+				return false
+			}
+		}
+		if i == 0 && (label[0] == '-' || label[0] == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// HasNames reports whether the configuration contains host names that need resolution.
+func (p Proxies) HasNames() bool { return p.state != nil && len(p.state.names) > 0 }
+
+// Wide reports whether a CIDR trusts a whole network instead of a single proxy address.
+// A host name is not wide; it resolves to the proxy's own addresses.
+func (p Proxies) Wide() bool {
+	if p.state == nil {
+		return false
+	}
+	for _, pre := range p.state.static {
+		if pre.Bits() < pre.Addr().BitLen() {
+			return true
+		}
+	}
+	return false
+}
+
+// Refresh resolves every configured host name and replaces its previously resolved
+// addresses. A failed lookup keeps the last known addresses for that name and returns an
+// error so the caller can report it.
+func (p Proxies) Refresh(ctx context.Context) error {
+	if p.state == nil || len(p.state.names) == 0 {
+		return nil
+	}
+	p.state.mu.RLock()
+	names := append([]string(nil), p.state.names...)
+	resolve := p.state.resolve
+	p.state.mu.RUnlock()
+
+	next := make(map[string][]netip.Addr, len(names))
+	var errs []error
+	for _, name := range names {
+		addrs, err := resolve(ctx, name)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		clean := make([]netip.Addr, 0, len(addrs))
+		seen := map[netip.Addr]bool{}
+		for _, a := range addrs {
+			a = a.Unmap()
+			if a.IsValid() && !seen[a] {
+				seen[a] = true
+				clean = append(clean, a)
+			}
+		}
+		if len(clean) == 0 {
+			errs = append(errs, fmt.Errorf("%s: no addresses", name))
+			continue
+		}
+		next[name] = clean
+	}
+	if len(next) > 0 {
+		p.state.mu.Lock()
+		for name, addrs := range next {
+			p.state.resolved[name] = addrs
+		}
+		p.state.mu.Unlock()
+	}
+	return errors.Join(errs...)
 }
 
 // Contains reports whether addr is a trusted proxy.
 func (p Proxies) Contains(addr netip.Addr) bool {
+	if p.state == nil {
+		return false
+	}
 	addr = addr.Unmap()
-	for _, pre := range p {
+	p.state.mu.RLock()
+	defer p.state.mu.RUnlock()
+	for _, pre := range p.state.static {
 		if pre.Contains(addr) {
 			return true
+		}
+	}
+	for _, addrs := range p.state.resolved {
+		for _, a := range addrs {
+			if a == addr {
+				return true
+			}
 		}
 	}
 	return false

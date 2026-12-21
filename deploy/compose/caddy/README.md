@@ -15,7 +15,9 @@ block from your Caddyfile if you added one. See
 
 When Caddy runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
 you. It checks that Caddy's Admin API is reachable on the shared network from another
-container, finds the HTTP server name (`srv0`) and the shared network, and shows what it
+container, finds the HTTP server name (`srv0`), the shared network and the Caddy container
+name for `ZEROSTACK_TRUSTED_PROXIES` (the name is resolved periodically, so a restarted proxy
+with a new address stays trusted; the rest of the network is not trusted), and shows what it
 found and what it will do before changing anything. On approval it adds the panel route
 (`@id: zero-panel`, pointing at `zerostack-control:8080`) through the Admin API without
 changing the Caddyfile or restarting Caddy, then creates `/opt/zerostack` and starts ZeroStack.

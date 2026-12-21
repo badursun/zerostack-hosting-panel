@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { keys, siteApi } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { HoldingPage, Site, SiteHolding } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -73,7 +74,7 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
     onSuccess: (r) => {
       setUseDefault(r.holding.use_default)
       setPage(r.holding.page)
-      qc.setQueryData(keys.holding(site.id), r.holding)
+      putQueryData(qc, keys.holding(site.id), r.holding)
       setConflict(null)
       toast(t('site.holding.saved'))
     },
@@ -94,7 +95,7 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
   })
   const reloadConflict = () => {
     if (!conflict) return
-    qc.setQueryData(keys.holding(site.id), conflict.current)
+    putQueryData(qc, keys.holding(site.id), conflict.current)
     setUseDefault(conflict.current.use_default)
     setPage(conflict.current.page)
     savePage.reset()

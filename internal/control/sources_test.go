@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -124,6 +126,61 @@ func TestGitDeployAndWebhook(t *testing.T) {
 	}
 	if rec := e.do(req{method: "POST", path: "/hooks/git/s_unknown", body: push, headers: map[string]string{"X-Hub-Signature-256": sign(push)}}); rec.Code != 404 {
 		t.Fatalf("unknown site: %d", rec.Code)
+	}
+	// A push with GitHub's maximum 2048 commits exceeds the old 64 KiB limit and is still
+	// accepted without buffering the commits array.
+	var many strings.Builder
+	many.WriteString(`{"ref":"refs/heads/main","commits":[`)
+	for i := 0; i < 2048; i++ {
+		if i > 0 {
+			many.WriteByte(',')
+		}
+		fmt.Fprintf(&many, `{"id":"%040x","message":"%s"}`, i, strings.Repeat("x", 180))
+	}
+	many.WriteString(`]}`)
+	if many.Len() <= 64<<10 || many.Len() >= maxWebhookBody {
+		t.Fatalf("large push fixture has unhelpful size %d", many.Len())
+	}
+	if rec := hookReq(many.String(), map[string]string{"X-Hub-Signature-256": sign(many.String())}); rec.Code != http.StatusAccepted {
+		t.Fatalf("2048-commit push: %d %s", rec.Code, rec.Body.String())
+	}
+	// The body limit stops larger requests before they are read or HMAC-checked.
+	big := strings.Repeat("x", maxWebhookBody+1)
+	if rec := hookReq(big, map[string]string{"X-Gitlab-Token": hook.Secret}); rec.Code != http.StatusRequestEntityTooLarge || errCode(t, rec) != "request.too_large" {
+		t.Fatalf("oversized webhook body: %d %s", rec.Code, rec.Body.String())
+	}
+	// Concurrent webhook work is bounded; the extra request is refused without reading it.
+	for i := 0; i < maxWebhookConcurrent; i++ {
+		e.s.webhookSlots <- struct{}{}
+	}
+	rec = hookReq(push, map[string]string{"X-Gitlab-Token": hook.Secret})
+	for i := 0; i < maxWebhookConcurrent; i++ {
+		<-e.s.webhookSlots
+	}
+	if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "webhook.busy" {
+		t.Fatalf("busy webhooks: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+type failingBody struct{ t *testing.T }
+
+func (f failingBody) Read([]byte) (int, error) {
+	f.t.Errorf("webhook read the body of an unknown or sourceless site")
+	return 0, io.EOF
+}
+
+func TestWebhookUnknownOrSourcelessSiteDoesNotReadBody(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	siteID := e.createSite(cookie, csrf, "NoSource", "nosource.example.com")
+	for _, id := range []string{"s_unknown", siteID} {
+		r := httptest.NewRequest(http.MethodPost, "/hooks/git/"+id, failingBody{t: t})
+		r.Host = panelHost
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: %d %s", id, rec.Code, rec.Body.String())
+		}
 	}
 }
 

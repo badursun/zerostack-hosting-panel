@@ -22,6 +22,8 @@ type Props = {
   title: string
   description: React.ReactNode
   confirmLabel: string
+  /** Label of the cancel button; defaults to the usual Cancel text. */
+  cancelLabel?: string
   /** Shown beside the spinner while the action is running. */
   busyLabel?: string
   /** Turns the caught error into the text shown in the dialog. */
@@ -40,7 +42,7 @@ function same(a: string, b: string) {
 }
 
 /** Confirmation dialog for every irreversible or disruptive action. */
-export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, busyLabel, errorText, destructive, requireText, alsoAccept = [], onConfirm, children }: Props) {
+export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, cancelLabel, busyLabel, errorText, destructive, requireText, alsoAccept = [], onConfirm, children }: Props) {
   const { t } = useI18n()
   const content = useRef<HTMLDivElement>(null)
   const running = useRef(false)
@@ -115,7 +117,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
           )}
           <ErrorAlert message={error} />
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy}>{cancelLabel ?? t('common.cancel')}</AlertDialogCancel>
             <Button type="submit" variant={destructive ? 'destructive' : 'default'} disabled={!ok || busy} aria-busy={busy || undefined} className={cn(busy && 'opacity-70')}>
               {busy && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
               {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
