@@ -52,27 +52,9 @@ func TestTrustedProxyWatcherWarnsOnceRetriesAndKeepsLastAddress(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	waitCalls := func(n int32) {
-		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for calls.Load() < n {
-			if time.Now().After(deadline) {
-				t.Fatalf("resolver called %d times, want at least %d", calls.Load(), n)
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}
-	waitContains := func(want bool) {
-		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for proxies.Contains(addr) != want {
-			if time.Now().After(deadline) {
-				t.Fatalf("Contains(%s) did not become %v", addr, want)
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}
-	watchTrustedProxies(ctx, proxies, 5*time.Millisecond, log)
+
+	w := &proxyWatcher{proxies: proxies, log: log}
+	w.refresh(ctx) // the initial lookup runs synchronously in watchTrustedProxies
 
 	// Initial resolution failed: no address is trusted, a spoofed header is ignored, and the
 	// warning is logged once while the watcher keeps retrying.
@@ -88,14 +70,49 @@ func TestTrustedProxyWatcherWarnsOnceRetriesAndKeepsLastAddress(t *testing.T) {
 	if n := strings.Count(logs.String(), "could not be resolved"); n != 1 {
 		t.Fatalf("initial failure warnings = %d, want 1: %s", n, logs.String())
 	}
-	waitCalls(3)
+
+	// Drive the watcher with an unbuffered channel: a send returns only when the loop has
+	// taken the tick, and closing the channel lets watch return after the current refresh
+	// has finished. No sleeps or polling are involved.
+	runTicks := func(n int) {
+		t.Helper()
+		ticks := make(chan time.Time)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			w.watch(ctx, ticks)
+		}()
+		for i := 0; i < n; i++ {
+			select {
+			case ticks <- time.Time{}:
+			case <-done:
+				t.Fatal("watcher stopped before receiving a tick")
+			case <-time.After(2 * time.Second):
+				t.Fatal("watcher did not receive a tick")
+			}
+		}
+		close(ticks)
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("watcher did not finish its ticks")
+		}
+	}
+
+	runTicks(3)
+	if got := calls.Load(); got < 4 {
+		t.Fatalf("resolver called %d times, want at least 4", got)
+	}
 	if n := strings.Count(logs.String(), "could not be resolved"); n != 1 {
 		t.Fatalf("repeated failed retries logged %d warnings, want 1: %s", n, logs.String())
 	}
 
 	// When the proxy name resolves, retrying trusts its address and its XFF.
 	fail.Store(false)
-	waitContains(true)
+	runTicks(1)
+	if !proxies.Contains(addr) {
+		t.Fatal("resolved proxy address is not trusted")
+	}
 	if got := proxies.ClientIP(r).String(); got != "198.51.100.7" {
 		t.Fatalf("resolved proxy did not trust X-Forwarded-For: %s", got)
 	}
@@ -103,14 +120,21 @@ func TestTrustedProxyWatcherWarnsOnceRetriesAndKeepsLastAddress(t *testing.T) {
 		t.Fatalf("recovery log count = %d, want 1: %s", n, logs.String())
 	}
 
-	// A later DNS failure keeps the last good address instead of dropping trust.
+	// A later DNS failure keeps the last good address instead of dropping trust; a new
+	// failure streak warns once more.
 	before := calls.Load()
 	fail.Store(true)
-	waitCalls(before + 2)
+	runTicks(2)
+	if got := calls.Load(); got < before+2 {
+		t.Fatalf("resolver called %d times after failure, want at least %d", got, before+2)
+	}
 	if !proxies.Contains(addr) {
 		t.Fatal("DNS failure dropped the last known good proxy address")
 	}
 	if got := proxies.ClientIP(r).String(); got != "198.51.100.7" {
 		t.Fatalf("last known proxy address no longer trusted: %s", got)
+	}
+	if n := strings.Count(logs.String(), "could not be resolved"); n != 2 {
+		t.Fatalf("second failure streak warnings = %d, want 2: %s", n, logs.String())
 	}
 }
