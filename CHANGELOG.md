@@ -12,8 +12,9 @@ All notable changes to this project are documented here. The format follows
   existing Docker Traefik or Caddy without changing its configuration or restarting it; other web servers are
   only reported. It shows
   what it found and will do (`--check` changes nothing), asks before changing anything, refuses a second ZeroStack and
-  says where the first one is, detects ports held by silent listeners, takes its compose files from the installed
-  image's version and continues an unfinished installation when run again. When it changes a Traefik dynamic
+  says where the first one is, detects ports held by silent listeners, takes its compose files and image from the
+  selected GitHub release, verifies the release's `SHA256SUMS`, pulls the image by digest (`IMAGE_DIGEST`) and
+  continues an unfinished installation when run again. When it changes a Traefik dynamic
   directory's owner it saves the original values for the removal guide. `zerostack admin remove-routes` lists and
   removes only ZeroStack's own routes and certificates from an existing Traefik or Caddy; the removal guide covers
   standalone, Traefik and Caddy installations.
@@ -123,3 +124,16 @@ All notable changes to this project are documented here. The format follows
 - Path confinement, traversal and encoding rejection with fuzz tests; server-side source, secrets, executables and
   system files are never published. The code editor uses DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q),
   checked by the build, and CI runs `pnpm audit --prod`.
+- `ZEROSTACK_TRUSTED_PROXIES` accepts the proxy container/service name and follows its addresses when it restarts;
+  a failed lookup keeps the last good address, retries and logs one warning. Only the web server is trusted rather than
+  the whole shared network, a whole-network CIDR warns, and another container on the shared network cannot spoof
+  `X-Forwarded-For` to bypass login or update throttling.
+- Push webhooks refuse unknown sites and sites without a Git source before reading the body; an existing source's
+  body is streamed through HMAC and a JSON `ref` parser with a 1.5 MiB bound covering GitHub's 2048-commit payloads,
+  and at most four requests process at once.
+- Source URL and Git downloads reject the complete special-purpose address table, including `0.0.0.0/8`, NAT64, 6to4
+  and IPv4-embedded addresses; when forms are unavailable the API returns only the stable error code and keeps the
+  detailed reason in the server log.
+- The release installer verifies every compose/Caddyfile asset and the image digest against the GitHub release's
+  `SHA256SUMS`, and the latest-release lookup never chooses a pre-release; the GitHub release is the documented trust
+  anchor for Docker installs. The origin health/metrics listener stays on the private network or localhost.

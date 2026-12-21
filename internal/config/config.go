@@ -64,7 +64,7 @@ type Config struct {
 	OriginReload           time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
 	OriginAccessLogSample  float64       `env:"ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE" default:"0" help:"Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged."`
 	SecretKey              Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
-	TrustedProxies         string        `env:"ZEROSTACK_TRUSTED_PROXIES" default:"127.0.0.1/32,::1/128" help:"Comma-separated CIDRs of reverse proxies whose X-Forwarded-* headers are trusted."`
+	TrustedProxies         string        `env:"ZEROSTACK_TRUSTED_PROXIES" default:"127.0.0.1/32,::1/128" help:"Comma-separated CIDRs, addresses or host names (for example the Docker container/service name) of reverse proxies whose X-Forwarded-* headers are trusted; host names are resolved periodically."`
 	SessionIdle            time.Duration `env:"ZEROSTACK_SESSION_IDLE" default:"2h" help:"Panel session idle timeout."`
 	SessionMax             time.Duration `env:"ZEROSTACK_SESSION_MAX" default:"12h" help:"Panel session absolute lifetime."`
 	HSTS                   bool          `env:"ZEROSTACK_HSTS" default:"true" help:"Send Strict-Transport-Security on panel responses."`

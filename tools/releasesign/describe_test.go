@@ -21,6 +21,11 @@ func TestDescribe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("installer file "+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const url = "https://example.com/v0.2.0"
 	if err := describe("v0.2.0", url, dir, log, time.Unix(1_800_000_000, 0).UTC()); err != nil {
 		t.Fatal(err)
@@ -46,6 +51,18 @@ func TestDescribe(t *testing.T) {
 	sums, _ := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
 	if !strings.Contains(string(sums), a.SHA256+"  zerostack_linux_arm64\n") {
 		t.Fatalf("sums: %s", sums)
+	}
+	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile"} {
+		sum, _, err := hashFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(sums), sum+"  "+name+"\n") {
+			t.Fatalf("SHA256SUMS does not cover installer file %s: %s", name, sums)
+		}
+	}
+	if len(r.Assets) != 2 {
+		t.Fatalf("installer files must not become update assets: %+v", r.Assets)
 	}
 	if err := describe("v0.3.0", url, dir, log, time.Now()); err == nil {
 		t.Fatal("a version without a changelog section was described")

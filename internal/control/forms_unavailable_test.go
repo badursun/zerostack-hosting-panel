@@ -2,7 +2,6 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,13 +48,10 @@ func TestControlStartsWhenFormsDatabaseIsNewer(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "forms.unavailable" {
 		t.Fatalf("panel unavailable answer: %d %s", rec.Code, rec.Body.String())
 	}
-	var body struct {
-		Error struct {
-			Params map[string]string `json:"params"`
-		} `json:"error"`
+	if strings.Contains(rec.Body.String(), "reason") || strings.Contains(rec.Body.String(), "schema version") {
+		t.Fatalf("panel response exposes the internal reason: %s", rec.Body.String())
 	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &body)
-	if !strings.Contains(body.Error.Params["reason"], "schema version") {
-		t.Fatalf("panel does not say why: %s", rec.Body.String())
+	if !strings.Contains(e.logs.String(), "schema version") {
+		t.Fatalf("the unavailable reason is not in the log: %s", e.logs.String())
 	}
 }

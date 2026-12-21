@@ -234,3 +234,10 @@ func TestCanarySecretsNeverInLogsOrResponses(t *testing.T) {
 		}
 	}
 }
+
+func TestWideTrustedProxySettingWarns(t *testing.T) {
+	e := newEnvWith(t, func(c *config.Config) { c.TrustedProxies = "10.0.0.0/8" })
+	if !strings.Contains(e.logs.String(), "trusts a whole network") {
+		t.Fatalf("a whole-network trusted proxy setting did not warn: %s", e.logs.String())
+	}
+}

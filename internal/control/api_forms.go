@@ -41,7 +41,8 @@ func (s *Server) formsUnavailable(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if err := s.forms.Unavailable(); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "forms.unavailable", map[string]any{"reason": err.Error()})
+		s.log.Error("forms unavailable", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "forms.unavailable", nil)
 		return true
 	}
 	return false

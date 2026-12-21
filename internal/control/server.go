@@ -106,12 +106,56 @@ type Server struct {
 	reserve            *spaceReserve
 	tempLock           *os.File // shared lock on control/tmp while this process runs
 	progress           uploadProgressStore
+	webhookSlots       chan struct{} // bounds simultaneous unauthenticated webhook processing
 }
 
 type route struct {
 	method, path string
 	auth         bool
 	handler      http.HandlerFunc
+}
+
+// watchTrustedProxies resolves configured proxy names now and on every interval. A failed
+// lookup keeps the last good addresses and retries; the warning is logged once per failure
+// streak, not on every retry.
+func watchTrustedProxies(ctx context.Context, proxies netx.Proxies, interval time.Duration, log *slog.Logger) {
+	if interval <= 0 {
+		interval = 10 * time.Second
+	}
+	warned := false
+	refresh := func() {
+		if ctx.Err() != nil {
+			return
+		}
+		err := proxies.Refresh(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			if !warned && log != nil {
+				log.Warn("trusted proxy name could not be resolved; keeping the last known address and retrying", "error", err)
+				warned = true
+			}
+			return
+		}
+		if warned && log != nil {
+			log.Info("trusted proxy name resolved")
+		}
+		warned = false
+	}
+	refresh()
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				refresh()
+			}
+		}
+	}()
 }
 
 // nowTime is the server clock; tests may pin it through the now field.
@@ -131,6 +175,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	proxies, err := netx.ParseProxies(cfg.TrustedProxies)
 	if err != nil {
 		return nil, fmt.Errorf("ZEROSTACK_TRUSTED_PROXIES: %w", err)
+	}
+	if log != nil && proxies.Wide() {
+		log.Warn("ZEROSTACK_TRUSTED_PROXIES trusts a whole network; any container in that network can spoof client addresses. Trust only the proxy container name or its address instead.")
+	}
+	if proxies.HasNames() {
+		watchTrustedProxies(ctx, proxies, time.Second*10, log)
 	}
 	if removed, busy, err := cleanupTempOrphans(cfg.DataDir); err != nil {
 		if log != nil {
@@ -174,6 +224,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		healthCheckSpacing: 200 * time.Millisecond,
 		restart:            make(chan struct{}),
 		now:                time.Now,
+		webhookSlots:       make(chan struct{}, maxWebhookConcurrent),
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
 	s.jobs.LockDir = filepath.Join(cfg.DataDir, "control", "run")

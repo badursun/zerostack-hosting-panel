@@ -557,6 +557,7 @@
   "errors.source.git_symlink": "The repository contains symbolic links; they cannot be published.",
   "errors.source.not_configured": "Connect a repository first.",
   "errors.webhook.signature": "Invalid webhook signature.",
+  "errors.webhook.busy": "Too many webhook requests are being processed. Try again shortly.",
   "source.urlPlaceholder": "https://example.com/site.zip",
   "site.thumbnail": "Live picture of the site",
   "site.thumbnail.open": "Open the preview in a new tab",
