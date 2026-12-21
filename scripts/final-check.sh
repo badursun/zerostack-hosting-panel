@@ -228,7 +228,21 @@ for p in "${PROJECTS[@]}"; do
   ORDER+=("e2e-$safe")
   JOBS+=("e2e-$safe")
 done
-ORDER+=(scan-private)
+ORDER+=(e2e-pickers scan-private)
+for job in "${JOBS[@]}"; do
+  [ "$job" = docker ] && continue
+  found=0
+  for row in "${ORDER[@]}"; do
+    if [ "$row" = "$job" ]; then
+      found=1
+      break
+    fi
+  done
+  if [ "$found" -eq 0 ]; then
+    echo "final-check: internal error: job '$job' is missing from the result table" >&2
+    exit 2
+  fi
+done
 
 workers=$MAX_JOBS
 if [ "$workers" -gt "${#JOBS[@]}" ]; then
