@@ -9,7 +9,7 @@ import type { Dashboard, DashboardEvent, LoadPoint } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { Language } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
-import { formatBytes, formatDate, formatDateTime } from '@/lib/format'
+import { formatBytes, formatDate, formatDateTime, getBusinessTimeZone } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ExtendDialog } from '@/sheets/ActionSheets'
 import { BarChart, ShareLine } from '@/ui/charts'
@@ -133,7 +133,9 @@ function Traffic({ data }: { data: Dashboard }) {
   const [period, setPeriod] = useState<Period>('day')
   const view = data.traffic[period]
   const full = new Intl.NumberFormat(lang)
-  const time = (at: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang, options).format(new Date(at))
+  const zone = getBusinessTimeZone()
+  const time = (at: number, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(lang, zone ? { ...options, timeZone: zone } : options).format(new Date(at))
   const bars = view.points.map((p, i) => ({
     value: p.requests,
     text: `${full.format(p.requests)} · ${formatBytes(lang, p.bytes)}`,

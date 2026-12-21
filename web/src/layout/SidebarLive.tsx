@@ -5,6 +5,7 @@ import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, Sideba
 import { useDashboard, useSiteHealth } from '@/api/hooks'
 import type { Connection } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
+import { getBusinessTimeZone } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { CloudflareIcon } from '@/ui/brand-icon'
 import { HealthSign } from '@/ui/health-strip'
@@ -35,7 +36,9 @@ export function SidebarTraffic() {
   const total = week ? number.format(week.requests) : ''
   // Millions in full would leave no room for what they are.
   const short = week && week.requests >= 1e6 ? new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 2 }).format(week.requests) : total
-  const dayLabel = new Intl.DateTimeFormat(lang, { weekday: 'short' })
+  const zone = getBusinessTimeZone()
+  const dayFormat: Intl.DateTimeFormatOptions = { weekday: 'short', ...(zone ? { timeZone: zone } : {}) }
+  const dayLabel = new Intl.DateTimeFormat(lang, dayFormat)
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <Link
@@ -50,7 +53,7 @@ export function SidebarTraffic() {
           <span className="text-xl leading-7 font-semibold tabular-nums">{pointed !== undefined ? number.format(pointed) : short || ' '}</span>
           <span className="text-muted-foreground truncate text-xs">
             {at && week
-              ? `${new Intl.DateTimeFormat(lang, { weekday: 'short' }).format(new Date(week.points[at.day]!.at))} ${String(at.hour).padStart(2, '0')}:00`
+              ? `${new Intl.DateTimeFormat(lang, dayFormat).format(new Date(week.points[at.day]!.at))} ${String(at.hour).padStart(2, '0')}:00`
               : `${t('sidebar.requests')} · ${t('dashboard.traffic.week')}`}
           </span>
         </span>
