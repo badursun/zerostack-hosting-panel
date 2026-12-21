@@ -31,7 +31,9 @@ All notable changes to this project are documented here. The format follows
   301/308 redirects with loop detection; domains and SSL in one sheet (main domain, aliases, certificates, checks);
   subscription sheet with extend, suspend and delete; pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other
   encodings served with the right letters and editable in their own encoding; links and rules that differ only in
-  upper and lower case resolved as Windows servers do and listed in the analysis.
+  upper and lower case resolved as Windows servers do and listed in the analysis; domain checks keep their result on
+  screen, retry a temporary DNS lookup failure by themselves and say so, and `ZEROSTACK_DNS_SERVER` lets them use a
+  specific DNS server.
 - **Fast static hosting** — the read-only non-root origin keeps serving if the panel is down: precompressed Brotli and
   Gzip, per-representation ETags, `304` without touching the disk, Range on identity, safe cache headers, immutable
   fingerprinted assets, custom `/404.html`, trailing-slash handling and localized public error pages. Previews use

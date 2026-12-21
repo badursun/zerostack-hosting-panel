@@ -38,6 +38,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_PUBLIC_IPS` | — | — | Comma-separated public IPs the sites' DNS should point to (used to report DNS state). |
 | `ZEROSTACK_PROBE_ADDR` | — | — | host:port of the proxy's HTTPS listener as reachable from control, used to check TLS and routing (e.g. caddy:443). |
 | `ZEROSTACK_PROBE_CA_FILE` | — | — | Extra PEM root certificates trusted when checking TLS (for internal CAs). |
+| `ZEROSTACK_DNS_SERVER` | — | — | DNS server (host:port) used when checking site domains; empty uses the system resolver. |
 | `ZEROSTACK_BUSINESS_TZ` | `Europe/Istanbul` | — | Time zone for expiry dates, reminders and schedules. |
 | `ZEROSTACK_MAIL_TIME` | `09:00` | — | Local time (business time zone) of the daily renewal reminder run, HH:MM. |
 | `ZEROSTACK_S3_ENDPOINT` | — | — | S3-compatible storage for backups, e.g. https://<account>.r2.cloudflarestorage.com. Empty: backups are off. |

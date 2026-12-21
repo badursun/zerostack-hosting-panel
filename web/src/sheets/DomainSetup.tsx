@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Copy, RefreshCw, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { keys, siteApi, useCloudflareSite, useSite, useSystem } from '@/api/hooks'
+import { siteApi, useCloudflareSite, useSite, useSystem } from '@/api/hooks'
 import type { CloudflareSiteStatus, Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -15,10 +15,14 @@ import { Indicator } from '@/ui/indicator'
 import { Notice } from '@/ui/notice'
 import { useToast } from '@/ui/toast'
 import { CloudflareDnsFix } from './CloudflareDnsFix'
-import { invalidateSites } from './common'
+import { showSite } from './common'
+
+/** How long to wait before looking at DNS again after the lookup itself failed. */
+export const dnsRetryDelayMs = 3000
 
 /** After a site was created: whether its domain reaches this server, what is missing for that, and
- * its certificate. The check starts by itself. */
+ * its certificate. The check starts by itself, and keeps trying by itself while the DNS lookup
+ * cannot be answered at all (a temporary resolver failure, not a domain without records). */
 export function DomainSetup({ site: created }: { site: Site }) {
   const { t } = useI18n()
   const qc = useQueryClient()
@@ -26,14 +30,17 @@ export function DomainSetup({ site: created }: { site: Site }) {
   const cloudflare = useCloudflareSite(created.id)
   const site = useSite(created.id).data ?? created
   const domain = site.domains.find((d) => d.primary) ?? site.domains[0]
-  const show = (r: { site: Site }) => {
-    qc.setQueryData(keys.site(created.id), r.site)
-    void invalidateSites(qc)
-  }
+  const show = (r: { site: Site }) => showSite(qc, r.site)
   const check = useMutation({ mutationFn: () => siteApi.checkDomains(created.id), onSuccess: show })
   const retry = useMutation({ mutationFn: (name: string) => siteApi.retryCertificate(created.id, name), onSuccess: show })
   const start = check.mutate
   useEffect(() => start(), [start])
+  const failedCheck = check.data?.site.domains.some((d) => d.dns_state === 'error') ? check.data : undefined
+  useEffect(() => {
+    if (!failedCheck) return
+    const timer = window.setTimeout(() => start(), dnsRetryDelayMs)
+    return () => window.clearTimeout(timer)
+  }, [failedCheck, start])
   if (!domain || !system.data) return null
   const managed = system.data.proxy !== 'none'
   const failed = check.error ?? retry.error
@@ -79,7 +86,9 @@ export function DomainState({
         ? t('domain.detail.nxdomain')
         : d.dns_state === 'proxied'
           ? t('domain.detail.proxied')
-          : t(dns === 'ok' ? 'cloudflare.shortcut.dnsOk' : 'cloudflare.shortcut.dnsUnknown')
+          : d.dns_state === 'error'
+            ? t('domain.detail.lookupError')
+            : t(dns === 'ok' ? 'cloudflare.shortcut.dnsOk' : 'cloudflare.shortcut.dnsUnknown')
   const until = d.tls_state === 'ready' && d.tls_expires_at ? formatTimestampDate(lang, d.tls_expires_at) : ''
   const problem = d.tls_state === 'pending' || d.tls_state === 'error'
   const sslText = until
