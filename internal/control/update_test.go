@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -684,24 +683,12 @@ func TestUpdateRunReturnsRestartError(t *testing.T) {
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("binary"), nil)
 	e := newUpdateEnv(t, u, k.keys)
-	addr := freeTestAddr(t)
-	e.s.cfg.ControlAddr = addr
+	e.s.cfg.ControlAddr = "127.0.0.1:0"
 	e.s.requestRestart()
 	err := e.s.Run(context.Background())
 	if err != ErrRestartForUpdate {
 		t.Fatalf("Run: %v, want ErrRestartForUpdate", err)
 	}
-}
-
-func freeTestAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	ln.Close()
-	return addr
 }
 
 func TestHealthGateMarksHealthy(t *testing.T) {
@@ -772,8 +759,7 @@ func TestTrialDelaysWriteJobsUntilHealthy(t *testing.T) {
 	if err := os.MkdirAll(launcher.Releases(e.s.cfg.DataDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	addr := freeTestAddr(t)
-	e.s.cfg.ControlAddr = addr
+	e.s.cfg.ControlAddr = "127.0.0.1:0"
 	e.s.cfg.ShutdownIn = 200 * time.Millisecond
 	e.s.updateVersion = "v0.2.0"
 	e.s.healthGateTimeout = 3 * time.Second

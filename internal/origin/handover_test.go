@@ -16,21 +16,28 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/testsite"
 )
 
-func freePort(t *testing.T) string {
+// serverWithOpenListener opens an :0 listener and gives the still-open socket to the server,
+// so there is no gap in which another process could take its port. Admin gets an ephemeral
+// port of its own on each start.
+func serverWithOpenListener(t *testing.T) (*fixture, *Server, string) {
 	t.Helper()
+	f := newFixture(t, testsite.Options{})
+	s := f.newServer()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	return ln.Addr().String()
+	t.Cleanup(func() { _ = ln.Close() })
+	s.listener = ln
+	s.cfg.OriginAddr = ln.Addr().String()
+	s.cfg.OriginAdminAddr = "127.0.0.1:0"
+	s.cfg.ShutdownIn = 5 * time.Second
+	return f, s, ln.Addr().String()
 }
 
 // When the new version cannot be started, this one goes on with the same socket.
 func TestGoesOnWhenTheTakeoverFails(t *testing.T) {
-	f := newFixture(t, testsite.Options{})
-	s := f.newServer()
-	s.cfg.OriginAddr, s.cfg.OriginAdminAddr, s.cfg.ShutdownIn = freePort(t), freePort(t), 5*time.Second
+	_, s, addr := serverWithOpenListener(t)
 	takeovers := make(chan Takeover)
 	s.Takeovers = takeovers
 	ctx, cancel := context.WithCancel(context.Background())
@@ -39,7 +46,7 @@ func TestGoesOnWhenTheTakeoverFails(t *testing.T) {
 	go func() { ended <- s.Run(ctx) }()
 	status := func() int {
 		c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-		req, _ := http.NewRequest(http.MethodGet, "http://"+s.cfg.OriginAddr+"/", nil)
+		req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/", nil)
 		req.Host = testsite.AlphaHost
 		for range 100 {
 			if res, err := c.Do(req); err == nil {
@@ -128,9 +135,7 @@ func TestSelfTest(t *testing.T) {
 // http.Server.Shutdown drops a connection that was accepted but whose request comes only then. Its
 // visitor would get no answer at all.
 func TestAnswersAFreshConnectionBeforeTheTakeover(t *testing.T) {
-	f := newFixture(t, testsite.Options{})
-	s := f.newServer()
-	s.cfg.OriginAddr, s.cfg.OriginAdminAddr, s.cfg.ShutdownIn = freePort(t), freePort(t), 5*time.Second
+	_, s, addr := serverWithOpenListener(t)
 	takeovers := make(chan Takeover)
 	s.Takeovers = takeovers
 	ctx, cancel := context.WithCancel(context.Background())
@@ -140,7 +145,7 @@ func TestAnswersAFreshConnectionBeforeTheTakeover(t *testing.T) {
 	var early, late net.Conn
 	for range 100 {
 		var err error
-		if early, err = net.Dial("tcp", s.cfg.OriginAddr); err == nil {
+		if early, err = net.Dial("tcp", addr); err == nil {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)

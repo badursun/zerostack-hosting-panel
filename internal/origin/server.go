@@ -102,6 +102,9 @@ type Server struct {
 
 	// Takeovers announces a newer release that takes the place of this process. May be nil.
 	Takeovers <-chan Takeover
+	// listener is an optional already-open socket for the site traffic, used by tests
+	// that bind :0 and hand the socket over open. When nil, Run listens on cfg.OriginAddr.
+	listener net.Listener
 }
 
 // New prepares an origin for cfg. The content directory may not exist yet; origin then
@@ -201,9 +204,13 @@ func (s *Server) Run(ctx context.Context) error {
 		s.log.Warn("no valid manifest yet: every request gets 404 until one is published")
 	}
 
-	socket, err := listen(s.cfg.OriginAddr)
-	if err != nil {
-		return err
+	socket := s.listener
+	if socket == nil {
+		var err error
+		socket, err = listen(s.cfg.OriginAddr)
+		if err != nil {
+			return err
+		}
 	}
 	ln, err := newGate(socket)
 	if err != nil {
