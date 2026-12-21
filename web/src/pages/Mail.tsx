@@ -20,6 +20,7 @@ import { ConfirmDialog } from '@/ui/confirm'
 import { ConflictNotice } from '@/ui/conflict'
 import { EmailTags } from '@/ui/email-tags'
 import { ErrorAlert, Field, SecretField } from '@/ui/form'
+import { GuideLink } from '@/ui/guide-link'
 import { brand, MailOutcomeStatus } from '@/ui/mail'
 import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
@@ -344,7 +345,10 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
         if (!wrong.from && !wrong.host) submit(saved)
       }}
     >
-      <p className="text-muted-foreground text-sm">{t(`mail.${service}.hint`)}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-muted-foreground min-w-0 flex-1 text-sm">{t(`mail.${service}.hint`)}</p>
+        <GuideLink guide={service} />
+      </div>
       {conflict ? (
         <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
       ) : (

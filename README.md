@@ -24,6 +24,11 @@
 
 > [!IMPORTANT]
 > ZeroStack is under active development and not ready for production use yet. The first release will be `v0.1.0`; the screenshots here show the current development build.
+>
+> Real services tried so far: contact-form delivery over SMTP, a Cloudflare API token and Turnstile widget set-up, and a
+> backup to Cloudflare R2 with a single-site restore. Delivery through Resend, Cloudflare DNS and certificate changes,
+> Turnstile visitor checks and switch-off, installation on a real server and the published release pipeline have not
+> been tried yet.
 
 ## What is ZeroStack?
 
@@ -80,7 +85,7 @@ ZeroStack is deliberately narrow. cPanel and Plesk are mature general-purpose ho
 
 ## What is in the v0.1 scope
 
-The first release is still in development. The planned scope includes:
+The first release is still in development. Its scope includes:
 
 - **Publish from a ZIP, URL or Git** — by hand or on every push; validated archives (Zip Slip, zip bombs, unsafe files), staged atomic releases, a browser file manager and code editor.
 - **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
@@ -91,12 +96,25 @@ The first release is still in development. The planned scope includes:
 - **Suspend, resume and maintenance** — a real `503 Service Unavailable` with a page of your own: plain, with your logo or with your contact details. Maintenance can end by itself at a time you choose, even while the panel is down; files are kept.
 - **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", and 30/7/1-day reminders through SMTP and/or Resend with fallback, for you and, if you want, for the owner of the site; sites are never suspended automatically.
 - **Backups to S3-compatible storage** — Cloudflare R2, MinIO or AWS S3; incremental per-site archives, restore points, per-site restore and a disaster-recovery command.
+- **Two tabs, no lost edits** — Multi-field saves are versioned: when another tab or window changed the same settings or list,
+  the panel shows what changed and keeps what you typed, with *Load the newer version* or *Add mine on top*. An editor draft
+  survives a session that ends elsewhere.
 - **Previews** — look at a site through a signed link before its DNS points to the server.
 - **Faster pages** — finds broken links and heavy files, converts images to WebP and serves smaller HTML, CSS and JavaScript after showing the plan, and has a load test.
 - **Cloudflare (optional)** — DNS records with a before/after view, origin certificates, cache and protection.
 - **In-app updates** — signed releases with their changes in the panel; a version that does not work is taken back by itself.
+- **When the disk fills** — Uploads, edits and publications stop with one clear message that says to free space instead of a
+  generic error, and partial temporary files are removed. Signing in, deleting a suspended site and background cleanup
+  keep working through a small reserved space so you can free room.
+- **Clean removal** — `zerostack admin remove-routes` lists and removes only ZeroStack's own routes and certificates from an
+  existing Traefik or Caddy (stop control first); the removal guide covers standalone, Traefik and Caddy installations and
+  restoring a changed Traefik directory's ownership.
 - **Multi-language** — English and Turkish first for the panel, e-mails and public pages.
 - **Small security surface** — single admin, Argon2id password hashing, CSRF and host checks, the panel isolated from hosted sites, a read-only non-root origin and encrypted secrets.
+- **Keyboard and screen readers** — Every page and sheet works with the keyboard alone: visible focus, focus returns to the
+  opener when a sheet closes, labelled controls and landmarks, screen-reader summaries for the side-menu traffic and server
+  charts, WCAG AA contrast in every theme, light/dark, high-contrast and colour-blind-safe mode, the system's reduced-motion
+  preference, 200% zoom and 44px touch targets on touch devices.
 
 ## Roadmap
 
@@ -119,7 +137,8 @@ The first release is still in development. The planned scope includes:
 
 ## Install
 
-> Available with the first release, `v0.1.0`. There is nothing to download yet.
+> Available with the first release, `v0.1.0`. The command below downloads the latest published release, so it cannot work
+> until `v0.1.0` is released; there is nothing to download yet.
 
 On a Linux server with Docker:
 
@@ -128,7 +147,7 @@ curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/ma
   | sudo bash
 ```
 
-When Traefik or Caddy already runs there in Docker, the installer recognises it and sets ZeroStack up beside it without changing or restarting it; other web servers it only reports. `--check` shows what it found and would do, and changes nothing. Otherwise it shows that first and asks. Details and the steps by hand: [a server of its own](deploy/compose/standalone/README.md) · behind an existing [Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) · [without Docker](deploy/systemd/README.md).
+When Traefik or Caddy already runs there in Docker, the installer recognises it and sets ZeroStack up beside it without changing its configuration or restarting it; other web servers it only reports. `--check` shows what it found and would do, and changes nothing. Otherwise it shows that first and asks. Details and the steps by hand: [a server of its own](deploy/compose/standalone/README.md) · behind an existing [Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) · [without Docker](deploy/systemd/README.md).
 
 Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deploy/OPERATIONS.md). All settings: [CONFIGURATION.md](deploy/CONFIGURATION.md).
 
