@@ -325,8 +325,8 @@
     "other": "{days} günden eski {count} kayıt silinecek."
   },
   "audit.retention.willKeep": {
-    "one": "{days} günden eski 1 kayıt, arşiv deposu bağlanana kadar saklanacak.",
-    "other": "{days} günden eski {count} kayıt, arşiv deposu bağlanana kadar saklanacak."
+    "one": "{days} günden eski 1 kayıt, yedek deposu bağlanana kadar saklanacak.",
+    "other": "{days} günden eski {count} kayıt, yedek deposu bağlanana kadar saklanacak."
   },
   "audit.retention.archiveNote": "Arşivleme ve silme arka planda yapılır.",
   "audit.retention.deleteNote": "Yedek deposu bağlı olmadığı için silme arşivlenmeden arka planda yapılır.",
@@ -2142,8 +2142,8 @@
     "other": "{count} ilgilenilmeli"
   },
   "sites.health.neutral": {
-    "one": "{count} duraklatılmış veya denetlenmemiş",
-    "other": "{count} duraklatılmış veya denetlenmemiş"
+    "one": "{count} askıda veya kontrol edilmedi",
+    "other": "{count} askıda veya kontrol edilmedi"
   },
   "sites.health.checkNow": "Şimdi kontrol et",
   "sites.health.checking": "Kontrol ediliyor…",
@@ -2169,7 +2169,7 @@
   "audit.action.health.check": "Site sağlığını şimdi kontrol et",
   "sites.filter.fine": "Sağlık: iyi",
   "sites.filter.attention": "Sağlık: ilgilenilmeli",
-  "sites.filter.neutral": "Sağlık: askıda veya kontrol edilmemiş",
+  "sites.filter.neutral": "Sağlık: askıda veya kontrol edilmedi",
   "sidebar.title": "Kenar çubuğu",
   "sidebar.description": "Mobil kenar çubuğunu gösterir.",
   "sidebar.daySummary": "{day}: {count} istek, en yoğun {hour}",
