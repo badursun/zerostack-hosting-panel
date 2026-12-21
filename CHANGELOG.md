@@ -61,8 +61,9 @@ All notable changes to this project are documented here. The format follows
   container with a new address stays trusted) and no longer needs to trust the whole shared network; an existing
   whole-network setting emits a warning, and another container on the shared network cannot spoof
   `X-Forwarded-For` to bypass the login or update rate limit.
-- Push webhooks refuse unknown sites and sites without a Git source before reading the body, limit the body to a
-  size that covers real GitHub/GitLab push payloads, and cap concurrent webhook processing.
+- Push webhooks refuse unknown sites and sites without a Git source before reading the body; an existing source's
+  body is streamed through HMAC and a JSON ref parser with a 1.5 MiB bound (covering GitHub's 2048-commit payloads)
+  and at most four concurrent requests.
 - Source URL and Git downloads reject the complete special-purpose address table, including `0.0.0.0/8`, NAT64,
   6to4 and IPv4-embedded addresses, instead of only a few ranges.
 - When forms are unavailable, the API returns the stable error code and keeps the technical reason only in the

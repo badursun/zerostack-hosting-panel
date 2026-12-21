@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -641,12 +642,13 @@ func (s *Server) acquireWebhook() (func(), bool) {
 // gitWebhook receives GitHub and GitLab push events (no session: authenticated by the
 // per-site secret) and queues a deploy of the configured branch.
 const (
-	// maxWebhookBody is enough for a GitHub or GitLab push payload with many commits while
-	// keeping an unauthenticated request from making the panel read 2 MiB. The handler only
-	// needs the ref; representative payloads measure 7.4 KiB (GitHub, 1 commit), 17.4 KiB
-	// (GitHub, 20), 33.1 KiB (GitHub, 50), 1.6 KiB (GitLab, 1), 7.8 KiB (GitLab, 20) and
-	// 17.5 KiB (GitLab, 50).
-	maxWebhookBody       = 64 << 10
+	// maxWebhookBody bounds one push payload. The body is streamed through HMAC and a JSON
+	// token walker, so the handler keeps only the ref, not the commits array. Representative
+	// payloads measure 7.4 KiB (GitHub, 1 commit), 17.4 KiB (20), 33.1 KiB (50) and about
+	// 1.1 MiB at GitHub's 2048-commit limit; GitLab measures 1.6/7.8/17.5 KiB for 1/20/50
+	// commits. 1.5 MiB covers the largest supported push while bounding work per request.
+	maxWebhookBody       = 1536 << 10
+	maxWebhookJSONDepth  = 64
 	maxWebhookConcurrent = 4
 )
 
@@ -670,38 +672,39 @@ func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", map[string]any{"max": maxWebhookBody})
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", map[string]any{"max": maxWebhookBody})
-		} else {
-			writeError(w, http.StatusBadRequest, "request.invalid_form", nil)
-		}
+	ghSig, github := strings.CutPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256=")
+	gitlabToken := r.Header.Get("X-Gitlab-Token")
+	if !github && gitlabToken == "" {
+		s.webhookDenied(w, r, id)
 		return
 	}
-	valid := false
-	if sig, ok := strings.CutPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256="); ok {
-		m := hmac.New(sha256.New, []byte(secret))
-		m.Write(body)
-		valid = hmac.Equal([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(sig)))
-	} else if tok := r.Header.Get("X-Gitlab-Token"); tok != "" {
-		valid = subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1
+	if !github && subtle.ConstantTimeCompare([]byte(gitlabToken), []byte(secret)) != 1 {
+		s.webhookDenied(w, r, id)
+		return
 	}
-	if !valid {
-		_ = s.audit.Record(r.Context(), audit.Entry{Actor: "webhook", IP: s.clientIP(r), Action: "site.git_webhook", Target: id, Result: audit.Denied})
-		writeError(w, http.StatusForbidden, "webhook.signature", nil)
+	limited := http.MaxBytesReader(w, r.Body, maxWebhookBody)
+	var reader io.Reader = limited
+	var mac hash.Hash
+	if github {
+		mac = hmac.New(sha256.New, []byte(secret))
+		reader = io.TeeReader(limited, mac)
+	}
+	ref, parseErr := webhookRef(reader)
+	drainErr := drainWebhookBody(reader)
+	if isMaxBytesErr(parseErr) || isMaxBytesErr(drainErr) {
+		writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", map[string]any{"max": maxWebhookBody})
+		return
+	}
+	if github && !hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(strings.ToLower(ghSig))) {
+		s.webhookDenied(w, r, id)
 		return
 	}
 	if r.Header.Get("X-GitHub-Event") == "ping" {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "pong"})
 		return
 	}
-	var push struct {
-		Ref string `json:"ref"`
-	}
-	_ = json.Unmarshal(body, &push)
-	if push.Ref != "refs/heads/"+src.Branch || !src.AutoDeploy {
+	// A valid signature with an unreadable body is ignored like an unknown branch, as before.
+	if parseErr != nil || ref != "refs/heads/"+src.Branch || !src.AutoDeploy {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	}
@@ -711,6 +714,86 @@ func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+}
+
+func (s *Server) webhookDenied(w http.ResponseWriter, r *http.Request, id string) {
+	_ = s.audit.Record(r.Context(), audit.Entry{Actor: "webhook", IP: s.clientIP(r), Action: "site.git_webhook", Target: id, Result: audit.Denied})
+	writeError(w, http.StatusForbidden, "webhook.signature", nil)
+}
+
+func isMaxBytesErr(err error) bool {
+	var tooBig *http.MaxBytesError
+	return errors.As(err, &tooBig)
+}
+
+func drainWebhookBody(r io.Reader) error {
+	_, err := io.Copy(io.Discard, r)
+	return err
+}
+
+// webhookRef reads the top-level "ref" string from a push payload without buffering the
+// commits array. Unknown values are walked as JSON tokens, with bounded nesting depth.
+func webhookRef(r io.Reader) (string, error) {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
+	if err != nil {
+		return "", err
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return "", errors.New("webhook body is not a JSON object")
+	}
+	var ref string
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return "", err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return "", errors.New("webhook object key is not a string")
+		}
+		if key == "ref" {
+			var value string
+			if err := dec.Decode(&value); err != nil {
+				return "", err
+			}
+			ref = value
+			continue
+		}
+		if err := skipWebhookJSON(dec, 1); err != nil {
+			return "", err
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return "", err
+	}
+	return ref, nil
+}
+
+func skipWebhookJSON(dec *json.Decoder, depth int) error {
+	if depth > maxWebhookJSONDepth {
+		return errors.New("webhook body is nested too deeply")
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' && delim != '[' {
+		return nil
+	}
+	for dec.More() {
+		if delim == '{' {
+			if _, err := dec.Token(); err != nil {
+				return err
+			}
+		}
+		if err := skipWebhookJSON(dec, depth+1); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
 }
 
 // gitDeployJob runs a webhook-triggered deploy.
