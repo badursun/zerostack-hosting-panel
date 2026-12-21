@@ -94,7 +94,7 @@ All notable changes to this project are documented here. The format follows
   mode, kept by a token-level contrast test; reduced-motion requests from the operating system stop animation cleanly; and long names,
   domains, messages, hints, select labels and copied code stay inside their cards and sheets, including at 200% zoom.
 - **Connection and service guidance** — English and Turkish guides in `deploy/guides` for contact forms, Resend, SMTP,
-  Cloudflare API tokens and R2 backups.
+  Cloudflare API tokens and R2 backups, with the panel linking to the relevant guide from the related forms.
 - **Operations on a full disk and during restarts** — when the server disk is full, uploads, edits, publications, WebP
   and minify jobs, Git/URL imports and database writes answer with one clear `disk_full` message that says to free
   space, and partial temporary files are removed. Signing in, deleting a suspended site and cleanup jobs keep working
