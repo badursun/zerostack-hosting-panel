@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { formsApi, keys, siteApi, useSiteForms } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { Site, SiteForms } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { Translate } from '@/i18n/i18n'
@@ -179,7 +180,7 @@ function useSave(site: Site, onClose: () => void) {
   return useMutation({
     mutationFn: (save: () => Promise<SiteForms>) => save(),
     onSuccess: async (saved) => {
-      qc.setQueryData(keys.forms(site.id), saved)
+      putQueryData(qc, keys.forms(site.id), saved)
       await refresh()
       toast(t('common.saved'))
       onClose()
@@ -270,12 +271,12 @@ function Receive({ site, forms, onClose }: Omit<PartProps, 'open'>) {
     if (!conflict) return
     if (conflict.kind === 'forms') {
       const cur = conflict.current
-      qc.setQueryData(keys.forms(site.id), cur)
+      putQueryData(qc, keys.forms(site.id), cur)
       setEnabled(cur.enabled)
       setOwner(cur.owner_email)
       setOthers(cur.settings.recipients)
     } else {
-      qc.setQueryData(keys.site(site.id), conflict.current)
+      putQueryData(qc, keys.site(site.id), conflict.current)
       setOwner(conflict.current.owner_email ?? '')
       void qc.invalidateQueries({ queryKey: keys.forms(site.id) })
     }
@@ -411,7 +412,7 @@ function FormSettings({ site, forms, onClose }: Omit<PartProps, 'open'>) {
   const reload = () => {
     if (!conflict) return
     const cur = conflict.current
-    qc.setQueryData(keys.forms(site.id), cur)
+    putQueryData(qc, keys.forms(site.id), cur)
     const s = cur.settings
     setSubject(s.subject === '' || s.subject === DEFAULT_SUBJECT ? '' : s.subject)
     setThanks(s.thanks_path)

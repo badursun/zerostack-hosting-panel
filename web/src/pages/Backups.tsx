@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import type { BackupOverview, BackupRun, BackupRunsPage, BackupStorage } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey } from '@/i18n/i18n'
@@ -283,7 +284,7 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
           <ConflictNotice
             changes={conflict.changes}
             onReload={() => {
-              qc.setQueryData(key, conflict.current)
+              putQueryData(qc, key, conflict.current)
               setConflict(null)
             }}
             onApplyMine={() => void removeStorage(conflict.current.storage_version ?? '')}
@@ -361,7 +362,7 @@ function StorageForm({ storage, version: initialVersion, onClose }: { storage?: 
   const save = useMutation({
     mutationFn: (v: string) => api<BackupOverview>('PUT', '/api/backups/storage', { ...form, secret_key: secret, version: v }),
     onSuccess: (data) => {
-      qc.setQueryData(key, data)
+      putQueryData(qc, key, data)
       setConflict(null)
       toast(t('storage.connected'))
       onClose()
@@ -391,7 +392,7 @@ function StorageForm({ storage, version: initialVersion, onClose }: { storage?: 
           busy={save.isPending}
           onReload={() => {
             const cur = conflict.current
-            qc.setQueryData(key, cur)
+            putQueryData(qc, key, cur)
             setForm(cur.storage ?? empty)
             setVersion(cur.storage_version ?? '')
             setSecret('')

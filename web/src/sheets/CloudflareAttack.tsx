@@ -4,6 +4,7 @@ import { Globe, ShieldAlert, ShieldCheck, Timer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { cloudflareApi, keys } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { CloudflareAttackStatus, CloudflareProtection } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
@@ -51,7 +52,7 @@ export function CloudflareAttackSheet({
   const apply = useMutation({
     mutationFn: (enabled: boolean) => cloudflareApi.setAttack(siteId, enabled),
     onSuccess: (next) => {
-      qc.setQueryData<CloudflareProtection>(keys.cloudflareProtection(siteId), (old) => (old ? { ...old, attack: next } : old))
+      putQueryData<CloudflareProtection>(qc, keys.cloudflareProtection(siteId), (old) => (old ? { ...old, attack: next } : old))
       if (next.enabled) {
         toast(next.partial ? t('cloudflare.attack.toastPartial') : t('cloudflare.attack.toastOn'), next.partial ? 'error' : 'ok')
       } else {

@@ -12,6 +12,7 @@ import {
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { keys, siteApi, useCloudflareSite, useSites, useSystem } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { CloudflareSiteStatus, Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -113,7 +114,7 @@ function Domains({ site }: { site: Site }) {
   }
   const reloadConflict = () => {
     if (!conflict) return
-    qc.setQueryData(keys.site(site.id), conflict.current)
+    putQueryData(qc, keys.site(site.id), conflict.current)
     void invalidateSites(qc)
     setAdding(false)
     setChanging(false)

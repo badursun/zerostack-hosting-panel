@@ -4,6 +4,7 @@ import { CircleArrowUp, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { keys, updateApi, useUpdateInfo } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { UPDATE_IMAGE_COMMAND, updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from '@/lib/update'
@@ -27,7 +28,7 @@ export function UpdatePage() {
   const check = useMutation({
     mutationFn: () => updateApi.check(),
     onSuccess: (fresh) => {
-      qc.setQueryData(keys.update, fresh)
+      putQueryData(qc, keys.update, fresh)
       toast(fresh.available ? t('update.toast.found', { version: fresh.release.version }) : t('update.toast.none'))
     },
     onError: (err) => {
@@ -38,7 +39,7 @@ export function UpdatePage() {
   const savePre = useMutation({
     mutationFn: (prereleases: boolean) => updateApi.saveSettings(prereleases),
     onSuccess: (fresh) => {
-      qc.setQueryData(keys.update, fresh)
+      putQueryData(qc, keys.update, fresh)
       toast(t('common.saved'))
     },
     onError: (err) => toast(updateErrorText(t, err), 'error'),

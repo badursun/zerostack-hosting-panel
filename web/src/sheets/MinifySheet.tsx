@@ -4,6 +4,7 @@ import { FileCode2, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { keys, performanceApi } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { MinifyPlan, MinifyResult, MinifyStep, Site, SitePerformance } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { Language, MessageKey, Translate } from '@/i18n/i18n'
@@ -193,7 +194,7 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
             changes={conflict.changes}
             busy={running}
             onReload={() => {
-              qc.setQueryData(['minify-plan', site.id], conflict.current)
+              putQueryData(qc, ['minify-plan', site.id], conflict.current)
               setKeepFiles(none)
               startOn.reset()
               startOff.reset()

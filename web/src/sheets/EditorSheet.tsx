@@ -4,6 +4,7 @@ import { Download, Save, Search, Undo2, WrapText, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { ApiError } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import { keys, siteApi, useFiles, useText } from '@/api/hooks'
 import type { FileInfo, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
@@ -144,7 +145,7 @@ function EditorBody({
       etagRef.current = r.file.etag
       setEtag(r.file.etag)
       setBase(content)
-      qc.setQueryData(keys.text(site.id, file.path), { file: r.file, content })
+      putQueryData(qc, keys.text(site.id, file.path), { file: r.file, content })
       setConflict(false)
       void qc.invalidateQueries({ queryKey: keys.files(site.id) })
       toast(t('editor.saved'))

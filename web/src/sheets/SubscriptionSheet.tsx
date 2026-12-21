@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import { keys, siteApi } from '@/api/hooks'
 import type { Site, SiteNotifications } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
@@ -223,7 +224,7 @@ function Dates({ site }: { site: Site }) {
   }
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(keys.site(site.id), conflict.current)
+    putQueryData(qc, keys.site(site.id), conflict.current)
     setOpens(conflict.current.opens_on)
     setExpires(conflict.current.expires_on)
     save.reset()
@@ -309,7 +310,7 @@ function OwnerNotice({ site }: { site: Site }) {
   }
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(keys.site(site.id), conflict.current)
+    putQueryData(qc, keys.site(site.id), conflict.current)
     setEmail(conflict.current.owner_email ?? '')
     setNotice(conflict.current.owner_notice ?? false)
     save.reset()

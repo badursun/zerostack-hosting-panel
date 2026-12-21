@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { auditApi, useAuditArchives, useAuditSettings } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { AuditSettings as AuditSettingsData } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -33,7 +34,7 @@ function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
   const save = useMutation({
     mutationFn: auditApi.saveSettings,
     onSuccess: (data) => {
-      qc.setQueryData(['audit', 'settings'], data)
+      putQueryData(qc, ['audit', 'settings'], data)
       setDays(null)
       setWithoutStorage(null)
       setError('')
