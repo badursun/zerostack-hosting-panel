@@ -28,6 +28,45 @@ import { Progress, ReportView, SourcePicker, type SourceKind, type UploadProgres
 
 type CloseOutcome = { created: boolean; name: string }
 type CloseGuard = { current: { busy: boolean; abort: () => Promise<CloseOutcome> } }
+type CreatedSite = { name: string; domains: { name: string; display?: string }[] }
+type CancelledOutcome = { createdName: string } | 'not_created'
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+async function findCreatedSite(address: string, name: string): Promise<string | null> {
+  const data = await api<{ sites: CreatedSite[] }>('GET', '/api/sites')
+  const wantedDomain = address.trim().toLowerCase()
+  const wantedName = name.trim()
+  const found = (data.sites ?? []).find(
+    (s) =>
+      s.name.trim() === wantedName &&
+      s.domains.some((d) => d.name.toLowerCase() === wantedDomain || (d.display ?? '').toLowerCase() === wantedDomain),
+  )
+  return found ? found.name : null
+}
+
+/** After a cancelled create timed out, keeps checking until the server settles and reports it. */
+async function recheckCancelledCreate(
+  progressId: string,
+  address: string,
+  name: string,
+  report: (outcome: CancelledOutcome) => Promise<void> | void,
+): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const settled = await waitUploadSettled(progressId, { timeoutMs: 15_000, intervalMs: 500 })
+    if (!settled) {
+      await sleep(2_000)
+      continue
+    }
+    try {
+      const createdName = await findCreatedSite(address, name)
+      await report(createdName ? { createdName } : 'not_created')
+      return
+    } catch {
+      await sleep(2_000)
+    }
+  }
+}
 
 // Name → Domain → Expiry → ZIP → Create. The opening date is today unless changed.
 export function NewSiteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -124,25 +163,38 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
     setAborting(true)
     controllerRef.current?.abort()
     await pendingRef.current?.catch(() => undefined)
+    const progressId = progressIdRef.current
+    const recheckLater = () => {
+      if (!progressId) return
+      void recheckCancelledCreate(progressId, address, name, async (outcome) => {
+        if (outcome === 'not_created') {
+          toast(t('new.notCreated'))
+          return
+        }
+        await invalidateSites(qc)
+        toast(t('new.created', { name: outcome.createdName }))
+      })
+    }
     // The server ignores cancellation once the commit started. Wait until its handler has
     // finished with this progress entry before asking whether the site exists.
-    if (progressIdRef.current) await waitUploadSettled(progressIdRef.current)
+    if (progressId) {
+      const settled = await waitUploadSettled(progressId)
+      if (!settled) {
+        toast(t('new.resultUnknown'))
+        recheckLater()
+        return { created: false, name }
+      }
+    }
     try {
-      const data = await api<{ sites: { name: string; domains: { name: string; display?: string }[] }[] }>('GET', '/api/sites')
-      const wantedDomain = address.trim().toLowerCase()
-      const wantedName = name.trim()
-      const found = (data.sites ?? []).find(
-        (s) =>
-          s.name.trim() === wantedName &&
-          s.domains.some((d) => d.name.toLowerCase() === wantedDomain || (d.display ?? '').toLowerCase() === wantedDomain),
-      )
-      if (found) {
+      const foundName = await findCreatedSite(address, name)
+      if (foundName) {
         await invalidateSites(qc)
-        toast(t('new.created', { name: found.name }))
-        return { created: true, name: found.name }
+        toast(t('new.created', { name: foundName }))
+        return { created: true, name: foundName }
       }
     } catch {
-      /* the connection may be down; nothing could be verified */
+      toast(t('new.resultUnknown'))
+      recheckLater()
     }
     return { created: false, name }
   }, [address, name, qc, t, toast])

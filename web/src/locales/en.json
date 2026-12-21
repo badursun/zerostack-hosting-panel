@@ -2207,6 +2207,8 @@
   "new.closeExplain": "The upload is still running. If you cancel, the site will not be created.",
   "new.cancelUpload": "Cancel upload",
   "new.keepUploading": "Keep uploading",
+  "new.resultUnknown": "The result is not clear yet. Check the sites list in a few seconds.",
+  "new.notCreated": "The site was not created.",
   "mail.test.reason.unreachable": "The mail server could not be reached.",
   "mail.test.next.unreachable": "Check the server address and port.",
   "mail.test.reason.timeout": "The mail server did not answer in time.",
