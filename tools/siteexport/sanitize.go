@@ -10,6 +10,7 @@ var (
 	emailLikeRe  = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}`)
 	hexTokenRe   = regexp.MustCompile(`(?i)^[0-9a-f]{16,}$`)
 	tokenCharsRe = regexp.MustCompile(`^[A-Za-z0-9_\-+/=.]+$`)
+	uuidRe       = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 func sensitiveKey(key string) bool {
@@ -126,6 +127,9 @@ func maskFragment(frag string) string {
 // directory names such as page-token-a1b2c3d4.html are not treated as secrets.
 func sensitivePathSegment(seg string) bool {
 	if emailLikeRe.MatchString(seg) {
+		return true
+	}
+	if uuidRe.MatchString(seg) {
 		return true
 	}
 	if len(seg) >= 16 && hexTokenRe.MatchString(seg) {

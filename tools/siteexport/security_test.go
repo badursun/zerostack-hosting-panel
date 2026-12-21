@@ -219,6 +219,13 @@ func TestMaskingAndFileNames(t *testing.T) {
 	if maskedPath := maskURLString("https://example.com/users/alice@example.com/page"); strings.Contains(maskedPath, "alice") {
 		t.Errorf("email path segment leaked into report URL: %s", maskedPath)
 	}
+	uuid := "550e8400-e29b-41d4-a716-446655440000"
+	if p := pagePath(mustURL(t, "https://example.com/reset/"+uuid)); strings.Contains(p, "550e8400") {
+		t.Errorf("UUID path segment leaked into file name: %s", p)
+	}
+	if m := maskURLString("https://example.com/reset/" + uuid); strings.Contains(m, "550e8400") {
+		t.Errorf("UUID path segment leaked into report URL: %s", m)
+	}
 
 	tokenQuery := "https://example.com/page?token=verysecrettoken1234567890&id=5"
 	path := pagePath(mustURL(t, tokenQuery))
