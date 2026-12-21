@@ -16,8 +16,21 @@ type sessionInfo struct {
 	SetupRequired bool   `json:"setup_required,omitempty"`
 	Username      string `json:"username,omitempty"`
 	CSRFToken     string `json:"csrf_token,omitempty"`
+	// BusinessTimezone is the IANA zone the server uses for calendar days (filters, expiry,
+	// schedules). The panel computes "today" and range presets in this zone, not the browser's.
+	BusinessTimezone string `json:"business_timezone,omitempty"`
 	// Onboarding: the first steps after the installation are not done yet.
 	Onboarding bool `json:"onboarding,omitempty"`
+}
+
+func (s *Server) businessTimezone() string {
+	if s.cfg.BusinessTZ != "" {
+		return s.cfg.BusinessTZ
+	}
+	if s.cfg.Location != nil {
+		return s.cfg.Location.String()
+	}
+	return "UTC"
 }
 
 func (s *Server) record(r *http.Request, action, target, result string, details map[string]any) {
@@ -34,7 +47,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(s.cookieName()); err == nil && s.auth.Touch(r.Context(), c.Value) == nil {
 		a, err := s.auth.GetAdmin(r.Context())
 		if err == nil {
-			writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: a.Username, CSRFToken: s.auth.CSRFToken(c.Value), Onboarding: s.onboardingOpen(r.Context())})
+			writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: a.Username, CSRFToken: s.auth.CSRFToken(c.Value), BusinessTimezone: s.businessTimezone(), Onboarding: s.onboardingOpen(r.Context())})
 			return
 		}
 	}
@@ -58,7 +71,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username s
 		return
 	}
 	s.setSessionCookie(w, id)
-	writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: username, CSRFToken: s.auth.CSRFToken(id), Onboarding: s.onboardingOpen(r.Context())})
+	writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: username, CSRFToken: s.auth.CSRFToken(id), BusinessTimezone: s.businessTimezone(), Onboarding: s.onboardingOpen(r.Context())})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {

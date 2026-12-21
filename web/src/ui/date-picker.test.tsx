@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '@/i18n/provider'
+import { setBusinessTimeZone } from '@/lib/format'
 import { DatePicker, DateRangePicker, dateRangePreset, parseYMD, toYMD, type DateRangeValue } from './date-picker'
 
 beforeEach(() => localStorage.setItem('zerostack.language', 'en'))
@@ -100,6 +101,34 @@ it('DatePicker opens at the chosen date, jumps by a year and is described by its
   fireEvent.click(screen.getByRole('button', { name: 'Next year' }))
   fireEvent.click(await screen.findByRole('button', { name: /February 10th, 2032/ }))
   await waitFor(() => expect(screen.getByTestId('value').textContent).toBe('2032-02-10'))
+})
+
+it('DateRangePicker presets follow the business day at midnight', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-22T00:30:00Z')) // UTC/Istanbul: 22 Dec, Honolulu: 21 Dec
+  setBusinessTimeZone('Pacific/Honolulu')
+  function Wrapper() {
+    const [value, setValue] = useState<DateRangeValue>({ from: '', to: '' })
+    return (
+      <>
+        <DateRangePicker id="r" aria-label="Range" value={value} onChange={setValue} />
+        <output data-testid="value">{`${value.from}|${value.to}`}</output>
+      </>
+    )
+  }
+  try {
+    render(
+      <I18nProvider>
+        <Wrapper />
+      </I18nProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Range' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Last 7 days' }))
+    await waitFor(() => expect(screen.getByTestId('value').textContent).toBe('2026-12-15|2026-12-21'))
+  } finally {
+    setBusinessTimeZone(undefined)
+    vi.useRealTimers()
+  }
 })
 
 it('DateRangePicker cannot choose a day that has not come yet', async () => {

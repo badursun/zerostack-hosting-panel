@@ -257,11 +257,11 @@ func (s *Server) mailLog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if filter.FromMs, err = parseAuditTime(q.Get("from"), s.cfg.Location, false); err != nil {
+	if filter.FromMs, err = parseDateFilter(q.Get("from"), s.cfg.Location, false); err != nil {
 		invalid("from")
 		return
 	}
-	if filter.ToMs, err = parseAuditTime(q.Get("to"), s.cfg.Location, true); err != nil {
+	if filter.ToMs, err = parseDateFilter(q.Get("to"), s.cfg.Location, true); err != nil {
 		invalid("to")
 		return
 	}

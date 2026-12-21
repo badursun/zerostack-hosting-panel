@@ -33,9 +33,9 @@ func auditInvalid(w http.ResponseWriter, field string) {
 	writeError(w, http.StatusUnprocessableEntity, "audit.invalid_filter", map[string]any{"field": field})
 }
 
-// parseAuditTime accepts a YYYY-MM-DD date in the business time zone (to is the start of the
+// parseDateFilter accepts a YYYY-MM-DD date in the business time zone (to is the start of the
 // next day, so both ends are inclusive days) or an RFC3339 timestamp (exact boundary).
-func parseAuditTime(v string, loc *time.Location, endOfDay bool) (int64, error) {
+func parseDateFilter(v string, loc *time.Location, endOfDay bool) (int64, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return 0, nil
@@ -80,11 +80,11 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 		f.Limit = n
 	}
 	var err error
-	if f.FromMs, err = parseAuditTime(q.Get("from"), s.cfg.Location, false); err != nil {
+	if f.FromMs, err = parseDateFilter(q.Get("from"), s.cfg.Location, false); err != nil {
 		auditInvalid(w, "from")
 		return
 	}
-	if f.ToMs, err = parseAuditTime(q.Get("to"), s.cfg.Location, true); err != nil {
+	if f.ToMs, err = parseDateFilter(q.Get("to"), s.cfg.Location, true); err != nil {
 		auditInvalid(w, "to")
 		return
 	}
