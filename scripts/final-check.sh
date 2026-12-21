@@ -2,10 +2,12 @@
 # Run the complete local verification pass once: build prerequisites, checks, smoke tests,
 # all Playwright projects, the Docker Compose/systemd rehearsals and the private-data scan.
 #
-# Independent jobs run together up to FINAL_CHECK_JOBS (default 4). The Docker rehearsals
-# share one lane and run one after another because they own fixed container/project names.
-# A failed job never stops the remaining jobs; the script exits non-zero if any step failed.
-# Every step, including a skipped disk-full-test on non-Linux hosts, appears in the final table.
+# Independent jobs run together up to FINAL_CHECK_JOBS (default 4). The Docker checks and
+# rehearsals share one lane and run one after another because they own fixed container and
+# project names; each script cleans up its own names, but a killed earlier step may leave a
+# container behind that the next Docker step then reports. Every step, including a skipped
+# Linux-only check, appears in the final table. A failed job never stops the remaining jobs;
+# the script exits non-zero if any step failed.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -85,10 +87,21 @@ job_docker() {
   # These own fixed Docker project/container names (zs-rehearsal, zs-systemd, ...), so they
   # run one after another in this single worker. Each still records its own row.
   run_cmd install-smoke "install-smoke" make install-smoke
+  run_cmd itest "itest" make itest
   run_cmd recovery-rehearsal "recovery-rehearsal" make recovery-rehearsal
   run_cmd e2e-compose "e2e-compose" make e2e-compose
   run_cmd update-rehearsal "update-rehearsal" make update-rehearsal
   run_cmd systemd-rehearsal "systemd-rehearsal" make systemd-rehearsal
+}
+
+job_systemd_check() {
+  local host
+  host=$(uname -s)
+  if [ "$host" != Linux ]; then
+    record_result systemd-check SKIP 0 "needs systemd-analyze (host is $host)"
+    return 0
+  fi
+  run_cmd systemd-check "systemd-check" make systemd-check
 }
 
 job_pickers() {
@@ -115,6 +128,7 @@ run_job() {
     smoke) run_cmd smoke "smoke" make -o build smoke ;;
     scan-private) run_cmd scan-private "scan-private" scripts/scan-private.sh ;;
     disk-full-test) job_disk_full ;;
+    systemd-check) job_systemd_check ;;
     e2e-pickers) job_pickers ;;
     e2e-*) job_e2e_project "$id" ;;
     *) record_result "$id" FAIL 0 "unknown job" ;;
@@ -127,11 +141,14 @@ label_for() {
     check) echo "make check" ;;
     smoke) echo "smoke" ;;
     install-smoke) echo "install-smoke" ;;
+    itest) echo "itest" ;;
     recovery-rehearsal) echo "recovery-rehearsal" ;;
     e2e-compose) echo "e2e-compose" ;;
     update-rehearsal) echo "update-rehearsal" ;;
     systemd-rehearsal) echo "systemd-rehearsal" ;;
     disk-full-test) echo "disk-full-test" ;;
+    systemd-check) echo "systemd-check" ;;
+    e2e-projects) echo "e2e: project discovery" ;;
     e2e-pickers) echo "e2e: pickers (all projects)" ;;
     e2e-*) echo "e2e: ${1#e2e-}" ;;
     scan-private) echo "scan-private" ;;
@@ -168,40 +185,85 @@ mkdir -p "$RESULTS" "$LOGS" "$PORTS" "$PW_OUT"
 run_cmd prepare "prepare (make deps build)" make deps build
 
 # Discover every project in the main Playwright config. The picker config runs as one step
-# because its webServer builds a shared temp directory.
-PROJECTS_RAW=$(cd "$ROOT" && pnpm --dir web exec playwright test --list --reporter=json 2>/dev/null \
-  | python3 -c 'import json,sys
+# because its webServer builds a shared temp directory. A failed discovery is a visible
+# failure in the table, never a silent fallback to a hard-coded project list.
+DISCOVERY_START=$(now_ms)
+PROJECTS_JSON="$WORK/playwright-projects.json"
+if (cd "$ROOT" && pnpm --dir web exec playwright test --list --reporter=json) >"$PROJECTS_JSON" 2>"$LOGS/playwright-projects.log"; then
+  list_code=0
+else
+  list_code=$?
+fi
+PROJECTS_RAW=""
+if [ "$list_code" -eq 0 ]; then
+  if ! PROJECTS_RAW=$(python3 - "$PROJECTS_JSON" 2>>"$LOGS/playwright-projects.log" <<'PY'
+import json, sys
 try:
-    d=json.load(sys.stdin)
-    print("\n".join(p["name"] for p in d["config"]["projects"]))
-except Exception:
-    pass' 2>/dev/null || true)
-if [ -z "$PROJECTS_RAW" ]; then
-  echo "final-check: could not list Playwright projects; using the known project list" >&2
-  PROJECTS_RAW=$(printf '%s\n' desktop tablet phone-390 phone-360 webkit)
+    with open(sys.argv[1], encoding="utf-8") as f:
+        data = json.load(f)
+    names = [p["name"] for p in data["config"]["projects"]]
+    if not names:
+        raise ValueError("no projects in the Playwright config")
+    print("\n".join(names))
+except Exception as e:
+    print(f"cannot read the Playwright project list: {e}", file=sys.stderr)
+    sys.exit(1)
+PY
+  ); then
+    list_code=1
+  fi
 fi
 PROJECTS=()
-while IFS= read -r p; do
-  [ -n "$p" ] && PROJECTS+=("$p")
-done <<< "$PROJECTS_RAW"
+if [ "$list_code" -eq 0 ]; then
+  while IFS= read -r p; do
+    [ -n "$p" ] && PROJECTS+=("$p")
+  done <<< "$PROJECTS_RAW"
+  if [ "${#PROJECTS[@]}" -eq 0 ]; then list_code=1; fi
+fi
+PROJECT_DISCOVERY_FAILED=0
+if [ "$list_code" -ne 0 ]; then
+  PROJECT_DISCOVERY_FAILED=1
+  record_result e2e-projects FAIL "$(( $(now_ms) - DISCOVERY_START ))" "could not list Playwright projects (exit $list_code)"
+fi
 
-# Each Playwright project gets five free localhost ports (control, origin, admin, forms,
-# DNS responder) and the picker harness gets one. All sockets stay bound in Python until
-# every port is chosen.
+# Each Playwright project gets five localhost ports (control, origin, admin, forms, DNS
+# responder) and the picker harness gets one. The TCP ports are bound as SOCK_STREAM, the
+# DNS port as SOCK_DGRAM (scripts/e2e-dns.py listens on UDP). Ports come from a fixed
+# non-ephemeral range (FINAL_CHECK_E2E_PORT_BASE, default 19600) so Docker's bind(0)
+# helpers cannot pick the same numbers; all sockets stay open until every port is chosen.
 PORT_LINES=$(python3 - "${#PROJECTS[@]}" "${PROJECTS[@]}" <<'PY'
-import socket, sys
+import os, socket, sys
 projects = sys.argv[2:]
+base = int(os.environ.get("FINAL_CHECK_E2E_PORT_BASE", "19600"))
+if base < 1024:
+    base = 19600
+limit = min(base + 12000, 32768)
+next_port = base
 socks = []
-ports = []
-for _ in range(len(projects) * 5 + 1):
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.bind(("127.0.0.1", 0))
-    socks.append(s)
-    ports.append(s.getsockname()[1])
-for i, project in enumerate(projects):
-    base = i * 5
-    print(project, ports[base], ports[base + 1], ports[base + 2], ports[base + 3], ports[base + 4])
-print("__pickers__", ports[-1], "", "", "", "")
+
+def take(socktype):
+    global next_port
+    while next_port < limit:
+        port = next_port
+        next_port += 1
+        s = socket.socket(socket.AF_INET, socktype)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            s.close()
+            continue
+        socks.append(s)
+        return port
+    raise SystemExit("final-check: no free ports in the Playwright port range")
+
+for project in projects:
+    cp = take(socket.SOCK_STREAM)
+    op = take(socket.SOCK_STREAM)
+    ap = take(socket.SOCK_STREAM)
+    fp = take(socket.SOCK_STREAM)
+    dp = take(socket.SOCK_DGRAM)
+    print(project, cp, op, ap, fp, dp)
+print("__pickers__", take(socket.SOCK_STREAM), "", "", "", "")
 for s in socks:
     s.close()
 PY
@@ -223,8 +285,11 @@ while read -r name cp op ap fp dp; do
   fi
 done <<< "$PORT_LINES"
 
-ORDER=(prepare check smoke install-smoke recovery-rehearsal e2e-compose update-rehearsal systemd-rehearsal disk-full-test)
-JOBS=(docker check smoke scan-private disk-full-test e2e-pickers)
+ORDER=(prepare check smoke install-smoke itest recovery-rehearsal e2e-compose update-rehearsal systemd-rehearsal disk-full-test systemd-check)
+JOBS=(docker check smoke scan-private disk-full-test systemd-check e2e-pickers)
+if [ "$PROJECT_DISCOVERY_FAILED" -eq 1 ]; then
+  ORDER+=(e2e-projects)
+fi
 for p in "${PROJECTS[@]}"; do
   safe=$(safe_name "$p")
   ORDER+=("e2e-$safe")
