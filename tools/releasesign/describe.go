@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,21 @@ func describe(version, url, dir, changelog string, now time.Time) error {
 			return err
 		}
 		r.Assets[osName+"/"+arch] = update.Asset{URL: strings.TrimRight(url, "/") + "/" + name, SHA256: sum, Size: size}
+		fmt.Fprintf(&sums, "%s  %s\n", sum, name)
+	}
+	// Installer files shipped beside the binaries are covered by the same SHA256SUMS, so the
+	// installer can verify every file it downloads from the release.
+	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile"} {
+		path := filepath.Join(dir, name)
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		sum, _, err := hashFile(path)
+		if err != nil {
+			return err
+		}
 		fmt.Fprintf(&sums, "%s  %s\n", sum, name)
 	}
 	if err := r.Validate(); err != nil {

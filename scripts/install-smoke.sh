@@ -1150,9 +1150,52 @@ try:
     assert installer.resolve_asset_ref(o, False) == "main", "non-version images keep main"
 finally:
     installer.docker = orig_docker
+
+# latest release resolution must never select a pre-release.
+assert installer.latest_tag_from_url("https://github.com/x/y/releases/tag/v0.2.0") == "v0.2.0"
+assert installer.latest_tag_from_url("https://github.com/x/y/releases/tag/v0.2.0-rc.1") == ""
+assert installer.latest_tag_from_url("https://github.com/x/y/releases/tag/main") == ""
+orig_run = installer.run
+try:
+    installer.run = lambda cmd, env=None, input_text=None: Result(0, "https://github.com/x/y/releases/tag/v0.2.0\n")
+    assert installer.resolve_latest_tag() == "v0.2.0"
+    installer.run = lambda cmd, env=None, input_text=None: Result(0, "https://github.com/x/y/releases/tag/v0.2.0-rc.1\n")
+    try:
+        installer.resolve_latest_tag()
+    except installer.Fail:
+        pass
+    else:
+        raise AssertionError("latest pre-release was accepted")
+finally:
+    installer.run = orig_run
+
+sums = installer.parse_release_sums("a" * 64 + "  compose-caddy.yml\n" + "b" * 64 + "  IMAGE_DIGEST\n")
+assert sums["compose-caddy.yml"] == "a" * 64 and sums["IMAGE_DIGEST"] == "b" * 64
+for bad in ["not-a-hash  file", "x" * 64 + "  ../escape"]:
+    try:
+        installer.parse_release_sums(bad)
+    except installer.Fail:
+        pass
+    else:
+        raise AssertionError("bad SHA256SUMS accepted: " + bad)
+o = installer.Options()
+o.asset_ref, o.release_base = "v0.2.0", "https://example.invalid/release"
+o.release_sums = {"compose-caddy.yml": "0" * 64}
+orig_download = installer.download_release_asset
+try:
+    installer.download_release_asset = lambda o, asset, dest: open(dest, "w").write("wrong content")
+    try:
+        installer.fetch_release_verified(o, "compose-caddy.yml", os.path.join(d, "compose.yml"))
+    except installer.Fail:
+        pass
+    else:
+        raise AssertionError("wrong release checksum was accepted")
+    assert not os.path.exists(os.path.join(d, "compose.yml"))
+finally:
+    installer.download_release_asset = orig_download
 PYTHON
   ) || die "version and compose ref selection"
-  ok "version parsing matches releasesign and compose files follow the installed image's version tag"
+  ok "version parsing, latest-release resolution and release checksum checks"
 }
 
 check_port_helpers() {

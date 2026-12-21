@@ -128,6 +128,8 @@ curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/ma
   | sudo bash
 ```
 
+The installer downloads the compose files and image from the chosen GitHub release, checks every file against that release's `SHA256SUMS` and pulls the image by the digest in `IMAGE_DIGEST`. Optional independent check: `gh attestation verify oci://ghcr.io/badursun/zerostack@sha256:<digest> --repo badursun/zerostack-hosting-panel`.
+
 When Traefik or Caddy already runs there in Docker, the installer recognises it and sets ZeroStack up beside it without changing or restarting it; other web servers it only reports. `--check` shows what it found and would do, and changes nothing. Otherwise it shows that first and asks. Details and the steps by hand: [a server of its own](deploy/compose/standalone/README.md) · behind an existing [Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) · [without Docker](deploy/systemd/README.md).
 
 Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deploy/OPERATIONS.md). All settings: [CONFIGURATION.md](deploy/CONFIGURATION.md).

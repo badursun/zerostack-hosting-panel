@@ -34,6 +34,8 @@ without showing the key itself.
 
 ## Updates
 
+The release installer and its `SHA256SUMS` come from the GitHub release; that GitHub release is the trust anchor for Docker installs, while the release signing key protects `release.json` for the in-app updater.
+
 **From the panel.** Settings > Update shows a new version, what changed in it, and what will happen. It asks
 for your password. ZeroStack then
 
