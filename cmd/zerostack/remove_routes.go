@@ -9,15 +9,45 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
 	"golang.org/x/term"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 )
+
+const repositoryURL = "https://github.com/badursun/zerostack-hosting-panel"
+
+var releaseTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(?:-rc\.\d+)?$`)
+
+// docRef follows the same rule as panel guide links: a release tag keeps its tag,
+// development builds use develop.
+func docRef(version string) string {
+	if releaseTag.MatchString(version) {
+		return version
+	}
+	return "develop"
+}
+
+func docURL(version, path string) string {
+	return repositoryURL + "/blob/" + docRef(version) + "/" + path
+}
+
+func providerDisplay(name string) string {
+	switch name {
+	case "traefik":
+		return "Traefik"
+	case "caddy":
+		return "Caddy"
+	default:
+		return name
+	}
+}
 
 // adminRemoveRoutes removes the routes ZeroStack wrote into an existing Traefik or Caddy,
 // using the provider's own ownership rules. It never touches the database: restarting
@@ -29,6 +59,7 @@ func adminRemoveRoutes(args []string, stdin *os.File, stdout, stderr io.Writer) 
 	fs.SetOutput(stderr)
 	configFile := fs.String("config", "", "env file with ZEROSTACK_* settings")
 	yes := fs.Bool("yes", false, "remove without asking for confirmation")
+	verbose := fs.Bool("verbose", false, "show technical details when control cannot be checked")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -56,11 +87,18 @@ func adminRemoveRoutes(args []string, stdin *os.File, stdout, stderr io.Writer) 
 	}
 
 	ctx := context.Background()
-	if answered, where := controlAnswers(ctx, cfg); answered {
+	answered, where, checkErr := controlAnswers(ctx, cfg)
+	if answered {
 		fmt.Fprintf(stderr, "control is running (health answered at %s). Stop it first so it does not write the routes back: docker compose stop control\n", where)
 		return 1
-	} else {
-		fmt.Fprintf(stdout, "Note: could not check whether control is stopped (%s). Make sure it is stopped first (`docker compose stop control`); a running control writes the routes back.\n", where)
+	}
+	fmt.Fprintln(stdout, "Note: could not check whether control is stopped; stop it first (`docker compose stop control`) so it does not write the routes back.")
+	if *verbose && checkErr != nil {
+		if where != "" {
+			fmt.Fprintf(stderr, "control health check failed (%s): %v\n", where, checkErr)
+		} else {
+			fmt.Fprintf(stderr, "control health check failed: %v\n", checkErr)
+		}
 	}
 
 	prov, err := control.ProxyProvider(cfg)
@@ -68,9 +106,10 @@ func adminRemoveRoutes(args []string, stdin *os.File, stdout, stderr io.Writer) 
 		fmt.Fprintf(stderr, "zerostack admin remove-routes: %v\n", err)
 		return 1
 	}
+	provName := providerDisplay(prov.Name())
 	cleaner, ok := prov.(proxy.Cleaner)
 	if !ok {
-		fmt.Fprintf(stderr, "zerostack admin remove-routes: the %s provider cannot list its routes\n", prov.Name())
+		fmt.Fprintf(stderr, "zerostack admin remove-routes: the %s provider cannot list its routes\n", provName)
 		return 1
 	}
 	items, err := cleaner.PlanCleanup(ctx)
@@ -82,7 +121,7 @@ func adminRemoveRoutes(args []string, stdin *os.File, stdout, stderr io.Writer) 
 		fmt.Fprintln(stdout, "No ZeroStack routes to remove.")
 		return 0
 	}
-	fmt.Fprintf(stdout, "ZeroStack routes in %s:\n", prov.Name())
+	fmt.Fprintf(stdout, "ZeroStack routes in %s:\n", provName)
 	removable := make([]proxy.CleanupItem, 0, len(items))
 	panelID := ""
 	for _, item := range items {
@@ -106,9 +145,11 @@ func adminRemoveRoutes(args []string, stdin *os.File, stdout, stderr io.Writer) 
 		fmt.Fprintln(stdout, "Restarting control brings back the site and preview routes from the database, but not the panel route.")
 		switch cfg.Proxy {
 		case "traefik":
-			fmt.Fprintln(stdout, `To restore it, write zero-panel.yml again as shown in deploy/compose/traefik/README.md (see "Removing ZeroStack" in deploy/OPERATIONS.md).`)
+			fmt.Fprintf(stdout, "To restore it, write zero-panel.yml again as shown in %s (see \"Removing ZeroStack\" in %s).\n",
+				docURL(buildinfo.Version, "deploy/compose/traefik/README.md"), docURL(buildinfo.Version, "deploy/OPERATIONS.md#removing-zerostack"))
 		case "caddy":
-			fmt.Fprintln(stdout, `To restore it, add the panel block from deploy/compose/caddy/README.md to the Caddyfile (or the Admin API) again (see "Removing ZeroStack" in deploy/OPERATIONS.md).`)
+			fmt.Fprintf(stdout, "To restore it, add the panel block from %s to the Caddyfile (or the Admin API) again (see \"Removing ZeroStack\" in %s).\n",
+				docURL(buildinfo.Version, "deploy/compose/caddy/README.md"), docURL(buildinfo.Version, "deploy/OPERATIONS.md#removing-zerostack"))
 		}
 	}
 	if !*yes {
@@ -153,14 +194,14 @@ func standaloneCompose(cfg *config.Config) bool {
 // write the routes back after they are removed, so the command refuses to continue when
 // it answers. A dial error does not prove control is stopped (the command may run in a
 // one-off container while control is in another); the caller prints that it could not tell.
-func controlAnswers(ctx context.Context, cfg *config.Config) (bool, string) {
+func controlAnswers(ctx context.Context, cfg *config.Config) (bool, string, error) {
 	addr := strings.TrimSpace(cfg.ControlAddr)
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || port == "" {
-		return false, fmt.Sprintf("invalid ZEROSTACK_CONTROL_ADDR %q", addr)
+		return false, "", fmt.Errorf("invalid ZEROSTACK_CONTROL_ADDR %q", addr)
 	}
 	switch host {
 	case "", "0.0.0.0":
@@ -171,7 +212,7 @@ func controlAnswers(ctx context.Context, cfg *config.Config) (bool, string) {
 	target := "http://" + net.JoinHostPort(host, port) + "/api/health"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return false, err.Error()
+		return false, target, err
 	}
 	if cfg.PanelHost != "" {
 		req.Host = cfg.PanelHost
@@ -182,9 +223,9 @@ func controlAnswers(ctx context.Context, cfg *config.Config) (bool, string) {
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return false, fmt.Sprintf("%s: %v", target, err)
+		return false, target, err
 	}
 	defer res.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-	return true, target
+	return true, target, nil
 }

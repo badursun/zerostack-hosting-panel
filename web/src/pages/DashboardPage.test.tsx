@@ -50,7 +50,7 @@ it('shows the numbers, leads to the filtered list and changes the period', async
   show()
   expect(await screen.findByRole('link', { name: /End within 30 days/ })).toHaveAttribute('href', '/sites?show=due_soon')
   expect(screen.getByText('2 active · 1 suspended · 1 in maintenance')).toBeInTheDocument()
-  expect(await screen.findByRole('button', { name: /2 need a look/ })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: /2 need attention/ })).toBeInTheDocument()
   expect(within(screen.getByRole('table', { name: 'Traffic' })).getAllByRole('row')).toHaveLength(25)
   expect(screen.getByText('4.2%')).toBeInTheDocument()
   expect(screen.getByText('95%')).toBeInTheDocument()

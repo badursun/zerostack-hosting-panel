@@ -52,9 +52,10 @@ function show(path = '/') {
 it('shows counts, queues Check now and leads to the filtered site list', async () => {
   show('/')
   expect(await screen.findByRole('button', { name: '2 fine' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '1 needs a look' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '1 paused or not checked' })).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '1 needs a look' }))
+  expect(screen.getByRole('button', { name: '1 needs attention' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '1 paused' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /not checked yet/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '1 needs attention' }))
   expect(screen.getByTestId('where')).toHaveTextContent('/sites?show=attention')
   fireEvent.click(screen.getByRole('button', { name: 'Check now' }))
   await vi.waitFor(() => expect(posts).toEqual(['/api/health/check']))
@@ -67,4 +68,16 @@ it('marks the active segment from the address and clears it on a second click', 
   fireEvent.click(fine)
   expect(screen.getByTestId('where')).toHaveTextContent(/^\/sites$/)
   expect(fine).toHaveAttribute('aria-pressed', 'false')
+})
+
+it('shows paused and not-checked counts separately and filters each', async () => {
+  answer.summary = { total: 5, fine: 2, attention: 1, neutral: 2, paused: 1, unchecked: 1, red: 1, yellow: 0 }
+  answer.sites = [...answer.sites, { site_id: 's_5', name: 'Epsilon', status: 'grey', reason: 'not_checked' }]
+  show('/sites?show=neutral')
+  expect(await screen.findByRole('button', { name: '1 paused' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '1 not checked yet' })).toBeInTheDocument()
+  // The old neutral link still shows both kinds (the list filters on grey status).
+  expect(screen.getByTestId('where')).toHaveTextContent('/sites?show=neutral')
+  fireEvent.click(screen.getByRole('button', { name: '1 not checked yet' }))
+  expect(screen.getByTestId('where')).toHaveTextContent('/sites?show=unchecked')
 })

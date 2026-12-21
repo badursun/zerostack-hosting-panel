@@ -45,7 +45,8 @@ test('closing the new-site sheet during publishing asks, cancels the creation an
 
   await sheet.getByRole('button', { name: 'Close' }).click()
   const confirm = page.getByRole('alertdialog')
-  await expect(confirm).toContainText('The upload is still running. If you cancel, the site will not be created.')
+  await expect(confirm).toContainText('Upload in progress')
+  await expect(confirm).toContainText('The upload is still running. If you stop before publishing starts, the site will not be created. If publishing has already started, the site may still be created; the panel will tell you the result.')
   await expect(confirm.getByRole('button', { name: 'Keep uploading' })).toBeVisible()
   await confirm.getByRole('button', { name: 'Cancel upload' }).click()
   await expect(page.getByRole('dialog', { name: 'New site' })).toBeHidden({ timeout: 20_000 })

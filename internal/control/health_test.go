@@ -126,8 +126,12 @@ func TestHealthAPISummaryFiltersPagingAndAuth(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Summary.Total != 6 || body.Summary.Fine != 1 || body.Summary.Attention != 2 || body.Summary.Red != 1 || body.Summary.Yellow != 1 || body.Summary.Neutral != 3 {
+	if body.Summary.Total != 6 || body.Summary.Fine != 1 || body.Summary.Attention != 2 || body.Summary.Red != 1 || body.Summary.Yellow != 1 || body.Summary.Neutral != 3 || body.Summary.Paused != 2 || body.Summary.Unchecked != 1 {
 		t.Fatalf("summary: %+v (%s)", body.Summary, rec.Body.String())
+	}
+	if body.Summary.Fine+body.Summary.Attention+body.Summary.Neutral != body.Summary.Total ||
+		body.Summary.Paused+body.Summary.Unchecked != body.Summary.Neutral {
+		t.Fatalf("summary totals inconsistent: %+v", body.Summary)
 	}
 	got := map[string]siteHealth{}
 	for _, h := range body.Sites {
@@ -144,7 +148,7 @@ func TestHealthAPISummaryFiltersPagingAndAuth(t *testing.T) {
 	for _, tc := range []struct {
 		query string
 		n     int
-	}{{"status=attention", 2}, {"status=red", 1}, {"status=ok", 1}, {"reason=certificate_missing", 1}, {"status=grey", 3}} {
+	}{{"status=attention", 2}, {"status=red", 1}, {"status=ok", 1}, {"reason=certificate_missing", 1}, {"status=grey", 3}, {"status=paused", 2}, {"status=unchecked", 1}} {
 		rec := e.do(req{method: "GET", path: "/api/health/sites?" + tc.query, cookie: cookie})
 		var v struct {
 			Sites []siteHealth `json:"sites"`

@@ -193,18 +193,24 @@ export function SidebarConnections() {
   )
 }
 
-/** The number of sites, with a sign when some of them need a look. */
+/** Attention count with a sign when some sites need attention; the total site count otherwise. */
 export function SitesBadge({ count }: { count: number }) {
   const { t } = useI18n()
   const summary = useSiteHealth().data?.summary
+  const attention = summary?.attention ?? 0
+  const label = t('sidebar.attention', { count: attention, total: count })
   return (
     <span className="flex items-center gap-1.5">
-      {summary && summary.attention > 0 && (
-        <span role="img" aria-label={t('sidebar.attention', { count: summary.attention })} title={t('sidebar.attention', { count: summary.attention })}>
-          <HealthSign status={summary.red > 0 ? 'red' : 'yellow'} />
-        </span>
+      {attention > 0 ? (
+        <>
+          <span role="img" aria-label={label} title={label}>
+            <HealthSign status={summary?.red ? 'red' : 'yellow'} />
+          </span>
+          <span aria-hidden="true">{attention}</span>
+        </>
+      ) : (
+        count
       )}
-      {count}
     </span>
   )
 }

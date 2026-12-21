@@ -57,6 +57,7 @@ it('chooses broken contact forms only, shows the change and connects what was ch
   const onClose = show()
   const sheet = within(await screen.findByRole('dialog', { name: 'Connect forms' }))
   expect(await sheet.findByRole('button', { name: 'Connect 1 form' })).toBeEnabled()
+  expect(sheet.getByRole('link', { name: 'Contact form guide, opens in a new tab' })).toBeInTheDocument()
   expect(sheet.getByRole('checkbox', { name: /contact\.html/ })).toBeChecked()
   expect(sheet.getByRole('checkbox', { name: /login\.html.*password/ })).toBeDisabled()
   expect(sheet.getByRole('checkbox', { name: /done\.html.*Connected/ })).toBeDisabled()

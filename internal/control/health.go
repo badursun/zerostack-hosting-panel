@@ -54,6 +54,8 @@ type healthSummary struct {
 	Fine      int `json:"fine"`
 	Attention int `json:"attention"`
 	Neutral   int `json:"neutral"`
+	Paused    int `json:"paused"`
+	Unchecked int `json:"unchecked"`
 	Red       int `json:"red"`
 	Yellow    int `json:"yellow"`
 }
@@ -560,7 +562,7 @@ func (s *Server) listSiteHealth(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	statusFilter := strings.ToLower(strings.TrimSpace(q.Get("status")))
 	switch statusFilter {
-	case "", "all", "ok", "fine", "yellow", "red", "grey", "neutral", "attention":
+	case "", "all", "ok", "fine", "yellow", "red", "grey", "neutral", "attention", "paused", "unchecked":
 	default:
 		writeError(w, http.StatusUnprocessableEntity, "health.invalid_filter", map[string]any{"field": "status"})
 		return
@@ -618,6 +620,11 @@ func (s *Server) listSiteHealth(w http.ResponseWriter, r *http.Request) {
 			summary.Attention++
 		case healthGrey:
 			summary.Neutral++
+			if h.Reason == healthReasonSuspended || h.Reason == healthReasonMaintenance {
+				summary.Paused++
+			} else {
+				summary.Unchecked++
+			}
 		}
 	}
 	filtered := make([]siteHealth, 0, len(rows))
@@ -670,6 +677,10 @@ func healthMatches(h siteHealth, status, reason string) bool {
 		return h.Status == healthRed || h.Status == healthYellow
 	case "neutral":
 		return h.Status == healthGrey
+	case "paused":
+		return h.Status == healthGrey && (h.Reason == healthReasonSuspended || h.Reason == healthReasonMaintenance)
+	case "unchecked":
+		return h.Status == healthGrey && h.Reason != healthReasonSuspended && h.Reason != healthReasonMaintenance
 	default:
 		return h.Status == status
 	}

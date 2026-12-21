@@ -10,6 +10,7 @@ import type { Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
 import { ChoiceList } from '@/ui/choice-list'
 import { ErrorAlert } from '@/ui/form'
+import { GuideLink } from '@/ui/guide-link'
 import { Notice } from '@/ui/notice'
 import { useToast } from '@/ui/toast'
 import { ToolRunning } from '@/ui/tool'
@@ -74,9 +75,12 @@ export function ConnectFormsSheet({ site, open, onClose }: { site: Site; open: b
         {plan && plan.forms.length === 0 && <Notice>{t('forms.connect.none')}</Notice>}
         {plan && plan.forms.length > 0 && (
           <>
-            <div className="flex items-start gap-3 border p-4">
-              <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
-              <p className="text-sm">{t('forms.connect.hint')}</p>
+            <div className="grid gap-3 border p-4">
+              <div className="flex items-start gap-3">
+                <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
+                <p className="text-sm">{t('forms.connect.hint')}</p>
+              </div>
+              <GuideLink guide="contact-form" className="ms-8" />
             </div>
             <ChoiceList
               title={t('forms.connect.forms')}

@@ -3,6 +3,7 @@ import { StackableSheet } from '@/components/sheets'
 import { useI18n } from '@/i18n/provider'
 import { contactFormSnippet } from '@/lib/form-snippet'
 import { Copyable } from '@/ui/copyable'
+import { GuideLink } from '@/ui/guide-link'
 
 /** The manual way to add a form. Prominent when the pages have no usable form; a quiet row otherwise. */
 export function ManualFormsRow({ prominent, onClick }: { prominent: boolean; onClick: () => void }) {
@@ -53,6 +54,7 @@ export function ManualFormsSheet({ open, onClose }: { open: boolean; onClose: ()
         <li className="min-w-0">{t('forms.manual.step2')}</li>
         <li className="min-w-0">{t('forms.manual.step3')}</li>
       </ol>
+      <GuideLink guide="contact-form" />
     </StackableSheet>
   )
 }

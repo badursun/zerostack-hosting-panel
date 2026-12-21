@@ -217,7 +217,7 @@ it('sends an upload progress id and shows the server file count while a ZIP is p
 
   act(() => xhr.upload.onload?.())
   expect(await screen.findByText('Checking and publishing…')).toBeInTheDocument()
-  await waitFor(() => expect(screen.getByText('2 of 4')).toBeInTheDocument(), { timeout: 3000 })
+  await waitFor(() => expect(screen.getByText('2 of 4 files')).toBeInTheDocument(), { timeout: 3000 })
   expect(progressPaths).toEqual([`/api/progress/${progressId}`])
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
 
@@ -243,7 +243,7 @@ it('waits for a late server commit after cancel and reports the created site', a
   await waitFor(() => expect(FakeUploadXHR.instances).toHaveLength(1))
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   const confirm = await screen.findByRole('alertdialog')
-  expect(confirm).toHaveTextContent('The upload is still running. If you cancel, the site will not be created.')
+  expect(confirm).toHaveTextContent('The upload is still running. If you stop before publishing starts, the site will not be created. If publishing has already started, the site may still be created; the panel will tell you the result.')
   requestOrder = []
   fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel upload' }))
 
@@ -306,11 +306,13 @@ async function testDeferredSourceCreate(kind: 'url' | 'git') {
 
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   const confirm = await screen.findByRole('alertdialog')
+  expect(confirm).toHaveTextContent('Download in progress')
+  expect(confirm).toHaveTextContent('The download is still running. If you stop before publishing starts, the site will not be created. If publishing has already started, the site may still be created; the panel will tell you the result.')
   requestOrder = []
-  fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel upload' }))
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel download' }))
   await waitFor(() => expect(requestOrder).toContain('progress'))
   expect(requestOrder).not.toContain('sites')
-  expect(within(confirm).getByRole('button', { name: 'Cancel upload' })).toBeDisabled()
+  expect(within(confirm).getByRole('button', { name: 'Cancel download' })).toBeDisabled()
   await waitFor(() => expect(requestOrder).toContain('sites'), { timeout: 2500 })
   expect(requestOrder.indexOf('progress')).toBeLessThan(requestOrder.indexOf('sites'))
   await waitFor(() => expect(onClose).toHaveBeenCalled())

@@ -96,7 +96,7 @@ All notable changes to this project are documented here. The format follows
   backups
   that can be reopened later, saving the panel language as the public-page and e-mail language on first setup.
 - **Two tabs, no lost edits** — multi-field saves are versioned: when another tab or window changed the same settings
-  or list, the panel shows what changed and keeps what was typed, with *Load the newer version* or *Add mine on top*.
+  or list, the panel shows what changed and keeps what was typed, with *Load the newer version* or *Keep my changes*.
   An editor draft survives a session that ends elsewhere.
 - **Keyboard, screen readers and contrast** — every page and sheet works with the keyboard alone: visible focus,
   focus returns to the opener when a sheet closes (with a fallback when it is gone), Escape closes one level at a

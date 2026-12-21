@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { Check, Minus, RefreshCw, TriangleAlert, X } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -17,7 +18,8 @@ const signs = {
   grey: { Icon: Minus, box: 'bg-muted-foreground/25 text-foreground' },
 } as const
 
-type HealthFilter = 'fine' | 'attention' | 'neutral'
+type HealthFilter = 'fine' | 'attention' | 'paused' | 'unchecked' | 'neutral'
+type HealthSegment = Exclude<HealthFilter, 'neutral'>
 
 /** The small sign a site carries in the list: shape and colour say how it is. */
 export function HealthSign({ status, className }: { status: SiteHealthStatus; className?: string }) {
@@ -49,9 +51,10 @@ export function HealthLine({ health }: { health?: SiteHealth }) {
   )
 }
 
-/** The narrow strip over the list of sites: how many are fine, how many need a look, and a
- * Check now button that queues the stored checks a few at a time. A click leads to the site
- * list filtered by that sign (`/sites?show=…`). Ready to be placed on any page under the router. */
+/** The narrow strip over the list of sites: only non-zero counts (fine, need attention, paused,
+ * not checked yet), and a Check now button that queues the stored checks a few at a time. A click
+ * leads to the site list filtered by that sign (`/sites?show=…`). Ready to be placed on any page
+ * under the router. */
 export function HealthStrip() {
   const { t } = useI18n()
   const toast = useToast()
@@ -71,8 +74,22 @@ export function HealthStrip() {
   const summary = health.data.summary
   const checking = health.data.checking || check.isPending
   const show = params.get('show')
-  const active: HealthFilter | 'all' = show === 'fine' || show === 'attention' || show === 'neutral' ? show : 'all'
-  const go = (next: HealthFilter) => navigate(active === next ? '/sites' : `/sites?show=${next}`)
+  const active: HealthFilter | 'all' = show === 'fine' || show === 'attention' || show === 'paused' || show === 'unchecked' || show === 'neutral' ? show : 'all'
+  const paused =
+    summary.paused ??
+    health.data.sites.filter((h) => h.status === 'grey' && (h.reason === 'suspended' || h.reason === 'maintenance')).length
+  const unchecked = summary.unchecked ?? Math.max(0, summary.neutral - paused)
+  const go = (next: HealthSegment) => navigate(active === next ? '/sites' : `/sites?show=${next}`)
+  const segments: { key: HealthSegment; sign: SiteHealthStatus; label: string }[] = []
+  if (summary.fine > 0) segments.push({ key: 'fine', sign: 'ok', label: t('sites.health.fine', { count: summary.fine }) })
+  if (summary.attention > 0)
+    segments.push({
+      key: 'attention',
+      sign: summary.red > 0 ? 'red' : 'yellow',
+      label: t('sites.health.attention', { count: summary.attention }),
+    })
+  if (paused > 0) segments.push({ key: 'paused', sign: 'grey', label: t('sites.health.paused', { count: paused }) })
+  if (unchecked > 0) segments.push({ key: 'unchecked', sign: 'grey', label: t('sites.health.unchecked', { count: unchecked }) })
   const segment = (selected: boolean) =>
     cn(
       'pointer-coarse:min-h-11 focus-visible:ring-ring/50 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm outline-none transition-colors focus-visible:ring-2',
@@ -83,28 +100,19 @@ export function HealthStrip() {
       aria-label={t('sites.health.label')}
       className="bg-card flex flex-wrap items-center gap-x-2 gap-y-1 border px-2 py-1.5 text-sm"
     >
-      <button type="button" aria-pressed={active === 'fine'} className={segment(active === 'fine')} onClick={() => go('fine')}>
-        <HealthSign status="ok" />
-        {t('sites.health.fine', { count: summary.fine })}
-      </button>
-      <span aria-hidden="true" className="text-muted-foreground/50">
-        ·
-      </span>
-      <button type="button" aria-pressed={active === 'attention'} className={segment(active === 'attention')} onClick={() => go('attention')}>
-        <HealthSign status={summary.red > 0 ? 'red' : 'yellow'} />
-        {t('sites.health.attention', { count: summary.attention })}
-      </button>
-      {summary.neutral > 0 && (
-        <>
-          <span aria-hidden="true" className="text-muted-foreground/50">
-            ·
-          </span>
-          <button type="button" aria-pressed={active === 'neutral'} className={segment(active === 'neutral')} onClick={() => go('neutral')}>
-            <HealthSign status="grey" />
-            {t('sites.health.neutral', { count: summary.neutral })}
+      {segments.map((seg, i) => (
+        <Fragment key={seg.key}>
+          {i > 0 && (
+            <span aria-hidden="true" className="text-muted-foreground/50">
+              ·
+            </span>
+          )}
+          <button type="button" aria-pressed={active === seg.key} className={segment(active === seg.key)} onClick={() => go(seg.key)}>
+            <HealthSign status={seg.sign} />
+            {seg.label}
           </button>
-        </>
-      )}
+        </Fragment>
+      ))}
       <Button type="button" variant="ghost" size="sm" className="ms-auto" disabled={checking} onClick={() => check.mutate()}>
         <RefreshCw aria-hidden="true" className={cn('size-4', checking && 'animate-spin motion-reduce:animate-none')} />
         {checking ? t('sites.health.checking') : t('sites.health.checkNow')}

@@ -45,6 +45,28 @@ test('site health signs, list filter, check now and daily mail setting', async (
   const queued = page.waitForResponse((r) => r.url().endsWith('/api/health/check'))
   await strip.getByRole('button', { name: 'Check now' }).click()
   expect((await queued).status()).toBe(202)
+  // The toast starts below the header and never covers the page action at the top right.
+  const toast = page.locator('[aria-live="polite"] [role="status"]').filter({ hasText: 'Checking sites…' })
+  await expect(toast).toBeVisible()
+  const geometry = await page.evaluate(() => {
+    const box = (el: Element | null) => {
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }
+    }
+    return {
+      toast: box(document.querySelector('[aria-live="polite"] [role="status"]')),
+      header: box(document.querySelector('header')),
+    }
+  })
+  expect(geometry.toast).not.toBeNull()
+  expect(geometry.header).not.toBeNull()
+  expect(geometry.toast!.y).toBeGreaterThanOrEqual(geometry.header!.bottom - 1)
+  const action = await page.getByRole('button', { name: 'New site' }).first().boundingBox()
+  if (action) {
+    const horizontally = geometry.toast!.x < action.x + action.width && geometry.toast!.right > action.x
+    if (horizontally) expect(geometry.toast!.y).toBeGreaterThanOrEqual(action.y + action.height - 1)
+  }
   await expect
     .poll(
       async () =>
@@ -57,15 +79,20 @@ test('site health signs, list filter, check now and daily mail setting', async (
     )
     .toBe('red:domain_unreachable')
 
-  // The strip on the overview leads to the sites that need a look, each with one short reason.
+  // The strip on the overview leads to the sites that need attention, each with one short reason.
   await expect(strip.getByRole('button', { name: 'Check now' })).toBeEnabled({ timeout: 20_000 })
+  await expect(strip.getByRole('button', { name: /^\d+ paused$/ })).toBeVisible()
+  await expect(strip.getByRole('button', { name: /not checked yet/ })).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('00-overview.png'), animations: 'disabled' })
-  await strip.getByRole('button', { name: /needs? a look/ }).click()
+  await strip.getByRole('button', { name: /needs? attention/ }).click()
   await expect(page).toHaveURL(/\/sites\?show=attention$/)
   await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(suspendedName).filter({ visible: true })).toHaveCount(0)
   await expect(page.getByText('Domain does not reach the site').filter({ visible: true }).first()).toBeVisible()
-  // The neutral filter leads to the suspended site; it is not counted as a problem.
+  // Suspended sites have their own filter, and the older neutral link still shows them.
+  await page.goto('/sites?show=paused')
+  await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
+  await expect(page.getByText(activeName).filter({ visible: true })).toHaveCount(0)
   await page.goto('/sites?show=neutral')
   await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(activeName).filter({ visible: true })).toHaveCount(0)

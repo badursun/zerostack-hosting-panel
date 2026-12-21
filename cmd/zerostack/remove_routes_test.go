@@ -91,17 +91,28 @@ func TestAdminRemoveRoutesTraefikListsThenRemovesWithYes(t *testing.T) {
 	other := filepath.Join(dir, "other.yml")
 
 	var out, errOut bytes.Buffer
-	code := adminRemoveRoutes(nil, nil, &out, &errOut)
+	code := adminRemoveRoutes([]string{"--verbose"}, nil, &out, &errOut)
 	if code != 1 {
 		t.Fatalf("without a terminal and --yes: code=%d out=%q err=%q", code, out.String(), errOut.String())
 	}
 	if !strings.Contains(errOut.String(), "pass --yes") {
 		t.Fatalf("missing non-terminal message: %q", errOut.String())
 	}
-	for _, want := range []string{"remove", "zero-panel.yml", "skip", "zerostack-s_bad.yml", "written once by deploy/install.sh", "Restarting control"} {
+	for _, want := range []string{
+		"remove", "zero-panel.yml", "skip", "zerostack-s_bad.yml", "written once by deploy/install.sh",
+		"Restarting control", "ZeroStack routes in Traefik:",
+		"could not check whether control is stopped",
+		docURL("", "deploy/compose/traefik/README.md"), docURL("", "deploy/OPERATIONS.md#removing-zerostack"),
+	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("listing lacks %q:\n%s", want, out.String())
 		}
+	}
+	if strings.Contains(out.String(), "dial tcp") || strings.Contains(out.String(), "connection refused") {
+		t.Errorf("raw health error shown without --verbose in output:\n%s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "control health check failed") {
+		t.Errorf("--verbose did not show the raw health error:\n%s", errOut.String())
 	}
 	if _, err := os.Stat(filepath.Join(dir, proxy.PanelRouteFile)); err != nil {
 		t.Fatal("panel route was removed without confirmation")
@@ -118,6 +129,9 @@ func TestAdminRemoveRoutesTraefikListsThenRemovesWithYes(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "could not check whether control is stopped") {
 		t.Errorf("missing control caveat when health cannot be probed:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "control health check failed") || strings.Contains(errOut.String(), "dial tcp") {
+		t.Errorf("raw health error leaked without --verbose: out=%q err=%q", out.String(), errOut.String())
 	}
 	for _, want := range []string{"Removed", "zero-panel.yml", "Removed 4 of 4"} {
 		if !strings.Contains(out.String(), want) {
@@ -263,7 +277,8 @@ func TestAdminRemoveRoutesCaddyRemovesOnlyOwnIDs(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "the panel route (zero-panel) was written once") ||
 		!strings.Contains(out.String(), "Removed zero-panel") ||
-		!strings.Contains(out.String(), "Removed 3 of 3") {
+		!strings.Contains(out.String(), "Removed 3 of 3") ||
+		!strings.Contains(out.String(), "ZeroStack routes in Caddy:") {
 		t.Fatalf("caddy output:\n%s", out.String())
 	}
 	mu.Lock()
@@ -273,5 +288,21 @@ func TestAdminRemoveRoutesCaddyRemovesOnlyOwnIDs(t *testing.T) {
 	}
 	if len(certs) != 0 {
 		t.Fatalf("certs after removal: %+v", certs)
+	}
+}
+
+func TestDocRefFollowsReleaseTags(t *testing.T) {
+	cases := map[string]string{
+		"v0.2.0":        "v0.2.0",
+		"v0.2.0-rc.1":   "v0.2.0-rc.1",
+		"edge-abc123":   "develop",
+		"dev":           "develop",
+		"":              "develop",
+		"v0.2.0-rc.1+x": "develop",
+	}
+	for version, want := range cases {
+		if got := docRef(version); got != want {
+			t.Errorf("docRef(%q) = %q, want %q", version, got, want)
+		}
 	}
 }

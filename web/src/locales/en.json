@@ -49,6 +49,11 @@
   "sheet.backTo": "Back to {title}",
   "sheet.close": "Close",
   "guide.open": "Guide",
+  "guide.label.contact-form": "Contact form guide, opens in a new tab",
+  "guide.label.resend": "Resend guide, opens in a new tab",
+  "guide.label.smtp": "SMTP guide, opens in a new tab",
+  "guide.label.cloudflare-token": "Cloudflare API token guide, opens in a new tab",
+  "guide.label.r2-backups": "R2 backups guide, opens in a new tab",
   "sheet.loading": "Loading",
   "nav.label": "Main",
   "nav.sites": "Sites",
@@ -140,7 +145,7 @@
   "upload.change": "Choose another file",
   "upload.uploading": "Uploading…",
   "upload.publishing": "Checking and publishing…",
-  "upload.progress": "{done} of {total}",
+  "upload.progress": "{done} of {total} files",
   "report.published": {
     "one": "{count} file published ({size}).",
     "other": "{count} files published ({size})."
@@ -358,7 +363,7 @@
     "other": "{count} sessions ended."
   },
   "errors.internal": "Something went wrong on the server.",
-  "errors.disk_full": "The server has no free disk space. Free some space on the server (for example delete files you no longer need or old backups; deleting a suspended site frees its files within a few minutes), then try again.",
+  "errors.disk_full": "The server has no free disk space. Free some space on the server (for example, delete files you no longer need or old backups; deleting a suspended site frees its space within a few minutes), then try again.",
   "errors.request.content_type": "The request had an unexpected format.",
   "errors.request.too_large": "The request is too large.",
   "errors.request.invalid_json": "The request could not be read.",
@@ -2128,8 +2133,8 @@
   },
   "dashboard.ending": "Next to end",
   "dashboard.ending.told": "Owner was told",
-  "dashboard.events": "Needs a look",
-  "dashboard.events.none": "Nothing needs a look.",
+  "dashboard.events": "Failures",
+  "dashboard.events.none": "Nothing has failed.",
   "dashboard.event.backup_failed": "The last backup failed",
   "dashboard.event.deploy_failed": "Deploying from Git failed",
   "dashboard.event.forms_failed": {
@@ -2143,12 +2148,20 @@
   "sites.health.label": "Site health",
   "sites.health.fine": "{count} fine",
   "sites.health.attention": {
-    "one": "{count} needs a look",
-    "other": "{count} need a look"
+    "one": "{count} needs attention",
+    "other": "{count} need attention"
   },
   "sites.health.neutral": {
     "one": "{count} paused or not checked",
     "other": "{count} paused or not checked"
+  },
+  "sites.health.paused": {
+    "one": "{count} paused",
+    "other": "{count} paused"
+  },
+  "sites.health.unchecked": {
+    "one": "{count} not checked yet",
+    "other": "{count} not checked yet"
   },
   "sites.health.checkNow": "Check now",
   "sites.health.checking": "Checking…",
@@ -2173,8 +2186,10 @@
   "mail.health.hint": "Sent to the recipients above only when a site gets worse. Off by default.",
   "audit.action.health.check": "Check site health now",
   "sites.filter.fine": "Health: fine",
-  "sites.filter.attention": "Health: needs a look",
+  "sites.filter.attention": "Health: needs attention",
   "sites.filter.neutral": "Health: paused or not checked",
+  "sites.filter.paused": "Health: paused",
+  "sites.filter.unchecked": "Health: not checked yet",
   "sidebar.title": "Sidebar",
   "sidebar.description": "Displays the mobile sidebar.",
   "sidebar.daySummary": "{day}: {count} requests, busiest {hour}",
@@ -2184,7 +2199,10 @@
   "sidebar.high": "High",
   "sidebar.summary": "Last 7 days: {count} requests. Open the overview.",
   "sidebar.site": "{name}: {count} requests in 7 days",
-  "sidebar.attention": "{count} sites need a look",
+  "sidebar.attention": {
+    "one": "{count} of {total} sites needs attention",
+    "other": "{count} of {total} sites need attention"
+  },
   "sidebar.connections": "Connections",
   "sidebar.connection.cloudflare": "Cloudflare",
   "sidebar.connection.backups": "Backup storage",
@@ -2193,20 +2211,24 @@
   "sidebar.state.problem": "Needs a look",
   "sidebar.state.off": "Not connected",
   "conflict.title": "Changed elsewhere",
-  "conflict.explain": "This was changed in another tab or window since you opened it. Your changes are still here.",
+  "conflict.explain": "This was changed in another tab or window since you opened this form. Your changes are still here.",
   "conflict.changed": "What changed elsewhere:",
   "conflict.loadCurrent": "Load the newer version",
-  "conflict.applyMine": "Add mine on top",
+  "conflict.applyMine": "Keep my changes",
   "conflict.item.added": "{item} was added",
   "conflict.item.removed": "{item} was removed",
   "conflict.item.changed": "{label}: {from} → {to}",
   "editor.logoutQuestion": "You have unsaved changes in the editor. Signing out will discard them.",
   "conflict.contentVersion": "Content version",
   "errors.upload.too_large_limit": "The upload is larger than the {max} limit.",
-  "new.closeTitle": "Upload in progress",
-  "new.closeExplain": "The upload is still running. If you cancel, the site will not be created.",
   "new.cancelUpload": "Cancel upload",
   "new.keepUploading": "Keep uploading",
+  "new.closeTitleUpload": "Upload in progress",
+  "new.closeTitleDownload": "Download in progress",
+  "new.closeExplainUpload": "The upload is still running. If you stop before publishing starts, the site will not be created. If publishing has already started, the site may still be created; the panel will tell you the result.",
+  "new.closeExplainDownload": "The download is still running. If you stop before publishing starts, the site will not be created. If publishing has already started, the site may still be created; the panel will tell you the result.",
+  "new.cancelDownload": "Cancel download",
+  "new.keepDownloading": "Keep downloading",
   "mail.test.reason.unreachable": "The mail server could not be reached.",
   "mail.test.next.unreachable": "Check the server address and port.",
   "mail.test.reason.timeout": "The mail server did not answer in time.",

@@ -47,7 +47,7 @@ function longName(prefix: string, fill: string): string {
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 test('every page and sheet holds a 60-character name and long domain in Turkish', async ({ page }, info) => {
-  test.skip(!['desktop', 'phone-360'].includes(info.project.name), 'desktop and phone-360 are enough')
+  test.skip(!['desktop', 'tablet', 'phone-360'].includes(info.project.name), 'desktop, tablet and phone-360 are enough')
   test.setTimeout(180_000)
   page.setDefaultTimeout(10_000)
   const problems = watchConsole(page)
@@ -204,7 +204,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await audit('overview')
 
     // The side menu stays in its box on desktop and opens from the header on a phone.
-    if (info.project.name === 'desktop') {
+    if (['desktop', 'tablet'].includes(info.project.name)) {
       const menu = page.locator('[data-slot="sidebar-inner"]').first()
       await expect(menu).toBeVisible()
       await expectNoOverflow(menu, 'side menu')
