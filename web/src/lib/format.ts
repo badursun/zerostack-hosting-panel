@@ -29,10 +29,33 @@ export function formatBytes(lang: Language, n: number): string {
   return new Intl.NumberFormat(lang, { style: 'unit', unit: units[i], unitDisplay: 'short', maximumFractionDigits: i ? 1 : 0 }).format(v)
 }
 
-/** Today in the browser's zone as YYYY-MM-DD. */
-export function todayISO(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** The business time zone sent with the session; calendar days follow it, not the browser. */
+let businessTimeZone: string | undefined
+
+export function setBusinessTimeZone(timeZone: string | undefined): void {
+  businessTimeZone = timeZone?.trim() || undefined
+}
+
+export function getBusinessTimeZone(): string | undefined {
+  return businessTimeZone
+}
+
+/** Today in the business time zone (or the browser's when none is known) as YYYY-MM-DD. */
+export function todayISO(timeZone: string | undefined = businessTimeZone): string {
+  const now = new Date()
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now)
+      const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+      const y = part('year')
+      const m = part('month')
+      const d = part('day')
+      if (y && m && d) return `${y}-${m}-${d}`
+    } catch {
+      // An unknown zone falls back to the browser's; the server validates ZEROSTACK_BUSINESS_TZ.
+    }
+  }
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
 export function addYearISO(ymd: string): string {
