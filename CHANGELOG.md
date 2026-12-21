@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Installation and removal** — `deploy/install.sh` sets ZeroStack up with its own Caddy on a free server or beside an
-  existing Docker Traefik or Caddy without changing or restarting it; other web servers are only reported. It shows
+  existing Docker Traefik or Caddy without changing its configuration or restarting it; other web servers are
+  only reported. It shows
   what it found and will do (`--check` changes nothing), asks before changing anything, refuses a second ZeroStack and
   says where the first one is, detects ports held by silent listeners, takes its compose files from the installed
   image's version and continues an unfinished installation when run again. When it changes a Traefik dynamic
@@ -56,8 +57,8 @@ All notable changes to this project are documented here. The format follows
   name with the customer's contact details; a shared responsive light/dark e-mail layout with an embedded inline
   ZeroStack logo (no remote images), owner notices keeping unbranded copy; quarantine report and daily health e-mail
   on the same layout; mail log with filters and retention.
-- **Cloudflare (optional)** — one or more scoped API tokens, stored encrypted and sent only to `api.cloudflare.com`;
-  per-site status (zone match, proxy, SSL mode with a Flexible warning), hostname-only cache purge with optional
+- **Cloudflare (optional)** — one or more scoped API tokens, stored encrypted and sent only to `api.cloudflare.com`
+  (Turnstile secret and visitor checks go to `challenges.cloudflare.com`); per-site status (zone match, proxy, SSL mode with a Flexible warning), hostname-only cache purge with optional
   automatic purge after publications; DNS records previewed before/after and applied only after confirmation, with a
   "Fix in Cloudflare" flow; origin certificates created for proxied domains and served by Caddy/Traefik; Under attack
   mode for a site's hosts and bot protection with impact preview; Cloudflare Turnstile setup for contact forms, also
@@ -80,12 +81,13 @@ All notable changes to this project are documented here. The format follows
   sheets whose back strip and browser Back close one level at a time; searchable, filterable, paged lists; shared
   Radix Select and DayPicker pickers (no native select or date fields); themes with miniature previews, six accent
   colours, high contrast and colour-blind-safe status colours; 44px touch targets on touch screens, 16px inputs, a
-  phone-safe editor toolbar and contained overscroll; confirmation dialogs with typed names; toasts; icons and logo
-  throughout the panel, sign-in and README screenshots; first-steps onboarding for e-mail, Cloudflare and backups
+  phone-safe editor toolbar and contained overscroll; confirmation dialogs with typed names; toasts; a logo and icons
+  across the panel and sign-in page, and screenshots in the README; first-steps onboarding for e-mail, Cloudflare and
+  backups
   that can be reopened later, saving the panel language as the public-page and e-mail language on first setup.
 - **Two tabs, no lost edits** — multi-field saves are versioned: when another tab or window changed the same settings
   or list, the panel shows what changed and keeps what was typed, with *Load the newer version* or *Add mine on top*.
-  An editor draft survives a session that ends elsewhere, .
+  An editor draft survives a session that ends elsewhere.
 - **Keyboard, screen readers and contrast** — every page and sheet works with the keyboard alone: visible focus,
   focus returns to the opener when a sheet closes (with a fallback when it is gone), Escape closes one level at a
   time, labelled controls and landmarks, `aria-current` on the active navigation item, screen-reader descriptions

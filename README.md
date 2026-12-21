@@ -25,9 +25,10 @@
 > [!IMPORTANT]
 > ZeroStack is under active development and not ready for production use yet. The first release will be `v0.1.0`; the screenshots here show the current development build.
 >
-> Real services tried so far: contact-form delivery over SMTP, a Cloudflare API token with a Turnstile widget, and a backup
-> to Cloudflare R2 with a single-site restore. Delivery through Resend, Cloudflare DNS and certificate changes,
-> installation on a real server and the published release pipeline have not been tried yet.
+> Real services tried so far: contact-form delivery over SMTP, a Cloudflare API token and Turnstile widget set-up, and a
+> backup to Cloudflare R2 with a single-site restore. Delivery through Resend, Cloudflare DNS and certificate changes,
+> Turnstile visitor checks and switch-off, installation on a real server and the published release pipeline have not
+> been tried yet.
 
 ## What is ZeroStack?
 
@@ -146,7 +147,7 @@ curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/ma
   | sudo bash
 ```
 
-When Traefik or Caddy already runs there in Docker, the installer recognises it and sets ZeroStack up beside it without changing or restarting it; other web servers it only reports. `--check` shows what it found and would do, and changes nothing. Otherwise it shows that first and asks. Details and the steps by hand: [a server of its own](deploy/compose/standalone/README.md) · behind an existing [Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) · [without Docker](deploy/systemd/README.md).
+When Traefik or Caddy already runs there in Docker, the installer recognises it and sets ZeroStack up beside it without changing its configuration or restarting it; other web servers it only reports. `--check` shows what it found and would do, and changes nothing. Otherwise it shows that first and asks. Details and the steps by hand: [a server of its own](deploy/compose/standalone/README.md) · behind an existing [Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) · [without Docker](deploy/systemd/README.md).
 
 Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deploy/OPERATIONS.md). All settings: [CONFIGURATION.md](deploy/CONFIGURATION.md).
 

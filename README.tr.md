@@ -25,9 +25,10 @@
 > [!IMPORTANT]
 > ZeroStack aktif geliştirme aşamasındadır ve henüz üretimde kullanıma hazır değildir. İlk sürüm `v0.1.0` olacak; buradaki ekran görüntüleri mevcut geliştirme sürümünü gösterir.
 >
-> Bugüne kadar gerçek servislerle denenenler: SMTP üzerinden iletişim formu e-postası, Cloudflare API token'ı ile Turnstile
-> widget'ı, Cloudflare R2'ye yedek ve tek site geri yükleme. Resend ile gönderim, Cloudflare DNS ve sertifika değişiklikleri,
-> gerçek bir sunucuya kurulum ve yayımlanmış sürüm hattı henüz denenmedi.
+> Bugüne kadar gerçek servislerle denenenler: SMTP üzerinden iletişim formu e-postası, Cloudflare API token'ı ve Turnstile
+> widget kurulumu, Cloudflare R2'ye yedek ve tek site geri yükleme. Resend ile gönderim, Cloudflare DNS ve sertifika
+> değişiklikleri, Turnstile ziyaretçi doğrulaması ve kapatma, gerçek bir sunucuya kurulum ve yayımlanmış sürüm hattı
+> henüz denenmedi.
 
 ## ZeroStack nedir?
 
