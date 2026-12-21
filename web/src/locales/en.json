@@ -48,6 +48,7 @@
   "errors.request.origin": "The request was blocked because it did not come from this panel.",
   "sheet.backTo": "Back to {title}",
   "sheet.close": "Close",
+  "guide.open": "Guide",
   "sheet.loading": "Loading",
   "nav.label": "Main",
   "nav.sites": "Sites",

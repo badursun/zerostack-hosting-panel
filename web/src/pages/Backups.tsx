@@ -17,6 +17,7 @@ import { RestoreSheet } from '@/sheets/RestoreSheet'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ConflictNotice } from '@/ui/conflict'
 import { ErrorAlert, Field, Row, SecretField } from '@/ui/form'
+import { GuideLink } from '@/ui/guide-link'
 import { Pager } from '@/ui/pager'
 import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
@@ -403,6 +404,9 @@ function StorageForm({ storage, version: initialVersion, onClose }: { storage?: 
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
       )}
       <p className="bg-muted/50 border p-3 text-sm">{t('storage.r2Steps')}</p>
+      <div className="-mt-2 flex justify-end">
+        <GuideLink guide="r2-backups" />
+      </div>
       <Field id="s3-endpoint" type="url" label={t('storage.endpoint')} hint={t('storage.endpointHint')} required disabled={save.isPending} value={form.endpoint} onChange={(e) => set({ endpoint: e.target.value })} autoCapitalize="none" spellCheck={false} />
       <Field id="s3-bucket" label={t('storage.bucket')} hint={t('storage.bucketHint')} disabled={save.isPending} value={form.bucket} onChange={(e) => set({ bucket: e.target.value })} autoCapitalize="none" spellCheck={false} />
       <Field id="s3-access" label={t('storage.accessKey')} required disabled={save.isPending} autoComplete="off" value={form.access_key} onChange={(e) => set({ access_key: e.target.value })} autoCapitalize="none" spellCheck={false} />
