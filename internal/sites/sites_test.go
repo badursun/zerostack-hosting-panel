@@ -68,6 +68,26 @@ func TestDates(t *testing.T) {
 	if got := Today(time.Date(2026, 12, 31, 22, 30, 0, 0, time.UTC), ist).String(); got != "2027-01-01" {
 		t.Fatalf("today in business tz: %s", got)
 	}
+	for _, tc := range []struct {
+		at   time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 21, 23, 59, 59, 0, ist), "2026-12-21"},
+		{time.Date(2026, 12, 22, 0, 0, 1, 0, ist), "2026-12-22"},
+		{time.Date(2026, 12, 21, 20, 59, 59, 0, time.UTC), "2026-12-21"}, // 23:59:59 Istanbul
+		{time.Date(2026, 12, 21, 21, 0, 1, 0, time.UTC), "2026-12-22"},   // 00:00:01 Istanbul
+	} {
+		if got := Today(tc.at, ist).String(); got != tc.want {
+			t.Errorf("today at %s = %s, want %s", tc.at, got, tc.want)
+		}
+	}
+	expires, _ := ParseDate("2026-12-22")
+	if state, left := Renewal(Today(time.Date(2026, 12, 21, 20, 59, 59, 0, time.UTC), ist), expires); state != RenewalDueSoon || left != 1 {
+		t.Errorf("renewal before midnight: %s %d", state, left)
+	}
+	if state, left := Renewal(Today(time.Date(2026, 12, 21, 21, 0, 1, 0, time.UTC), ist), expires); state != RenewalDueSoon || left != 0 {
+		t.Errorf("renewal after midnight: %s %d", state, left)
+	}
 	today, _ := ParseDate("2026-12-17")
 	for exp, want := range map[string]string{"2027-06-01": RenewalOK, "2027-01-16": RenewalDueSoon, "2026-12-17": RenewalDueSoon, "2026-12-16": RenewalExpired} {
 		e, _ := ParseDate(exp)
