@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
+import { putQueryData } from '@/api/cache'
 import { keys } from '@/api/hooks'
 import type { Site } from '@/api/types'
 
@@ -18,11 +19,10 @@ export function useSitesChanged() {
   return useCallback(() => invalidateSites(qc), [qc])
 }
 
-/** Shows a site returned by a change right away. A read that started before the change is
- * cancelled so its older answer cannot overwrite the newer one when it arrives. */
-export async function showSite(qc: QueryClient, site: Site) {
-  await qc.cancelQueries({ queryKey: keys.site(site.id) })
-  qc.setQueryData(keys.site(site.id), site)
+/** Shows a site returned by a change right away. Only a read of this exact site key that
+ * started before the change is cancelled; a child read such as the Git source stays in flight. */
+export function showSite(qc: QueryClient, site: Site) {
+  putQueryData(qc, keys.site(site.id), site)
   void invalidateSites(qc)
 }
 

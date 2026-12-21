@@ -30,8 +30,9 @@ All notable changes to this project are documented here. The format follows
   garbage collection; parallel durable publishing with progress through `X-Progress-Id` and `GET /api/progress/{id}`,
   shown in the panel while publishing. Closing the new-site sheet during a publish asks first; cancelling aborts before
   commit, removes partial content and leaves no site, while a commit already started is still reported once its progress
-  stops; retrying creates one site. An upload over the limit names the file size and the limit, and the new-site,
-  replace and file-upload forms refuse it before sending.
+  stops (if the server has not answered after ten seconds, the panel says the result is not clear yet and checks again
+  until it can report the outcome); retrying creates one site. An upload over the limit names the file size and the
+  limit, and the new-site, replace and file-upload forms refuse it before sending.
 - **Files, domains and old sites** — browser file manager and Monaco code editor with conflict handling; per-site
   301/308 redirects with loop detection; domains and SSL in one sheet (main domain, aliases, certificates, checks);
   subscription sheet with extend, suspend and delete; pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other

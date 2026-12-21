@@ -38,7 +38,7 @@ Kendi sunucusunda statik site barındıran kişilerin dört günlük sorununu ç
 
 - **Statik sitelerde iletişim formu** — Statik bir sayfa e-posta gönderemez; site taşınınca ilk bozulan şey formdur. ZeroStack mesajları kendisi iletir: PHP betiği de, üçüncü taraf form servisi de gerekmez.
 - **Eski siteleri Windows/IIS'ten taşımak** — Classic ASP sayfalarını statik HTML'e aktarın, eski `.asp` adreslerini site başına yönlendirmelerle çalışır tutun ve eski sunucuyu kapatın.
-- **Tam bir barındırma yığını olmadan çok sayıda küçük siteyi yönetmek** — ajanslar, serbest çalışanlar ve ekipler; PHP, MySQL, posta ve FTP servislerini sürdürmek zorunda kalmadan yayınlama, dosya düzenleme, yenileme, askıya alma/geri açma ve yedeklemeyi tek yerden yapar.
+- **Tam bir barındırma yığını olmadan çok sayıda küçük siteyi yönetmek** — ajanslar, serbest çalışanlar ve ekipler; PHP, MySQL, posta ve FTP servislerini sürdürmek zorunda kalmadan yayınlama, dosya düzenleme, yenileme, askıya alma/yayına alma ve yedeklemeyi tek yerden yapar.
 - **Statik barındırmayı basit ve kendi sunucunuzda tutmak** — **Caddy ve Traefik barındırma** mevcut proxy'nizde kalır; ZeroStack yalnızca verdiğiniz alan adlarını yönlendirir, başka yolları asla değiştirmez ve panelde gerçek DNS/TLS durumunu gösterir.
 
 **Kimler için:** Caddy veya Traefik çalışan bir Linux sunucusunda statik HTML siteleri yöneten ajanslar, serbest çalışanlar, küçük ekipler ve kendi sunucusunu yönetenler. Dinamik uygulamalar, sunucu taraflı kod, veritabanları, e-posta barındırma, müşteri hesapları veya bayi (reseller) hizmetleri için **değildir**.
@@ -93,9 +93,9 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 - **E-posta gönderen iletişim formları** — bir satır betik ve bir öznitelik ekleyin ya da panel sitedeki bozuk formları bulup bağlasın. Mesajlar sizin SMTP veya Resend hesabınızla site sahibine gider; iletilemeyen saklanır ve yeniden gönderilir. İmzalı tek kullanımlık jeton, tuzak alan, ziyaretçi ve site başına sınırlar, sessizce silmek yerine karantina ve isteğe bağlı Cloudflare Turnstile.
 - **Eski siteler için** — `/about.asp` → `/about.html` gibi site başına 301/308 kuralları, Windows sunucularında olduğu gibi yalnızca büyük/küçük harfi farklı bağlantılar ve windows-125x, ISO-8859-x, Shift_JIS, GBK gibi kodlamalardaki sayfalarda doğru harfler.
 - **Önce genel bakış** — siteler ve abonelikler, 24 saatlik, 7 ve 30 günlük istek ve veri, sunucunun yükü, sırada bitecekler ve bakılması gerekenler. Yalnızca toplamlar sayılır; ziyaretçinin adresi ya da açtığı sayfalar kaydedilmez.
-- **Askıya alma, geri açma ve bakım** — kendi sayfanızla gerçek `503 Service Unavailable`: sade, logonuzla ya da iletişim bilgilerinizle. Bakım, seçtiğiniz saatte panel kapalıyken bile kendiliğinden biter; dosyalar korunur.
+- **Askıya alma, yayına alma ve bakım** — kendi sayfanızla gerçek `503 Service Unavailable`: sade, logonuzla ya da iletişim bilgilerinizle. Bakım, seçtiğiniz saatte panel kapalıyken bile kendiliğinden biter; dosyalar korunur.
 - **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden size ve isterseniz site sahibine giden, yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
-- **S3 uyumlu depolamaya yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve felaket kurtarma komutu.
+- **S3 uyumlu yedek deposuna yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve felaket kurtarma komutu.
 - **İki sekme, kaybolan düzenleme yok** — Çok alanlı kayıtlar sürümlüdür: başka bir sekme veya pencere aynı ayarları ya da
   listeyi değiştirdiyse panel neyin değiştiğini gösterir ve yazdıklarınızı korur; *Güncelini al* ya da *Değişikliklerimi
   koru* seçeneklerini sunar. Düzenleyicideki taslak, oturum başka yerde sona erse de korunur.
@@ -161,7 +161,7 @@ Hayır. ZeroStack pre-alpha aşamasındadır ve aktif olarak geliştirilmektedir
 
 ### Statik sitede iletişim formu çalışır mı?
 
-ZeroStack'in form iletimi tam bunun için. Sayfa düz HTML kalır, form sizin sunucunuza gönderilir, sunucu mesajı denetleyip site sahibine e-postayla iletir. Sitenin içinde hiçbir şey çalışmaz, mesajları dışarıdan bir form servisi görmez.
+ZeroStack'in form iletimi tam bunun için. Sayfa düz HTML kalır, form sizin sunucunuza gönderilir, sunucu mesajı kontrol edip site sahibine e-postayla iletir. Sitenin içinde hiçbir şey çalışmaz, mesajları dışarıdan bir form servisi görmez.
 
 ### ZeroStack bir cPanel alternatifi mi?
 

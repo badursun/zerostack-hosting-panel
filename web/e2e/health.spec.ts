@@ -97,8 +97,12 @@ test('site health signs, list filter, check now and daily mail setting', async (
   await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
   await expect(page.getByText(activeName).filter({ visible: true })).toHaveCount(0)
   await page.goto('/sites')
+  const search = page.getByRole('searchbox', { name: 'Search name or domain' })
+  await search.fill(activeName)
   await expect(page.getByText(activeName).filter({ visible: true }).first()).toBeVisible()
+  await search.fill(suspendedName)
   await expect(page.getByText(suspendedName).filter({ visible: true }).first()).toBeVisible()
+  await search.fill('')
   // Long names and domains stay in their cell or row; the page itself hides what sticks out.
   await expectNoOverflow(page, 'site list')
   await page.screenshot({ path: info.outputPath('01-site-health.png'), animations: 'disabled' })

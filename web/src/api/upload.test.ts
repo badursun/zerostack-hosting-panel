@@ -137,4 +137,9 @@ describe('waitUploadSettled', () => {
     await vi.advanceTimersByTimeAsync(300)
     await expect(pending).resolves.toBe(false)
   })
+
+  it('reports an unknown result on another server error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 500 })))
+    await expect(waitUploadSettled('error', { intervalMs: 100, timeoutMs: 1000 })).resolves.toBe(false)
+  })
 })
