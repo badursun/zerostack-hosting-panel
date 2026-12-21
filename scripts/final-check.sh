@@ -9,17 +9,6 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-MAX_JOBS=${FINAL_CHECK_JOBS:-4}
-case "$MAX_JOBS" in
-  ''|*[!0-9]*|0) echo "final-check: FINAL_CHECK_JOBS must be a positive integer" >&2; exit 2 ;;
-esac
-
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/zerostack-final-check.XXXXXX")
-RESULTS="$WORK/results"
-LOGS="$WORK/logs"
-PORTS="$WORK/ports"
-PW_OUT="$WORK/playwright"
-mkdir -p "$RESULTS" "$LOGS" "$PORTS" "$PW_OUT"
 
 now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 
@@ -132,6 +121,48 @@ run_job() {
   esac
 }
 
+label_for() {
+  case "$1" in
+    prepare) echo "prepare (deps + build)" ;;
+    check) echo "make check" ;;
+    smoke) echo "smoke" ;;
+    install-smoke) echo "install-smoke" ;;
+    recovery-rehearsal) echo "recovery-rehearsal" ;;
+    e2e-compose) echo "e2e-compose" ;;
+    update-rehearsal) echo "update-rehearsal" ;;
+    systemd-rehearsal) echo "systemd-rehearsal" ;;
+    disk-full-test) echo "disk-full-test" ;;
+    e2e-pickers) echo "e2e: pickers (all projects)" ;;
+    e2e-*) echo "e2e: ${1#e2e-}" ;;
+    scan-private) echo "scan-private" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Internal mode: one job in its own process, started by the xargs pool below. This avoids
+# several workers reading a shared queue and keeps every job's result file independent.
+if [ "${1:-}" = "--run-job" ]; then
+  WORK=${FINAL_CHECK_WORK:?}
+  RESULTS="$WORK/results"
+  LOGS="$WORK/logs"
+  PORTS="$WORK/ports"
+  PW_OUT="$WORK/playwright"
+  run_job "${2:?}"
+  exit 0
+fi
+
+MAX_JOBS=${FINAL_CHECK_JOBS:-4}
+case "$MAX_JOBS" in
+  ''|*[!0-9]*|0) echo "final-check: FINAL_CHECK_JOBS must be a positive integer" >&2; exit 2 ;;
+esac
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/zerostack-final-check.XXXXXX")
+RESULTS="$WORK/results"
+LOGS="$WORK/logs"
+PORTS="$WORK/ports"
+PW_OUT="$WORK/playwright"
+mkdir -p "$RESULTS" "$LOGS" "$PORTS" "$PW_OUT"
+
 # Build once before the pool so every Playwright project and smoke use the same binary and
 # no two jobs race on web/dist or internal/webui/dist.
 run_cmd prepare "prepare (make deps build)" make deps build
@@ -199,62 +230,15 @@ for p in "${PROJECTS[@]}"; do
 done
 ORDER+=(scan-private)
 
-label_for() {
-  case "$1" in
-    prepare) echo "prepare (deps + build)" ;;
-    check) echo "make check" ;;
-    smoke) echo "smoke" ;;
-    install-smoke) echo "install-smoke" ;;
-    recovery-rehearsal) echo "recovery-rehearsal" ;;
-    e2e-compose) echo "e2e-compose" ;;
-    update-rehearsal) echo "update-rehearsal" ;;
-    systemd-rehearsal) echo "systemd-rehearsal" ;;
-    disk-full-test) echo "disk-full-test" ;;
-    e2e-pickers) echo "e2e: pickers (all projects)" ;;
-    e2e-*) echo "e2e: ${1#e2e-}" ;;
-    scan-private) echo "scan-private" ;;
-    *) echo "$1" ;;
-  esac
-}
-
-# FIFO work queue with a fixed number of workers. Workers block on read (no polling sleep);
-# the main shell writes all jobs followed by one stop token per worker.
-QUEUE="$WORK/queue"
-mkfifo "$QUEUE"
-exec 3<>"$QUEUE"
-
-worker_pids=()
 workers=$MAX_JOBS
 if [ "$workers" -gt "${#JOBS[@]}" ]; then
   workers=${#JOBS[@]}
 fi
-worker() {
-  local job
-  while IFS= read -r job <&3; do
-    [ "$job" = "__END__" ] && break
-    run_job "$job" || true
-  done
-}
-i=0
-while [ "$i" -lt "$workers" ]; do
-  worker &
-  worker_pids+=($!)
-  i=$((i + 1))
-done
 
-for job in "${JOBS[@]}"; do
-  printf '%s\n' "$job" >&3
-done
-i=0
-while [ "$i" -lt "$workers" ]; do
-  printf '%s\n' "__END__" >&3
-  i=$((i + 1))
-done
-exec 3>&-
-
-for pid in "${worker_pids[@]}"; do
-  wait "$pid" || true
-done
+# xargs -P bounds the number of parallel jobs and blocks until every job has finished;
+# each job runs this script in --run-job mode and writes only its own result and log.
+export FINAL_CHECK_WORK="$WORK"
+printf '%s\n' "${JOBS[@]}" | xargs -P "$workers" -n 1 bash "$0" --run-job || true
 
 failed=0
 printf '\n%-27s %-7s %9s  %s\n' "STEP" "RESULT" "DURATION" "NOTE"
