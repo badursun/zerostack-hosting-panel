@@ -115,6 +115,52 @@ type route struct {
 	handler      http.HandlerFunc
 }
 
+// proxyWatcher keeps the resolved addresses of configured proxy names current. It logs one
+// warning per failure streak and one recovery line, and keeps the last good addresses when a
+// lookup fails.
+type proxyWatcher struct {
+	proxies netx.Proxies
+	log     *slog.Logger
+	warned  bool
+}
+
+func (w *proxyWatcher) refresh(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	err := w.proxies.Refresh(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if !w.warned && w.log != nil {
+			w.log.Warn("trusted proxy name could not be resolved; keeping the last known address and retrying", "error", err)
+			w.warned = true
+		}
+		return
+	}
+	if w.warned && w.log != nil {
+		w.log.Info("trusted proxy name resolved")
+	}
+	w.warned = false
+}
+
+// watch refreshes on every tick until ctx ends or the tick channel is closed. The channel is
+// a parameter so tests can drive refreshes deterministically instead of waiting on a clock.
+func (w *proxyWatcher) watch(ctx context.Context, ticks <-chan time.Time) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-ticks:
+			if !ok {
+				return
+			}
+			w.refresh(ctx)
+		}
+	}
+}
+
 // watchTrustedProxies resolves configured proxy names now and on every interval. A failed
 // lookup keeps the last good addresses and retries; the warning is logged once per failure
 // streak, not on every retry.
@@ -122,39 +168,12 @@ func watchTrustedProxies(ctx context.Context, proxies netx.Proxies, interval tim
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
-	warned := false
-	refresh := func() {
-		if ctx.Err() != nil {
-			return
-		}
-		err := proxies.Refresh(ctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			if !warned && log != nil {
-				log.Warn("trusted proxy name could not be resolved; keeping the last known address and retrying", "error", err)
-				warned = true
-			}
-			return
-		}
-		if warned && log != nil {
-			log.Info("trusted proxy name resolved")
-		}
-		warned = false
-	}
-	refresh()
+	w := &proxyWatcher{proxies: proxies, log: log}
+	w.refresh(ctx)
 	go func() {
 		t := time.NewTicker(interval)
 		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				refresh()
-			}
-		}
+		w.watch(ctx, t.C)
 	}()
 }
 
