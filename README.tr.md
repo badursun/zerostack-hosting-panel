@@ -24,6 +24,11 @@
 
 > [!IMPORTANT]
 > ZeroStack aktif geliştirme aşamasındadır ve henüz üretimde kullanıma hazır değildir. İlk sürüm `v0.1.0` olacak; buradaki ekran görüntüleri mevcut geliştirme sürümünü gösterir.
+>
+> Bugüne kadar gerçek servislerle denenenler: SMTP üzerinden iletişim formu e-postası, Cloudflare API token'ı ve Turnstile
+> widget kurulumu, Cloudflare R2'ye yedek ve tek site geri yükleme. Resend ile gönderim, Cloudflare DNS ve sertifika
+> değişiklikleri, Turnstile ziyaretçi doğrulaması ve kapatma, gerçek bir sunucuya kurulum ve yayımlanmış sürüm hattı
+> henüz denenmedi.
 
 ## ZeroStack nedir?
 
@@ -80,7 +85,7 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 
 ## v0.1 kapsamında neler var?
 
-İlk sürüm hâlâ geliştirme aşamasındadır. Planlanan kapsam şunları içerir:
+İlk sürüm hâlâ geliştirme aşamasındadır. Kapsamı şunları içerir:
 
 - **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), aşamalı atomik yayınlar, tarayıcıda dosya yöneticisi ve kod düzenleyici.
 - **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
@@ -91,12 +96,25 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 - **Askıya alma, geri açma ve bakım** — kendi sayfanızla gerçek `503 Service Unavailable`: sade, logonuzla ya da iletişim bilgilerinizle. Bakım, seçtiğiniz saatte panel kapalıyken bile kendiliğinden biter; dosyalar korunur.
 - **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden size ve isterseniz site sahibine giden, yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
 - **S3 uyumlu depolamaya yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve felaket kurtarma komutu.
+- **İki sekme, kaybolan düzenleme yok** — Çok alanlı kayıtlar sürümlüdür: başka bir sekme veya pencere aynı ayarları ya da
+  listeyi değiştirdiyse panel neyin değiştiğini gösterir ve yazdıklarınızı korur; *Güncelini al* ya da *Benimkini üstüne
+  ekle* seçeneklerini sunar. Düzenleyicideki taslak, oturum başka yerde sona erse de korunur.
 - **Önizleme** — DNS'i sunucuya yönlenmeden siteye imzalı bir bağlantıyla bakın.
 - **Daha hızlı sayfalar** — kırık bağlantıları ve ağır dosyaları bulur, planı gösterdikten sonra görselleri WebP'ye çevirir, HTML, CSS ve JavaScript'in daha küçük halini sunar, yük testi yapar.
 - **Cloudflare (isteğe bağlı)** — önce/sonra görünümlü DNS kayıtları, origin sertifikaları, önbellek ve koruma.
 - **Panelden güncelleme** — imzalı sürümler ve değişiklikleri panelde; çalışmayan sürüm kendiliğinden geri alınır.
+- **Disk dolduğunda** — Yüklemeler, düzenlemeler ve yayınlar genel bir hata yerine boş yer açmayı söyleyen tek ve açık bir
+  mesajla durur; yarım kalan geçici dosyalar silinir. Oturum açma, askıdaki bir siteyi silme ve arka plan temizliği, yer
+  açabilmeniz için ayrılmış küçük bir alanla çalışmaya devam eder.
+- **Temiz kaldırma** — `zerostack admin remove-routes`, mevcut bir Traefik veya Caddy'den yalnızca ZeroStack'e ait yolları ve
+  sertifikaları listeler ve kaldırır (önce control'ü durdurun); kaldırma rehberi kendi sunucusunda, Traefik ve Caddy
+  kurulumlarını ve değiştirilmiş Traefik dizini sahipliğinin nasıl geri alınacağını anlatır.
 - **Çok dilli** — önce panel, e-postalar ve herkese açık sayfalar için İngilizce ve Türkçe.
 - **Küçük güvenlik yüzeyi** — tek yönetici, Argon2id parola karması, CSRF ve host kontrolleri, panelin barındırılan sitelerden yalıtılması, salt okunur ve root olmayan origin, şifreli sırlar.
+- **Klavye ve ekran okuyucular** — Her sayfa ve yan panel yalnızca klavyeyle kullanılabilir: görünür odak, bir panel
+  kapandığında odağın onu açan öğeye dönmesi, etiketli kontroller ve bölümler, yan menü trafiği ile sunucu grafikleri için
+  ekran okuyucu özetleri, her temada açık/koyu, yüksek karşıtlık ve renk körlüğü güvenli modda WCAG AA karşıtlığı, sistemin
+  hareketi azaltma tercihi, %200 yakınlaştırma ve dokunmatik ekranlarda 44 px dokunma hedefleri.
 
 ## Yol haritası
 
@@ -119,7 +137,8 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 
 ## Kurulum
 
-> İlk sürüm `v0.1.0` ile kullanılabilir olacak. Henüz indirilecek bir şey yok.
+> İlk sürüm `v0.1.0` ile kullanılabilir olacak. Aşağıdaki komut en son yayımlanmış sürümü indirir; bu yüzden `v0.1.0`
+> yayımlanana kadar çalışmaz ve henüz indirilecek bir şey yok.
 
 Docker kurulu bir Linux sunucusunda:
 
