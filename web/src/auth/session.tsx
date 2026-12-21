@@ -2,12 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useQueryClient } from '@tanstack/react-query'
 import { api, setCsrfToken, setUnauthorizedHandler } from '@/api/client'
 import { clearAllDrafts } from '@/lib/drafts'
+import { setBusinessTimeZone } from '@/lib/format'
 
 export type SessionInfo = {
   authenticated: boolean
   setup_required?: boolean
   username?: string
   csrf_token?: string
+  /** IANA zone the server uses for calendar days; the panel computes date presets in it. */
+  business_timezone?: string
   /** The first steps after the installation are open. */
   onboarding?: boolean
 }
@@ -32,6 +35,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const apply = useCallback((info: SessionInfo) => {
     setCsrfToken(info.csrf_token)
+    setBusinessTimeZone(info.business_timezone)
     setSession(info)
   }, [])
 
