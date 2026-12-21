@@ -555,6 +555,7 @@
   "errors.source.git_symlink": "Depoda sembolik bağlantılar var; yayınlanamazlar.",
   "errors.source.not_configured": "Önce bir depo bağlayın.",
   "errors.webhook.signature": "Geçersiz webhook imzası.",
+  "errors.webhook.busy": "Çok fazla webhook isteği işleniyor. Biraz sonra tekrar deneyin.",
   "source.urlPlaceholder": "https://example.com/site.zip",
   "site.thumbnail": "Sitenin canlı görünümü",
   "site.thumbnail.open": "Önizlemeyi yeni sekmede aç",

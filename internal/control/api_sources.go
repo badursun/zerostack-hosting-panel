@@ -625,19 +625,59 @@ func (s *Server) deployNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"report": rep})
 }
 
+// acquireWebhook bounds simultaneous webhook body reads and signature checks.
+func (s *Server) acquireWebhook() (func(), bool) {
+	if s.webhookSlots == nil {
+		return func() {}, true
+	}
+	select {
+	case s.webhookSlots <- struct{}{}:
+		return func() { <-s.webhookSlots }, true
+	default:
+		return nil, false
+	}
+}
+
 // gitWebhook receives GitHub and GitLab push events (no session: authenticated by the
 // per-site secret) and queues a deploy of the configured branch.
+const (
+	// maxWebhookBody is enough for a GitHub or GitLab push payload with many commits while
+	// keeping an unauthenticated request from making the panel read 2 MiB. The handler only
+	// needs the ref; representative payloads measure 7.4 KiB (GitHub, 1 commit), 17.4 KiB
+	// (GitHub, 20), 33.1 KiB (GitHub, 50), 1.6 KiB (GitLab, 1), 7.8 KiB (GitLab, 20) and
+	// 17.5 KiB (GitLab, 50).
+	maxWebhookBody       = 64 << 10
+	maxWebhookConcurrent = 4
+)
+
 func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", nil)
-		return
-	}
+	// Unknown sites and sites without a Git source are refused before the body is read (or
+	// buffered), so unauthenticated requests cannot spend panel memory there.
 	src, err := s.loadSource(r.Context(), id)
 	secret, serr := s.secrets.Get(r.Context(), hookSecret(id))
 	if err != nil || src == nil || serr != nil {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
+		return
+	}
+	release, ok := s.acquireWebhook()
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "webhook.busy", nil)
+		return
+	}
+	defer release()
+	if r.ContentLength > maxWebhookBody {
+		writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", map[string]any{"max": maxWebhookBody})
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", map[string]any{"max": maxWebhookBody})
+		} else {
+			writeError(w, http.StatusBadRequest, "request.invalid_form", nil)
+		}
 		return
 	}
 	valid := false

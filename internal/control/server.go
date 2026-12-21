@@ -106,6 +106,7 @@ type Server struct {
 	reserve            *spaceReserve
 	tempLock           *os.File // shared lock on control/tmp while this process runs
 	progress           uploadProgressStore
+	webhookSlots       chan struct{} // bounds simultaneous unauthenticated webhook processing
 }
 
 type route struct {
@@ -196,6 +197,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		healthCheckSpacing: 200 * time.Millisecond,
 		restart:            make(chan struct{}),
 		now:                time.Now,
+		webhookSlots:       make(chan struct{}, maxWebhookConcurrent),
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
 	s.jobs.LockDir = filepath.Join(cfg.DataDir, "control", "run")
