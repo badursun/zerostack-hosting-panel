@@ -30,17 +30,25 @@ const testPanelRouteYAML = "http:\n" +
 	"        servers:\n" +
 	"          - url: \"http://zerostack-control:8080\"\n"
 
-func closedAddr(t *testing.T) string {
+// unreachableAddr keeps a listener open that closes each connection right away, so the
+// control health check fails without a closed-then-reused port.
+func unreachableAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return addr
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	return ln.Addr().String()
 }
 
 func setProxyEnv(t *testing.T, proxyName, controlAddr string) {
@@ -85,7 +93,7 @@ func makeTraefikRoutes(t *testing.T, dir string) {
 func TestAdminRemoveRoutesTraefikListsThenRemovesWithYes(t *testing.T) {
 	dir := t.TempDir()
 	makeTraefikRoutes(t, dir)
-	setProxyEnv(t, "traefik", closedAddr(t))
+	setProxyEnv(t, "traefik", unreachableAddr(t))
 	t.Setenv("ZEROSTACK_TRAEFIK_DIR", dir)
 	bad := filepath.Join(dir, "zerostack-s_bad.yml")
 	other := filepath.Join(dir, "other.yml")
@@ -184,7 +192,7 @@ func TestAdminRemoveRoutesRefusesWhileControlAnswers(t *testing.T) {
 func TestAdminRemoveRoutesNoneAndStandalone(t *testing.T) {
 	t.Setenv("ZEROSTACK_DATA_DIR", t.TempDir())
 	t.Setenv("ZEROSTACK_PROXY", "none")
-	t.Setenv("ZEROSTACK_CONTROL_ADDR", closedAddr(t))
+	t.Setenv("ZEROSTACK_CONTROL_ADDR", unreachableAddr(t))
 	var out, errOut bytes.Buffer
 	if code := adminRemoveRoutes([]string{"--yes"}, nil, &out, &errOut); code != 0 {
 		t.Fatalf("none: code=%d err=%q", code, errOut.String())
@@ -254,7 +262,7 @@ func TestAdminRemoveRoutesCaddyRemovesOnlyOwnIDs(t *testing.T) {
 		}
 	}))
 	defer admin.Close()
-	setProxyEnv(t, "caddy", closedAddr(t))
+	setProxyEnv(t, "caddy", unreachableAddr(t))
 	t.Setenv("ZEROSTACK_CADDY_ADMIN", admin.URL)
 	var out, errOut bytes.Buffer
 	code := adminRemoveRoutes([]string{"--yes"}, nil, &out, &errOut)
