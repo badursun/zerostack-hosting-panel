@@ -529,13 +529,13 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await page.unroute('**/api/mail/settings')
 
     await page.goto('/settings/backups')
-    await expect(page.getByRole('button', { name: 'Depo bağla' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Yedek deposu bağla' })).toBeVisible()
     await audit('settings backups')
-    await page.getByRole('button', { name: 'Depo bağla' }).click()
-    const storageSheet = page.getByRole('dialog', { name: 'Depo bağla', exact: true })
+    await page.getByRole('button', { name: 'Yedek deposu bağla' }).click()
+    const storageSheet = page.getByRole('dialog', { name: 'Yedek deposu bağla', exact: true })
     await expect(storageSheet).toBeVisible()
     await audit('storage sheet')
-    await closeSub(storageSheet, 'Depo bağla')
+    await closeSub(storageSheet, 'Yedek deposu bağla')
     await page.route('**/api/backups', async (route) => {
       if (route.request().method() !== 'GET') return route.continue()
       await route.fulfill({

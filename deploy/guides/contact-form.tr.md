@@ -38,7 +38,7 @@ Panelde *Deneme mesajı gönder* deyin, sonra sitedeki formu doldurun.
 | `data-error="Lütfen bizi arayın: …"` | gönderilemeyince çıkan yazı; yazılanlar silinmez |
 | `data-redirect="/tesekkurler.html"` | gönderince açılacak sayfa |
 
-Yazı `data-form-status` olan öğede, yoksa formun altında çıkar. Kendi stili yoktur. Önce sitenin kendi denetimleri çalışır.
+Yazı `data-form-status` olan öğede, yoksa formun altında çıkar. Kendi stili yoktur. Önce sitenin kendi kontrolleri çalışır.
 Kendi betiğiniz için form `zerostack:sent` ve `zerostack:failed` olaylarını bildirir.
 
 ## E-posta gelmiyorsa
