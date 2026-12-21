@@ -57,6 +57,16 @@ All notable changes to this project are documented here. The format follows
   wide screens. Select buttons shrink and cut their text with an ellipsis when the row is narrow, so long filter
   labels stay inside their card. Code snippets copied from the manual form sheet wrap on phones instead of pushing
   the copy button and the steps outside the sheet.
+- `ZEROSTACK_TRUSTED_PROXIES` accepts the proxy container/service name (resolved periodically, so a restarted
+  container with a new address stays trusted) and no longer needs to trust the whole shared network; an existing
+  whole-network setting emits a warning, and another container on the shared network cannot spoof
+  `X-Forwarded-For` to bypass the login or update rate limit.
+- Push webhooks refuse unknown sites and sites without a Git source before reading the body, limit the body to a
+  size that covers real GitHub/GitLab push payloads, and cap concurrent webhook processing.
+- Source URL and Git downloads reject the complete special-purpose address table, including `0.0.0.0/8`, NAT64,
+  6to4 and IPv4-embedded addresses, instead of only a few ranges.
+- When forms are unavailable, the API returns the stable error code and keeps the technical reason only in the
+  server log.
 - With Docker the panel could not read the counters of origin: the traffic on the start page and the measurements of
   the load test stayed empty.
 - Creating, deleting or changing a site refreshes the start page and the health of all sites at once; until now the
@@ -69,9 +79,11 @@ All notable changes to this project are documented here. The format follows
   socket bound to one address only), before changing anything and in `--check`, and names the program when it can.
   When Docker cannot start the containers it shows the real error with secrets masked and keeps the folder and volumes
   so that running the same command again continues the installation instead of refusing it.
-- The installer takes its compose files from the version of the image it installs (the image's
-  `org.opencontainers.image.version` label, or `main` for a development image), keeps that ref when continuing an
-  unfinished installation, and checks `--version` with the same version rule as the release signing tool.
+- The installer takes its compose files and image from the selected GitHub release: the release carries
+  `compose-standalone.yml`, `compose-caddy.yml`, `compose-traefik.yml`, `Caddyfile` and `IMAGE_DIGEST` beside the
+  binaries, every file is checked against the release's `SHA256SUMS`, the image is pulled by its digest, and the
+  latest-release lookup never chooses a pre-release. `--source`, `ZEROSTACK_IMAGE` and continuing an unfinished
+  installation keep their earlier behaviour.
 - The guide to the Cloudflare token follows Cloudflare's new form with its Zone and Account policies. Turnstile is
   only found in an Account policy.
 - Turnstile can be set up through Cloudflare for sites whose domain is not at Cloudflare.
