@@ -4,6 +4,7 @@ import { CircleArrowUp, DatabaseBackup, GitBranch, Mail, Palette, Server, Shield
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { api, ApiError } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import { useSessions, useSystem } from '@/api/hooks'
 import { useSession } from '@/auth/session'
 import { errorMessage } from '@/i18n/errors'
@@ -164,7 +165,7 @@ function PublicPages() {
     mutationFn: (v: { language: string; version: string }) =>
       api<View>('PUT', '/api/settings', { public_pages_language: v.language, version: v.version }),
     onSuccess: (r) => {
-      qc.setQueryData(['settings'], r)
+      putQueryData(qc, ['settings'], r)
       setSelected(null)
       setConflict(null)
       toast(t('common.saved'))
@@ -215,7 +216,7 @@ function PublicPages() {
             changes={conflict.changes}
             busy={save.isPending}
             onReload={() => {
-              qc.setQueryData(['settings'], conflict.current)
+              putQueryData(qc, ['settings'], conflict.current)
               setSelected(null)
               save.reset()
               setConflict(null)

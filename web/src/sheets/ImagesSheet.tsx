@@ -4,6 +4,7 @@ import { FileCode2, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { keys, performanceApi, siteApi } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { ImagesPlan, ImageStep, ImagesResult, Site, SitePerformance } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { Language, MessageKey, Translate } from '@/i18n/i18n'
@@ -170,7 +171,7 @@ export function ImagesSheet({ site, data, open, onClose }: { site: Site; data: S
             changes={conflict.changes}
             busy={running}
             onReload={() => {
-              qc.setQueryData(['images-plan', site.id], conflict.current)
+              putQueryData(qc, ['images-plan', site.id], conflict.current)
               setKeepImages(none)
               setKeepFiles(none)
               start.reset()

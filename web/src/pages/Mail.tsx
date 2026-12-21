@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
 import { api } from '@/api/client'
+import { putQueryData } from '@/api/cache'
 import type { MailLogPage, MailProvider, MailSettings, MailTestResult } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -59,7 +60,7 @@ function useSaveMail() {
   const qc = useQueryClient()
   return async (body: ReturnType<typeof payload>) => {
     const data = await api<MailSettings>('PUT', '/api/mail/settings', body)
-    qc.setQueryData(key, data)
+    putQueryData(qc, key, data)
     return data
   }
 }
@@ -159,7 +160,7 @@ function Services({ saved }: { saved: MailSettings }) {
     setConflict(null)
     try {
       const data = await api<MailSettings>('DELETE', `/api/mail/services/${provider}`, { version: remote.version ?? '' })
-      qc.setQueryData(key, data)
+      putQueryData(qc, key, data)
       toast(t('common.saved'))
     } catch (e) {
       const cur = conflictCurrent<MailSettings>(e)
@@ -169,7 +170,7 @@ function Services({ saved }: { saved: MailSettings }) {
   }
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     reorder.reset()
     setConflict(null)
   }
@@ -326,7 +327,7 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
   }
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     setSmtp(conflict.current.smtp)
     setResend(conflict.current.resend)
     setSecret('')
@@ -510,7 +511,7 @@ function Reminders({ saved }: { saved: MailSettings }) {
   })
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     save.reset()
     setConflict(null)
   }
@@ -589,7 +590,7 @@ function LogSettings({ saved }: { saved: MailSettings }) {
   const options = [...new Set([...keepDays, saved.retention_days])].toSorted((a, b) => a - b)
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(key, conflict.current)
+    putQueryData(qc, key, conflict.current)
     save.reset()
     setConflict(null)
   }

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cloudflareApi, keys } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { CloudflareDomainStatus, CloudflareSiteStatus } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { accountProblemText, cloudflareErrorText, codeText, permissionLabel, sslModeText, warningText } from '@/lib/cloudflare'
@@ -52,7 +53,7 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
   const auto = useMutation({
     mutationFn: (value: boolean) => cloudflareApi.setAutoPurge(siteId, value),
     onSuccess: (data) => {
-      qc.setQueryData<CloudflareSiteStatus>(keys.cloudflareSite(siteId), (old) => (old ? { ...old, auto_purge: data.auto_purge } : old))
+      putQueryData<CloudflareSiteStatus>(qc, keys.cloudflareSite(siteId), (old) => (old ? { ...old, auto_purge: data.auto_purge } : old))
     },
   })
   const purge = useCloudflarePurge(siteId)

@@ -18,6 +18,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { keys, siteApi, useSiteForms } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import { errorMessage } from '@/i18n/errors'
 import { conflictCurrent, objectChanges } from '@/lib/conflict'
 import { useToast } from '@/ui/toast'
@@ -248,7 +249,7 @@ function RenameDialog({ site, open, onOpenChange }: { site: Site; open: boolean;
           changes={conflict.changes}
           busy={retrying}
           onReload={() => {
-            qc.setQueryData(keys.site(site.id), conflict.current)
+            putQueryData(qc, keys.site(site.id), conflict.current)
             setName(conflict.current.name)
             setConflict(null)
           }}
@@ -258,7 +259,7 @@ function RenameDialog({ site, open, onOpenChange }: { site: Site; open: boolean;
             void attempt(name, current.details_version ?? '').then((ok) => {
               setRetrying(false)
               if (ok) {
-                qc.setQueryData(keys.site(site.id), { ...current, name })
+                putQueryData(qc, keys.site(site.id), { ...current, name })
                 onOpenChange(false)
               }
             })

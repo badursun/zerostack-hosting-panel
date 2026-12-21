@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { settingsApi } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import type { HoldingContact, HoldingPage, PublicPagesSettings } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -30,7 +31,7 @@ export function HoldingSettings() {
   const savePage = useMutation({
     mutationFn: (v: { body: { holding_page: HoldingPage }; version: string }) => settingsApi.update(v.body, v.version),
     onSuccess: (r: PublicPagesSettings) => {
-      qc.setQueryData(['settings'], r)
+      putQueryData(qc, ['settings'], r)
       setPageDraft(r.holding_page)
       setConflict(null)
       toast(t('settings.holding.saved'))
@@ -55,7 +56,7 @@ export function HoldingSettings() {
   const saveContact = useMutation({
     mutationFn: (v: { body: { contact_details: HoldingContact }; version: string }) => settingsApi.update(v.body, v.version),
     onSuccess: (r: PublicPagesSettings) => {
-      qc.setQueryData(['settings'], r)
+      putQueryData(qc, ['settings'], r)
       setContactDraft(r.contact_details)
       setConflict(null)
       toast(t('settings.contact.saved'))
@@ -82,7 +83,7 @@ export function HoldingSettings() {
   const setContact = (next: HoldingContact) => setContactDraft(next)
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(['settings'], conflict.current)
+    putQueryData(qc, ['settings'], conflict.current)
     if (conflict.kind === 'page') setPageDraft(conflict.current.holding_page)
     else setContactDraft(conflict.current.contact_details)
     savePage.reset()

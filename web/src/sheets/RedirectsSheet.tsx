@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StackableSheet } from '@/components/sheets'
 import { keys, siteApi, useRedirects } from '@/api/hooks'
+import { putQueryData } from '@/api/cache'
 import { ApiError } from '@/api/client'
 import type { Redirect, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
@@ -92,7 +93,7 @@ function RedirectForm({ site, initial, version, onClose }: { site: Site; initial
   }
   const reload = () => {
     if (!conflict) return
-    qc.setQueryData(keys.redirects(site.id), { redirects: conflict.current, version: conflict.version })
+    putQueryData(qc, keys.redirects(site.id), { redirects: conflict.current, version: conflict.version })
     save.reset()
     setConflict(null)
   }
