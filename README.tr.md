@@ -128,7 +128,7 @@ curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/ma
   | sudo bash
 ```
 
-Kurucu compose dosyalarını ve imajı seçilen GitHub sürümünden indirir, her dosyayı o sürümün `SHA256SUMS` dosyasıyla doğrular ve imajı `IMAGE_DIGEST` içindeki digest ile çeker. İsteğe bağlı bağımsız kontrol: `gh attestation verify oci://ghcr.io/badursun/zerostack@sha256:<digest> --repo badursun/zerostack-hosting-panel`.
+Kurucu compose dosyalarını ve imajı seçilen GitHub sürümünden indirir, her dosyayı o sürümün `SHA256SUMS` dosyasıyla doğrular ve imajı `IMAGE_DIGEST` içindeki digest ile çeker. İsteğe bağlı bağımsız kontrol: ikili için `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel`, imaj için `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'`.
 
 Sunucuda Docker içinde Traefik veya Caddy çalışıyorsa kurulum betiği onu tanır, ayarını değiştirmeden ve yeniden başlatmadan ZeroStack'i yanına kurar; diğer web sunucularını yalnızca bildirir. `--check` ne bulduğunu ve ne yapacağını gösterir, hiçbir şeyi değiştirmez. Onsuz da önce bunu gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [kendi sunucusunda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
 
