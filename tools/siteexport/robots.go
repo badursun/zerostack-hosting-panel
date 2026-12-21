@@ -2,7 +2,10 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -107,8 +110,14 @@ func parseSeconds(s string) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
+	if math.IsNaN(secs) || math.IsInf(secs, 0) {
+		return 0, fmt.Errorf("invalid crawl-delay %q", s)
+	}
 	if secs < 0 {
 		secs = 0
+	}
+	if secs > 1e6 {
+		secs = 1e6
 	}
 	return time.Duration(secs * float64(time.Second)), nil
 }
@@ -173,5 +182,14 @@ func fetchRobots(client *http.Client, start *url.URL, userAgent string) robotsRu
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return robotsRules{}
 	}
-	return parseRobots(res.Body, userAgent)
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxRobotsBytes+1))
+	if err != nil {
+		return robotsRules{}
+	}
+	if len(body) > maxRobotsBytes {
+		// An enormous robots.txt is treated as forbidding the crawl; -ignore-robots
+		// remains the explicit override.
+		return robotsRules{disallow: true}
+	}
+	return parseRobots(bytes.NewReader(body), userAgent)
 }

@@ -25,6 +25,7 @@ func main() {
 	flag.StringVar(&delay, "delay", opts.Delay.String(), "minimum wait between page loads (e.g. 200ms)")
 	flag.StringVar(&timeout, "timeout", opts.Timeout.String(), "timeout for a single browser action")
 	flag.Int64Var(&opts.MaxFileSize, "max-file-size", opts.MaxFileSize, "largest saved file in bytes")
+	flag.Int64Var(&opts.MaxTotalSize, "max-total-size", opts.MaxTotalSize, "largest total size of all saved files in bytes")
 	flag.StringVar(&opts.Chrome, "chrome", "", "path to Chrome or Chromium (default: found by chromedp)")
 	flag.StringVar(&opts.UserAgent, "user-agent", opts.UserAgent, "User-Agent sent by the browser and robots.txt client")
 	flag.BoolVar(&opts.IgnoreRobots, "ignore-robots", false, "ignore robots.txt (report says so)")
@@ -44,7 +45,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "siteexport: invalid -timeout %q\n", timeout)
 		os.Exit(2)
 	}
-	if opts.MaxPages < 1 || opts.MaxDepth < 0 || opts.Concurrency < 1 || opts.MaxFileSize < 1 {
+	if opts.MaxPages < 1 || opts.MaxDepth < 0 || opts.Concurrency < 1 || opts.MaxFileSize < 1 || opts.MaxTotalSize < 1 {
 		fmt.Fprintln(os.Stderr, "siteexport: limits must be positive")
 		os.Exit(2)
 	}
@@ -55,10 +56,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "siteexport:", err)
 		os.Exit(1)
 	}
-	if err := applyFileSizeLimit(col, opts.MaxFileSize); err != nil {
-		fmt.Fprintln(os.Stderr, "siteexport:", err)
-		os.Exit(1)
-	}
+	defer col.cleanup()
 	fs := col.finalize()
 	base := strings.TrimSuffix(opts.Out, filepath.Ext(opts.Out))
 	if base == "" {
@@ -94,19 +92,4 @@ func main() {
 	if rep.LimitReached {
 		fmt.Fprintln(os.Stderr, "siteexport: warning: export stopped at a limit; see the report")
 	}
-}
-
-func applyFileSizeLimit(c *collector, max int64) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, r := range c.resources {
-		if r.Body == nil || int64(len(r.Body)) <= max {
-			continue
-		}
-		c.failures[r.FinalURL.String()] = failure{
-			URL: r.FinalURL.String(), Kind: r.Type, Reason: fmt.Sprintf("file is larger than -max-file-size (%d bytes)", max),
-		}
-		r.Body = nil
-	}
-	return nil
 }

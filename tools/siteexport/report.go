@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 )
 
 type pageReport struct {
@@ -40,6 +41,9 @@ type reportDocument struct {
 	UnresolvedLinks     []string         `json:"unresolved_links,omitempty"`
 	DuplicatesCollapsed int              `json:"duplicates_collapsed"`
 	Retries             []retryRecord    `json:"retries,omitempty"`
+	CrawlDelayMs        int64            `json:"crawl_delay_ms,omitempty"`
+	RobotsCrawlDelayMs  int64            `json:"robots_crawl_delay_ms,omitempty"`
+	CrawlDelayCapped    bool             `json:"crawl_delay_capped,omitempty"`
 	Interactions        int              `json:"interactions"`
 	TotalFiles          int              `json:"total_files"`
 	TotalBytes          int              `json:"total_bytes"`
@@ -53,6 +57,9 @@ func buildReport(opts Options, c *collector, fs *finalStore) reportDocument {
 		RobotsIgnored:       opts.IgnoreRobots,
 		DuplicatesCollapsed: fs.duplicateCnt,
 		Retries:             append([]retryRecord(nil), c.retries...),
+		CrawlDelayMs:        c.crawlDelay.Milliseconds(),
+		RobotsCrawlDelayMs:  c.robotsCrawlDelay.Milliseconds(),
+		CrawlDelayCapped:    c.crawlDelayCapped,
 		Interactions:        c.interactions,
 	}
 	rep.LimitReasons = append(rep.LimitReasons, c.limitReasons...)
@@ -118,6 +125,7 @@ func buildReport(opts Options, c *collector, fs *finalStore) reportDocument {
 		}
 		rep.UnresolvedLinks = append(rep.UnresolvedLinks, raw)
 	}
+	sanitizeReport(&rep)
 	return rep
 }
 
@@ -171,6 +179,17 @@ func markdownReport(rep reportDocument) string {
 	fmt.Fprintf(&b, "- **Interactions triggered:** %d\n", rep.Interactions)
 	if len(rep.Retries) > 0 {
 		fmt.Fprintf(&b, "- **Retries after 429/503:** %d\n", len(rep.Retries))
+	}
+	if rep.CrawlDelayMs > 0 {
+		fmt.Fprintf(&b, "- **Crawl delay:** %s", time.Duration(rep.CrawlDelayMs)*time.Millisecond)
+		if rep.RobotsCrawlDelayMs > 0 {
+			fmt.Fprintf(&b, " (robots.txt asked for %s", time.Duration(rep.RobotsCrawlDelayMs)*time.Millisecond)
+			if rep.CrawlDelayCapped {
+				fmt.Fprintf(&b, "; capped at %s", maxCrawlDelay)
+			}
+			b.WriteString(")")
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString("\n## Pages\n\n")
 	if len(rep.Pages) == 0 {

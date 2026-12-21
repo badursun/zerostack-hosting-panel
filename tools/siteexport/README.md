@@ -21,16 +21,24 @@ Options:
   limit stops the export.
 - `-concurrency` (2), `-delay` (200ms): page workers and the polite wait between page loads.
   A 429 or 503 answer is retried with backoff (honouring `Retry-After`).
-- `-timeout` (30s), `-max-file-size` (32 MiB)
+- `-timeout` (30s), `-max-file-size` (32 MiB), `-max-total-size` (1 GiB)
 - `-chrome`, `-user-agent`
 - `-ignore-robots`: export your own site even when `robots.txt` disallows crawling; the report
   states that it was used.
 
 The site means the start address's host without `www`, both http and https; other subdomains are
-external. `robots.txt` is respected by default. Pages, CSS, JavaScript, images, fonts and AJAX
-responses are saved once: first by canonical address (path compared without case, as on IIS),
-then by SHA-256 of the content. Only URL-bearing attributes and CSS `url()`/`@import` values are
-rewritten, to relative ASCII paths; all other bytes stay as the server sent them.
+external. The export only requests addresses inside the site scope; every request and redirect hop
+is checked before it is sent, and private, loopback (except when the start address itself is
+loopback, for local fixtures) and other reserved addresses are refused. URLs with userinfo are
+rejected. `robots.txt` is fetched through the same address policy with a 512 KiB limit; a
+`Crawl-delay` is capped at 30s and the effective delay is written to the report. Pages, CSS,
+JavaScript, images, fonts and AJAX responses are saved once: first by canonical address (path
+compared without case, as on IIS), then by SHA-256 of the content. Bodies are streamed to disk
+and the per-file and total limits are enforced while downloading; only one file at a time is held
+in memory for HTML/CSS rewriting. Only URL-bearing attributes and CSS `url()`/`@import` values are
+rewritten, to relative ASCII paths; all other bytes stay as the server sent them. E-mail and
+token-like query values are redacted from the report and redirect files, and long or sensitive
+query values become a short digest in output file names.
 
 Output:
 

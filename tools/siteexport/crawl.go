@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
@@ -38,19 +39,24 @@ type captureFailure struct {
 }
 
 type capturedResponse struct {
-	RequestID  network.RequestID
-	RequestURL string
-	URL        *url.URL
-	Type       string
-	Status     int
-	MimeType   string
-	Charset    string
-	Headers    map[string]string
-	Body       []byte
-	BodyErr    error
-	Fetched    bool
-	IsMainDoc  bool
-	FrameID    cdp.FrameID
+	RequestID      network.RequestID
+	RequestURL     string
+	RequestMethod  string
+	RequestHeaders map[string]string
+	RequestPost    []byte
+	URL            *url.URL
+	Type           string
+	Status         int
+	MimeType       string
+	Charset        string
+	Headers        map[string]string
+	BodyPath       string
+	BodySize       int64
+	Digest         string
+	BodyErr        error
+	Fetched        bool
+	IsMainDoc      bool
+	FrameID        cdp.FrameID
 }
 
 type captureState struct {
@@ -65,8 +71,10 @@ type captureState struct {
 }
 
 type capturedRequest struct {
-	URL    string
-	Method string
+	URL      string
+	Method   string
+	Headers  map[string]string
+	PostData []byte
 }
 
 func newCapture() *captureState {
@@ -100,8 +108,14 @@ func (c *captureState) handle(ev any, topFrame cdp.FrameID) {
 	switch e := ev.(type) {
 	case *network.EventRequestWillBeSent:
 		if e.Request != nil {
-			if _, ok := c.requests[e.RequestID]; !ok {
-				c.requests[e.RequestID] = &capturedRequest{URL: e.Request.URL, Method: e.Request.Method}
+			var post []byte
+			for _, entry := range e.Request.PostDataEntries {
+				if entry != nil {
+					post = append(post, entry.Bytes...)
+				}
+			}
+			c.requests[e.RequestID] = &capturedRequest{
+				URL: e.Request.URL, Method: e.Request.Method, Headers: headerMap(e.Request.Headers), PostData: post,
 			}
 			c.active[e.RequestID] = true
 		}
@@ -125,6 +139,11 @@ func (c *captureState) handle(ev any, topFrame cdp.FrameID) {
 			c.order = append(c.order, e.RequestID)
 		}
 		r.RequestURL = reqURL
+		if req != nil {
+			r.RequestMethod = req.Method
+			r.RequestHeaders = cloneHeaders(req.Headers)
+			r.RequestPost = append([]byte(nil), req.PostData...)
+		}
 		r.URL = u
 		r.Type = strings.ToLower(string(e.Type))
 		r.Status = int(e.Response.Status)
@@ -175,10 +194,9 @@ func (c *captureState) snapshot() (responses []capturedResponse, failed []captur
 				u := *r.URL
 				cp.URL = &u
 			}
-			if cp.Body != nil {
-				cp.Body = append([]byte(nil), cp.Body...)
-			}
 			cp.Headers = cloneHeaders(cp.Headers)
+			cp.RequestHeaders = cloneHeaders(cp.RequestHeaders)
+			cp.RequestPost = append([]byte(nil), cp.RequestPost...)
 			responses = append(responses, cp)
 		}
 	}
@@ -198,8 +216,11 @@ type worker struct {
 	topFrame cdp.FrameID
 	opts     Options
 	scope    scope
+	policy   *requestPolicy
+	dl       *downloader
 	col      *collector
 	pacer    *pacer
+	gateCh   chan *fetch.EventRequestPaused
 
 	capMu sync.Mutex
 	cap   *captureState
@@ -241,10 +262,12 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func newWorker(parent context.Context, opts Options, sc scope, col *collector, p *pacer) (*worker, error) {
-	w := &worker{opts: opts, scope: sc, col: col, pacer: p}
+func newWorker(parent context.Context, opts Options, policy *requestPolicy, col *collector, dl *downloader, p *pacer) (*worker, error) {
+	w := &worker{opts: opts, scope: policy.scope, policy: policy, dl: dl, col: col, pacer: p}
 	ctx, cancel := chromedp.NewContext(parent, chromedp.WithListener(w.onEvent))
 	w.ctx, w.cancel = ctx, cancel
+	w.gateCh = make(chan *fetch.EventRequestPaused, 512)
+	go w.runGate()
 	frameID, err := chromedp.Run(ctx, func(ctx context.Context, t *chromedp.Target) (cdp.FrameID, error) {
 		res, err := cdp.Call(ctx, t, page.GetFrameTree, cdp.Empty{})
 		if err != nil {
@@ -252,6 +275,13 @@ func newWorker(parent context.Context, opts Options, sc scope, col *collector, p
 		}
 		if res.FrameTree == nil {
 			return "", errors.New("no frame tree")
+		}
+		// Intercept every request before it is sent. The gate refuses out-of-scope,
+		// userinfo and private/reserved addresses, including each redirect hop.
+		if _, err := cdp.Call(ctx, t, fetch.Enable, fetch.EnableParams{Patterns: []*fetch.RequestPattern{{
+			URLPattern: "*", RequestStage: fetch.RequestStageRequest,
+		}}}); err != nil {
+			return "", err
 		}
 		return res.FrameTree.Frame.ID, nil
 	})
@@ -263,7 +293,48 @@ func newWorker(parent context.Context, opts Options, sc scope, col *collector, p
 	return w, nil
 }
 
+func (w *worker) runGate() {
+	for {
+		select {
+		case <-w.ctx.Done():
+			return
+		case ev := <-w.gateCh:
+			w.handleGate(ev)
+		}
+	}
+}
+
+func (w *worker) handleGate(ev *fetch.EventRequestPaused) {
+	u, err := url.Parse(ev.Request.URL)
+	allow, external, _ := w.policy.allowBrowserRequest(w.ctx, u)
+	if err != nil {
+		allow, external = false, false
+	}
+	ctx, cancel := w.actionContext()
+	defer cancel()
+	if allow {
+		_, _ = chromedp.Call(ctx, fetch.ContinueRequest, fetch.ContinueRequestParams{RequestID: ev.RequestID})
+		return
+	}
+	if external && w.col != nil && u != nil {
+		w.col.noteExternal(u, u.String())
+	}
+	_, _ = chromedp.Call(ctx, fetch.FailRequest, fetch.FailRequestParams{
+		RequestID: ev.RequestID, ErrorReason: network.ErrorReasonBlockedByClient,
+	})
+}
+
 func (w *worker) onEvent(ev any) {
+	if e, ok := ev.(*fetch.EventRequestPaused); ok {
+		select {
+		case w.gateCh <- e:
+		default:
+			// Never block the target's event reader: a full queue falls back to one
+			// goroutine for this request.
+			go w.handleGate(e)
+		}
+		return
+	}
 	w.capMu.Lock()
 	c := w.cap
 	w.capMu.Unlock()
@@ -311,9 +382,19 @@ func (w *worker) navigate(rawurl string) error {
 	return chromedp.Do(ctx, chromedp.Navigate(rawurl))
 }
 
-func (w *worker) fetchBodies(c *captureState) {
+// downloadBodies fetches each new response body with the streaming, policy-checked
+// downloader. The browser keeps running the page normally; bodies are stored on disk with
+// the per-file and total limits enforced while reading.
+func (w *worker) downloadBodies(c *captureState) {
+	type item struct {
+		id      network.RequestID
+		url     *url.URL
+		method  string
+		headers map[string]string
+		post    []byte
+	}
 	c.mu.Lock()
-	var ids []network.RequestID
+	var items []item
 	for _, id := range c.order {
 		r := c.responses[id]
 		if r == nil || r.Fetched || r.URL == nil || r.Status < 200 || r.Status >= 300 || r.Status == 204 || r.Status == 205 {
@@ -322,51 +403,33 @@ func (w *worker) fetchBodies(c *captureState) {
 		if !w.scope.allows(r.URL) {
 			continue
 		}
-		ids = append(ids, id)
+		if w.col != nil && w.col.hasResource(canonicalKey(r.URL)) {
+			r.Fetched = true
+			continue
+		}
+		r.Fetched = true
+		item := item{id: id, url: r.URL, method: r.RequestMethod, headers: cloneHeaders(r.RequestHeaders), post: r.RequestPost}
+		if r.URL != nil {
+			u := *r.URL
+			item.url = &u
+		}
+		items = append(items, item)
 	}
 	c.mu.Unlock()
-	if len(ids) == 0 {
-		return
-	}
-	type bodyResult struct {
-		body   []byte
-		binary bool
-		err    error
-	}
-	results := make(map[network.RequestID]bodyResult, len(ids))
-	ctx, cancel := w.actionContext()
-	defer cancel()
-	_, _ = chromedp.Run(ctx, func(ctx context.Context, t *chromedp.Target) (struct{}, error) {
-		for _, id := range ids {
-			res, err := cdp.Call(ctx, t, network.GetResponseBody, network.GetResponseBodyParams{RequestID: id})
-			results[id] = bodyResult{body: res.Body, binary: res.Base64encoded, err: err}
+	for _, it := range items {
+		ctx, cancel := w.actionContext()
+		path, size, digest, err := w.dl.download(ctx, it.url, it.method, it.headers, it.post)
+		cancel()
+		c.mu.Lock()
+		r := c.responses[it.id]
+		if r != nil {
+			if err != nil {
+				r.BodyErr = err
+			} else {
+				r.BodyPath, r.BodySize, r.Digest = path, size, digest
+			}
 		}
-		return struct{}{}, nil
-	})
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, id := range ids {
-		r := c.responses[id]
-		if r == nil {
-			continue
-		}
-		res := results[id]
-		r.Fetched = true
-		if res.err != nil {
-			r.BodyErr = res.err
-			continue
-		}
-		if res.binary {
-			r.Body = decodeTransport(res.body, r.Headers)
-		} else {
-			// For text, Chrome hands back the decoded text. Put the bytes back in the
-			// encoding the server declared, so windows-1254 pages stay windows-1254.
-			enc := detectEncoding(r.Headers["content-type"], res.body)
-			r.Body = encodeText(enc, string(res.body))
-		}
-		if r.Body == nil {
-			r.Body = []byte{}
-		}
+		c.mu.Unlock()
 	}
 }
 
@@ -508,11 +571,38 @@ func (w *worker) capturePage(pageURL string) (*pageCapture, error) {
 			out.Responses, out.Failed = resp, failed
 			return out, nil
 		}
-		w.fetchBodies(c)
+		if main.URL == nil || !w.scope.allows(main.URL) {
+			resp, failed := c.snapshot()
+			cp := *main
+			out.Main = &cp
+			w.endCapture()
+			out.Responses, out.Failed = resp, failed
+			return out, nil
+		}
 		before := w.location()
+		if before != "" {
+			if u, err := url.Parse(before); err != nil || !w.scope.allows(u) {
+				resp, failed := c.snapshot()
+				cp := *main
+				out.Main = &cp
+				w.endCapture()
+				out.Responses, out.Failed = resp, failed
+				return out, nil
+			}
+		}
+		w.downloadBodies(c)
+		if current := c.mainResponse(); current == nil || current.BodyErr != nil || current.BodyPath == "" {
+			// The document itself could not be saved (for example it exceeded a size
+			// limit): do not run scroll/click interactions for a page we cannot keep.
+			resp, failed := c.snapshot()
+			w.endCapture()
+			out.Responses, out.Failed = resp, failed
+			out.Main = current
+			return out, nil
+		}
 		w.scrollPage()
 		w.waitIdle(c, actionQuiet, maxIdleWait)
-		w.fetchBodies(c)
+		w.downloadBodies(c)
 		interactions := 0
 		for interactions < maxInteractions {
 			clicked := w.clickNext()
@@ -521,14 +611,14 @@ func (w *worker) capturePage(pageURL string) (*pageCapture, error) {
 			}
 			interactions++
 			w.waitIdle(c, actionQuiet, maxIdleWait)
-			w.fetchBodies(c)
+			w.downloadBodies(c)
 			if loc := w.location(); loc != "" && before != "" && loc != before {
 				break
 			}
 		}
 		w.scrollPage()
 		w.waitIdle(c, actionQuiet, maxIdleWait)
-		w.fetchBodies(c)
+		w.downloadBodies(c)
 		if loc := w.location(); loc == "" || before == "" || loc == before {
 			out.DomLinks = w.domLinks()
 		}
@@ -598,6 +688,12 @@ func cleanPageURL(raw string) (*url.URL, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("unsupported URL scheme")
 	}
+	if u.User != nil {
+		return nil, fmt.Errorf("URL must not contain user credentials")
+	}
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("URL has no host")
+	}
 	u.Fragment = ""
 	return u, nil
 }
@@ -649,19 +745,30 @@ func (cfg *crawlConfig) processOutcome(item queueItem, pc *pageCapture) workerRe
 		out.Err = fmt.Errorf("page %s redirected outside the site to %s", item.URL, main.URL)
 		return out
 	}
-	enc := detectEncoding(main.Headers["content-type"], main.Body)
-	base := findBase(main.Body, main.URL, enc)
+	if main.BodyPath == "" || main.BodyErr != nil {
+		reason := main.BodyErrString()
+		if reason == "" {
+			reason = "document body was not saved"
+		}
+		cfg.col.noteFailure(failure{URL: main.URL.String(), Reason: reason, Kind: "document"})
+		out.Err = fmt.Errorf("page %s could not be saved: %s", item.URL, reason)
+		return out
+	}
+	body, readErr := os.ReadFile(main.BodyPath)
+	if readErr != nil {
+		cfg.col.noteFailure(failure{URL: main.URL.String(), Reason: readErr.Error(), Kind: "document"})
+		out.Err = fmt.Errorf("page %s could not be read: %w", item.URL, readErr)
+		return out
+	}
+	enc := detectEncoding(main.Headers["content-type"], body)
+	base := findBase(body, main.URL, enc)
 	var scan htmlScan
-	_, _ = scanHTML(main.Body, main.URL, "", enc, base, nil, &scan)
+	_, _ = scanHTML(body, main.URL, "", enc, base, nil, &scan)
 	links := append([]string(nil), scan.links...)
 	links = append(links, pc.DomLinks...)
 	out.Links = links
 
 	// Store the main document (original server bytes; it is rewritten in finalize).
-	body := decodeTransport(main.Body, main.Headers)
-	if body == nil {
-		body = []byte{}
-	}
 	finalKey := canonicalKey(main.URL)
 	reqURL, _ := url.Parse(item.URL)
 	requestedKey := ""
@@ -671,7 +778,7 @@ func (cfg *crawlConfig) processOutcome(item queueItem, pc *pageCapture) workerRe
 	docRes := &resource{
 		Key: finalKey, URL: main.URL, FinalURL: main.URL, RequestedURL: item.URL,
 		Type: "document", MimeType: main.MimeType, Status: main.Status, Headers: main.Headers,
-		Body: body, IsMainDoc: true,
+		BodyPath: main.BodyPath, BodySize: main.BodySize, Digest: main.Digest, IsMainDoc: true,
 	}
 	if docRes.MimeType == "" {
 		docRes.MimeType = "text/html"
@@ -721,13 +828,18 @@ func (cfg *crawlConfig) processOutcome(item queueItem, pc *pageCapture) workerRe
 		if cfg.col.hasResource(key) {
 			continue
 		}
-		body := decodeTransport(r.Body, r.Headers)
-		if body == nil {
-			body = []byte{}
+		if r.BodyPath == "" || r.BodyErr != nil {
+			reason := r.BodyErrString()
+			if reason == "" {
+				reason = "response body was not saved"
+			}
+			cfg.col.noteFailure(failure{URL: r.URL.String(), Reason: reason, Kind: r.Type})
+			continue
 		}
 		cfg.col.addResource(&resource{
 			Key: key, URL: r.URL, FinalURL: r.URL, RequestedURL: r.RequestURL,
-			Type: r.Type, MimeType: r.MimeType, Status: r.Status, Headers: r.Headers, Body: body,
+			Type: r.Type, MimeType: r.MimeType, Status: r.Status, Headers: r.Headers,
+			BodyPath: r.BodyPath, BodySize: r.BodySize, Digest: r.Digest,
 		}, false)
 	}
 	return out
@@ -759,11 +871,26 @@ func runCrawl(ctx context.Context, opts Options) (*collector, *crawlConfig, erro
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid -url: %w", err)
 	}
-	sc := newScope(start)
+	policy := newRequestPolicy(start)
+	if err := policy.checkURL(ctx, start); err != nil {
+		return nil, nil, fmt.Errorf("invalid -url: %w", err)
+	}
+	sc := policy.scope
 	col := newCollector(sc)
+	dir, err := os.MkdirTemp("", "siteexport-*")
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot create temporary directory: %w", err)
+	}
+	col.dir = dir
+	success := false
+	defer func() {
+		if !success {
+			col.cleanup()
+		}
+	}()
 	robots := robotsRules{}
 	if !opts.IgnoreRobots {
-		client := &http.Client{Timeout: 15 * time.Second}
+		client := newPolicyClient(policy, 15*time.Second)
 		robots = fetchRobots(client, start, opts.UserAgent)
 		if robots.disallow {
 			return nil, nil, fmt.Errorf("robots.txt forbids this site (use -ignore-robots to export your own site anyway)")
@@ -791,18 +918,17 @@ func runCrawl(ctx context.Context, opts Options) (*collector, *crawlConfig, erro
 		return nil, nil, fmt.Errorf("cannot start Chrome: %w", err)
 	}
 
-	delay := opts.Delay
-	if robots.crawlDelay > delay {
-		delay = robots.crawlDelay
-	}
+	delay, capped := crawlDelayFor(opts.Delay, robots.crawlDelay)
+	col.noteCrawlDelay(delay, robots.crawlDelay, capped)
 	p := &pacer{delay: delay}
+	dl := newDownloader(opts, policy, col.dir)
 	workers := opts.Concurrency
 	if workers < 1 {
 		workers = 1
 	}
 	workerList := make([]*worker, 0, workers)
 	for i := 0; i < workers; i++ {
-		w, err := newWorker(baseCtx, opts, sc, col, p)
+		w, err := newWorker(baseCtx, opts, policy, col, dl, p)
 		if err != nil {
 			for _, x := range workerList {
 				x.cancel()
@@ -934,5 +1060,6 @@ func runCrawl(ctx context.Context, opts Options) (*collector, *crawlConfig, erro
 	if fatal != nil {
 		return nil, nil, fatal
 	}
+	success = true
 	return col, cfg, nil
 }

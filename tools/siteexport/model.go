@@ -21,6 +21,7 @@ type Options struct {
 	Delay        time.Duration
 	Timeout      time.Duration
 	MaxFileSize  int64
+	MaxTotalSize int64
 	Chrome       string
 	UserAgent    string
 	IgnoreRobots bool
@@ -28,13 +29,14 @@ type Options struct {
 
 func defaultOptions() Options {
 	return Options{
-		MaxPages:    2000,
-		MaxDepth:    4,
-		Concurrency: 2,
-		Delay:       200 * time.Millisecond,
-		Timeout:     30 * time.Second,
-		MaxFileSize: 32 << 20,
-		UserAgent:   "ZeroStack-siteexport/0.1",
+		MaxPages:     2000,
+		MaxDepth:     4,
+		Concurrency:  2,
+		Delay:        200 * time.Millisecond,
+		Timeout:      30 * time.Second,
+		MaxFileSize:  32 << 20,
+		MaxTotalSize: 1 << 30,
+		UserAgent:    "ZeroStack-siteexport/0.1",
 	}
 }
 
@@ -71,7 +73,7 @@ func effectivePort(u *url.URL) string {
 }
 
 func (s scope) allows(u *url.URL) bool {
-	if u == nil {
+	if u == nil || u.User != nil {
 		return false
 	}
 	scheme := strings.ToLower(u.Scheme)
@@ -307,18 +309,25 @@ func querySlug(raw, fallback string) string {
 			v = p.value
 		}
 		ks := slugToken(k)
-		vs := slugToken(v)
-		if ks == "" || (v != "" && vs == "") {
-			needsHash = true
-		}
 		if ks == "" {
+			needsHash = true
 			ks = "q"
 		}
 		if v == "" {
 			parts = append(parts, ks)
-		} else {
-			parts = append(parts, ks+"-"+vs)
+			continue
 		}
+		// Long or sensitive values (e-mail addresses, tokens, secrets) never go into a
+		// file name; a short digest keeps the path stable and collision-resistant.
+		if sensitiveQuery(k, v) || len(v) > 16 {
+			parts = append(parts, ks+"-"+shortHash(k+"="+v))
+			continue
+		}
+		vs := slugToken(v)
+		if vs == "" {
+			needsHash = true
+		}
+		parts = append(parts, ks+"-"+vs)
 	}
 	slug := strings.Join(parts, "-")
 	rawLen := len(strings.Join(parts, "-"))

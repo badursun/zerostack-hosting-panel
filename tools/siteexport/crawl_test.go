@@ -227,13 +227,18 @@ func TestExportFixtureSite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runCrawl: %v", err)
 	}
+	t.Cleanup(col.cleanup)
 	fs := col.finalize()
 	rep := buildReport(opts, col, fs)
 
 	file := func(p string) []byte {
-		b, ok := fs.files[p]
+		path, ok := fs.files[p]
 		if !ok {
 			t.Fatalf("missing file %q; files: %v", p, sortedKeys(fs.files))
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read file %q: %v", p, err)
 		}
 		return b
 	}

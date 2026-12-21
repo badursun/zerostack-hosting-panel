@@ -218,13 +218,17 @@ func TestDedupeAndReportLimit(t *testing.T) {
 	page := mustURL(t, "https://example.com/")
 	col := newCollector(newScope(page))
 	data := []byte("same bytes")
+	bodyPath := filepath.Join(t.TempDir(), "body")
+	if err := os.WriteFile(bodyPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	col.addResource(&resource{
 		Key: canonicalKey(mustURL(t, "https://example.com/a.png")), URL: mustURL(t, "https://example.com/a.png"),
-		FinalURL: mustURL(t, "https://example.com/a.png"), Type: "image", Status: 200, Headers: map[string]string{}, Body: data,
+		FinalURL: mustURL(t, "https://example.com/a.png"), Type: "image", Status: 200, Headers: map[string]string{}, BodyPath: bodyPath,
 	}, false)
 	col.addResource(&resource{
 		Key: canonicalKey(mustURL(t, "https://example.com/b.png")), URL: mustURL(t, "https://example.com/b.png"),
-		FinalURL: mustURL(t, "https://example.com/b.png"), Type: "image", Status: 200, Headers: map[string]string{}, Body: data,
+		FinalURL: mustURL(t, "https://example.com/b.png"), Type: "image", Status: 200, Headers: map[string]string{}, BodyPath: bodyPath,
 	}, false)
 	col.noteLimit("page limit (1) reached")
 	fs := col.finalize()

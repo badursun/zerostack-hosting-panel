@@ -2,14 +2,12 @@ package main
 
 import (
 	"archive/zip"
-	"bytes"
-	"compress/flate"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"path"
 	"sort"
 	"strings"
@@ -28,7 +26,8 @@ type resource struct {
 	MimeType     string
 	Status       int
 	Headers      map[string]string
-	Body         []byte
+	BodyPath     string
+	BodySize     int64
 	Digest       string
 	Order        int
 	IsMainDoc    bool
@@ -65,24 +64,28 @@ type skippedURL struct {
 }
 
 type collector struct {
-	mu           sync.Mutex
-	scope        scope
-	resources    map[string]*resource
-	aliases      map[string]string
-	pages        []pageResult
-	visitedKeys  map[string]bool
-	external     map[string]*externalDomain
-	externalURLs map[string]bool
-	failures     map[string]failure
-	skipped      []skippedURL
-	skippedKeys  map[string]bool
-	dynamic      map[string]bool
-	unresolved   map[string]bool
-	limitReasons []string
-	order        int
-	formsByPage  map[string][]formInfo
-	retries      []retryRecord
-	interactions int
+	mu               sync.Mutex
+	scope            scope
+	resources        map[string]*resource
+	aliases          map[string]string
+	pages            []pageResult
+	visitedKeys      map[string]bool
+	external         map[string]*externalDomain
+	externalURLs     map[string]bool
+	failures         map[string]failure
+	skipped          []skippedURL
+	skippedKeys      map[string]bool
+	dynamic          map[string]bool
+	unresolved       map[string]bool
+	limitReasons     []string
+	order            int
+	formsByPage      map[string][]formInfo
+	retries          []retryRecord
+	interactions     int
+	dir              string // temporary directory holding downloaded bodies
+	crawlDelay       time.Duration
+	robotsCrawlDelay time.Duration
+	crawlDelayCapped bool
 }
 
 func newCollector(s scope) *collector {
@@ -99,6 +102,56 @@ func newCollector(s scope) *collector {
 		unresolved:   map[string]bool{},
 		formsByPage:  map[string][]formInfo{},
 	}
+}
+
+func (c *collector) noteCrawlDelay(effective, robots time.Duration, capped bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.crawlDelay, c.robotsCrawlDelay, c.crawlDelayCapped = effective, robots, capped
+}
+
+func (c *collector) tempDir() string {
+	if c.dir == "" {
+		dir, err := os.MkdirTemp("", "siteexport-*")
+		if err == nil {
+			c.dir = dir
+		}
+	}
+	return c.dir
+}
+
+// cleanup removes the downloaded body files. It is called after the ZIP and sidecars are
+// written.
+func (c *collector) cleanup() {
+	c.mu.Lock()
+	dir := c.dir
+	c.dir = ""
+	c.mu.Unlock()
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
+}
+
+func (c *collector) writeBody(data []byte) (string, error) {
+	dir := c.tempDir()
+	if dir == "" {
+		return "", fmt.Errorf("cannot create a temporary directory")
+	}
+	f, err := os.CreateTemp(dir, "rewrite-*")
+	if err != nil {
+		return "", err
+	}
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if werr != nil {
+		_ = os.Remove(f.Name())
+		return "", werr
+	}
+	if cerr != nil {
+		_ = os.Remove(f.Name())
+		return "", cerr
+	}
+	return f.Name(), nil
 }
 
 func (c *collector) noteExternal(u *url.URL, example string) {
@@ -248,7 +301,7 @@ func (c *collector) noteInteractions(n int) {
 // finalStore is the deduplicated set of files that ends up in the ZIP, plus the lookup
 // tables used for link rewriting and redirects.
 type finalStore struct {
-	files        map[string][]byte // canonical path -> content
+	files        map[string]string // canonical path -> temporary file on disk
 	pathsByKey   map[string]string // canonical URL key -> canonical output path
 	spellings    map[string]*url.URL
 	redirects    map[string]string // old path+query -> new path
@@ -284,7 +337,7 @@ func (c *collector) finalize() *finalStore {
 	defer c.mu.Unlock()
 
 	fs := &finalStore{
-		files:       map[string][]byte{},
+		files:       map[string]string{},
 		pathsByKey:  map[string]string{},
 		spellings:   map[string]*url.URL{},
 		redirects:   map[string]string{},
@@ -309,7 +362,7 @@ func (c *collector) finalize() *finalStore {
 	// First assign a candidate path to each resource; page vs asset is decided by IsMainDoc.
 	for _, k := range keys {
 		r := c.resources[k]
-		if r.Body == nil {
+		if r.BodyPath == "" {
 			continue
 		}
 		var candidate string
@@ -319,8 +372,14 @@ func (c *collector) finalize() *finalStore {
 			candidate = assetPath(r.FinalURL)
 		}
 		r.Path = alloc.take(candidate)
-		sum := sha256.Sum256(r.Body)
-		r.Digest = hex.EncodeToString(sum[:])
+		if r.Digest == "" {
+			digest, size, err := fileDigest(r.BodyPath)
+			if err != nil {
+				c.failures[r.FinalURL.String()] = failure{URL: r.FinalURL.String(), Reason: err.Error(), Kind: r.Type}
+				continue
+			}
+			r.Digest, r.BodySize = digest, size
+		}
 		if existing, ok := digestToPath[r.Digest]; ok {
 			fs.pathsByKey[k] = existing
 			fs.duplicateCnt++
@@ -337,9 +396,9 @@ func (c *collector) finalize() *finalStore {
 		digestToPath[r.Digest] = r.Path
 		digestToURL[r.Digest] = r.FinalURL.String()
 		fs.pathsByKey[k] = r.Path
-		fs.files[r.Path] = r.Body
+		fs.files[r.Path] = r.BodyPath
 		fs.reportFiles = append(fs.reportFiles, fileReport{
-			Path: r.Path, URL: r.FinalURL.String(), Type: r.Type, Bytes: len(r.Body), Digest: r.Digest,
+			Path: r.Path, URL: r.FinalURL.String(), Type: r.Type, Bytes: int(r.BodySize), Digest: r.Digest,
 		})
 	}
 
@@ -374,11 +433,12 @@ func (c *collector) finalize() *finalStore {
 		}
 	}
 
-	// Reserve the suffix of every unique path, then rewrite HTML and CSS in place.
+	// Reserve the suffix of every unique path, then rewrite HTML and CSS one file at a
+	// time. Bodies stay on disk; only the file being rewritten is in memory.
 	byPath := map[string]*resource{}
 	for _, k := range keys {
 		r := c.resources[k]
-		if r.Body == nil || fs.pathsByKey[k] != r.Path {
+		if r.BodyPath == "" || fs.pathsByKey[k] != r.Path {
 			continue
 		}
 		if _, ok := fs.files[r.Path]; ok {
@@ -389,32 +449,62 @@ func (c *collector) finalize() *finalStore {
 
 	for _, p := range sortedKeys(byPath) {
 		r := byPath[p]
-		enc := detectEncoding(r.Headers["content-type"], r.Body)
+		data, err := os.ReadFile(r.BodyPath)
+		if err != nil {
+			c.failures[r.FinalURL.String()] = failure{URL: r.FinalURL.String(), Reason: err.Error(), Kind: r.Type}
+			continue
+		}
+		enc := detectEncoding(r.Headers["content-type"], data)
+		var rewritten []byte
 		switch {
 		case r.IsMainDoc || strings.HasPrefix(strings.ToLower(r.MimeType), "text/html"):
-			base := findBase(r.Body, r.FinalURL, enc)
-			rewritten, err := scanHTML(r.Body, r.FinalURL, r.Path, enc, base, sink, nil)
+			base := findBase(data, r.FinalURL, enc)
+			out, err := scanHTML(data, r.FinalURL, r.Path, enc, base, sink, nil)
 			if err != nil {
-				c.noteFailure(failure{URL: r.FinalURL.String(), Reason: err.Error(), Kind: r.Type})
+				c.failures[r.FinalURL.String()] = failure{URL: r.FinalURL.String(), Reason: err.Error(), Kind: r.Type}
 				continue
 			}
 			// Keep the original server HTML bytes, changing only the URL attributes.
-			if rewritten != nil {
-				fs.files[p] = rewritten
+			if out != nil {
+				rewritten = out
 			}
 		case strings.HasPrefix(strings.ToLower(r.MimeType), "text/css") || strings.EqualFold(path.Ext(r.Path), ".css"):
 			su := &scopedURL{u: r.FinalURL, base: r.FinalURL, from: r.Path, sink: sink, scope: c.scope}
-			if rewritten, ok := rewriteCSSBytes(r.Body, su); ok {
-				fs.files[p] = []byte(rewritten)
+			if out, ok := rewriteCSSBytes(data, su); ok {
+				rewritten = []byte(out)
 			}
+		}
+		if rewritten != nil {
+			newPath, err := c.writeBody(rewritten)
+			if err != nil {
+				c.failures[r.FinalURL.String()] = failure{URL: r.FinalURL.String(), Reason: err.Error(), Kind: r.Type}
+				continue
+			}
+			fs.files[p] = newPath
 		}
 		for i := range fs.reportFiles {
 			if fs.reportFiles[i].Path == p {
-				fs.reportFiles[i].Bytes = len(fs.files[p])
+				if info, err := os.Stat(fs.files[p]); err == nil {
+					fs.reportFiles[i].Bytes = int(info.Size())
+				}
 			}
 		}
 	}
 	return fs
+}
+
+func fileDigest(path string) (string, int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
 func (c *collector) requestedPath(key string) string {
@@ -451,7 +541,7 @@ func addRedirect(m map[string]string, from, to string) {
 func (fs *finalStore) redirectList() []redirectEntry {
 	out := make([]redirectEntry, 0, len(fs.redirects))
 	for _, from := range sortedKeys(fs.redirects) {
-		out = append(out, redirectEntry{From: from, To: fs.redirects[from]})
+		out = append(out, redirectEntry{From: maskPathQuery(from), To: maskPathQuery(fs.redirects[from])})
 	}
 	return out
 }
@@ -480,30 +570,8 @@ func (s *storeSink) unresolved(u *url.URL) {
 	s.c.unresolved[u.String()] = true
 }
 
-func decodeTransport(body []byte, headers map[string]string) []byte {
-	ce := strings.ToLower(strings.TrimSpace(headers["content-encoding"]))
-	if len(body) >= 2 && body[0] == 0x1f && body[1] == 0x8b && (strings.Contains(ce, "gzip") || ce == "") {
-		if zr, err := gzip.NewReader(bytes.NewReader(body)); err == nil {
-			if out, err := io.ReadAll(zr); err == nil {
-				_ = zr.Close()
-				return out
-			}
-			_ = zr.Close()
-		}
-	}
-	if strings.Contains(ce, "deflate") && !strings.Contains(ce, "gzip") {
-		fr := flate.NewReader(bytes.NewReader(body))
-		if out, err := io.ReadAll(fr); err == nil {
-			_ = fr.Close()
-			return out
-		}
-		_ = fr.Close()
-	}
-	return body
-}
-
-// writeZip writes the unique files at the root of a ZIP archive.
-func writeZip(w io.Writer, files map[string][]byte) error {
+// writeZip writes the unique files at the root of a ZIP archive, streaming each from disk.
+func writeZip(w io.Writer, files map[string]string) error {
 	zw := zip.NewWriter(w)
 	paths := make([]string, 0, len(files))
 	for p := range files {
@@ -511,23 +579,35 @@ func writeZip(w io.Writer, files map[string][]byte) error {
 	}
 	sort.Strings(paths)
 	for _, p := range paths {
+		src, err := os.Open(files[p])
+		if err != nil {
+			return err
+		}
 		header := &zip.FileHeader{Name: p, Method: zip.Deflate}
 		header.SetModTime(zipTime)
 		fw, err := zw.CreateHeader(header)
 		if err != nil {
+			_ = src.Close()
 			return err
 		}
-		if _, err := fw.Write(files[p]); err != nil {
+		_, err = io.Copy(fw, src)
+		cerr := src.Close()
+		if err == nil {
+			err = cerr
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return zw.Close()
 }
 
-func zipSummary(files map[string][]byte) string {
-	var total int
-	for _, b := range files {
-		total += len(b)
+func zipSummary(files map[string]string) string {
+	var total int64
+	for _, path := range files {
+		if info, err := os.Stat(path); err == nil {
+			total += info.Size()
+		}
 	}
 	return fmt.Sprintf("%d files, %d bytes", len(files), total)
 }

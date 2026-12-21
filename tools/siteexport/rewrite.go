@@ -65,17 +65,6 @@ func detectEncoding(contentType string, body []byte) encoding.Encoding {
 	return enc
 }
 
-func encodeText(enc encoding.Encoding, s string) []byte {
-	if enc == nil {
-		return []byte(s)
-	}
-	out, _, err := transform.Bytes(enc.NewEncoder(), []byte(s))
-	if err != nil {
-		return []byte(s)
-	}
-	return out
-}
-
 func decodeAttr(enc encoding.Encoding, raw []byte) string {
 	if enc == nil {
 		return string(raw)
@@ -199,7 +188,11 @@ func findBase(doc []byte, pageURL *url.URL, enc encoding.Encoding) *url.URL {
 	if err != nil || val == "" {
 		return pageURL
 	}
-	return pageURL.ResolveReference(ref)
+	resolved := pageURL.ResolveReference(ref)
+	if resolved.User != nil {
+		return pageURL
+	}
+	return resolved
 }
 
 // scanHTML walks raw HTML bytes, preserving every byte except rewritten URL attribute values.
