@@ -105,6 +105,14 @@ disk-full-test: ## Full-disk suspend/delete and GC test on a small Linux tmpfs (
 e2e: build ## Browser tests (Playwright) against the real binary
 	$(PNPM) exec playwright test
 
+.PHONY: siteexport
+siteexport: ## Build the separate site export tool (tools/siteexport; not part of the ZeroStack binary)
+	cd tools/siteexport && go build -o ../../bin/siteexport .
+
+.PHONY: siteexport-test
+siteexport-test: ## Tests of the site export tool (needs Chrome or Chromium for the browser test)
+	cd tools/siteexport && go test -count=1 ./...
+
 .PHONY: smoke
 smoke: build ## End-to-end smoke test of the real binary (control + origin)
 	scripts/smoke-api.sh
