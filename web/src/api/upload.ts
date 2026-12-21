@@ -57,7 +57,8 @@ export function pollUploadProgress(
 /**
  * Waits until the server's progress entry is no longer running (or is gone), bounded by a
  * timeout. A cancelled request may still be committing; its entry stays running until the
- * handler returns. Returns false on timeout or a connection failure.
+ * handler returns. Returns true when the entry stopped or is gone (404); false on timeout,
+ * a connection failure or another server error (the outcome is not known yet).
  */
 export async function waitUploadSettled(
   id: string,
@@ -72,7 +73,8 @@ export async function waitUploadSettled(
         credentials: 'same-origin',
         headers: { Accept: 'application/json' },
       })
-      if (!res.ok) return true
+      if (res.status === 404) return true
+      if (!res.ok) return false
       const value = (await res.json()) as Partial<UploadServerProgress>
       if (value.running === false) return true
     } catch {

@@ -2202,6 +2202,8 @@
   "new.closeExplain": "Yükleme sürüyor; vazgeçersen site oluşmaz.",
   "new.cancelUpload": "Yüklemeyi iptal et",
   "new.keepUploading": "Yüklemeye devam et",
+  "new.resultUnknown": "Sonuç henüz belli değil; birkaç saniye sonra site listesine bakın.",
+  "new.notCreated": "Site oluşturulmadı.",
   "mail.test.reason.unreachable": "Posta sunucusuna ulaşılamadı.",
   "mail.test.next.unreachable": "Sunucu adresini ve portu kontrol edin.",
   "mail.test.reason.timeout": "Posta sunucusu zamanında yanıt vermedi.",
