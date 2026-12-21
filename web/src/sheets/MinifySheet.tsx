@@ -69,6 +69,7 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
   const [keepFiles, setKeepFiles] = useState<Paths>(none)
   const [turningOff, setTurningOff] = useState(false)
   const [conflict, setConflict] = useState<{ current: MinifyPlan; changes: string[]; action: 'on' | 'off' } | null>(null)
+  const [turnOffError, setTurnOffError] = useState<unknown>(null)
   const refresh = () => qc.refetchQueries({ queryKey: keys.performance(site.id) })
   const planChanges = (base: MinifyPlan, current: MinifyPlan) =>
     objectChanges(t, { generation: base.generation, enabled: base.enabled }, { generation: current.generation, enabled: current.enabled }, {
@@ -87,7 +88,10 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
       await performanceApi.minify(site.id, { generation: plan.generation, version: plan.version, enabled: true, keep_files: [...keepFiles] })
       await refresh()
     },
-    onMutate: () => setConflict(null),
+    onMutate: () => {
+      setConflict(null)
+      setTurnOffError(null)
+    },
     onError: (e, plan) => {
       onConflict(e, plan, 'on')
     },
@@ -98,7 +102,10 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
       await performanceApi.minify(site.id, { generation: plan.generation, version: plan.version, enabled: false, keep_files: [] })
       await refresh()
     },
-    onMutate: () => setConflict(null),
+    onMutate: () => {
+      setConflict(null)
+      setTurnOffError(null)
+    },
     onError: (e, plan) => {
       onConflict(e, plan, 'off')
     },
@@ -127,10 +134,13 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
   const will = eligible.filter((f) => !keepFiles.has(f.path))
   const close = () => {
     setKeepFiles(none)
+    setConflict(null)
+    setTurnOffError(null)
     onClose()
   }
   const turnOff = () => {
     setConflict(null)
+    setTurnOffError(null)
     void performanceApi
       .minifyPlan(site.id)
       .then((loaded) => {
@@ -140,8 +150,11 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
       .catch((e) => {
         setTurningOff(false)
         const cur = conflictCurrent<MinifyPlan>(e)
-        if (!cur) throw e
-        setConflict({ current: cur, action: 'off', changes: [] })
+        if (cur) {
+          setConflict({ current: cur, action: 'off', changes: [] })
+          return
+        }
+        setTurnOffError(e)
       })
   }
 
@@ -189,7 +202,9 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
         <Steps step={step} labels={[t('minify.step.choose'), t('minify.step.run'), t('performance.step.result')]} />
-        {conflict ? (
+        {turnOffError ? (
+          <ErrorAlert message={errorMessage(t, turnOffError)} />
+        ) : conflict ? (
           <ConflictNotice
             changes={conflict.changes}
             busy={running}

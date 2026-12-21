@@ -2,9 +2,20 @@ import { useRef, useState } from 'react'
 import { FileArchive } from 'lucide-react'
 import type { Report } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
-import type { MessageKey } from '@/i18n/i18n'
+import type { MessageKey, Translate } from '@/i18n/i18n'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
+
+/** Browser upload fraction, or the server's ingest count once the upload has finished. */
+export type UploadProgressState = number | null | { done: number; total: number }
+
+export function uploadProgressView(t: Translate, phase: UploadProgressState | undefined): { value: number | null; detail?: string } {
+  if (typeof phase === 'number') return { value: phase }
+  if (phase && phase.total > 0) {
+    return { value: Math.min(1, phase.done / phase.total), detail: t('upload.progress', { done: phase.done, total: phase.total }) }
+  }
+  return { value: null }
+}
 
 /** A ZIP picker with drag and drop. */
 export function ZipPicker({ file, onFile, id }: { file: File | null; onFile: (f: File | null) => void; id: string }) {
@@ -51,10 +62,13 @@ export function ZipPicker({ file, onFile, id }: { file: File | null; onFile: (f:
   )
 }
 
-export function Progress({ value, label }: { value: number | null; label: string }) {
+export function Progress({ value, label, detail }: { value: number | null; label: string; detail?: string }) {
   return (
     <div className="grid gap-1.5">
-      <div className="text-muted-foreground text-sm">{label}</div>
+      <div className="text-muted-foreground flex items-baseline justify-between gap-3 text-sm">
+        <span>{label}</span>
+        {detail && <span className="shrink-0 text-xs tabular-nums">{detail}</span>}
+      </div>
       <div className="bg-muted h-1.5 overflow-hidden" role="progressbar" aria-label={label} aria-valuenow={value === null ? undefined : Math.round(value * 100)}>
         <ProgressBar value={value} />
       </div>

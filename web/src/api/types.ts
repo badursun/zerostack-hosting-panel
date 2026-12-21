@@ -237,7 +237,7 @@ export type MailSettings = {
   version?: string
 }
 
-export type MailTestResult = { outcome: MailOutcome; provider: MailProvider; error?: string }
+export type MailTestResult = { outcome: MailOutcome; provider: MailProvider; reason?: string; error?: string }
 
 export type MailLogPage = { entries: MailLogEntry[]; next_cursor: string }
 

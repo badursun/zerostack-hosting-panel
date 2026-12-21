@@ -4,8 +4,9 @@ import { ChevronRight, Download, File as FileIcon, FilePlus, Folder, FolderPlus,
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StackableSheet } from '@/components/sheets'
-import { keys, siteApi, useFiles } from '@/api/hooks'
+import { keys, siteApi, useFiles, useSystem } from '@/api/hooks'
 import type { FileInfo, Site } from '@/api/types'
+import { ApiError } from '@/api/client'
 import { uploadForm } from '@/api/upload'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -41,6 +42,7 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
   const { t, lang } = useI18n()
   const toast = useToast()
   const qc = useQueryClient()
+  const system = useSystem()
   const { params, open: go } = useSheetNav()
   const dir = params.get('dir') || '/'
   const listing = useFiles(open ? site.id : null)
@@ -99,6 +101,12 @@ export function FilesSheet({ site, open, onClose }: { site: Site; open: boolean;
     // Snapshot first: the picker is reset right after choosing, and a live FileList would empty.
     const files = list ? Array.from(list) : []
     if (!files.length) return
+    const maxUpload = system.data?.max_upload ?? 0
+    const total = files.reduce((n, f) => n + f.size, 0)
+    if (maxUpload > 0 && total > maxUpload) {
+      fail(new ApiError(413, 'upload.too_large', { max: maxUpload, size: total }))
+      return
+    }
     const form = new FormData()
     for (const f of files) form.append('files', f)
     setUploading(true)

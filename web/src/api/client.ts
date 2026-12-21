@@ -33,10 +33,11 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: string, path: string, body?: unknown, options: { signal?: AbortSignal; headers?: Record<string, string> } = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
+  if (options.headers) Object.assign(headers, options.headers)
   let res: Response
   try {
     res = await fetch(path, {
@@ -44,8 +45,10 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
       headers,
       credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: options.signal,
     })
   } catch {
+    if (options.signal?.aborted) throw new ApiError(0, 'request.cancelled')
     throw new ApiError(0, 'network')
   }
   const data: unknown = await res.json().catch(() => null)

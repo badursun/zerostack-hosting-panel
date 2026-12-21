@@ -27,7 +27,11 @@ All notable changes to this project are documented here. The format follows
   paths, symlinks, special files, zip bombs, lying headers, duplicates, case conflicts, sizes, unusable names with `?`
   or `#`, `index.html` requirement) and a report of skipped files; GitHub/GitLab accounts, deploy keys and push
   webhooks for deployments; a release catalog with one-click rollback; atomic generations, startup recovery and
-  garbage collection; parallel durable publishing with progress through `X-Progress-Id` and `GET /api/progress/{id}`.
+  garbage collection; parallel durable publishing with progress through `X-Progress-Id` and `GET /api/progress/{id}`,
+  shown in the panel while publishing. Closing the new-site sheet during a publish asks first; cancelling aborts before
+  commit, removes partial content and leaves no site, while a commit already started is still reported once its progress
+  stops; retrying creates one site. An upload over the limit names the file size and the limit, and the new-site,
+  replace and file-upload forms refuse it before sending.
 - **Files, domains and old sites** — browser file manager and Monaco code editor with conflict handling; per-site
   301/308 redirects with loop detection; domains and SSL in one sheet (main domain, aliases, certificates, checks);
   subscription sheet with extend, suspend and delete; pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other
@@ -54,7 +58,9 @@ All notable changes to this project are documented here. The format follows
   per-site limits and quarantine instead of silent loss; reading, sending, deleting and test messages; plain-text
   visitor content in the e-mail; helper scripts, connection guides in `deploy/guides` (English and Turkish) and
   Caddy/Traefik routing of only `/_zerostack/*` with `ZEROSTACK_FORMS_UPSTREAM` override.
-- **Mail, reminders and notices** — SMTP and Resend providers in one ordered list with fallback, test e-mail and log;
+- **Mail, reminders and notices** — SMTP and Resend providers in one ordered list with fallback, test e-mail and log
+  (a failed test says in plain language what went wrong and what to check, with sanitized technical details folded
+  away);
   renewal reminders 30, 7 and 1 day before a site's end date and once after it, optional daily digest, catch-up and
   safe retry/fallback rules that never blindly resend an uncertain message; notices to a site's owner from the site's
   name with the customer's contact details; a shared responsive light/dark e-mail layout with an embedded inline
@@ -78,7 +84,8 @@ All notable changes to this project are documented here. The format follows
   retention.
 - **Performance tools** — per-site analysis with a map of files, heavy pages, missing references and unused files;
   Optimize and WebP conversions planned before anything changes with before/after results and unchanged originals;
-  HTML/CSS/JS minification that leaves syntax errors, integrity-checked, over-5-MB or non-shrinking files alone; a
+  HTML/CSS/JS minification that leaves syntax errors, integrity-checked, over-5-MB or non-shrinking files alone
+  (turning it off shows an error and allows retry if the fresh plan cannot be read); a
   bounded local load test; and a `make bench` harness that appends measured results to `docs/benchmarks.md`.
 - **Panel experience** — collapsible side menu with account menu, language, theme and sign out; stacked URL-addressed
   sheets whose back strip and browser Back close one level at a time; searchable, filterable, paged lists; shared

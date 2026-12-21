@@ -101,6 +101,8 @@ type fromURLRequest struct {
 
 func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
+	finishProgress, onProgress := s.beginUploadProgress(r)
+	defer finishProgress()
 	var in fromURLRequest
 	if !readJSON(w, r, &in) {
 		return
@@ -112,7 +114,7 @@ func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: in.Name, Domain: in.Domain, OpensOn: in.OpensOn,
-		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: name, OwnerEmail: in.OwnerEmail, OwnerNotice: in.OwnerNotice})
+		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: name, OwnerEmail: in.OwnerEmail, OwnerNotice: in.OwnerNotice, OnProgress: onProgress})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "source": "url"})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -125,6 +127,8 @@ func (s *Server) createFromURL(w http.ResponseWriter, r *http.Request) {
 // so later deploys need no setup.
 func (s *Server) createFromGit(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
+	finishProgress, onProgress := s.beginUploadProgress(r)
+	defer finishProgress()
 	var in struct {
 		Name        string      `json:"name"`
 		Domain      string      `json:"domain"`
@@ -150,7 +154,7 @@ func (s *Server) createFromGit(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: in.Name, Domain: in.Domain, OpensOn: in.OpensOn,
-		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: releaseSource(src, res), OwnerEmail: in.OwnerEmail, OwnerNotice: in.OwnerNotice})
+		ExpiresOn: in.ExpiresOn, ZipPath: zipPath, Source: releaseSource(src, res), OwnerEmail: in.OwnerEmail, OwnerNotice: in.OwnerNotice, OnProgress: onProgress})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "source": "git", "repo": src.Repo})
 	if err != nil {
 		s.writeDomainError(w, r, err)
