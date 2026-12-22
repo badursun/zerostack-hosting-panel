@@ -44,6 +44,8 @@ services:
     depends_on:
       caddy: {condition: service_healthy}
     environment:
+      # Keep the Go heap inside the 512 MiB container limit.
+      GOMEMLIMIT: 450MiB
       ZEROSTACK_PROXY: caddy
       ZEROSTACK_CADDY_ADMIN: http://caddy:2019
       ZEROSTACK_CADDY_SERVER: srv0
@@ -71,6 +73,7 @@ services:
     <<: *zerostack
     command: ["origin"]
     environment:
+      GOMEMLIMIT: 900MiB
       # The counters of origin, for control. Only the containers of this installation are in its network.
       ZEROSTACK_ORIGIN_ADMIN_ADDR: 0.0.0.0:8091
     volumes:

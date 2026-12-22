@@ -26,6 +26,8 @@ const detailLabels: Record<string, MessageKey> = {
   count: 'audit.detail.count',
   snapshot: 'audit.detail.snapshot',
   database_restored: 'audit.detail.database_restored',
+  password: 'audit.detail.password',
+  sessions: 'audit.detail.sessions',
   metadata: 'audit.detail.metadata',
   files: 'audit.detail.files',
   skipped: 'audit.detail.skipped',
@@ -53,6 +55,9 @@ const detailLabels: Record<string, MessageKey> = {
   bucket: 'audit.detail.bucket',
   prefix: 'audit.detail.prefix',
   error: 'audit.detail.error',
+  kind: 'audit.detail.kind',
+  crashes: 'audit.detail.crashes',
+  generation: 'audit.detail.generation',
 }
 
 function localisedValue(t: Translate, key: string, value: unknown): string {

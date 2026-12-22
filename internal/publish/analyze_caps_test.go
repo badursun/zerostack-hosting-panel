@@ -1,0 +1,76 @@
+package publish
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestScanReferencesIsCappedPerPage(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < maxAnalyzeRefsPerPage*2; i++ {
+		fmt.Fprintf(&b, `<img src="/img-%d.png">`, i)
+	}
+	refs, limited := scanReferences([]byte(b.String()), true, false)
+	if len(refs) != maxAnalyzeRefsPerPage || !limited {
+		t.Fatalf("references from a huge page: %d limited=%v, want %d true", len(refs), limited, maxAnalyzeRefsPerPage)
+	}
+	css := strings.Repeat(`a{background:url(/a.png)}`, maxAnalyzeRefsPerPage)
+	got, limited := scanReferences([]byte(css), false, true)
+	if len(got) != maxAnalyzeRefsPerPage || !limited {
+		t.Fatalf("CSS references: %d limited=%v, want %d true", len(got), limited, maxAnalyzeRefsPerPage)
+	}
+}
+
+func TestAnalyzeReportsReferencesPastOldSiteCap(t *testing.T) {
+	f := newFx(t)
+	pages := map[string]string{"style.css": "body{color:red}", "index.html": `<a href="/p000.html">x</a>`}
+	for i := 0; i < 90; i++ {
+		pages[fmt.Sprintf("p%03d.html", i)] = strings.Repeat(`<a href="/style.css">x</a>`, 60)
+	}
+	pages["zz-last.html"] = strings.Repeat(`<a href="/style.css">x</a>`, 60) + `<img src="/missing.png">`
+	site, _, err := f.p.Create(context.Background(), CreateInput{
+		Name: "Many Pages", Domain: "many.example.com", ExpiresOn: "2030-01-01", ZipPath: f.zip(pages),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.p.Analyze(context.Background(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, m := range a.MissingReferences {
+		if m.From == "/zz-last.html" && m.Target == "/missing.png" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("missing reference on the last page not reported: files=%d scanned=%d missing=%+v", a.Files, a.ReferencesScanned, a.MissingReferences)
+	}
+	if a.ReferenceScanLimited || a.ReferencesScanned == 0 {
+		t.Fatalf("normal many-page site reported limited=%v scanned=%d", a.ReferenceScanLimited, a.ReferencesScanned)
+	}
+}
+
+func TestAnalyzeReportsWhenReferenceLimitIsReached(t *testing.T) {
+	f := newFx(t)
+	page := "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>" +
+		strings.Repeat(`<a href="/style.css">x</a>`, maxAnalyzeRefsPerPage+5) + "</body></html>"
+	site, _, err := f.p.Create(context.Background(), CreateInput{
+		Name: "Limited", Domain: "limited.example.com", ExpiresOn: "2030-01-01",
+		ZipPath: f.zip(map[string]string{"index.html": page, "style.css": "body{}"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.p.Analyze(context.Background(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.ReferenceScanLimited || a.ReferencesScanned != maxAnalyzeRefsPerPage {
+		t.Fatalf("limit report: limited=%v scanned=%d", a.ReferenceScanLimited, a.ReferencesScanned)
+	}
+}

@@ -11,6 +11,7 @@
 package launcher
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fsutil"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
 )
@@ -209,8 +211,8 @@ func restoreDatabase(dir, snapshot string) error {
 		return err
 	}
 	defer src.Close()
-	db := filepath.Join(dir, Database)
-	dst, err := fsutil.CreateAtomic(db, 0o600)
+	live := filepath.Join(dir, Database)
+	dst, err := fsutil.CreateAtomic(live, 0o600)
 	if err != nil {
 		return err
 	}
@@ -221,10 +223,14 @@ func restoreDatabase(dir, snapshot string) error {
 	// The log of the failed version must be gone before the old database takes its place: SQLite
 	// would play it into a file it does not belong to.
 	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.Remove(db + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(live + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			dst.Abort()
 			return err
 		}
 	}
-	return dst.Commit()
+	if err := dst.Commit(); err != nil {
+		return err
+	}
+	// Sessions from the snapshot cannot stay valid after a rollback.
+	return db.ClearSessions(context.Background(), live)
 }

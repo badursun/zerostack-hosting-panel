@@ -55,8 +55,11 @@ Update it to a release with:
 
 ```sh
 TAG=v0.1.0-rc.4
-digest=$(curl -fsSL "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")
+digest=$(curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")
 case "$digest" in sha256:*) ;; *) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
+hex=${digest#sha256:}
+case "$hex" in ""|*[!0-9a-f]*) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
+[ "${#hex}" -eq 64 ] || { echo "invalid IMAGE_DIGEST" >&2; exit 1; }
 cp .env .env.bak
 sed -i "s|^ZEROSTACK_IMAGE=.*|ZEROSTACK_IMAGE=ghcr.io/badursun/zerostack@$digest|" .env
 docker compose pull control origin

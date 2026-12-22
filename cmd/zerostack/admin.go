@@ -175,11 +175,13 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx := context.Background()
 	dbPath := filepath.Join(cfg.DataDir, "control", launcher.Database)
-	if active, last, err := control.CheckControlLease(ctx, dbPath, time.Now()); err != nil {
+	now := time.Now()
+	if active, last, err := control.CheckControlLease(ctx, dbPath, now); err != nil {
 		return fail("read control activity lease: %v", err)
 	} else if active {
-		return fail("control is running (activity lease updated %s); stop control and origin first, then run admin rollback while they are stopped:\n%s",
-			last.UTC().Format(time.RFC3339), rollbackSteps)
+		wait := int((control.ControlLeaseRemaining(last, now) + time.Second - 1) / time.Second)
+		return fail("control is running (activity lease updated %s); if control just stopped, retry within %d seconds; stop control and origin first, then run admin rollback while they are stopped:\n%s",
+			last.UTC().Format(time.RFC3339), wait, rollbackSteps)
 	}
 	// control holds this directory shared for its whole life (before it opens the database).
 	// Taking it exclusively proves no control process is using the database; refuse before
@@ -292,6 +294,7 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout)
 	if doRestore {
 		fmt.Fprintf(stdout, "database restored from %s\n", rec.Snapshot)
+		fmt.Fprintln(stdout, "password reverted to the one in the restored database; all sessions ended")
 	} else {
 		fmt.Fprintln(stdout, "database kept (schema compatible)")
 	}

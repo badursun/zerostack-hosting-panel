@@ -301,6 +301,8 @@
   "audit.detail.count": "Count",
   "audit.detail.snapshot": "Restore point",
   "audit.detail.database_restored": "Database restored",
+  "audit.detail.password": "Password",
+  "audit.detail.sessions": "Sessions",
   "audit.detail.metadata": "Site details",
   "audit.detail.files": "File count",
   "audit.detail.skipped": "Skipped",
@@ -1291,6 +1293,8 @@
   "performance.loadtest.row.cold": "First pass (empty cache)",
   "performance.loadtest.row.warm": "Normal pass",
   "performance.loadtest.row.conditional": "Repeat with cache check",
+  "performance.analysis.scanLimited": "The reference scan limit was reached; {count} references were checked. Some findings may be missing.",
+  "performance.analysis.quarantined": "This site's analysis crashed the panel and is quarantined. Publish new content or run the analysis manually to try again.",
   "performance.analysis.failed": "The last analysis did not finish. What is shown is from before it; try again.",
   "crash.title": "This part could not be shown.",
   "crash.hint": "Nothing was changed by it, and the rest of the panel works. Try again; if it stays like this, reload the page.",
@@ -1626,7 +1630,7 @@
   "update.hint": "Checks a signed release and updates the panel when you confirm.",
   "update.current": "Version",
   "update.imageVersion": "Image version",
-  "update.imageOutdated": "The container image is still {image}; the panel is running {version} from an in-app update. Update the image too so admin commands such as rollback use the current release.",
+  "update.imageOutdated": "The image/base binary is still {image}; the panel is running {version} from an in-app update. Update the image too so admin commands such as rollback use the current release.",
   "update.lastCheck": "Last check",
   "update.never": "Never",
   "update.check": "Check now",
@@ -2289,5 +2293,10 @@
   "mail.test.next.config": "Check the server, sender and sign-in settings.",
   "mail.test.reason.transient": "The mail server is temporarily unavailable.",
   "mail.test.next.transient": "Wait a moment and try again.",
-  "mail.test.details": "Technical details"
+  "mail.test.details": "Technical details",
+  "audit.action.site.analyze_quarantined": "Analysis quarantined after a crash",
+  "audit.action.site.job_quarantined": "Job quarantined after a crash",
+  "audit.detail.kind": "Kind",
+  "audit.detail.crashes": "Crashes",
+  "audit.detail.generation": "Generation"
 }

@@ -280,6 +280,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		webhookSlots:       make(chan struct{}, maxWebhookConcurrent),
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
+	s.jobs.OnCrash = s.crashQuarantine
+	s.jobs.OnSuccess = s.clearJobQuarantine
 	s.jobs.LockDir = filepath.Join(cfg.DataDir, "control", "run")
 	s.updatePreflight = s.runUpdatePreflight
 	if keys, err := update.EmbeddedKeys(); err != nil {

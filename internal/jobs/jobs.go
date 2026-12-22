@@ -63,6 +63,14 @@ type Runner struct {
 	// before the queued payload update. Nil in production.
 	afterConflict func()
 
+	// OnCrash, when set, is called for a running job left behind by a process that is gone
+	// (an unclean exit). Returning quarantine=true fails the job as quarantined instead of
+	// retrying it. A nil hook keeps the normal retry behavior.
+	OnCrash func(ctx context.Context, kind string, payload []byte) (quarantine bool, err error)
+
+	// OnSuccess, when set, is called after a job finishes without error.
+	OnSuccess func(ctx context.Context, kind string, payload []byte)
+
 	// LockDir holds one lock file per live runner (when set), so a new control process can
 	// tell that a job's previous owner is gone instead of waiting out its lease. The runner's
 	// start nonce is stored with each claimed job.
@@ -175,17 +183,45 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 		if lerr == nil && ok {
 			_ = unlockFlock(f)
 			_ = f.Close()
-			ids, qerr := rn.runningIDs(ctx, owner)
+			ids, qerr := rn.runningJobs(ctx, owner)
 			if qerr != nil {
 				return qerr
 			}
 			handledAll := true
-			for _, id := range ids {
+			now := rn.now().UnixMilli()
+			for _, job := range ids {
+				quarantined := false
+				if rn.OnCrash != nil {
+					q, cerr := rn.OnCrash(ctx, job.kind, []byte(job.payload))
+					if cerr != nil {
+						handledAll = false
+						continue
+					}
+					quarantined = q
+				}
+				if quarantined || job.attempts >= job.maxAttempts {
+					code := "max attempts reached"
+					if quarantined {
+						code = "job.quarantined"
+					}
+					res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '',
+						last_error = CASE WHEN ? = 'job.quarantined' OR last_error = '' THEN ? ELSE last_error END, finished_at = ?
+						WHERE id = ? AND state = 'running' AND runner = ?`, code, code, now, job.id, owner)
+					if uerr != nil {
+						handledAll = false
+						continue
+					}
+					if n, _ := res.RowsAffected(); n > 0 {
+						recovered += n
+					}
+					continue
+				}
+				runAfter := rn.now().Add(backoff(max(job.attempts, 1))).UnixMilli()
 				res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
-					WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, owner)
+					WHERE id = ? AND state = 'running' AND runner = ?`, runAfter, job.id, owner)
 				if uniqueConflict(uerr) {
 					if _, ferr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
-						WHERE id = ? AND state = 'running' AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, owner); ferr != nil {
+						WHERE id = ? AND state = 'running' AND runner = ?`, "superseded by a queued job", now, job.id, owner); ferr != nil {
 						handledAll = false
 					}
 					continue
@@ -236,19 +272,26 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 	return nil
 }
 
-func (rn *Runner) runningIDs(ctx context.Context, owner string) ([]int64, error) {
-	rows, err := rn.r.QueryContext(ctx, `SELECT id FROM jobs WHERE state = 'running' AND runner = ? ORDER BY id`, owner)
+type runningJob struct {
+	id                    int64
+	kind                  string
+	payload               string
+	attempts, maxAttempts int
+}
+
+func (rn *Runner) runningJobs(ctx context.Context, owner string) ([]runningJob, error) {
+	rows, err := rn.r.QueryContext(ctx, `SELECT id, kind, payload, attempts, max_attempts FROM jobs WHERE state = 'running' AND runner = ? ORDER BY id`, owner)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []int64
+	var out []runningJob
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var job runningJob
+		if err := rows.Scan(&job.id, &job.kind, &job.payload, &job.attempts, &job.maxAttempts); err != nil {
 			return nil, err
 		}
-		out = append(out, id)
+		out = append(out, job)
 	}
 	return out, rows.Err()
 }
@@ -374,6 +417,12 @@ func (rn *Runner) claim(ctx context.Context) (*Kind, int64, json.RawMessage, err
 	rn.mu.Lock()
 	defer rn.mu.Unlock()
 	now := rn.now().UnixMilli()
+	if _, err := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '',
+		last_error = CASE WHEN last_error = '' THEN ? ELSE last_error END, finished_at = ?
+		WHERE attempts >= max_attempts AND (state = 'queued' OR (state = 'running' AND lease_until IS NOT NULL AND lease_until < ?))`,
+		"max attempts reached", now, now); err != nil {
+		return nil, 0, nil, err
+	}
 	for name, k := range rn.kinds {
 		if rn.running[name] >= k.Concurrency {
 			continue
@@ -383,7 +432,7 @@ func (rn *Runner) claim(ctx context.Context) (*Kind, int64, json.RawMessage, err
 		err := rn.w.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, runner = ?
 			WHERE id = (
 				SELECT q.id FROM jobs q
-				WHERE q.kind = ? AND q.run_after <= ?
+				WHERE q.kind = ? AND q.run_after <= ? AND q.attempts < q.max_attempts
 					AND (q.state = 'queued' OR (q.state = 'running' AND q.lease_until < ?))
 					AND (q.key IS NULL OR NOT EXISTS (
 						SELECT 1 FROM jobs running
@@ -448,16 +497,23 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 	if err == nil {
 		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'done', lease_until = NULL, runner = '', last_error = '', finished_at = ? WHERE id = ? AND runner = ?`,
 			rn.now().UnixMilli(), id, rn.nonce)
+		if rn.OnSuccess != nil {
+			rn.OnSuccess(bg, k.Name, payload)
+		}
 		return
 	}
 	if ctx.Err() != nil {
 		// Shutting down gracefully: put the job back for the next process at once. If another
 		// queued copy of the same key exists, that copy will handle the pending work; retire
 		// this one instead of leaving it running. Other failures leave it to lease recovery.
-		_, uerr := rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
+		// Shutdown is not an attempt: a single-attempt job (minify, images, load test) must
+		// still be runnable by the next process instead of being retired as exhausted.
+		_, uerr := rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '',
+			attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END, run_after = ?
 			WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, rn.nonce)
 		if uniqueConflict(uerr) {
-			rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
+			rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '',
+				attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END, last_error = ?, finished_at = ?
 				WHERE id = ? AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, rn.nonce)
 		}
 		return

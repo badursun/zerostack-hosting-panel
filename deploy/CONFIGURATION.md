@@ -29,7 +29,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_PROXY` | `none` | — | Reverse proxy integration: caddy, traefik or none (routes managed by hand). |
 | `ZEROSTACK_ORIGIN_UPSTREAM` | `http://127.0.0.1:8081` | — | Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081. |
 | `ZEROSTACK_FORMS_UPSTREAM` | — | — | Forms listener address as the reverse proxy reaches it, e.g. http://zerostack-control:8082. Empty: derived from ZEROSTACK_ORIGIN_UPSTREAM (origin -> control, port 8082); off removes the /_zerostack/ path route. |
-| `ZEROSTACK_CADDY_ADMIN` | — | — | Caddy Admin API URL on a private network, e.g. http://caddy:2019. |
+| `ZEROSTACK_CADDY_ADMIN` | — | — | Caddy Admin API URL on the dedicated internal admin network, e.g. http://caddy-admin:2019. |
 | `ZEROSTACK_CADDY_SERVER` | `srv0` | — | Name of the Caddy HTTP server (the one listening on :443) that gets ZeroStack's routes. |
 | `ZEROSTACK_TRAEFIK_DIR` | — | — | Directory watched by Traefik's file provider (shared with ZeroStack). |
 | `ZEROSTACK_TRAEFIK_ENTRYPOINTS` | `websecure` | — | Comma-separated Traefik entry points for site routers. |

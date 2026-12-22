@@ -435,6 +435,8 @@ func (s *Server) healthCheckJob(ctx context.Context, _ json.RawMessage) error {
 	arows, err := s.db.R.QueryContext(ctx, `SELECT s.id FROM sites s LEFT JOIN site_analysis a ON a.site_id = s.id
 		WHERE s.deleted_at IS NULL AND s.current_generation > 0
 		  AND (a.result IS NULL OR coalesce(json_extract(a.result, '$.generation'), 0) <> s.current_generation)
+		  AND NOT EXISTS (SELECT 1 FROM job_quarantine q WHERE q.kind = 'analyze' AND q.site_id = s.id
+			AND q.quarantined_at IS NOT NULL AND q.generation = s.current_generation)
 		ORDER BY s.updated_at DESC`)
 	if err == nil {
 		var due []string

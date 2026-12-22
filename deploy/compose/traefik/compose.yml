@@ -21,6 +21,8 @@ services:
         aliases: [zerostack-control]
       private:
     environment:
+      # Keep the Go heap inside the 512 MiB container limit.
+      GOMEMLIMIT: 450MiB
       ZEROSTACK_PROXY: traefik
       ZEROSTACK_TRAEFIK_DIR: /traefik
       ZEROSTACK_TRAEFIK_ENTRYPOINTS: ${ZEROSTACK_TRAEFIK_ENTRYPOINTS:-websecure}
@@ -54,6 +56,7 @@ services:
       private:
         aliases: [origin-admin]
     environment:
+      GOMEMLIMIT: 900MiB
       # The counters of origin. The name is only known in the private network, so origin listens there and not
       # in the network that it shares with the web server and others.
       ZEROSTACK_ORIGIN_ADMIN_ADDR: origin-admin:8091

@@ -184,7 +184,7 @@ it('shows the image version when the running release was installed in-app', asyn
   expect(await screen.findByText('v0.3.0')).toBeInTheDocument()
   expect(screen.getByText('Image version')).toBeInTheDocument()
   expect(screen.getByText('v0.1.0-rc.1')).toBeInTheDocument()
-  expect(screen.getByText(/The container image is still v0.1.0-rc.1/)).toBeInTheDocument()
+  expect(screen.getByText(/The image\/base binary is still v0.1.0-rc.1/)).toBeInTheDocument()
 })
 
 it('explains when the selected update channel has no published release yet', async () => {

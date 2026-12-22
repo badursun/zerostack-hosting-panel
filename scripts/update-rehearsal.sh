@@ -469,6 +469,18 @@ setup_admin() {
   ok "administrator created through the setup token"
 }
 
+login_panel() {
+  rm -f "$CUR_DIR/cookies"
+  local code
+  code=$(panel -H 'Content-Type: application/json' \
+    -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" \
+    -o "$CUR_DIR/login.json" -w '%{http_code}' "$PANEL/api/session" || true)
+  [ "$code" = 200 ] || die "login returned HTTP $code: $(cat "$CUR_DIR/login.json" 2>/dev/null || true)"
+  CSRF=$(json_get "$CUR_DIR/login.json" csrf_token)
+  [ -n "$CSRF" ] || die "login response has no csrf_token"
+  ok "signed in again after the restored database ended the old session"
+}
+
 publish_site() {
   python3 - "$TMP/site.zip" "$SITE_MARKER" <<'PY'
 import sys, zipfile
@@ -773,6 +785,10 @@ wait_version control "$VERSION_B" 120
 wait_version origin "$VERSION_B" 60
 ok "launcher took back $VERSION_C and $VERSION_B is running again"
 wait_until "site after vC take-back" 30 site_ok
+old_session=$(panel -o /dev/null -w '%{http_code}' "$PANEL/api/update" || true)
+[ "$old_session" = 401 ] || die "session from before the restore is still accepted (HTTP $old_session)"
+ok "old session rejected after the database restore"
+login_panel
 
 lang=$(language)
 [ "$lang" = en ] || die "database was not restored: public_pages_language is '$lang', want en"
@@ -853,6 +869,7 @@ wait_healthy origin 180
 wait_version control "$VERSION_A" 60
 wait_version origin "$VERSION_A" 60
 wait_until "site after admin rollback" 40 site_ok
+login_panel
 if blocked_has "$VERSION_B"; then
   die "$VERSION_B is still blocked after the administrator rolled it back: $(cat "$CUR_DIR/update-view.json" 2>/dev/null || true)"
 fi
@@ -891,6 +908,7 @@ wait_healthy origin 180
 wait_version control "$VERSION_A" 60
 wait_version origin "$VERSION_A" 60
 wait_until "site after --restore-database rollback" 40 site_ok
+login_panel
 if blocked_has "$VERSION_B"; then
   die "$VERSION_B is blocked after --restore-database rollback: $(cat "$CUR_DIR/update-view.json" 2>/dev/null || true)"
 fi

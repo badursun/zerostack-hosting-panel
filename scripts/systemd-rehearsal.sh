@@ -413,6 +413,20 @@ setup_admin() {
   ok "administrator created through the setup token"
 }
 
+login_panel() {
+  cexec rm -f /tmp/cookies
+  local out
+  out=$(cexec curl -sS --max-time 30 -c /tmp/cookies -H "Origin: http://localhost:8080" -H 'Content-Type: application/json' \
+    -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" \
+    -w $'\n%{http_code}' http://localhost:8080/api/session) || true
+  CODE=${out##*$'\n'}
+  RESP=${out%$'\n'*}
+  [ "$CODE" = 200 ] || die "login returned HTTP $CODE: $RESP"
+  CSRF=$(json_get "$RESP" csrf_token)
+  [ -n "$CSRF" ] || die "login response has no csrf_token"
+  ok "signed in again after the restored database ended the old session"
+}
+
 publish_site() {
   log "publishing a site through the panel API"
   python3 - "$SHARE/site.zip" "$SITE_MARKER" <<'PY'
@@ -646,6 +660,10 @@ wait_version control "$VERSION_B" 120
 wait_version origin "$VERSION_B" 60
 ok "launcher took back $VERSION_C and $VERSION_B is running again"
 wait_until "site after vC take-back" 30 site_ok
+old_session=$(cexec curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies http://localhost:8080/api/update || true)
+[ "$old_session" = 401 ] || die "session from before the restore is still accepted (HTTP $old_session)"
+ok "old session rejected after the database restore"
+login_panel
 origin_pid_after_vc=$(main_pid zerostack-origin.service)
 [ "$origin_pid_after_vc" = "$origin_pid_before_vc" ] || die "origin restarted during the vC trial"
 request GET /api/settings || die "settings read failed"
