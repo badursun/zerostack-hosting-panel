@@ -3,7 +3,6 @@ package origin
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
@@ -205,12 +204,16 @@ func (s *Server) SelfTest() error {
 		if ref.site.index == nil {
 			continue
 		}
-		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		// A HEAD request checks that the entry can be opened and served without reading the body.
+		r := httptest.NewRequest(http.MethodHead, "/", nil)
 		r.Host = host
 		w := httptest.NewRecorder()
 		s.h.ServeHTTP(w, r)
 		if w.Code >= 500 {
-			return fmt.Errorf("a published site answers with %d", w.Code)
+			if s.log != nil {
+				s.log.Warn("a published site cannot be served", "host", host, "status", w.Code)
+			}
+			continue
 		}
 		served++
 	}

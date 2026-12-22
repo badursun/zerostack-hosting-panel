@@ -24,9 +24,11 @@ const (
 )
 
 const (
-	// MaxBytes and MaxPixels bound the memory of one conversion (about 12 bytes a pixel).
+	// MaxBytes and MaxPixels bound one conversion. The encoder can need about 100 bytes per
+	// pixel in the worst case (a 16-bit PNG), so 3 million pixels leaves room for the process
+	// within a 512 MiB memory limit.
 	MaxBytes  = 32 << 20
-	MaxPixels = 20_000_000
+	MaxPixels = 3_000_000
 	// jpegQuality is visually the same as a JPEG of the web's usual quality.
 	jpegQuality = 82
 	// minGain is the least saving worth another file, in percent.

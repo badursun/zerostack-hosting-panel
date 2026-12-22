@@ -150,3 +150,31 @@ func TestLeftAlone(t *testing.T) {
 		t.Errorf("huge: %q", skip)
 	}
 }
+
+func TestPixelLimitLeavesRoomForTheEncoderAndTheProcess(t *testing.T) {
+	// The largest input the converter accepts must fit in a 512 MiB process; 100 bytes a pixel
+	// is the worst measured peak for a 16-bit PNG, with the rest left for the process itself.
+	const (
+		budget             = 512 << 20
+		worstBytesPerPixel = 100
+	)
+	if used := int64(MaxPixels) * worstBytesPerPixel; used > 384<<20 {
+		t.Fatalf("largest accepted image may use %d MiB, too close to a 512 MiB limit", used>>20)
+	}
+}
+
+func TestRealisticOverLimitImageIsSkipped(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, photo(32, 32)); err != nil {
+		t.Fatal(err)
+	}
+	// A header for 2000×2000 pixels is over the accepted pixel count even though the image data
+	// is not there; the limit must be checked before decoding or encoding.
+	huge := append([]byte{}, b.Bytes()...)
+	binary.BigEndian.PutUint32(huge[16:], 2000)
+	binary.BigEndian.PutUint32(huge[20:], 2000)
+	binary.BigEndian.PutUint32(huge[29:], crc32.ChecksumIEEE(huge[12:29]))
+	if out, skip := Convert(huge); skip != SkipTooLarge || out != nil {
+		t.Fatalf("over-limit PNG: skip %q, %d bytes", skip, len(out))
+	}
+}

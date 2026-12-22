@@ -32,6 +32,8 @@ import (
 const (
 	// maxMinifyBytes leaves larger files as they are.
 	maxMinifyBytes = 5 << 20
+	// maxCodeNesting keeps the minifiers from recursing without a bound on deeply nested code.
+	maxCodeNesting = 1000
 )
 
 // Reasons a code file is left as it is.
@@ -128,8 +130,31 @@ func brotliSize(data []byte, quality int) int64 {
 	return int64(out.Len())
 }
 
+// codeNestingTooDeep reports whether brackets nest deeper than the minifiers should parse.
+// The count is deliberately conservative; a page with this much nesting is left as it is.
+func codeNestingTooDeep(src []byte) bool {
+	depth := 0
+	for _, c := range src {
+		switch c {
+		case '[', '{', '(':
+			depth++
+			if depth > maxCodeNesting {
+				return true
+			}
+		case ']', '}', ')':
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	return false
+}
+
 // minifyCode minifies one file. No bundling, no target lowering, no name changes at top level.
 func minifyCode(kind textKind, src []byte) (out []byte, err error) {
+	if codeNestingTooDeep(src) {
+		return nil, errors.New("code is nested too deeply")
+	}
 	switch kind {
 	case kindJS:
 		res := api.Transform(string(src), api.TransformOptions{

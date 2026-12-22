@@ -530,3 +530,30 @@ func TestMinifyRollbackRejectsMissingServeObject(t *testing.T) {
 		t.Fatalf("rollback accepted a missing serve object: %v", err)
 	}
 }
+
+func TestMinifyRejectsDeeplyNestedCode(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind textKind
+		unit string
+	}{
+		{"js brackets", kindJS, "["},
+		{"js braces", kindJS, "{"},
+		{"css brackets", kindCSS, "["},
+		{"css braces", kindCSS, "{"},
+	} {
+		src := []byte(strings.Repeat(tc.unit, (1<<20)/len(tc.unit)))
+		start := time.Now()
+		out, err := minifyCode(tc.kind, src)
+		if err == nil || out != nil {
+			t.Fatalf("%s: minifyCode returned %d bytes and error %v", tc.name, len(out), err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Fatalf("%s: rejected after %v", tc.name, d)
+		}
+	}
+	src := []byte(strings.Repeat("[", 1<<20))
+	if _, reason, _, _ := evaluateMinify(kindJS, "text/javascript", src, OptimizeBrotliQuality); reason != MinifySyntax {
+		t.Fatalf("plan reason = %q, want %q", reason, MinifySyntax)
+	}
+}
