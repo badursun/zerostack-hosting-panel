@@ -16,9 +16,10 @@ import (
 const testCloudflareEdgeIP = "104.21.1.2" // scan-private:allow (Cloudflare published ranges)
 
 type checkedDomain struct {
-	Name      string `json:"name"`
-	DNSState  string `json:"dns_state"`
-	DNSDetail string `json:"dns_detail"`
+	Name                string `json:"name"`
+	DNSState            string `json:"dns_state"`
+	DNSDetail           string `json:"dns_detail"`
+	DNSPropagatingSince *int64 `json:"dns_propagating_since"`
 }
 
 func activeTestZone() cloudflare.Zone {
@@ -133,6 +134,24 @@ func TestCloudflareDNSRecordIsSourceOfTruth(t *testing.T) {
 				return nil, &net.DNSError{Err: "no such host", Name: "a.example.com", IsNotFound: true}
 			},
 			age:       2 * time.Hour,
+			wantState: "propagating_stale",
+		},
+		{
+			name:    "long TTL keeps propagation within its doubled TTL",
+			records: []fakeCFRecord{{ID: "r1", Type: "A", Name: "a.example.com", Content: "192.0.2.10", TTL: 7200, Proxied: true, ModifiedOn: modified.Format(time.RFC3339)}},
+			resolved: func(context.Context, string) ([]netip.Addr, error) {
+				return nil, &net.DNSError{Err: "no such host", Name: "a.example.com", IsNotFound: true}
+			},
+			age:       3 * time.Hour,
+			wantState: "propagating",
+		},
+		{
+			name:    "long TTL eventually becomes stale after twice the TTL",
+			records: []fakeCFRecord{{ID: "r1", Type: "A", Name: "a.example.com", Content: "192.0.2.10", TTL: 7200, Proxied: true, ModifiedOn: modified.Format(time.RFC3339)}},
+			resolved: func(context.Context, string) ([]netip.Addr, error) {
+				return nil, &net.DNSError{Err: "no such host", Name: "a.example.com", IsNotFound: true}
+			},
+			age:       5 * time.Hour,
 			wantState: "propagating_stale",
 		},
 	} {
@@ -351,5 +370,81 @@ func TestSlowCloudflareAPIStillUsesPublicDNSResult(t *testing.T) {
 	}
 	if !baseCtxAlive {
 		t.Fatal("CheckCert lookup ran with a cancelled context after the Cloudflare timeout")
+	}
+}
+
+func TestCloudflareDNSFirstSeenTracksMissingModifiedOn(t *testing.T) {
+	base := time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
+	now := base
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones: []cloudflare.Zone{activeTestZone()},
+		records: map[string][]fakeCFRecord{"z1": {
+			{ID: "r1", Type: "A", Name: "a.example.com", Content: "192.0.2.10", TTL: 1, Proxied: true},
+		}},
+	})
+	e := newCFEnv(t, fake)
+	e.s.now = func() time.Time { return now }
+	stubCheckerNetwork(e)
+	stubDelegatedNS(e)
+	e.s.cfg.PublicIPs = "192.0.2.10"
+	e.s.checker.PublicIPs = []netip.Addr{netip.MustParseAddr("192.0.2.10")}
+	e.s.checker.LookupIP = func(context.Context, string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "no such host", Name: "a.example.com", IsNotFound: true}
+	}
+	cookie, csrf := e.login()
+	connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+	siteID := e.createSite(cookie, csrf, "First Seen", "a.example.com")
+	got := checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
+	if got.DNSState != "propagating" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != base.UnixMilli() {
+		t.Fatalf("first check: %+v", got)
+	}
+	now = base.Add(2 * time.Hour)
+	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
+	if got.DNSState != "propagating_stale" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != base.UnixMilli() {
+		t.Fatalf("after two hours: %+v", got)
+	}
+	// A wrong record clears the first-seen mark; fixing it starts a new propagation window.
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].records["z1"][0].Content = "198.51.100.7"
+	fake.mu.Unlock()
+	now = base.Add(3 * time.Hour)
+	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
+	if got.DNSState != "mismatch" || got.DNSPropagatingSince != nil {
+		t.Fatalf("wrong record: %+v", got)
+	}
+	fake.mu.Lock()
+	fake.accounts["tok-valid"].records["z1"][0].Content = "192.0.2.10"
+	fake.mu.Unlock()
+	now = base.Add(4 * time.Hour)
+	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
+	if got.DNSState != "propagating" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != now.UnixMilli() {
+		t.Fatalf("after fix: %+v", got)
+	}
+}
+
+func TestCloudflareDNSWildcardDoesNotCoverExactNonAddressName(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones: []cloudflare.Zone{activeTestZone()},
+		records: map[string][]fakeCFRecord{"z1": {
+			{ID: "w1", Type: "A", Name: "*.example.com", Content: "192.0.2.10", TTL: 1, Proxied: true},
+			{ID: "txt1", Type: "TXT", Name: "www.example.com", Content: "v=spf1 -all", TTL: 300},
+		}},
+	})
+	e := newCFEnv(t, fake)
+	stubCheckerNetwork(e)
+	stubDelegatedNS(e)
+	e.s.cfg.PublicIPs = "192.0.2.10"
+	e.s.checker.PublicIPs = []netip.Addr{netip.MustParseAddr("192.0.2.10")}
+	e.s.checker.LookupIP = func(context.Context, string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "no such host", Name: "www.example.com", IsNotFound: true}
+	}
+	cookie, csrf := e.login()
+	connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+	siteID := e.createSite(cookie, csrf, "Exact TXT", "www.example.com")
+	got := checkSiteDomains(t, e, cookie, csrf, siteID)["www.example.com"]
+	if got.DNSState != "nxdomain" {
+		t.Fatalf("exact TXT name must not inherit wildcard A record: %+v", got)
 	}
 }

@@ -292,7 +292,7 @@ export function CloudflareDnsFix({
                   </Button>
                 </div>
               )}
-              {recheck.data && recheckedDomain && <RecheckedStatus domain={recheckedDomain} sinceMs={recordUpdatedAt || undefined} />}
+              {recheck.data && recheckedDomain && <RecheckedStatus domain={recheckedDomain} sinceMs={recordUpdatedAt || recheckedDomain.dns_propagating_since} />}
             </div>
           )}
         </div>
