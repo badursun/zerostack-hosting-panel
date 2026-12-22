@@ -126,11 +126,45 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 	return out, nil
 }
 
-// reconcile applies every site's routes to the proxy, then observes each domain's real
-// DNS, TLS and routing state. Proxy failures are recorded per domain; published content and
-// other applications' routes are never touched.
+// JobDomainObserve records the observed DNS, TLS and routing state of each domain. It is a
+// separate job kind so a slow DNS lookup never holds up applying routes for the next change.
+const JobDomainObserve = "domain.observe"
+
+type observePayload struct {
+	ApplyError string `json:"apply_error,omitempty"`
+}
+
+// reconcile applies every site's routes to the proxy and queues a separate domain observation.
+// Proxy failures are recorded per domain; published content and other applications' routes are
+// never touched.
 func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
-	routes, applyErr, err := s.applyRoutes(ctx)
+	_, applyErr, err := s.applyRoutes(ctx)
+	if err != nil {
+		return err
+	}
+	payload := observePayload{}
+	if applyErr != nil {
+		payload.ApplyError = sanitize(applyErr.Error())
+	}
+	if _, err := s.jobs.Enqueue(context.Background(), JobDomainObserve, "pending", payload, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+		s.log.Error("cannot queue domain observation", "error", err)
+	}
+	return applyErr // retried with backoff by the job runner
+}
+
+// observeJob observes the domains of every published site after a route change.
+func (s *Server) observeJob(ctx context.Context, raw json.RawMessage) error {
+	var payload observePayload
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return err
+		}
+	}
+	var applyErr error
+	if payload.ApplyError != "" {
+		applyErr = errors.New(payload.ApplyError)
+	}
+	routes, err := s.desiredRoutes(ctx)
 	if err != nil {
 		return err
 	}
@@ -142,7 +176,7 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 			return err
 		}
 	}
-	return applyErr // retried with backoff by the job runner
+	return nil
 }
 
 // applyRoutes makes the proxy match the database, one change at a time. The routes are read

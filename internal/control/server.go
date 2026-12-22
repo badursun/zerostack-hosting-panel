@@ -401,6 +401,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobAuditRetention, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(s.auditRetentionJob)})
 	s.jobs.Register(jobs.Kind{Name: "git.deploy", MaxAttempts: 3, Lease: 15 * time.Minute, Handler: s.gitDeployJob})
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
+	s.jobs.Register(jobs.Kind{Name: JobDomainObserve, MaxAttempts: 10, Handler: s.observeJob})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {
 		st, err := s.pub.GC(ctx, 10*time.Minute, s.pinned)
 		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {

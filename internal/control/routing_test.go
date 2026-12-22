@@ -3,7 +3,9 @@ package control
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,5 +157,31 @@ func TestCheckerUsesConfiguredDNSServer(t *testing.T) {
 	}
 	if len(ips) != 1 || ips[0].String() != "192.0.2.10" {
 		t.Fatalf("ips = %v", ips)
+	}
+}
+
+func TestReconcileAppliesRoutesWithoutWaitingForDNS(t *testing.T) {
+	e := newEnvWith(t, nil)
+	fp := &fakeProxy{}
+	e.s.provider = fp
+	lookups := 0
+	e.s.checker.LookupIP = func(context.Context, string) ([]netip.Addr, error) {
+		lookups++
+		return nil, errors.New("DNS lookup must not run while applying routes")
+	}
+	cookie, csrf := e.login()
+	e.createSite(cookie, csrf, "Split", "split.example.com")
+	if err := e.s.reconcile(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(fp.applied) == 0 || !strings.Contains(fp.applied[0], "split.example.com") {
+		t.Fatalf("routes were not applied: %q", fp.applied)
+	}
+	if lookups != 0 {
+		t.Fatalf("reconcile ran %d DNS lookup(s) synchronously", lookups)
+	}
+	var queued int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND state = 'queued'`, JobDomainObserve).Scan(&queued); err != nil || queued != 1 {
+		t.Fatalf("observe job queued = %d, err=%v", queued, err)
 	}
 }
