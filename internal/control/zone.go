@@ -23,7 +23,10 @@ import (
 // neither answers.
 func (s *Server) zoneForHost(ctx context.Context, host string) string {
 	if accounts, err := s.cloudflareAccounts(ctx); err == nil && len(accounts) > 0 {
-		if z, ok := matchCFZone(host, s.collectCachedCFZones(ctx, accounts)); ok {
+		cfCtx, cancel := context.WithTimeout(ctx, previewhost.LookupTimeout)
+		z, ok := matchCFZone(host, s.collectCachedCFZones(cfCtx, accounts))
+		cancel()
+		if ok {
 			return strings.ToLower(strings.TrimSuffix(z.Name, "."))
 		}
 	}

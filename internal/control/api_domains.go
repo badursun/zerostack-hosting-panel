@@ -107,8 +107,9 @@ func (s *Server) restartCertificate(ctx context.Context, id, domain string) erro
 	} else if !slices.Contains(routes[at].Domains, domain) {
 		return publish.ErrNotFound
 	}
-	switch st := s.checker.CheckCert(ctx, domain, id, ownCert(routes[at])); {
-	case st.DNS == proxy.DNSMissing || st.DNS == proxy.DNSMismatch || st.DNS == proxy.DNSError:
+	switch st := s.checkDomainState(ctx, domain, id, ownCert(routes[at])); {
+	case st.DNS == proxy.DNSMissing || st.DNS == proxy.DNSMismatch || st.DNS == proxy.DNSError ||
+		st.DNS == proxy.DNSPropagating || st.DNS == proxy.DNSPropagatingStale:
 		return &publish.Error{Code: "domain.dns_first"}
 	case st.Edge == proxy.EdgeStateError:
 		return &publish.Error{Code: "domain.cloudflare_edge", Params: map[string]any{"reason": st.EdgeReason}}

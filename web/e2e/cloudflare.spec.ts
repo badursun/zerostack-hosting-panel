@@ -21,6 +21,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   const certCalls: string[] = []
   let extraDomain = ''
   let dnsApplied = false
+  let propagateSiteCheck = false
   const dnsApplies: { domain: string; confirm: string }[] = []
   const dnsZone = { id: 'z1', name: 'example.com', account_id: 'cf_1', account_label: 'Production' }
   const oldRecord = (name: string) => ({ id: 'rec1', type: 'CNAME', name, content: 'old.example.net', ttl: 300, proxied: true })
@@ -106,6 +107,21 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
       return
     }
     await route.continue()
+  })
+  await page.route('**/api/sites/*/domains/check', async (route) => {
+    if (!propagateSiteCheck) {
+      await route.continue()
+      return
+    }
+    propagateSiteCheck = false
+    const response = await route.fetch()
+    const body = (await response.json()) as { site?: { domains?: { dns_state?: string; dns_detail?: string; checked_at?: number }[] } }
+    for (const d of body.site?.domains ?? []) {
+      d.dns_state = 'propagating'
+      d.dns_detail = ''
+      d.checked_at = Date.now()
+    }
+    await route.fulfill({ response, json: body })
   })
   await page.route('**/api/sites/*/cloudflare', async (route) => {
     const method = route.request().method()
@@ -283,16 +299,22 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await approve.getByRole('checkbox', { name: /^Through Cloudflare/ }).check()
   await expect(approve.getByText('Proxied', { exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('01d-approve-dns.png') })
+  propagateSiteCheck = true
   await approve.getByRole('button', { name: 'Approve and create the site' }).click()
   await expect(approve).toBeHidden()
-  await expect(newSite.getByText('DNS was updated at Cloudflare.')).toBeVisible()
+  await expect(newSite.getByText(/DNS is propagating/)).toBeVisible()
+  await expect(newSite.getByText(/DNS was updated at Cloudflare\./)).toHaveCount(0)
+  await expect(newSite.getByRole('button', { name: 'DNS: The domain has no DNS records yet.' })).toHaveCount(0)
   expect(dnsApplies).toEqual([{ domain, confirm: 'new-true', proxied: true }])
   // The rest of this test starts from a wrong record again.
   dnsApplied = false
   dnsApplies.length = 0
   await expect(newSite.getByText('is published.')).toBeVisible()
-  // A domain in the account can be corrected right there.
+  // A domain in the account can be corrected right there once the check sees bad DNS.
+  await newSite.getByRole('button', { name: 'Check now' }).click()
   await expect(newSite.getByRole('button', { name: 'Fix in Cloudflare' })).toBeVisible({ timeout: 25_000 })
+  await expect(newSite.getByRole('button', { name: 'DNS: The domain has no DNS records yet.' })).toBeVisible()
+  await expect(newSite.getByText(/DNS was updated at Cloudflare\./)).toHaveCount(0)
   await newSite.getByRole('button', { name: 'Open site' }).click()
   const site = page.getByRole('dialog', { name })
   await site.getByRole('button', { name: /^Domains and SSL/ }).click()

@@ -1,9 +1,11 @@
 import type { CloudflareDnsChange, CloudflareDnsRecord, Domain } from '@/api/types'
 
+export type DnsKind = 'ok' | 'warn' | 'bad' | 'off'
 type Kind = 'ok' | 'bad' | 'off'
 
-export function dnsKind(d: Domain): Kind {
+export function dnsKind(d: Domain): DnsKind {
   if (d.dns_state === 'ok' || d.dns_state === 'proxied') return 'ok'
+  if (d.dns_state === 'propagating' || d.dns_state === 'propagating_stale') return 'warn'
   return d.dns_state === 'mismatch' || d.dns_state === 'nxdomain' ? 'bad' : 'off'
 }
 

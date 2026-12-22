@@ -310,6 +310,7 @@ export type CloudflareDomainStatus = {
   account_id?: string
   account_label?: string
   proxied: boolean | null
+  record_updated_at?: number
   ssl_mode: 'flexible' | 'full' | 'strict' | 'off' | 'unknown' | string
   warnings: string[]
 }
@@ -360,6 +361,7 @@ export type CloudflareDnsRecord = {
   content: string
   ttl: number
   proxied: boolean
+  modified_on?: string
 }
 
 export type CloudflareDnsZone = { id: string; name: string; account_id: string; account_label: string }

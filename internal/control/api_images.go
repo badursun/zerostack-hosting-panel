@@ -176,7 +176,7 @@ func (s *Server) convertSiteImages(w http.ResponseWriter, r *http.Request) {
 		writeConflict(w, plan)
 		return
 	}
-	_, err = s.jobs.Enqueue(r.Context(), JobImages, "images:"+id, imagesPayload{SiteID: id, Choice: choice}, time.Time{})
+	_, err = s.jobs.EnqueueExclusive(r.Context(), JobImages, "images:"+id, imagesPayload{SiteID: id, Choice: choice}, time.Time{})
 	if err != nil {
 		if errors.Is(err, jobs.ErrDuplicate) {
 			plan, perr := s.currentImagesPlan(r.Context(), id)

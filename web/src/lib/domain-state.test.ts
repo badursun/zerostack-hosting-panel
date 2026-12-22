@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import type { CloudflareDnsRecord } from '@/api/types'
-import { addressPairs, recordPairs } from './domain-state'
+import type { CloudflareDnsRecord, Domain } from '@/api/types'
+import { addressPairs, dnsKind, recordPairs } from './domain-state'
 
 const rec = (id: string, type: string, content: string): CloudflareDnsRecord => ({ id, type, name: 'a.example.com', content, ttl: 1, proxied: false })
 const short = (pairs: { from: CloudflareDnsRecord | null; to: CloudflareDnsRecord | null; same: boolean }[]) => pairs.map((p) => [p.from?.content ?? null, p.to?.content ?? null, p.same])
@@ -35,4 +35,12 @@ it('compares the addresses a name has with those it needs', () => {
     ['198.51.100.1', '2001:db8::1', false],
     ['192.0.2.1', '192.0.2.1', true],
   ])
+})
+
+it('shows a correct Cloudflare record that is still propagating as a warning', () => {
+  const domain = { name: 'a.example.com', display: 'a.example.com', primary: true, redirect: false, proxy_state: 'applied', tls_state: 'not_checked' } as Domain
+  expect(dnsKind({ ...domain, dns_state: 'propagating' })).toBe('warn')
+  expect(dnsKind({ ...domain, dns_state: 'propagating_stale' })).toBe('warn')
+  expect(dnsKind({ ...domain, dns_state: 'nxdomain' })).toBe('bad')
+  expect(dnsKind({ ...domain, dns_state: 'proxied' })).toBe('ok')
 })

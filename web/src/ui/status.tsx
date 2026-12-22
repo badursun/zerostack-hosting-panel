@@ -36,13 +36,16 @@ export function RenewalBadge({ site }: { site: Site }) {
   return <Status kind="muted">{t('site.renewal.ok')}</Status>
 }
 
-/** One summary of what the panel observed for a domain. */
+/** One summary of what the panel observed for a domain. Priority: edge error, DNS
+ * wrong/missing, propagating, then ready through Cloudflare. */
 export function domainStatus(d: Domain): { kind: keyof typeof tone; key: MessageKey } {
   if (d.proxy_state === 'error') return { kind: 'bad', key: 'domain.status.proxyError' }
   if (d.proxy_state === 'pending') return { kind: 'muted', key: 'domain.status.pending' }
-  if (d.dns_state === 'mismatch' || d.dns_state === 'nxdomain') return { kind: 'warn', key: 'domain.status.waitingDNS' }
-  if (d.dns_state === 'error') return { kind: 'muted', key: 'domain.status.lookupError' }
   if (d.dns_state === 'proxied' && d.tls_edge_state === 'error') return { kind: 'bad', key: 'domain.status.cloudflareError' }
+  if (d.dns_state === 'mismatch' || d.dns_state === 'nxdomain') return { kind: 'bad', key: 'domain.status.waitingDNS' }
+  if (d.dns_state === 'error') return { kind: 'muted', key: 'domain.status.lookupError' }
+  if (d.dns_state === 'propagating') return { kind: 'warn', key: 'domain.status.propagating' }
+  if (d.dns_state === 'propagating_stale') return { kind: 'warn', key: 'domain.status.propagatingStale' }
   if (d.tls_state === 'pending') return { kind: 'warn', key: 'domain.status.waitingTLS' }
   if (d.tls_state === 'error') return { kind: 'bad', key: 'domain.status.tlsError' }
   if (d.tls_state === 'ready') {
@@ -87,10 +90,12 @@ export function domainOriginNote(t: ReturnType<typeof useI18n>['t'], d: Domain):
  * proxy are shown verbatim only for routing errors, where they help the operator. */
 export function domainDetail(t: ReturnType<typeof useI18n>['t'], d: Domain): string {
   if (d.proxy_state === 'error') return t('domain.detail.proxyError', { error: d.last_error ?? '' })
+  if (d.dns_state === 'proxied' && d.tls_edge_state === 'error') return domainEdgeDetail(t, d)
   if (d.dns_state === 'mismatch') return t('domain.detail.mismatch', { ips: d.dns_detail ?? '' })
   if (d.dns_state === 'nxdomain') return t('domain.detail.nxdomain')
   if (d.dns_state === 'error') return t('domain.detail.lookupError')
-  if (d.dns_state === 'proxied' && d.tls_edge_state === 'error') return domainEdgeDetail(t, d)
+  if (d.dns_state === 'propagating') return t('domain.detail.propagating')
+  if (d.dns_state === 'propagating_stale') return t('domain.detail.propagatingStale')
   if (d.tls_state === 'pending') return t('domain.detail.tlsPending')
   if (d.tls_state === 'error') return t('domain.detail.tlsError')
   if (d.tls_state === 'ready' && d.last_error) return t('domain.detail.notRouted')

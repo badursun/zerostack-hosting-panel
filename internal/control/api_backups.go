@@ -188,7 +188,7 @@ func (s *Server) runBackup(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, errNoBackups)
 		return
 	}
-	_, err := s.jobs.Enqueue(r.Context(), "backup", "manual", map[string]string{"trigger": "manual"}, time.Time{})
+	_, err := s.jobs.EnqueueExclusive(r.Context(), "backup", "manual", map[string]string{"trigger": "manual"}, time.Time{})
 	if errors.Is(err, jobs.ErrDuplicate) {
 		err = backup.ErrBusy
 	}
