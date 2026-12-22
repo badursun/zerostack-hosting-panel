@@ -418,7 +418,6 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
       ['server', 'settings server'],
     ] as const) {
       await page.goto(`/settings/${section}`)
-      await page.waitForLoadState('networkidle')
       await expect(page.locator('[data-slot="settings-card"]').first()).toBeVisible()
       await audit(label)
     }
@@ -580,12 +579,14 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
 
     // Audit and e-mail log pages, with the first details folded open when there is one.
     await page.goto('/audit')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('heading', { name: 'Denetim kaydı', exact: true })).toBeVisible()
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
     const details = page.locator('details summary').first()
     if (await details.isVisible()) await details.click()
     await audit('audit page')
     await page.goto('/mail-log')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('heading', { name: 'E-posta günlüğü', exact: true })).toBeVisible()
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
     await audit('mail log page')
   }
 
