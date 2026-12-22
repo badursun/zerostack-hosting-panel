@@ -33,6 +33,9 @@ const (
 	// LaunchedEnv carries the version a binary was started as. One that then says it is another
 	// version would otherwise be started again and again.
 	LaunchedEnv = "ZEROSTACK_LAUNCHED"
+	// ImageVersionEnv carries the version of the binary (usually the container image's embedded
+	// binary) that handed over to an installed release, so the panel can show an older image.
+	ImageVersionEnv = "ZEROSTACK_IMAGE_VERSION"
 
 	stateFile = "state.json"
 )
@@ -153,6 +156,13 @@ func Select(o Options) Decision {
 	}
 	d.TakenBack = takenBack
 	return d
+}
+
+// SelectAdmin returns the binary administrative and recovery commands should run: the newest
+// usable healthy installed release if it is newer than this binary. It never starts, counts
+// or takes back a trial; a trial is left for the launcher on the next control start.
+func SelectAdmin(dataDir, running, launched string) Decision {
+	return Select(Options{DataDir: dataDir, Running: running, Control: false, Launched: launched})
 }
 
 // newer also is false when either is not a release version: a path is never built from one.
