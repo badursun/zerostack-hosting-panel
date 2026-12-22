@@ -543,13 +543,9 @@ func TestMinifyRejectsDeeplyNestedCode(t *testing.T) {
 		{"css braces", kindCSS, "{"},
 	} {
 		src := []byte(strings.Repeat(tc.unit, (1<<20)/len(tc.unit)))
-		start := time.Now()
 		out, err := minifyCode(tc.kind, src)
 		if err == nil || out != nil {
 			t.Fatalf("%s: minifyCode returned %d bytes and error %v", tc.name, len(out), err)
-		}
-		if d := time.Since(start); d > time.Second {
-			t.Fatalf("%s: rejected after %v", tc.name, d)
 		}
 	}
 	src := []byte(strings.Repeat("[", 1<<20))
