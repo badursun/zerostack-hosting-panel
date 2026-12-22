@@ -13,6 +13,7 @@ import { BrandIcon } from '@/ui/brand-icon'
 import { ErrorAlert } from '@/ui/form'
 import { Indicator } from '@/ui/indicator'
 import { Notice } from '@/ui/notice'
+import { domainEdgeDetail, domainOriginNote } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { CloudflareDnsFix } from './CloudflareDnsFix'
 import { showSite } from './common'
@@ -79,25 +80,32 @@ export function DomainState({
 }) {
   const { t, lang } = useI18n()
   const dns = dnsKind(d)
+  const proxied = d.dns_state === 'proxied'
+  const edgeReady = proxied && d.tls_edge_state === 'ready'
+  const edgeError = proxied && d.tls_edge_state === 'error'
+  const edgeDetail = edgeError ? domainEdgeDetail(t, d) : ''
+  const originNote = domainOriginNote(t, d)
   const dnsText =
     d.dns_state === 'mismatch'
       ? t('domain.detail.mismatch', { ips: d.dns_detail ?? '' })
       : d.dns_state === 'nxdomain'
         ? t('domain.detail.nxdomain')
-        : d.dns_state === 'proxied'
-          ? t('domain.detail.proxied')
+        : proxied
+          ? t(edgeReady ? 'domain.detail.cloudflareReady' : 'domain.detail.proxied')
           : d.dns_state === 'error'
             ? t('domain.detail.lookupError')
             : t(dns === 'ok' ? 'cloudflare.shortcut.dnsOk' : 'cloudflare.shortcut.dnsUnknown')
   const until = d.tls_state === 'ready' && d.tls_expires_at ? formatTimestampDate(lang, d.tls_expires_at) : ''
   const problem = d.tls_state === 'pending' || d.tls_state === 'error'
-  const sslText = until
-    ? `${t('ssl.valid')}. ${t('ssl.validUntil', { date: until, issuer: d.tls_issuer || '–' })}`
-    : d.tls_state === 'ready'
-      ? t('ssl.valid')
-      : problem
-        ? `${t(d.tls_state === 'error' ? 'ssl.error' : 'ssl.pending')}. ${t('ssl.problemHint')}`
-        : t(dns === 'bad' ? 'ssl.afterDns' : 'ssl.unknownHint')
+  const sslText = edgeError
+    ? `${t('ssl.error')}. ${edgeDetail}`
+    : until
+      ? `${t('ssl.valid')}. ${t('ssl.validUntil', { date: until, issuer: d.tls_issuer || '–' })}`
+      : d.tls_state === 'ready'
+        ? t('ssl.valid')
+        : problem
+          ? `${t(d.tls_state === 'error' ? 'ssl.error' : 'ssl.pending')}. ${t('ssl.problemHint')}`
+          : t(dns === 'bad' ? 'ssl.afterDns' : 'ssl.unknownHint')
   const routing = d.proxy_state === 'error' ? t('domain.detail.proxyError', { error: d.last_error ?? '' }) : d.tls_state === 'ready' && d.last_error ? t('domain.detail.notRouted') : ''
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
@@ -106,13 +114,16 @@ export function DomainState({
         <Indicator kind={sslKind(d)} label={'SSL'} detail={sslText} />
         {until && <span className="text-muted-foreground -ms-2 text-xs">{until}</span>}
         {routing && <Indicator kind="bad" label={t('domains.webServer')} detail={routing} />}
-        {problem && managed && (
+        {problem && managed && !proxied && (
           <Button size="sm" variant="outline" disabled={busy} onClick={onRetry}>
             <RotateCw aria-hidden="true" className={busy ? 'animate-spin motion-reduce:animate-none' : ''} />
             {busy ? t('ssl.requesting') : t('ssl.request')}
           </Button>
         )}
       </div>
+      {edgeReady && <Notice kind="ok">{t('domain.detail.cloudflareReady')}</Notice>}
+      {edgeError && <Notice kind="bad">{edgeDetail}</Notice>}
+      {originNote && <Notice kind="info">{originNote}</Notice>}
       {routing && <p className="text-destructive text-xs break-words">{routing}</p>}
       {dns === 'bad' && <DnsRecords siteId={siteId} domain={d} ips={ips} cloudflare={cloudflare} />}
     </div>
