@@ -1077,6 +1077,106 @@ PYTHON
   ok "Traefik owner change shows who may lose write access and saves the original owner, group and mode"
 }
 
+check_traefik_discovery() { # Traefik search paths, env/flags and missing-config guidance
+  sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
+  (cd "$TMP" && python3 - <<'PYTHON'
+import os, tempfile
+import installer
+
+root = tempfile.mkdtemp()
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+def mount(src, dest):
+    return {"Type": "bind", "Source": src, "Destination": dest}
+def container(mounts=None, env=None, cmd=None, workdir=""):
+    return {
+        "Name": "/traefik",
+        "Config": {"Image": "traefik:v3.6", "Cmd": cmd or [], "Entrypoint": [], "Env": env or [], "WorkingDir": workdir},
+        "Mounts": mounts or [],
+    }
+yml = "entryPoints:\n  websecure:\n    address: \":443\"\nproviders:\n  file:\n    directory: /dynamic\n    watch: true\n"
+
+# The server layout: traefik.yml at /traefik.yml, WorkingDir / (empty also defaults to /).
+actual = os.path.join(root, "actual")
+os.makedirs(os.path.join(actual, "dynamic"))
+write(os.path.join(actual, "traefik.yml"), yml)
+c = container(mounts=[mount(os.path.join(actual, "traefik.yml"), "/traefik.yml"),
+                      mount(os.path.join(actual, "dynamic"), "/dynamic")])
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(actual, "traefik.yml"), cfg
+assert cfg["directory"] == "/dynamic" and cfg["watch"] is True, cfg
+assert cfg["entrypoints"]["websecure"]["address"] == ":443", cfg
+
+# Traefik's order: /etc/traefik/traefik.toml before yaml/yml, then XDG, HOME/.config, WorkingDir.
+etc = os.path.join(root, "etc")
+write(os.path.join(etc, "traefik.toml"), '[providers.file]\ndirectory = "/etc-dyn"\n')
+write(os.path.join(etc, "traefik.yml"), "providers:\n  file:\n    directory: /etc-yml\n")
+c = container(mounts=[mount(os.path.join(etc, "traefik.toml"), "/etc/traefik/traefik.toml"),
+                      mount(os.path.join(etc, "traefik.yml"), "/etc/traefik/traefik.yml")], workdir="/wd")
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(etc, "traefik.toml") and cfg["directory"] == "/etc-dyn", cfg
+
+xdg = os.path.join(root, "xdg")
+write(os.path.join(xdg, "traefik.yaml"), "providers:\n  file:\n    directory: /xdg-dyn\n")
+c = container(mounts=[mount(os.path.join(xdg, "traefik.yaml"), "/xdg/traefik.yaml")],
+              env=["XDG_CONFIG_HOME=/xdg", "HOME=/home/traefik"])
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(xdg, "traefik.yaml") and cfg["directory"] == "/xdg-dyn", cfg
+
+home = os.path.join(root, "home")
+write(os.path.join(home, ".config", "traefik.yaml"), "providers:\n  file:\n    directory: /home-dyn\n")
+c = container(mounts=[mount(os.path.join(home, ".config", "traefik.yaml"), "/home/traefik/.config/traefik.yaml")],
+              env=["HOME=/home/traefik"])
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(home, ".config", "traefik.yaml") and cfg["directory"] == "/home-dyn", cfg
+
+wd = os.path.join(root, "app")
+write(os.path.join(wd, "traefik.yaml"), "providers:\n  file:\n    directory: /wd-dyn\n")
+c = container(mounts=[mount(os.path.join(wd, "traefik.yaml"), "/app/traefik.yaml")], workdir="/app")
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(wd, "traefik.yaml") and cfg["directory"] == "/wd-dyn", cfg
+
+# Static settings from TRAEFIK_* env and CLI flags.
+c = container(env=["TRAEFIK_PROVIDERS_FILE_DIRECTORY=/env-dyn", "TRAEFIK_PROVIDERS_FILE_WATCH=true",
+                   "TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443"])
+cfg = installer.traefik_config(c)
+assert cfg["config_missing"] is True and cfg["directory"] == "/env-dyn" and cfg["watch"] is True, cfg
+assert cfg["entrypoints"]["websecure"]["address"] == ":443", cfg
+
+c = container(cmd=["--providers.file.directory=/flag-dyn", "--providers.file.watch=true",
+                   "--entrypoints.websecure.address=:443"])
+cfg = installer.traefik_config(c)
+assert cfg["directory"] == "/flag-dyn" and cfg["watch"] is True, cfg
+assert cfg["entrypoints"]["websecure"]["address"] == ":443", cfg
+
+# No static file: no restart advice; name both flags and offer host bind-mount candidates.
+dyn = os.path.join(root, "hostdynamic")
+os.makedirs(dyn)
+c = container(mounts=[mount(dyn, "/dynamic")])
+cfg = installer.traefik_config(c)
+assert cfg["config_missing"] is True and cfg["config_file"] is None, cfg
+msg = installer.traefik_missing_config_message(c)
+assert "--dynamic-dir" in msg and "--entrypoint" in msg and dyn in msg, msg
+assert "must be restarted" not in msg.lower() and "traefik must be" not in msg.lower(), msg
+
+# The DNS warning names the host it is about (panel vs previews).
+messages = []
+orig_warn, orig_done, orig_dns = installer.warn, installer.done, installer.dns_state
+try:
+    installer.warn = messages.append
+    installer.done = lambda _: None
+    installer.dns_state = lambda name, ip: ("none", [])
+    installer.show_address("Previews", "p.panel.example.com", installer.Options())
+finally:
+    installer.warn, installer.done, installer.dns_state = orig_warn, orig_done, orig_dns
+assert messages and messages[0].startswith("p.panel.example.com has no DNS record yet"), messages
+PYTHON
+  ) || die "Traefik discovery paths, env/flags and missing-config guidance"
+  ok "Traefik static config is found in its search paths; env/flags work; missing config gives flags and mount candidates"
+}
+
 check_preview_names() { # the suggestion never is a name that can belong to somebody else
   sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
   (cd "$TMP" && python3 - <<'PYTHON'
@@ -1599,6 +1699,83 @@ CERTSFILE
   cleanup_instance
 }
 
+run_existing_traefik_missing_config() {
+  setup_existing_project existing-traefik-missing
+  local fx="$TMP/existing-traefik-missing-fixture" dyn="$TMP/existing-traefik-missing-fixture/dynamic" out started list_before
+  mkdir -p "$dyn"
+  chmod 755 "$fx"
+  chmod 777 "$dyn"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -v "$dyn:/dyn" \
+    traefik:v3.6 --log.level=ERROR >/dev/null
+  wait_until "existing traefik (no static file) running" 30 container_running "$CUR_PROXY_CONTAINER"
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  list_before=$(docker_list)
+  out="$TMP/existing-traefik-missing.log"
+  if run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-missing] accepted a Traefik whose static configuration was not found"; fi
+  grep -q "static configuration file was not found" "$out" || die "[existing-traefik-missing] missing-config message absent: $(cat "$out")"
+  grep -q -- "--dynamic-dir" "$out" && grep -q "existing-traefik-missing-fixture/dynamic" "$out" || die "[existing-traefik-missing] bind-mount candidate flags absent: $(cat "$out")"
+  grep -q -- "--entrypoint" "$out" || die "[existing-traefik-missing] --entrypoint flag absent: $(cat "$out")"
+  if grep -q "must be restarted" "$out"; then cat "$out" >&2; die "[existing-traefik-missing] asked to restart Traefik"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-missing] --check created the install directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-missing] --check restarted Traefik"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik-missing] --check created a container"
+  ok "[existing-traefik-missing] missing static file gives --dynamic-dir/--entrypoint flags and host mount candidate without restart advice"
+  cleanup_instance
+}
+
+run_existing_traefik_workingdir() {
+  setup_existing_project existing-traefik-workingdir
+  local fx="$TMP/existing-traefik-workingdir-fixture" dyn="$TMP/existing-traefik-workingdir-fixture/dynamic" before out started list_before
+  write_existing_traefik_config "$fx" directory
+  chmod 777 "$dyn"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -w / \
+    -v "$fx/traefik.yml:/traefik.yml:ro" -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
+    traefik:v3.6 --log.level=ERROR >/dev/null
+  wait_until "existing traefik (working directory) HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  list_before=$(docker_list)
+  out="$TMP/existing-traefik-workingdir.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-workingdir] --check failed"; fi
+  grep -q "HTTPS entry point: websecure" "$out" && grep -q "Traefik file provider: directory /dyn (host" "$out" || die "[existing-traefik-workingdir] static config at /traefik.yml not detected: $(cat "$out")"
+  if grep -q "must be restarted" "$out"; then cat "$out" >&2; die "[existing-traefik-workingdir] asked to restart Traefik"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-workingdir] --check created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-workingdir] --check changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-workingdir] --check restarted Traefik"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik-workingdir] --check created a container"
+  ok "[existing-traefik-workingdir] traefik.yml at /traefik.yml with WorkingDir / was detected without restarting Traefik"
+  cleanup_instance
+}
+
+run_existing_traefik_env() {
+  setup_existing_project existing-traefik-env
+  local fx="$TMP/existing-traefik-env-fixture" dyn="$TMP/existing-traefik-env-fixture/dynamic" before out started list_before
+  write_existing_traefik_config "$fx" directory
+  chmod 777 "$dyn"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" \
+    -e TRAEFIK_LOG_LEVEL=ERROR -e TRAEFIK_PROVIDERS_FILE_DIRECTORY=/dyn -e TRAEFIK_PROVIDERS_FILE_WATCH=true \
+    -e TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443 \
+    -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
+    traefik:v3.6 >/dev/null
+  wait_until "existing traefik (env) HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  list_before=$(docker_list)
+  out="$TMP/existing-traefik-env.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-env] --check failed"; fi
+  grep -q "HTTPS entry point: websecure" "$out" && grep -q "Traefik file provider: directory /dyn (host" "$out" || die "[existing-traefik-env] TRAEFIK_* static settings not detected: $(cat "$out")"
+  if grep -q "must be restarted" "$out"; then cat "$out" >&2; die "[existing-traefik-env] asked to restart Traefik"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-env] --check created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-env] --check changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-env] --check restarted Traefik"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik-env] --check created a container"
+  ok "[existing-traefik-env] TRAEFIK_* environment static configuration was detected without restarting Traefik"
+  cleanup_instance
+}
+
 run_existing_traefik_resolver_check() {
   setup_existing_project existing-traefik-resolver
   local fx="$TMP/existing-traefik-resolver-fixture" dyn="$TMP/existing-traefik-resolver-fixture/dynamic" before out started list_before
@@ -1787,16 +1964,20 @@ PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
 check_traefik_owner_helpers
+check_traefik_discovery
 check_version_and_ref
 check_port_helpers
 check_one_installation
 check_requirements
 
-for proxy in ${SMOKE_ONLY:-caddy traefik standalone existing-traefik existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx}; do
+for proxy in ${SMOKE_ONLY:-caddy traefik standalone existing-traefik existing-traefik-missing existing-traefik-workingdir existing-traefik-env existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx}; do
   case "$proxy" in
     caddy | traefik) run_example "$proxy" ;;
     standalone) run_installer ;;
     existing-traefik) run_existing_traefik ;;
+    existing-traefik-missing) run_existing_traefik_missing_config ;;
+    existing-traefik-workingdir) run_existing_traefik_workingdir ;;
+    existing-traefik-env) run_existing_traefik_env ;;
     existing-traefik-flags) run_existing_traefik_flags ;;
     existing-traefik-filename) run_existing_traefik_filename ;;
     existing-traefik-conflict) run_existing_traefik_conflict ;;

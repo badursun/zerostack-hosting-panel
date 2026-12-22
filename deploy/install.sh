@@ -920,11 +920,102 @@ def port_from_address(addr):
     return None
 
 
+def traefik_env(c):
+    env = {}
+    for item in (c.get("Config") or {}).get("Env") or []:
+        if "=" in item:
+            k, v = item.split("=", 1)
+            env[k] = v
+    return env
+
+
+def env_get(env, name):
+    for k, v in env.items():
+        if k.lower() == name.lower():
+            return v
+    return None
+
+
+def traefik_workdir(c):
+    wd = (c.get("Config") or {}).get("WorkingDir") or "/"
+    if not isinstance(wd, str) or not wd.strip():
+        wd = "/"
+    if not wd.startswith("/"):
+        wd = "/" + wd
+    return os.path.normpath(wd)
+
+
+def traefik_static_candidates(c, config_arg, env):
+    """Traefik's own static config search: /etc/traefik, $XDG_CONFIG_HOME, $HOME/.config
+    and the working directory (default /), traefik.{toml,yaml,yml} in that order."""
+    if config_arg:
+        path = config_arg
+        if not path.startswith("/"):
+            path = os.path.normpath(os.path.join(traefik_workdir(c), path))
+        return [path]
+    dirs = ["/etc/traefik"]
+    xdg = env_get(env, "XDG_CONFIG_HOME")
+    if xdg:
+        dirs.append(xdg)
+    home = env_get(env, "HOME")
+    if home:
+        dirs.append(os.path.join(home, ".config"))
+    dirs.append(traefik_workdir(c))
+    out = []
+    for d in dirs:
+        base = os.path.normpath(os.path.join(d, "traefik"))
+        for ext in ("toml", "yaml", "yml"):
+            candidate = base + "." + ext
+            if candidate not in out:
+                out.append(candidate)
+    return out
+
+
+def mounted_dynamic_candidates(c):
+    """Host bind-mount sources that look like a Traefik dynamic directory."""
+    out = []
+    for m in bind_mounts(c):
+        src = os.path.normpath(m["Source"])
+        dest = os.path.normpath(m["Destination"])
+        dest_parts = [part.lower() for part in dest.split("/") if part]
+        if os.path.isdir(src):
+            if os.path.basename(src).lower() == "dynamic" or "dynamic" in dest_parts:
+                if src not in out:
+                    out.append(src)
+            nested = os.path.join(src, "dynamic")
+            if os.path.isdir(nested) and nested not in out:
+                out.append(nested)
+        elif os.path.isfile(src):
+            parent = os.path.dirname(src)
+            if (os.path.basename(parent).lower() == "dynamic" or "dynamic" in dest_parts) and os.path.isdir(parent) and parent not in out:
+                out.append(parent)
+    return out
+
+
+def traefik_missing_config_message(c):
+    candidates = mounted_dynamic_candidates(c)
+    lines = [
+        "Traefik's static configuration file was not found in its container (looked for "
+        "traefik.toml, traefik.yaml and traefik.yml in /etc/traefik, $XDG_CONFIG_HOME, "
+        "$HOME/.config and its working directory).",
+        "Leave Traefik's own configuration untouched. Tell ZeroStack the host directory its file "
+        "provider watches and the HTTPS entry point name:",
+        "    --dynamic-dir <host directory> --entrypoint <entry point name>",
+    ]
+    if candidates:
+        lines.append("Host directory candidates from Traefik's bind mounts:")
+        for candidate in candidates:
+            lines.append(f"    --dynamic-dir {shlex.quote(candidate)} --entrypoint <entry point name>")
+        lines.append("Add the HTTPS entry point name from Traefik's configuration, for example --entrypoint websecure.")
+    return "\n".join(lines)
+
+
 def traefik_config(c):
-    """Merge Traefik static config from mounted file, env and command flags. Values that might
+    """Merge Traefik static config from its mounted file, env and command flags. Values that might
     be secrets (ACME credentials, emails, ...) are never kept or printed."""
     cfg = {"directory": None, "filename": None, "watch": None,
-           "entrypoints": {}, "resolvers": [], "config_file": None, "parse_error": None}
+           "entrypoints": {}, "resolvers": [], "config_file": None, "parse_error": None,
+           "config_missing": False, "searched": []}
     tokens = container_config_tokens(c)
     flags = []
     i = 0
@@ -952,36 +1043,32 @@ def traefik_config(c):
         if key.lower() in ("configfile", "config-file"):
             config_arg = val
 
-    env = {}
-    for item in (c.get("Config") or {}).get("Env") or []:
-        if "=" in item:
-            k, v = item.split("=", 1)
-            env[k] = v
-    if not config_arg and "TRAEFIK_CONFIGFILE" in env:
-        config_arg = env["TRAEFIK_CONFIGFILE"]
+    env = traefik_env(c)
+    if not config_arg:
+        config_arg = env_get(env, "TRAEFIK_CONFIGFILE") or ""
 
-    candidates = []
-    if config_arg:
-        candidates.append(config_arg)
-    else:
-        for cp in ("/etc/traefik/traefik.yml", "/etc/traefik/traefik.yaml", "/etc/traefik/traefik.toml"):
-            candidates.append(cp)
-
+    candidates = traefik_static_candidates(c, config_arg, env)
+    cfg["searched"] = candidates
     data = None
+    found = False
     for cp in candidates:
         hp = host_path_for(c, cp)
         if hp and os.path.isfile(hp):
+            found = True
             cfg["config_file"] = hp
             try:
                 data = parse_config_file(hp)
             except Exception as e:
                 cfg["parse_error"] = f"{hp}: {e}"
             break
-    if data is None and config_arg:
-        hp = host_path_for(c, config_arg)
-        if hp:
-            cfg["config_file"] = hp
-            if not os.path.isfile(hp):
+    if not found:
+        cfg["config_missing"] = True
+        if config_arg:
+            cp = candidates[0]
+            hp = host_path_for(c, cp)
+            if not hp:
+                cfg["parse_error"] = f"{cp}: not found inside a host bind mount of Traefik"
+            else:
                 cfg["parse_error"] = f"{cp}: not found on the host ({hp})"
 
     def apply_data(d):
@@ -1281,9 +1368,11 @@ def detect_traefik(c, o, containers):
                 "not a host bind mount, so ZeroStack's containers cannot share it.\n"
                 "Mount a host directory into Traefik, for example:\n"
                 f"    -v /srv/traefik-dynamic:{directory}\n"
-                f"and configure providers.file.directory: {directory}. Traefik must be restarted to change mounts.")
+                f"and configure providers.file.directory: {directory}.")
     elif filename:
         pass  # blocker already added
+    elif cfg.get("config_missing"):
+        blockers.append(traefik_missing_config_message(c))
     elif cfg.get("parse_error"):
         blockers.append(
             f"Could not read Traefik's static configuration ({cfg['parse_error']}); ZeroStack cannot find\n"
@@ -2439,11 +2528,11 @@ def show_address(label, name, o):
     here = o.ip or "this server"
     done(f"{label}: {name}" + {"here": " points to this server", "cloudflare": " goes through Cloudflare"}.get(state, ""))
     if state == "none":
-        warn(f"It has no DNS record yet. Add one of type A to {here}; you can do that after the installation.")
+        warn(f"{name} has no DNS record yet. Add an A record for {name} pointing to {here}; you can do that after the installation.")
     elif state == "elsewhere":
-        warn(f"It points to {', '.join(found)} and not to {here}. Change the DNS record, or it will not open.")
+        warn(f"{name} points to {', '.join(found)} and not to {here}. Change the DNS record, or it will not open.")
     elif state == "unknown":
-        warn(f"It points to {', '.join(found)}. Make sure that is this server.")
+        warn(f"{name} points to {', '.join(found)}. Make sure that is this server.")
     return state
 
 

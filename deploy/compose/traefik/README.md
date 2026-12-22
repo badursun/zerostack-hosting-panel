@@ -13,8 +13,10 @@ To remove ZeroStack, stop `control`, run
 ## Automatic setup with Docker
 
 When Traefik runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
-you. It reads Traefik's static configuration (arguments, environment and mounted config file)
-without changing or restarting it: the file provider directory and `watch`, the HTTPS entry
+you. It reads Traefik's static configuration (arguments, environment and the mounted config
+file found in Traefik's own search order: `/etc/traefik`, `$XDG_CONFIG_HOME`,
+`$HOME/.config` and the container working directory, as `traefik.toml`, `traefik.yaml` or
+`traefik.yml`) without changing or restarting it: the file provider directory and `watch`, the HTTPS entry
 point, the certificate resolver (empty when certificates come from files), the shared network
 and the Traefik container name for `ZEROSTACK_TRUSTED_PROXIES` (the name is resolved
 periodically, so a restarted proxy with a new address stays trusted; the rest of the network is
@@ -30,7 +32,9 @@ sudo bash deploy/install.sh --domain panel.example.com
 If detection is ambiguous, the installer asks; pass `--proxy traefik`, `--network NAME`,
 `--dynamic-dir /host/path`, `--entrypoint NAME`, `--cert-resolver NAME` (empty for none) or
 `--preview-host NAME` to give a value yourself (`--yes` never asks and fails with the missing
-flag instead). When Traefik's file provider uses a single `filename:` instead of a `directory:`,
+flag instead). If no static configuration file is found in the container, it does not ask you
+to change or restart Traefik: it names the flags to pass (`--dynamic-dir`, `--entrypoint`) and
+suggests host candidates from Traefik's bind mounts. When Traefik's file provider uses a single `filename:` instead of a `directory:`,
 or `watch: false`, the installer explains the exact static-configuration lines to change and
 stops before changing anything. The dynamic directory must be writable by UID 65532; if it is
 not, the plan shows its current owner, group and mode and the owner-only `chown 65532` of the
