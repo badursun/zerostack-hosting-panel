@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -133,40 +134,103 @@ func TestLimiter(t *testing.T) {
 	l := NewLimiter()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l.now = func() time.Time { return now }
+	fail := func(ip string) bool {
+		a, _, _, ok := l.Try(ip)
+		if ok {
+			a.Fail()
+		}
+		return ok
+	}
 	for range 5 {
-		if ok, _ := l.Allow("ip1"); !ok {
+		if !fail("ip1") {
 			t.Fatal("blocked before limit")
 		}
-		l.Failure("ip1")
 	}
-	if ok, wait := l.Allow("ip1"); ok || wait != time.Minute {
+	if _, _, wait, ok := l.Try("ip1"); ok || wait != time.Minute {
 		t.Fatalf("after 5 failures: ok=%v wait=%v", ok, wait)
 	}
-	if ok, _ := l.Allow("ip2"); !ok {
+	if a, _, _, ok := l.Try("ip2"); !ok {
 		t.Fatal("other address blocked")
+	} else {
+		a.Cancel()
 	}
 	now = now.Add(time.Minute)
-	l.Failure("ip1")
-	if _, wait := l.Allow("ip1"); wait != 2*time.Minute {
-		t.Fatalf("lockout must double: %v", wait)
+	if !fail("ip1") {
+		t.Fatal("probe after lockout refused")
+	}
+	if _, _, wait, ok := l.Try("ip1"); ok || wait != 2*time.Minute {
+		t.Fatalf("lockout must double: ok=%v wait=%v", ok, wait)
 	}
 	for range 30 {
-		l.Failure("ip1")
+		now = now.Add(l.MaxLockout)
+		fail("ip1")
 	}
-	if _, wait := l.Allow("ip1"); wait != time.Hour {
-		t.Fatalf("lockout must cap at 1h: %v", wait)
+	if _, _, wait, ok := l.Try("ip1"); ok || wait != time.Hour {
+		t.Fatalf("lockout must cap at 1h: ok=%v wait=%v", ok, wait)
 	}
-	l.Success("ip1")
-	if ok, _ := l.Allow("ip1"); !ok {
+	if a, _, _, ok := l.Try("ip1"); ok {
+		t.Fatal("locked address allowed")
+	} else {
+		_ = a
+	}
+	now = now.Add(time.Hour)
+	a, _, _, ok := l.Try("ip1")
+	if !ok {
+		t.Fatal("address still locked after max lockout")
+	}
+	a.Succeed()
+	if a, _, _, ok := l.Try("ip1"); !ok {
 		t.Fatal("success must reset")
+	} else {
+		a.Cancel()
 	}
+
+	// Global failures delay unknown networks instead of blocking them, and known networks
+	// (previously signed in) are not delayed.
 	g := NewLimiter()
 	g.now = l.now
-	for i := range 100 {
-		g.Failure("spray-" + string(rune('a'+i%26)) + string(rune('a'+i/26)))
+	g.SyncPasswordStamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	known, _, _, ok := g.Try("198.51.100.10")
+	if !ok {
+		t.Fatal("known network first attempt refused")
 	}
-	if ok, _ := g.Allow("fresh"); ok {
-		t.Fatal("global limit not enforced")
+	known.Succeed()
+	for i := range 100 {
+		if a, _, _, ok := g.Try("192.0.2." + strconv.Itoa(i%250+1)); ok {
+			a.Fail()
+		}
+	}
+	if a, delay, _, ok := g.Try("203.0.113.50"); !ok || delay != g.GlobalDelay {
+		t.Fatalf("unknown network after global failures: ok=%v delay=%v", ok, delay)
+	} else {
+		a.Cancel()
+	}
+	if a, delay, _, ok := g.Try("198.51.100.99"); !ok || delay != 0 {
+		t.Fatalf("known network after global failures: ok=%v delay=%v", ok, delay)
+	} else {
+		a.Cancel()
+	}
+	// Changing the password elsewhere resets lockouts and the global failure window.
+	if !g.SyncPasswordStamp(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)) {
+		t.Fatal("new password stamp did not reset")
+	}
+	if a, delay, _, ok := g.Try("203.0.113.50"); !ok || delay != 0 {
+		t.Fatalf("after password reset: ok=%v delay=%v", ok, delay)
+	} else {
+		a.Cancel()
+	}
+
+	// Parallel reservations cannot exceed the per-address limit.
+	p := NewLimiter()
+	p.now = func() time.Time { return now }
+	allowed := 0
+	for range 20 {
+		if _, _, _, ok := p.Try("203.0.113.7"); ok {
+			allowed++
+		}
+	}
+	if allowed != p.FreeFailures {
+		t.Fatalf("parallel reservations = %d, want %d", allowed, p.FreeFailures)
 	}
 }
 

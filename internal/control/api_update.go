@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
@@ -296,14 +295,14 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if ok, wait := s.limiter.Allow(ip); !ok {
-		secs := int(wait.Round(time.Second).Seconds())
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeError(w, http.StatusTooManyRequests, "auth.rate_limited", map[string]any{"retry_after": secs})
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	if !ok {
+		writeRateLimited(w, wait)
 		return
 	}
 	a, err := s.auth.GetAdmin(r.Context())
 	if err != nil {
+		attempt.Cancel()
 		s.writeInternal(w, r, err)
 		return
 	}
@@ -311,12 +310,13 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, auth.ErrBadCredentials) {
 			s.log.Error("authentication error", "error", err)
 		}
-		s.limiter.Failure(ip)
+		attempt.Fail()
 		s.record(r, "update.apply", "", audit.Failed, map[string]any{"reason": "invalid_password"})
 		writeError(w, http.StatusUnprocessableEntity, "update.invalid_password", nil)
 		return
 	}
-	s.limiter.Success(ip)
+	attempt.Succeed()
+	s.syncLimiterPassword(r.Context())
 
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()
