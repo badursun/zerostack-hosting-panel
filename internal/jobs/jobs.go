@@ -480,10 +480,14 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 		// Shutting down gracefully: put the job back for the next process at once. If another
 		// queued copy of the same key exists, that copy will handle the pending work; retire
 		// this one instead of leaving it running. Other failures leave it to lease recovery.
-		_, uerr := rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
+		// Shutdown is not an attempt: a single-attempt job (minify, images, load test) must
+		// still be runnable by the next process instead of being retired as exhausted.
+		_, uerr := rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '',
+			attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END, run_after = ?
 			WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, rn.nonce)
 		if uniqueConflict(uerr) {
-			rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
+			rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '',
+				attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END, last_error = ?, finished_at = ?
 				WHERE id = ? AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, rn.nonce)
 		}
 		return

@@ -8,7 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **Hardening** — background jobs respect attempt limits and back off after a crash; analysis scans a bounded number of references; Git sources enforce transfer/tree limits and reject symlinked subpaths; webhooks and deploys ignore deleted sites; database rollback revokes all sessions and reports that the password reverted to the snapshot; activity leases treat future timestamps as stale and report the retry time; the Caddy admin API is isolated on an internal network; the installer ignores Python modules in its working directory and writes with safe temporary files; compose services set `GOMEMLIMIT`.
+- **Hardening** — tighter retry bounds, resource limits and input validation across background jobs, Git sources, database restore, the installer and Caddy setup.
+- **Existing Docker Caddy installations** must add a dedicated internal network (external in Caddy's own Compose file, alias `caddy-admin`) and move the Caddy admin address to `caddy-admin:2019` before updating; `docker network connect` alone does not survive Caddy being recreated. See `deploy/compose/caddy/README.md`.
 
 ## [0.1.0-rc.3] - 2026-12-22
 

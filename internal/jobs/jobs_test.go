@@ -563,3 +563,46 @@ func TestClaimQueryUsesKeyStateIndex(t *testing.T) {
 		t.Fatalf("claim query plan does not use jobs_key_state:\n%s", joined)
 	}
 }
+
+func TestGracefulShutdownDoesNotConsumeAttempt(t *testing.T) {
+	rn, d, now := newRunner(t)
+	ctx := context.Background()
+	started := make(chan struct{})
+	rn.Register(Kind{Name: "one", MaxAttempts: 1, Handler: func(jctx context.Context, _ json.RawMessage) error {
+		close(started)
+		<-jctx.Done()
+		return jctx.Err()
+	}})
+	rn.Poll = 5 * time.Millisecond
+	id, err := rn.Enqueue(ctx, "one", "", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { rn.Run(runCtx); close(done) }()
+	<-started
+	cancel()
+	<-done
+	if j, _ := rn.Get(ctx, id); j.State != "queued" || j.Attempts != 0 {
+		t.Fatalf("job after graceful shutdown: %+v", j)
+	}
+	var runs atomic.Int32
+	rn.Register(Kind{Name: "one", MaxAttempts: 1, Handler: func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		return nil
+	}})
+	if err := d.W.QueryRow(`SELECT 1`).Scan(new(int)); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Second)
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("single-attempt job ran %d times after restart, want 1", runs.Load())
+	}
+	if j, _ := rn.Get(ctx, id); j.State != "done" || j.Attempts != 1 {
+		t.Fatalf("job after restart: %+v", j)
+	}
+}

@@ -208,7 +208,6 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	seenForm := map[string]bool{}
 	seenURL := map[string]bool{}
 	seenASP := map[string]bool{}
-	refsScanned := 0
 	for _, pth := range paths {
 		if err := ctx.Err(); err != nil {
 			return Analysis{}, err
@@ -289,10 +288,6 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			a.MissingCharset = appendStringCapped(a.MissingCharset, pth)
 		}
 		for _, ref := range scanReferences(text, isHTML, isCSS) {
-			if refsScanned >= maxAnalyzeRefsSite {
-				break
-			}
-			refsScanned++
 			raw := strings.TrimSpace(ref)
 			if raw == "" || strings.HasPrefix(raw, "#") {
 				continue

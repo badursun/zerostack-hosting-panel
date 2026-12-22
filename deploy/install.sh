@@ -1669,17 +1669,27 @@ def detect_caddy(c, o):
     admin_url = "http://caddy-admin:2019"
     servers = None
     internal_problem = ""
-    if docker("network", "inspect", admin_network).returncode == 0:
-        code, body = caddy_request(image, admin_network, admin_url + "/config/apps/http/servers/")
-        if code == 200 and body:
-            try:
-                parsed = json.loads(body)
-            except json.JSONDecodeError:
-                parsed = None
-            if isinstance(parsed, dict):
-                servers = parsed
-        if servers is None:
-            internal_problem = (f"Caddy's admin API is not reachable on the internal admin network \"{admin_network}\" at {admin_url}.")
+    net_inspect = docker("network", "inspect", admin_network)
+    if net_inspect.returncode == 0:
+        net_is_internal = False
+        try:
+            net_meta = json.loads(net_inspect.stdout)[0]
+            net_is_internal = bool(net_meta.get("Internal"))
+        except (json.JSONDecodeError, IndexError, TypeError):
+            net_is_internal = False
+        if not net_is_internal:
+            internal_problem = (f"Docker network \"{admin_network}\" is not internal; recreate it with `docker network create --internal {admin_network}`.")
+        else:
+            code, body = caddy_request(image, admin_network, admin_url + "/config/apps/http/servers/")
+            if code == 200 and body:
+                try:
+                    parsed = json.loads(body)
+                except json.JSONDecodeError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    servers = parsed
+            if servers is None:
+                internal_problem = (f"Caddy's admin API is not reachable on the internal admin network \"{admin_network}\" at {admin_url}.")
     else:
         internal_problem = f"The dedicated internal admin network \"{admin_network}\" does not exist."
     if exposed or servers is None:
@@ -1689,9 +1699,19 @@ def detect_caddy(c, o):
         if internal_problem:
             lines.append(internal_problem)
         lines += [
-            "Isolate Caddy's admin API on a dedicated internal network (run once):",
-            f"    docker network create --internal {admin_network}   # if it does not exist yet",
-            f"    docker network connect --alias caddy-admin {admin_network} {name}   # if not connected yet",
+            "Isolate Caddy's admin API on a dedicated internal network. Add it permanently to Caddy's own Compose file (or docker run definition); `docker network connect` alone is temporary and is lost when Caddy is recreated.",
+            "Create the internal network once:",
+            f"    docker network create --internal {admin_network}",
+            "Add it to Caddy's own Compose file, keeping its existing networks and adding the alias caddy-admin (example service name caddy):",
+            "    services:",
+            "      caddy:",
+            "        networks:",
+            f"          {admin_network}:",
+            "            aliases: [caddy-admin]",
+            "    networks:",
+            f"      {admin_network}:",
+            "        external: true",
+            "Apply with `docker compose up -d` in Caddy's project; for a `docker run` Caddy, pass the network and alias every time it is started.",
             f"In {caddyfile}, replace the admin address with:",
             "    {",
             "        admin caddy-admin:2019 {",

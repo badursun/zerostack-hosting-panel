@@ -53,12 +53,27 @@ The sites' routes come back by themselves.
   `zerostack-control` and `zerostack-origin`, so they do not clash with another project's
   `control` or `origin` container.
 - Caddy's Admin API listens only on a separate **internal** network that only Caddy and
-  ZeroStack's control container join:
+  ZeroStack's control container join. Create the network once and add it **permanently to
+  Caddy's own Compose file** (keeping Caddy's existing networks); `docker network connect`
+  alone is temporary and is lost when Caddy is recreated by an image update or compose up.
 
   ```sh
   docker network create --internal zerostack-caddy-admin
-  docker network connect --alias caddy-admin zerostack-caddy-admin <caddy-container>
   ```
+
+  ```yaml
+  services:
+    caddy:
+      networks:
+        zerostack-caddy-admin:
+          aliases: [caddy-admin]
+  networks:
+    zerostack-caddy-admin:
+      external: true
+  ```
+
+  For a Caddy started with `docker run`, pass `--network zerostack-caddy-admin
+  --network-alias caddy-admin` every time it starts (or in its service definition).
 
   In the Caddyfile point the admin address at that network alias, never `0.0.0.0`:
 
