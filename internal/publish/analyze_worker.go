@@ -64,6 +64,7 @@ type analyzeTextItemResult struct {
 	RefsLimited    bool     `json:"refs_limited,omitempty"`
 	Names          []string `json:"names,omitempty"`
 	Analyzed       bool     `json:"-"`
+	SkipReason     string   `json:"-"`
 }
 
 type analyzeTextItem struct {
@@ -231,7 +232,7 @@ func analyzeTexts(ctx context.Context, knownNames []string, items []analyzeTextI
 		return append(left, right...), nil
 	}
 	if len(items) == 1 {
-		return []analyzeTextItemResult{{}}, nil
+		return []analyzeTextItemResult{{SkipReason: analyzeSkipReason(err)}}, nil
 	}
 	out := make([]analyzeTextItemResult, len(items))
 	for i := range items {
@@ -243,24 +244,38 @@ func analyzeTexts(ctx context.Context, knownNames []string, items []analyzeTextI
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		out[i].SkipReason = analyzeSkipReason(ierr)
 	}
 	return out, nil
 }
 
-func runAnalyzeImageWorker(ctx context.Context, data []byte) (int, int, bool) {
+func analyzeSkipReason(err error) string {
+	if errors.Is(err, workerproc.ErrTimeout) || errors.Is(err, context.DeadlineExceeded) {
+		return "parse_timeout"
+	}
+	if errors.Is(err, workerproc.ErrInputTooLarge) || errors.Is(err, workerproc.ErrOutputTooLarge) {
+		return "parse_too_large"
+	}
+	return "parse_failed"
+}
+
+func runAnalyzeImageWorker(ctx context.Context, data []byte) (int, int, bool, error) {
 	if len(data) == 0 {
-		return 0, 0, false
+		return 0, 0, false, nil
 	}
 	out, err := workerproc.Run(ctx, workerproc.Request{
 		Mode: "analyze", Arg: "image", Timeout: analyzeWorkerTimeout,
 		InputLimit: maxAnalyzeImage, OutputLimit: 4096, MemoryBytes: analyzeWorkerMemory,
 	}, data)
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, false, err
 	}
 	var res analyzeImageResult
-	if err := json.Unmarshal(out, &res); err != nil || !res.OK {
-		return 0, 0, false
+	if err := json.Unmarshal(out, &res); err != nil {
+		return 0, 0, false, err
 	}
-	return res.Width, res.Height, true
+	if !res.OK {
+		return 0, 0, false, nil
+	}
+	return res.Width, res.Height, true, nil
 }

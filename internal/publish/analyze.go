@@ -47,6 +47,13 @@ type Analysis struct {
 	Unnamed               []AssetRef            `json:"unnamed_files"`
 	ReferencesScanned     int                   `json:"references_scanned"`
 	ReferenceScanLimited  bool                  `json:"reference_scan_limited,omitempty"`
+	Skipped               []AnalyzeSkip         `json:"skipped,omitempty"`
+}
+
+// AnalyzeSkip is a file the analysis could not parse; it is left out of the measured findings.
+type AnalyzeSkip struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"` // parse_failed | parse_timeout | parse_too_large | read_failed
 }
 
 type CompressibleIssue struct {
@@ -238,10 +245,13 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		}
 		for j, item := range pending {
 			res := results[j]
+			pth := item.item.Path
 			if !res.Analyzed {
+				if res.SkipReason != "" {
+					a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: pth, Reason: res.SkipReason})
+				}
 				continue
 			}
-			pth := item.item.Path
 			encLabel := res.Charset
 			if encLabel == "" {
 				encLabel = item.storedLabel
@@ -392,7 +402,13 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			a.LargeImages = appendCapped(a.LargeImages, AssetRef{Path: pth, Size: e.Size, Type: e.Type})
 		}
 		if isImage {
-			if w, h, ok := p.readImageDims(ctx, reader, site, e); ok && (w > oversizedImagePx || h > oversizedImagePx) {
+			w, h, ok, werr := p.readImageDims(ctx, reader, site, e)
+			if werr != nil {
+				if ctx.Err() != nil {
+					return Analysis{}, ctx.Err()
+				}
+				a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: pth, Reason: analyzeSkipReason(werr)})
+			} else if ok && (w > oversizedImagePx || h > oversizedImagePx) {
 				a.OversizedImages = appendCapped(a.OversizedImages, ImageAsset{Path: pth, Size: e.Size, Width: w, Height: h})
 			}
 		}
@@ -410,6 +426,10 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		}
 		text, err := p.readTextObject(reader, site, e, maxAnalyzeText)
 		if err != nil {
+			if ctx.Err() != nil {
+				return Analysis{}, ctx.Err()
+			}
+			a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: pth, Reason: "read_failed"})
 			continue
 		}
 		pending = append(pending, pendingText{item: analyzeTextItem{Path: pth, Text: text, IsHTML: isHTML, IsCSS: isCSS}, storedLabel: storedLabel})
@@ -477,15 +497,15 @@ func (p *Publisher) readTextObject(reader *content.Reader, site string, e *conte
 	return io.ReadAll(io.LimitReader(f, limit))
 }
 
-func (p *Publisher) readImageDims(ctx context.Context, reader *content.Reader, site string, e *content.Entry) (int, int, bool) {
+func (p *Publisher) readImageDims(ctx context.Context, reader *content.Reader, site string, e *content.Entry) (int, int, bool, error) {
 	f, err := reader.OpenObject(site, e)
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, false, err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxAnalyzeImage))
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, false, err
 	}
 	return runAnalyzeImageWorker(ctx, data)
 }

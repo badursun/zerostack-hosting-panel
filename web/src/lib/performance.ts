@@ -18,6 +18,7 @@ export type FindingId =
   | 'absoluteLinks'
   | 'aspLinks'
   | 'unnamed'
+  | 'skipped'
 
 export type FindingItem = { key: string; title: string; detail?: string }
 /** How much it matters: broken for visitors, slows the site down, or only good to know. */
@@ -41,6 +42,7 @@ const kinds: Record<FindingId, { level: FindingLevel; place?: 'files' | 'redirec
   unfingerprinted: { level: 'info' },
   absoluteLinks: { level: 'info' },
   unnamed: { level: 'info', place: 'files' },
+  skipped: { level: 'warn' },
 }
 
 /** The kinds of findings to do something about. */
@@ -188,6 +190,12 @@ export function analysisFindings(t: Translate, lang: Language, a: PerformanceAna
     'performance.finding.unnamed',
     'performance.fix.unnamed',
     (a.unnamed_files ?? []).map((item) => ({ key: item.path, title: item.path, detail: bytes(item.size) })),
+  )
+  push(
+    'skipped',
+    'performance.finding.skipped',
+    'performance.fix.skipped',
+    (a.skipped ?? []).map((item) => ({ key: item.path, title: item.path, detail: reasonText(t, item.reason) })),
   )
   return out
 }

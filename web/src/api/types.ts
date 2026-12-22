@@ -519,6 +519,8 @@ export type PerformanceAnalysis = {
   asp_links: { from: string; target: string; path: string }[]
   references_scanned?: number
   reference_scan_limited?: boolean
+  /** Files whose content could not be parsed and were left out of the findings. */
+  skipped?: { path: string; reason: string }[]
 }
 
 export type PerformanceOptimization = {
