@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
@@ -21,6 +22,13 @@ const (
 	FormHelper = "/_zerostack/form-helper.js"
 
 	formHelperTag = `<script src="` + FormHelper + `" defer></script>`
+
+	// Bounds on one plan and one page. A page with more forms or fields than this is left with
+	// the forms that were found first; it cannot make the plan unbounded.
+	maxFormsPerPage    = 200
+	maxFormsPerPlan    = 1000
+	maxFieldsPerForm   = 200
+	maxFieldsCollected = 10000
 )
 
 // What a form does now.
@@ -66,13 +74,8 @@ type FormPick struct {
 }
 
 var (
-	formTagRe   = regexp.MustCompile(`(?is)^<form\b`)
-	formEndRe   = regexp.MustCompile(`(?i)</form\s*>`)
-	bodyEndRe   = regexp.MustCompile(`(?i)</body\s*>`)
-	fieldTagRe  = regexp.MustCompile(`(?is)<(input|textarea|select)\b[^>]*>`)
 	tagAttrRe   = regexp.MustCompile(`(?is)\s([a-z][a-z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?`)
 	contactRe   = regexp.MustCompile(`(?i)mail|mesaj|message|telefon|phone|iletisim|contact|talep|teklif`)
-	helperRe    = regexp.MustCompile(`(?i)<script\b[^>]*/_zerostack/form-helper\.js`)
 	quietFields = []string{"submit", "button", "reset", "image", "hidden"}
 )
 
@@ -112,21 +115,66 @@ func connectedTag(tag []byte) string {
 // findForms returns the forms of a page in order; those in comments and scripts are not forms.
 func findForms(pth string, text []byte, exists func(string) bool) []formAt {
 	var out []formAt
-	hasBase := baseTagRe.Match(text)
-	for _, at := range htmlPartRe.FindAllIndex(text, -1) {
-		tag := text[at[0]:at[1]]
-		if !formTagRe.Match(tag) {
-			continue
+	hasBase := hasBaseHref(text)
+
+	// Field tags are found once for the whole page; each form then reads the fields inside its body.
+	type fieldSpan struct{ start, end int }
+	var fields []fieldSpan
+	forEachNamedOpenTagFold(text, []string{"input", "textarea", "select"}, func(start, end int) bool {
+		if len(fields) >= maxFieldsCollected {
+			return false
 		}
-		body := text[at[1]:]
-		if end := formEndRe.FindIndex(body); end != nil {
-			body = body[:end[0]]
+		fields = append(fields, fieldSpan{start, end})
+		return true
+	})
+
+	// Closing tags are looked up in increasing order, so the whole page is still scanned once.
+	closeHave, closeDone := false, false
+	var closeStart, closeEnd int
+	closingAtOrAfter := func(from int) (int, int, bool) {
+		if closeHave && closeStart >= from {
+			return closeStart, closeEnd, true
 		}
-		f := formAt{start: at[0], end: at[1]}
-		f.Path, f.Index, f.Line, f.Before = pth, len(out), 1+bytes.Count(text[:at[0]], []byte("\n")), string(tag)
+		if closeDone {
+			return 0, 0, false
+		}
+		start, end, ok := findCloseTagFold(text, from, "form")
+		if !ok {
+			closeDone = true
+			closeHave = false
+			return 0, 0, false
+		}
+		closeStart, closeEnd, closeHave = start, end, true
+		return start, end, true
+	}
+
+	line, lineAt := 1, 0
+	forEachHTMLPart(text, func(start, end int) bool {
+		if len(out) >= maxFormsPerPage {
+			return false
+		}
+		tag := text[start:end]
+		if !tagNameFold(tag, "form") {
+			return true
+		}
+		line += bytes.Count(text[lineAt:start], []byte("\n"))
+		lineAt = start
+		bodyEnd := len(text)
+		if at, _, ok := closingAtOrAfter(end); ok {
+			bodyEnd = at
+		}
+		f := formAt{start: start, end: end}
+		f.Path, f.Index, f.Line, f.Before = pth, len(out), line, string(tag)
 		f.Fields = []string{}
 		contact := false
-		for _, field := range fieldTagRe.FindAll(body, -1) {
+		examined := 0
+		firstField := sort.Search(len(fields), func(i int) bool { return fields[i].start >= end })
+		for j := firstField; j < len(fields) && fields[j].start < bodyEnd && examined < maxFieldsPerForm; j++ {
+			if fields[j].end > bodyEnd {
+				continue
+			}
+			examined++
+			field := text[fields[j].start:fields[j].end]
 			kind, _ := tagAttr(field, "type")
 			kind = strings.ToLower(kind)
 			name, _ := tagAttr(field, "name")
@@ -154,7 +202,8 @@ func findForms(pth string, text []byte, exists func(string) bool) []formAt {
 		}
 		f.Suggested = f.After != "" && contact && (f.State == FormBroken || f.State == FormNoTarget)
 		out = append(out, f)
-	}
+		return true
+	})
 	return out
 }
 
@@ -213,7 +262,13 @@ func (p *Publisher) PlanForms(ctx context.Context, site string) (FormsPlan, erro
 			return plan, err
 		}
 		for _, f := range forms {
+			if len(plan.Forms) >= maxFormsPerPlan {
+				break
+			}
 			plan.Forms = append(plan.Forms, f.FoundForm)
+		}
+		if len(plan.Forms) >= maxFormsPerPlan {
+			break
 		}
 	}
 	slices.SortStableFunc(plan.Forms, func(a, b FoundForm) int {
@@ -284,12 +339,44 @@ func (p *Publisher) ConnectForms(ctx context.Context, site string, generation in
 
 // withFormHelper loads the helper at the end of the page, unless the page does already.
 func withFormHelper(text []byte) []byte {
-	if helperRe.Match(text) {
+	if hasFormHelper(text) {
 		return text
 	}
 	at := len(text)
-	if ends := bodyEndRe.FindAllIndex(text, -1); len(ends) > 0 {
-		at = ends[len(ends)-1][0]
-	}
+	forEachCloseTagFold(text, "body", func(start, _ int) bool {
+		at = start
+		return true
+	})
 	return slices.Concat(text[:at], []byte(formHelperTag+"\n"), text[at:])
+}
+
+// hasFormHelper reports whether a script tag names the form helper, without rescanning an
+// unclosed script tag from every occurrence.
+func hasFormHelper(text []byte) bool {
+	const needle = "/_zerostack/form-helper.js"
+	const name = "script"
+	for i := 0; i < len(text); {
+		rel := bytes.IndexByte(text[i:], '<')
+		if rel < 0 {
+			return false
+		}
+		pos := i + rel
+		after := pos + 1 + len(name)
+		if after <= len(text) && hasPrefixFoldAt(text, pos+1, name) && (after >= len(text) || !isWordByte(text[after])) {
+			j := after
+			for j < len(text) && text[j] != '>' {
+				j++
+			}
+			if containsFoldASCII(text[after:j], needle) {
+				return true
+			}
+			if j >= len(text) {
+				return false
+			}
+			i = j + 1
+			continue
+		}
+		i = pos + 1
+	}
+	return false
 }

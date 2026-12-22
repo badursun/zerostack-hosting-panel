@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	maxRewriteText  = 5 << 20 // a larger page, style or script is not rewritten
-	maxImageResults = 200     // images named in the result
+	maxRewriteText         = 5 << 20 // a larger page, style or script is not rewritten
+	maxImageResults        = 200     // images named in the result
+	maxNamedMatchesPerScan = 10000   // occurrences of picture-like names read for unused listings
 )
 
 // Skips of this package, beside those of imageconv.
@@ -138,12 +139,23 @@ func (p *Publisher) scanImages(ctx context.Context, site string, reader *content
 	}
 	s := &imageScan{index: ix, gen: gen, pinned: map[string]bool{}, usedIn: map[string][]string{}, named: map[string]bool{}}
 	var pageDirs []string
+	seenDirs := map[string]bool{}
+	imageBases := map[string]bool{}
 	for pth := range ix.Files {
-		if dir := path.Dir(pth); textKindOf(pth) == kindHTML && !slices.Contains(pageDirs, dir) {
+		dir := path.Dir(pth)
+		switch strings.ToLower(path.Ext(pth)) {
+		case ".jpg", ".jpeg", ".png":
+			imageBases[path.Base(pth)] = true
+		}
+		if textKindOf(pth) == kindHTML && !seenDirs[dir] {
+			seenDirs[dir] = true
 			pageDirs = append(pageDirs, dir)
 		}
 	}
 	slices.Sort(pageDirs)
+	refBudget := maxImageMatchesPerScan
+	namedBudget := maxNamedMatchesPerScan
+	seen := 0
 	for _, pth := range sortedPaths(ix.Files) {
 		kind := textKindOf(pth)
 		if kind == kindNone || ix.Files[pth].Size > maxRewriteText {
@@ -161,11 +173,23 @@ func (p *Publisher) scanImages(ctx context.Context, site string, reader *content
 				s.pinned[target] = true
 			}
 		}
-		for _, name := range imageNameRe.FindAll(text, -1) {
-			s.named[path.Base(string(name))] = true
+		if namedBudget > 0 {
+			imageNameRe.ForEach(text, func(start, end int) bool {
+				namedBudget--
+				if base := path.Base(string(text[start:end])); imageBases[base] {
+					s.named[base] = true
+				}
+				return namedBudget > 0
+			})
 		}
-		refs := findImageRefs(pth, text, pageDirs)
+		refs := findImageRefsBounded(pth, text, pageDirs, s.exists, &refBudget)
 		for _, ref := range refs {
+			seen++
+			if seen%256 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
 			for _, target := range ref.targets {
 				if s.exists(target) && !slices.Contains(s.usedIn[target], pth) {
 					s.usedIn[target] = append(s.usedIn[target], pth)

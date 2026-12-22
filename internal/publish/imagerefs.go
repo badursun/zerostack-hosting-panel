@@ -12,16 +12,15 @@ import (
 // names. Only places a browser loads an image from are looked at. What cannot be recognized (a name a
 // script puts together) keeps working, because the original files stay.
 
+const (
+	// Bounds on one scan: a page can name the same picture very many times, and a script can mean
+	// the same name in every page directory. Past these limits the original names stay untouched.
+	maxImageMatchesPerFile = 2000
+	maxImageMatchesPerScan = 10000
+	maxImageTargetsPerRef  = 64
+)
+
 var (
-	// A name that ends like a photo or drawing, without quotes, spaces, commas or brackets.
-	imageNameRe = regexp.MustCompile("(?i)[^\\s\"'`()<>,=?#\\\\]+\\.(?:jpe?g|png)")
-	// Comments, scripts, styles and tags, in the order in which a page has them.
-	htmlPartRe  = regexp.MustCompile(`(?is)<!--.*?-->|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|<[a-z][^>]*>`)
-	openTagRe   = regexp.MustCompile(`(?is)^<[a-z][^>]*>`)
-	metaTagRe   = regexp.MustCompile(`(?i)^<(?:meta|base)\b`)
-	linkTagRe   = regexp.MustCompile(`(?i)^<link\b`)
-	iconRe      = regexp.MustCompile(`(?i)\bicon\b`)
-	baseTagRe   = regexp.MustCompile(`(?i)<base\b[^>]*\bhref\s*=`)
 	integrityRe = regexp.MustCompile(`(?i)\sintegrity\s*=`)
 	addressRe   = regexp.MustCompile(`(?i)\s(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
 )
@@ -56,66 +55,150 @@ type imageRef struct {
 // findImageRefs returns the image names in a file, in order. pageDirs are the directories of the
 // site's pages, against which a browser resolves the names in a script.
 func findImageRefs(file string, text []byte, pageDirs []string) []imageRef {
+	budget := maxImageMatchesPerFile
+	return findImageRefsBounded(file, text, pageDirs, nil, &budget)
+}
+
+// findImageRefsBounded finds names in a file, filtering targets with exists when it is not nil.
+// budget is the number of name matches that may still be examined in the whole scan.
+func findImageRefsBounded(file string, text []byte, pageDirs []string, exists func(string) bool, budget *int) []imageRef {
+	if *budget <= 0 {
+		return nil
+	}
+	limit := min(*budget, maxImageMatchesPerFile)
+	used := 0
+	defer func() { *budget -= used }()
 	dir := []string{path.Dir(file)}
 	switch textKindOf(file) {
 	case kindCSS:
-		return quotedRefs(text, 0, dir)
+		return quotedRefsBudget(text, 0, dir, exists, &limit, &used)
 	case kindJS:
-		return quotedRefs(text, 0, pageDirs)
+		return quotedRefsBudget(text, 0, pageDirs, exists, &limit, &used)
 	case kindHTML:
 	default:
 		return nil
 	}
-	if baseTagRe.Match(text) {
+	if hasBaseHref(text) {
 		return nil // names mean something else here
 	}
 	var out []imageRef
-	for _, at := range htmlPartRe.FindAllIndex(text, -1) {
-		part := text[at[0]:at[1]]
-		if bytes.HasPrefix(part, []byte("<!--")) || metaTagRe.Match(part) {
+	forEachHTMLPart(text, func(start, end int) bool {
+		if limit <= 0 {
+			return false
+		}
+		part := text[start:end]
+		if bytes.HasPrefix(part, []byte("<!--")) || isMetaOrBaseTag(part) {
 			// What other services read (og:image) stays a format all of them know.
-			continue
+			return true
 		}
-		open := openTagRe.Find(part)
-		if linkTagRe.Match(open) && iconRe.Match(open) {
-			continue
+		open := openingTag(part)
+		if isLinkIconTag(open) {
+			return true
 		}
-		out = append(out, tagRefs(open, at[0], dir)...)
-		if len(open) < len(part) {
-			out = append(out, quotedRefs(part[len(open):], at[0]+len(open), dir)...)
+		out = append(out, tagRefsBudget(open, start, dir, exists, &limit, &used)...)
+		if len(open) < len(part) && limit > 0 {
+			out = append(out, quotedRefsBudget(part[len(open):], start+len(open), dir, exists, &limit, &used)...)
 		}
-	}
+		return true
+	})
 	return out
 }
 
-// tagRefs: every name in a tag, which also covers srcset, data-src and style attributes.
-func tagRefs(tag []byte, offset int, dirs []string) []imageRef {
-	var out []imageRef
-	for _, at := range imageNameRe.FindAllIndex(tag, -1) {
-		if at[0] > 0 && at[1] < len(tag) && isAddress(tag, at[0], at[1]) {
-			out = appendRef(out, tag, at, offset, dirs)
-		}
+// openingTag returns the opening tag at the start of part, through its first '>'.
+func openingTag(part []byte) []byte {
+	if len(part) < 2 || part[0] != '<' || !isASCIIAlpha(part[1]) {
+		return nil
 	}
+	if end := bytes.IndexByte(part, '>'); end >= 0 {
+		return part[:end+1]
+	}
+	return nil
+}
+
+func isMetaOrBaseTag(part []byte) bool {
+	return tagNameFold(part, "meta") || tagNameFold(part, "base")
+}
+
+func isLinkIconTag(open []byte) bool {
+	return tagNameFold(open, "link") && hasWordFold(open, "icon")
+}
+
+// hasBaseHref reports whether the page has a <base> tag that names an href. The scan is linear,
+// including when several '<base' prefixes appear before the next '>'.
+func hasBaseHref(text []byte) bool {
+	const name = "base"
+	for i := 0; i < len(text); {
+		rel := bytes.IndexByte(text[i:], '<')
+		if rel < 0 {
+			return false
+		}
+		pos := i + rel
+		if pos+1+len(name) <= len(text) && hasPrefixFoldAt(text, pos+1, name) &&
+			(pos+1+len(name) >= len(text) || !isWordByte(text[pos+1+len(name)])) {
+			j := pos + 1 + len(name)
+			for j < len(text) && text[j] != '>' {
+				if j+4 <= len(text) && hasPrefixFoldAt(text, j, "href") &&
+					(j == 0 || !isWordByte(text[j-1])) {
+					k := j + 4
+					for k < len(text) && isRegexSpace(text[k]) {
+						k++
+					}
+					if k < len(text) && text[k] == '=' {
+						return true
+					}
+				}
+				j++
+			}
+			if j < len(text) {
+				i = j + 1
+				continue
+			}
+			return false
+		}
+		i = pos + 1
+	}
+	return false
+}
+
+func tagRefsBudget(tag []byte, offset int, dirs []string, exists func(string) bool, limit, used *int) []imageRef {
+	var out []imageRef
+	if tag == nil {
+		return nil
+	}
+	imageNameRe.ForEach(tag, func(start, end int) bool {
+		if *limit <= 0 {
+			return false
+		}
+		*limit--
+		*used++
+		if start > 0 && end < len(tag) && isAddress(tag, start, end) {
+			out = appendRef(out, tag, start, end, offset, dirs, exists)
+		}
+		return *limit > 0
+	})
 	return out
 }
 
-// quotedRefs: names that are a whole string or a url(), as in styles and scripts.
-func quotedRefs(text []byte, offset int, dirs []string) []imageRef {
+func quotedRefsBudget(text []byte, offset int, dirs []string, exists func(string) bool, limit, used *int) []imageRef {
 	var out []imageRef
-	for _, at := range imageNameRe.FindAllIndex(text, -1) {
-		if at[0] == 0 || at[1] >= len(text) || !bytes.ContainsRune(opens, rune(text[at[0]-1])) || !bytes.ContainsRune(closes, rune(text[at[1]])) {
-			continue
+	imageNameRe.ForEach(text, func(start, end int) bool {
+		if *limit <= 0 {
+			return false
 		}
-		out = appendRef(out, text, at, offset, dirs)
-	}
+		*limit--
+		*used++
+		if start > 0 && end < len(text) && bytes.ContainsRune(opens, rune(text[start-1])) && bytes.ContainsRune(closes, rune(text[end])) {
+			out = appendRef(out, text, start, end, offset, dirs, exists)
+		}
+		return *limit > 0
+	})
 	return out
 }
 
 var (
-	opens     = []byte("\"'`(")
-	closes    = []byte("\"'`)?#")
-	blanks    = []byte(", \t\r\n")
-	srcsetEnd = regexp.MustCompile(`(?i)srcset\s*=\s*$`)
+	opens  = []byte("\"'`(")
+	closes = []byte("\"'`)?#")
+	blanks = []byte(", \t\r\n")
 )
 
 // isAddress tells whether tag[start:end] is a whole address: between quotes, without quotes, or one of
@@ -129,25 +212,52 @@ func isAddress(tag []byte, start, end int) bool {
 		return true
 	}
 	quote := bytes.LastIndexAny(tag[:start], "\"'")
-	if quote < 0 || !srcsetEnd.Match(tag[:quote]) {
+	if quote < 0 || !endsWithSrcsetEq(tag[:quote]) {
 		return false
 	}
 	return (bytes.ContainsRune(opens, before) || bytes.ContainsRune(blanks, before)) &&
 		(bytes.ContainsRune(closes, after) || bytes.ContainsRune(blanks, after))
 }
 
-func appendRef(out []imageRef, text []byte, at []int, offset int, dirs []string) []imageRef {
-	name := string(text[at[0]:at[1]])
+// endsWithSrcsetEq matches (?i)srcset\s*=\s*$ without rescanning a whole tag for every name.
+func endsWithSrcsetEq(b []byte) bool {
+	j := len(b)
+	for j > 0 && isRegexSpace(b[j-1]) {
+		j--
+	}
+	if j == 0 || b[j-1] != '=' {
+		return false
+	}
+	j--
+	for j > 0 && isRegexSpace(b[j-1]) {
+		j--
+	}
+	if j < len("srcset") || !hasPrefixFoldAt(b, j-len("srcset"), "srcset") {
+		return false
+	}
+	// The expression has no word boundary before srcset, so any prefix is allowed.
+	return true
+}
+
+func appendRef(out []imageRef, text []byte, start, end, offset int, dirs []string, exists func(string) bool) []imageRef {
+	name := string(text[start:end])
 	var targets []string
 	for _, dir := range dirs {
 		if target, ok := resolveReference(path.Join(dir, "x"), name); ok && !slices.Contains(targets, target) {
+			if exists != nil && !exists(target) {
+				continue
+			}
+			if len(targets) == maxImageTargetsPerRef {
+				// A name that means too many files is left as written.
+				return out
+			}
 			targets = append(targets, target)
 		}
 	}
 	if len(targets) == 0 {
 		return out
 	}
-	return append(out, imageRef{start: offset + at[0], end: offset + at[1], targets: targets})
+	return append(out, imageRef{start: offset + start, end: offset + end, targets: targets})
 }
 
 // replaceImageRefs writes the new names. exists tells whether a path is a file of the site: a name in
@@ -189,16 +299,17 @@ func replaceImageRefs(text []byte, refs []imageRef, converted map[string]string,
 // browsers refuse it.
 func pinnedFiles(file string, html []byte) []string {
 	var out []string
-	for _, tag := range htmlPartRe.FindAll(html, -1) {
-		open := openTagRe.Find(tag)
-		if !integrityRe.Match(open) {
-			continue
+	forEachHTMLPart(html, func(start, end int) bool {
+		open := openingTag(html[start:end])
+		if open == nil || !integrityRe.Match(open) {
+			return true
 		}
 		for _, m := range addressRe.FindAllSubmatch(open, -1) {
 			if target, ok := resolveReference(file, string(firstNonNil(m[1], m[2], m[3]))); ok {
 				out = append(out, target)
 			}
 		}
-	}
+		return true
+	})
 	return out
 }
