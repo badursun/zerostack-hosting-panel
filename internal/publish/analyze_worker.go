@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	analyzeWorkerInputLimit  = 8 << 20
+	analyzeWorkerInputLimit  = 9 << 20
 	analyzeWorkerOutputLimit = 8 << 20
 	analyzeWorkerMemory      = 256 << 20
 	analyzeWorkerTimeout     = 30 * time.Second
