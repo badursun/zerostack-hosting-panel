@@ -165,7 +165,7 @@ it('shows the plan first, leaves files out and reports honest Brotli savings aft
   expect(log).toHaveTextContent('You left it out')
   expect(log).toHaveTextContent('Done.')
   state = perf({ minify_enabled: true, minify: { finished_at: 1_766_000_000_000, result: resultOn } })
-  expect(await s.findByText('1 file minified; visitors download 2 kB less after Brotli.', undefined, { timeout: 4000 })).toBeInTheDocument()
+  expect(await s.findByText('1 file minified; visitors download 2 kB less after Brotli.')).toBeInTheDocument()
   expect(s.getByRole('region', { name: 'Size after Brotli 11' })).toHaveTextContent('Download before')
   expect(s.getByText('Download before')).toBeInTheDocument()
   expect(s.getByText('Download after')).toBeInTheDocument()
@@ -186,7 +186,7 @@ it('turns an already-on site off with the Turn off option', async () => {
   )
   await waitFor(() => expect(screen.getByRole('dialog', { name: 'Minify code' })).toHaveTextContent('Turning minification off…'))
   state = perf({ minify_enabled: false, minify: { finished_at: 2, result: { ...resultOn, generation: 4, enabled: false, files: 0, skipped: {}, before_bytes: 0, after_bytes: 0 } } })
-  expect(await s.findByText('Minification is off. Original files are served again.', undefined, { timeout: 4000 })).toBeInTheDocument()
+  expect(await s.findByText('Minification is off. Original files are served again.')).toBeInTheDocument()
 })
 
 it('says so when no file gets smaller after Brotli', async () => {

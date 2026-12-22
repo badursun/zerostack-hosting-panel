@@ -9,8 +9,10 @@ Docker, see [systemd](systemd/README.md) and run `zerostack …` as the user `ze
 
 When `deploy/install.sh` ran next to a Docker-based Traefik or Caddy, the installation folder
 (`/opt/zerostack` by default) and the Compose commands on this page are the same; the services are
-still `control` and `origin`. On the shared network they are reachable as `zerostack-control` and
-`zerostack-origin`, so another project's `control` or `origin` container does not clash with them.
+still `control` and `origin`; their container names are `zerostack-control-1` and `zerostack-origin-1`
+(`<project>-control-1` when `COMPOSE_PROJECT_NAME` is set). On the shared network they are reachable
+as `zerostack-control` and `zerostack-origin` (service aliases), so another project's `control` or
+`origin` container does not clash with them.
 
 The origin's internal health and metrics listener is private: in Docker it listens on the private network (the stack's own network in standalone), and under systemd on localhost; never publish it or attach it to a shared network.
 
@@ -127,8 +129,11 @@ docker compose logs --tail 100 origin     # the sites
 
 - **The panel is down, the sites work:** that is by design. `origin` serves what was published last and needs
   neither the panel nor the database. `docker compose restart control`.
-- **The one-time code for the first sign-in:** `docker compose logs control | grep setup_code`. A restart makes
-  a new one until there is an administrator.
+- **The one-time code for the first sign-in:** `docker compose logs control | grep setup_code` (valid for 30
+  minutes; the log line says until when). If it has expired, create the administrator directly with
+  `docker compose -f /opt/zerostack/compose.yml exec control zerostack admin create`, or make a new code with
+  `docker compose -f /opt/zerostack/compose.yml restart control` and read it from the logs again. A restart
+  makes a new code until there is an administrator.
 - **A domain has no certificate:** the site's "Domains and SSL" says what is missing. Most often its DNS does
   not point to this server yet.
 - **Everything else:** Settings > Server > "Open the setup steps" checks storage, web server, DNS and

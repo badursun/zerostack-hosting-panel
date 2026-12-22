@@ -38,6 +38,10 @@ func TestEvaluateSiteHealth(t *testing.T) {
 		{"tls not checked", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "manual", DNSState: "ok", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthGrey, healthReasonNotChecked},
 		{"dns mismatch", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "mismatch", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonDomainUnreachable},
 		{"dns lookup error alone stays grey as check failed", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "error", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthGrey, healthReasonCheckFailed},
+		{"cloudflare edge error is red", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "proxied", EdgeState: "error", TLSState: "error", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonCloudflareEdge},
+		{"cloudflare edge ready is fine", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "proxied", EdgeState: "ready", TLSState: "ready", TLSExpires: healthPtr(now + 60*24*3600*1000), CheckedAt: healthPtr(now)}}}, healthOK, ""},
+		{"dns propagating is yellow", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "propagating", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthYellow, healthReasonDNSPropagating},
+		{"dns propagating stale is yellow", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "propagating_stale", TLSState: "not_checked", CheckedAt: healthPtr(now)}}}, healthYellow, healthReasonDNSPropagating},
 		{"proxy error", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "error", DNSState: "ok", TLSState: "ready", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonDomainUnreachable},
 		{"routing error", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "ok", TLSState: "ready", LastError: "proxy does not forward this domain to origin yet", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonDomainUnreachable},
 		{"cert pending", healthFact{State: "active", Domains: []healthDomain{{ProxyState: "applied", DNSState: "ok", TLSState: "pending", CheckedAt: healthPtr(now)}}}, healthRed, healthReasonCertificateMissing},
@@ -466,4 +470,37 @@ func TestHealth200SitesResponseTime(t *testing.T) {
 		t.Fatalf("200 sites: %d %s", rec.Code, rec.Body.String()[:min(len(rec.Body.String()), 200)])
 	}
 	t.Logf("GET /api/health/sites with 200 sites took %s", elapsed)
+}
+
+func TestHealthProxiedEdgeReadyOriginMismatchIsFine(t *testing.T) {
+	e := newEnv(t)
+	now := time.Now().UnixMilli()
+	insertHealthSite(t, e, "s_cf", "Cloudflare site", "active")
+	if _, err := e.s.db.W.Exec(`UPDATE site_domains SET proxy_state = 'applied', dns_state = 'proxied',
+		tls_state = 'ready', tls_edge_state = 'ready', tls_edge_zone = 'example.com', tls_origin_state = 'mismatch',
+		tls_expires_at = ?, last_error = '', checked_at = ? WHERE site_id = 's_cf'`, now+60*24*3600*1000, now); err != nil {
+		t.Fatal(err)
+	}
+	var origin string
+	if err := e.s.db.R.QueryRow(`SELECT tls_origin_state FROM site_domains WHERE site_id = 's_cf'`).Scan(&origin); err != nil || origin != "mismatch" {
+		t.Fatalf("origin state: %q %v", origin, err)
+	}
+	cookie, _ := e.login()
+	rec := e.do(req{method: "GET", path: "/api/health/sites", cookie: cookie})
+	if rec.Code != 200 {
+		t.Fatalf("health: %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Summary healthSummary `json:"summary"`
+		Sites   []siteHealth  `json:"sites"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Summary.Total != 1 || body.Summary.Fine != 1 || body.Summary.Attention != 0 || body.Summary.Red != 0 || body.Summary.Neutral != 0 {
+		t.Fatalf("summary: %+v", body.Summary)
+	}
+	if len(body.Sites) != 1 || body.Sites[0].Status != healthOK || body.Sites[0].Reason != "" {
+		t.Fatalf("sites: %+v", body.Sites)
+	}
 }

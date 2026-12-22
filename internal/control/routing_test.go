@@ -3,7 +3,9 @@ package control
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,5 +157,94 @@ func TestCheckerUsesConfiguredDNSServer(t *testing.T) {
 	}
 	if len(ips) != 1 || ips[0].String() != "192.0.2.10" {
 		t.Fatalf("ips = %v", ips)
+	}
+}
+
+func TestReconcileAppliesRoutesWithoutWaitingForDNS(t *testing.T) {
+	e := newEnvWith(t, nil)
+	fp := &fakeProxy{}
+	e.s.provider = fp
+	lookups := 0
+	e.s.checker.LookupIP = func(context.Context, string) ([]netip.Addr, error) {
+		lookups++
+		return nil, errors.New("DNS lookup must not run while applying routes")
+	}
+	cookie, csrf := e.login()
+	e.createSite(cookie, csrf, "Split", "split.example.com")
+	if err := e.s.reconcile(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(fp.applied) == 0 || !strings.Contains(fp.applied[0], "split.example.com") {
+		t.Fatalf("routes were not applied: %q", fp.applied)
+	}
+	if lookups != 0 {
+		t.Fatalf("reconcile ran %d DNS lookup(s) synchronously", lookups)
+	}
+	var queued int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND state = 'queued'`, JobDomainObserve).Scan(&queued); err != nil || queued != 1 {
+		t.Fatalf("observe job queued = %d, err=%v", queued, err)
+	}
+}
+
+func TestReconcileFollowUpWhileRunningAppliesNewSite(t *testing.T) {
+	e := newEnvWith(t, nil)
+	fp := &fakeProxy{}
+	e.s.provider = fp
+	e.s.checker.LookupIP = func(context.Context, string) ([]netip.Addr, error) {
+		return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+	}
+	cookie, csrf := e.login()
+	e.createSite(cookie, csrf, "A", "a.example.com")
+	triggered := false
+	fp.onApply = func() error {
+		if triggered {
+			return nil
+		}
+		triggered = true
+		e.createSite(cookie, csrf, "B", "b.example.com")
+		e.s.requestReconcile()
+		e.s.requestReconcile()
+		return nil
+	}
+	if err := e.s.jobs.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(fp.applied) != 2 || !strings.Contains(fp.applied[1], "b.example.com") {
+		t.Fatalf("applied routes = %q, want one follow-up round with site B", fp.applied)
+	}
+}
+
+func TestObserveFollowUpWhileRunningSeesNewDomain(t *testing.T) {
+	e := newEnvWith(t, nil)
+	fp := &fakeProxy{}
+	e.s.provider = fp
+	var lookups []string
+	triggered := false
+	cookie, csrf := e.login()
+	e.s.checker.LookupIP = func(_ context.Context, host string) ([]netip.Addr, error) {
+		lookups = append(lookups, host)
+		if host == "a.example.com" && !triggered {
+			triggered = true
+			e.createSite(cookie, csrf, "B", "b.example.com")
+			e.s.requestObserve(nil)
+		}
+		return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+	}
+	e.createSite(cookie, csrf, "A", "a.example.com")
+	if err := e.s.jobs.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	seenB := false
+	for _, h := range lookups {
+		if h == "b.example.com" {
+			seenB = true
+		}
+	}
+	var observedB int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM site_domains WHERE domain = 'b.example.com' AND checked_at IS NOT NULL AND dns_state = 'nxdomain'`).Scan(&observedB); err != nil {
+		t.Fatal(err)
+	}
+	if !seenB || observedB != 1 {
+		t.Fatalf("lookups=%v observedB=%d; want follow-up observation of b.example.com", lookups, observedB)
 	}
 }

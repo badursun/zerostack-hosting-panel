@@ -41,10 +41,11 @@ use `--proxy traefik|caddy`, `--network NAME`, `--dynamic-dir PATH`, `--entrypoi
 `--cert-resolver NAME` and `--preview-host NAME` (or `off`) to supply values yourself. With `--yes` the
 installer never asks and stops with the missing flag instead.
 
-The preview host defaults to `p.<panel address>`. If the panel address is third-level (for example
-`panel.example.com`), `p.panel.example.com` is below `*.example.com` and not covered by Cloudflare's
-free universal certificate; the installer warns and suggests a name beside the panel such as
-`panel-preview.example.com` (`--preview-host panel-preview.example.com`).
+The preview host defaults to a name one level below the panel address's DNS zone (found from DNS
+NS/SOA records): `panel-preview.example.com` for `panel.example.com`, `p.example.com` at the zone apex
+`example.com`, or `panel-preview.example.com.tr` for `panel.example.com.tr`. Change it with
+`--preview-host` or turn previews off. If the zone cannot be found, the installer keeps
+`p.<panel address>` and warns; pass `--preview-host NAME` one level below the zone.
 
 **Keep a copy of `/opt/zerostack/.env` in a safe place.** Without the secret key in it, backups and
 stored passwords cannot be read.

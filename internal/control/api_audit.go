@@ -236,7 +236,7 @@ func (s *Server) putAuditSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	trigger := newDays < prevDays || newWithout != prevWithout
 	if trigger {
-		if _, err := s.jobs.Enqueue(r.Context(), JobAuditRetention, "on-demand", map[string]bool{"full": true}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+		if _, err := s.jobs.EnqueueExclusive(r.Context(), JobAuditRetention, "on-demand", map[string]bool{"full": true}, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
 			s.log.Error("cannot queue audit retention", "error", err)
 		}
 	}

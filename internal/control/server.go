@@ -62,6 +62,13 @@ type Server struct {
 	proxyMu   sync.Mutex                     // serializes proxy changes
 	storageMu sync.Mutex                     // serializes backup storage configuration changes
 	retries   retryGate
+	// zoneCache is the per-connected-account Cloudflare zone list cache used by proxied
+	// domain checks (see zone_cache.go).
+	zoneCacheMu sync.Mutex
+	zoneCache   map[string]cfZoneCacheEntry
+	// domainNSLookup is a test hook for the DNS NS delegation check of Cloudflare zones;
+	// nil uses the configured/system resolver.
+	domainNSLookup func(ctx context.Context, domain string) ([]string, error)
 	// proxySettle is how long Traefik needs to notice a removed route file.
 	proxySettle  time.Duration
 	checker      *proxy.Checker
@@ -107,6 +114,10 @@ type Server struct {
 	tempLock           *os.File // shared lock on control/tmp while this process runs
 	progress           uploadProgressStore
 	webhookSlots       chan struct{} // bounds simultaneous unauthenticated webhook processing
+	// Test seams: when set, Run serves on these open listeners instead of binding
+	// ControlAddr / FormsAddr, so tests never pick and release a port.
+	controlListener net.Listener
+	formsListener   net.Listener
 }
 
 type route struct {
@@ -298,6 +309,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	s.checker.ZoneFor = s.zoneForHost
 	s.pub.PreviewHost, s.pub.PanelOrigin = cfg.PreviewHost, s.panelBase()
 	if cfg.DevMode {
 		s.pub.PanelOrigin += ":*"
@@ -331,8 +343,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	} else if !has {
 		s.setup = auth.NewSetupToken(30 * time.Minute)
-		log.Warn("no administrator exists: open the panel and use this one-time setup token (valid 30 minutes), "+
-			"or run `zerostack admin create`", "setup_code", s.setup.Value())
+		expires := s.setup.ExpiresAt().UTC()
+		log.Warn(fmt.Sprintf("no administrator exists: open the panel and use this one-time setup token "+
+			"(valid 30 minutes; valid until %s), or run `zerostack admin create`", expires.Format("15:04 UTC")),
+			"setup_code", s.setup.Value(), "setup_expires", expires.Format(time.RFC3339))
 	}
 	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
 	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
@@ -391,6 +405,7 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: JobAuditRetention, MaxAttempts: 3, Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(s.auditRetentionJob)})
 	s.jobs.Register(jobs.Kind{Name: "git.deploy", MaxAttempts: 3, Lease: 15 * time.Minute, Handler: s.gitDeployJob})
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
+	s.jobs.Register(jobs.Kind{Name: JobDomainObserve, MaxAttempts: 10, Handler: s.observeJob})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {
 		st, err := s.pub.GC(ctx, 10*time.Minute, s.pinned)
 		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {
@@ -561,12 +576,33 @@ func (s *Server) Run(ctx context.Context) error {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	errc := make(chan error, 1)
-	go func() {
-		s.log.Info("control listening", "addr", s.cfg.ControlAddr, "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
-		errc <- srv.ListenAndServe()
-	}()
+	controlLn := s.controlListener
+	if controlLn == nil {
+		ln, err := net.Listen("tcp", s.cfg.ControlAddr)
+		if err != nil {
+			errc <- err
+		} else {
+			controlLn = ln
+		}
+	}
+	if controlLn != nil {
+		s.log.Info("control listening", "addr", controlLn.Addr().String(), "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
+		go func() { errc <- srv.Serve(controlLn) }()
+	}
 	var formsSrv *http.Server
-	if s.cfg.FormsAddr != "" {
+	formsLn := s.formsListener
+	if formsLn == nil && s.cfg.FormsAddr != "" {
+		ln, err := net.Listen("tcp", s.cfg.FormsAddr)
+		if err != nil {
+			// A busy port must not keep the panel from starting; forms answer 503 instead
+			// of the panel being unreachable.
+			s.log.Error("forms listener failed; forms unavailable", "addr", s.cfg.FormsAddr, "error", err)
+			s.forms.SetUnavailable(err)
+		} else {
+			formsLn = ln
+		}
+	}
+	if formsLn != nil {
 		formsSrv = &http.Server{
 			Addr:              s.cfg.FormsAddr,
 			Handler:           s.forms.Handler(),
@@ -579,11 +615,9 @@ func (s *Server) Run(ctx context.Context) error {
 			BaseContext:       func(net.Listener) context.Context { return ctx },
 		}
 		go func() {
-			s.log.Info("forms listening", "addr", s.cfg.FormsAddr)
-			if err := formsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				// A busy port must not keep the panel from starting; forms answer 503 instead
-				// of the panel being unreachable.
-				s.log.Error("forms listener failed; forms unavailable", "addr", s.cfg.FormsAddr, "error", err)
+			s.log.Info("forms listening", "addr", formsLn.Addr().String())
+			if err := formsSrv.Serve(formsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				s.log.Error("forms listener failed; forms unavailable", "addr", formsLn.Addr().String(), "error", err)
 				s.forms.SetUnavailable(err)
 			}
 		}()

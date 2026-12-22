@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml"><img alt="develop dalı CI durumu" src="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
   <a href="LICENSE"><img alt="Lisans: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
-  <img alt="Proje durumu: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-orange.svg">
+  <img alt="Proje durumu: sürüm adayı" src="https://img.shields.io/badge/status-release--candidate-orange.svg">
 </p>
 
 <p align="center"><a href="README.md">English</a> · <strong>Türkçe</strong></p>
@@ -23,12 +23,14 @@
 <p align="center"><sub>ZeroStack paneli — yan menüyle Genel bakış (örnek veriler).</sub></p>
 
 > [!IMPORTANT]
-> ZeroStack aktif geliştirme aşamasındadır ve henüz üretimde kullanıma hazır değildir. İlk sürüm `v0.1.0` olacak; buradaki ekran görüntüleri mevcut geliştirme sürümünü gösterir.
+> ZeroStack, `v0.1.0` öncesi sürüm adayı aşamasındadır: sürüm adayı yayımlandı ve gerçek bir sunucuda deneniyor. Henüz
+> üretim kullanımına hazır değildir; ilk kararlı sürüm `v0.1.0` olacaktır ve buradaki ekran görüntüleri mevcut derlemeyi
+> gösterir.
 >
-> Bugüne kadar gerçek servislerle denenenler: SMTP üzerinden iletişim formu e-postası, Cloudflare API token'ı ve Turnstile
+> Şimdiye kadar gerçek servislerle denenenler: SMTP üzerinden iletişim formu e-postası, Cloudflare API token'ı ve Turnstile
 > widget kurulumu, Cloudflare R2'ye yedek ve tek site geri yükleme. Resend ile gönderim, Cloudflare DNS ve sertifika
-> değişiklikleri, Turnstile ziyaretçi doğrulaması ve kapatma, gerçek bir sunucuya kurulum ve yayımlanmış sürüm hattı
-> henüz denenmedi.
+> değişiklikleri, Turnstile ziyaretçi doğrulaması ve kapatma henüz denenmedi. Gerçek sunucuya kurulum ve yayımlanmış sürüm
+> hattı bu sürüm adayıyla deneniyor.
 
 ## ZeroStack nedir?
 
@@ -85,7 +87,7 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 
 ## v0.1 kapsamında neler var?
 
-İlk sürüm hâlâ geliştirme aşamasındadır. Kapsamı şunları içerir:
+İlk kararlı sürüm `v0.1.0` olacak; kapsamı şunları içerir:
 
 - **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), aşamalı atomik yayınlar, tarayıcıda dosya yöneticisi ve kod düzenleyici.
 - **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
@@ -99,7 +101,7 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 - **İki sekme, kaybolan düzenleme yok** — Çok alanlı kayıtlar sürümlüdür: başka bir sekme veya pencere aynı ayarları ya da
   listeyi değiştirdiyse panel neyin değiştiğini gösterir ve yazdıklarınızı korur; *Güncelini al* ya da *Değişikliklerimi
   koru* seçeneklerini sunar. Düzenleyicideki taslak, oturum başka yerde sona erse de korunur.
-- **Önizleme** — DNS'i sunucuya yönlenmeden siteye imzalı bir bağlantıyla bakın.
+- **Önizleme** — DNS'i sunucuya yönlenmeden siteye imzalı bir bağlantıyla bakın; varsayılan önizleme adı panelin DNS zone'unun bir seviye altında olur, böylece joker sertifikalar kapsar.
 - **Daha hızlı sayfalar** — kırık bağlantıları ve ağır dosyaları bulur, planı gösterdikten sonra görselleri WebP'ye çevirir, HTML, CSS ve JavaScript'in daha küçük halini sunar, yük testi yapar.
 - **Cloudflare (isteğe bağlı)** — önce/sonra görünümlü DNS kayıtları, origin sertifikaları, önbellek ve koruma.
 - **Panelden güncelleme** — imzalı sürümler ve değişiklikleri panelde; çalışmayan sürüm kendiliğinden geri alınır.
@@ -137,14 +139,13 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 
 ## Kurulum
 
-> İlk sürüm `v0.1.0` ile kullanılabilir olacak. Aşağıdaki komut en son yayımlanmış sürümü indirir; bu yüzden `v0.1.0`
-> yayımlanana kadar çalışmaz ve henüz indirilecek bir şey yok.
+Kurucu varsayılan olarak yalnızca en son kararlı sürümü alır; ilk kararlı sürüm `v0.1.0` olacak. O zamana kadar sürüm adayını sürüm numarasını vererek kurun:
 
 Docker kurulu bir Linux sunucusunda:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash
+  | sudo bash -s -- --version 0.1.0-rc.2
 ```
 
 Kurucu compose dosyalarını ve imajı seçilen GitHub sürümünden indirir, her dosyayı o sürümün `SHA256SUMS` dosyasıyla doğrular ve imajı `IMAGE_DIGEST` içindeki digest ile çeker. İsteğe bağlı bağımsız kontrol: ikili için `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel`, imaj için `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'`.
@@ -157,7 +158,7 @@ Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletme
 
 ### ZeroStack üretim için hazır mı?
 
-Hayır. ZeroStack pre-alpha aşamasındadır ve aktif olarak geliştirilmektedir; `v0.1.0` henüz yayınlanmadı. Ekran görüntüleri ve özellik listesi mevcut geliştirme sürümünü ve planlanan v0.1 kapsamını anlatır. Gelişmeleri takip etmek için depoyu yıldızlayın veya izleyin.
+Hayır — ZeroStack henüz üretim kullanımına hazır değildir. `v0.1.0` öncesi sürüm adayı aşamasındadır: sürüm adayı yayımlandı ve gerçek bir sunucuda deneniyor; ancak kararlı `v0.1.0` sürümü henüz yayımlanmadı. Ekran görüntüleri ve özellik listesi mevcut derlemeyi ve v0.1 kapsamını anlatır. Gelişmeleri takip etmek için depoyu yıldızlayın veya izleyin.
 
 ### Statik sitede iletişim formu çalışır mı?
 

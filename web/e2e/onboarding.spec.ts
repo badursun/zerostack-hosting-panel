@@ -15,9 +15,12 @@ test('the first steps after an installation', async ({ page }, info) => {
   await expect(checks.getByRole('listitem').filter({ hasText: 'Web server' })).toHaveAttribute('data-status', 'warn')
   await page.screenshot({ path: info.outputPath('01-server.png'), fullPage: true })
   await fits()
-  // A reload stays in the steps.
+  // A reload stays in the steps. The warning box itself carries the continue action, so the
+  // next step is next to the message that says the work can be done later.
   await page.reload()
-  await page.getByRole('button', { name: 'Later' }).or(page.getByRole('button', { name: 'Continue' })).click()
+  const warning = page.getByRole('status').filter({ hasText: 'You can go on' })
+  await expect(warning.getByRole('button', { name: 'Continue' })).toBeVisible()
+  await warning.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Reminders by e-mail' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('02-mail.png'), fullPage: true })
   await fits()

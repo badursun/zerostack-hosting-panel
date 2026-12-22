@@ -181,6 +181,10 @@ func TestSetupFlow(t *testing.T) {
 	if !strings.Contains(e.logs.String(), token) {
 		t.Fatal("setup token must be logged once for the operator")
 	}
+	if expires := e.s.setup.ExpiresAt().UTC().Format("15:04 UTC"); !strings.Contains(e.logs.String(), "valid until "+expires) ||
+		!strings.Contains(e.logs.String(), `"setup_expires":"`) {
+		t.Fatalf("setup token expiry not logged: %s", e.logs.String())
+	}
 	body := func(tok, pw string) string {
 		return `{"token":"` + tok + `","username":"admin","password":"` + pw + `"}`
 	}

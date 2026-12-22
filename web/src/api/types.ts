@@ -7,8 +7,14 @@ export type Domain = {
   tls_state: string
   dns_state?: string
   dns_detail?: string
+  dns_propagating_since?: number
   tls_expires_at?: number
   tls_issuer?: string
+  tls_edge_state?: string
+  tls_edge_error?: string
+  tls_edge_deep?: boolean
+  tls_edge_zone?: string
+  tls_origin_state?: string
   checked_at?: number
   last_error?: string
 }
@@ -147,6 +153,7 @@ export type ServerCheck = {
   status: 'ok' | 'warn' | 'bad'
   state: string
   params: Record<string, string | number>
+  note?: string
 }
 
 export type BackupStorage = { endpoint: string; region: string; bucket: string; prefix: string; access_key: string }
@@ -304,6 +311,7 @@ export type CloudflareDomainStatus = {
   account_id?: string
   account_label?: string
   proxied: boolean | null
+  record_updated_at?: number
   ssl_mode: 'flexible' | 'full' | 'strict' | 'off' | 'unknown' | string
   warnings: string[]
 }
@@ -354,6 +362,7 @@ export type CloudflareDnsRecord = {
   content: string
   ttl: number
   proxied: boolean
+  modified_on?: string
 }
 
 export type CloudflareDnsZone = { id: string; name: string; account_id: string; account_label: string }

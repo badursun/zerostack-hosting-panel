@@ -79,7 +79,7 @@ export function OnboardingScreen() {
           </div>
         </div>
         <div key={step} className="grid grid-cols-[minmax(0,1fr)] gap-6">
-          {step === 'server' && <ServerChecks />}
+          {step === 'server' && <ServerChecks onNext={() => setAt(at + 1)} />}
           {step === 'mail' && <Mail firstSteps />}
           {step === 'cloudflare' && <Cloudflare />}
           {step === 'backup' && <Backups />}
@@ -135,7 +135,7 @@ const signs = {
 const checkIds = ['storage', 'origin', 'proxy', 'address', 'panel', 'preview'] as const
 
 /** What the server should have, each with what to do when it does not. */
-function ServerChecks() {
+function ServerChecks({ onNext }: { onNext: () => void }) {
   const { t, lang } = useI18n()
   const checks = useQuery({ queryKey: ['onboarding', 'checks'], queryFn: () => api<{ checks: ServerCheck[] }>('GET', '/api/onboarding/checks').then((r) => r.checks), staleTime: 0, gcTime: 0, retry: false })
   if (checks.isError && !checks.isFetching)
@@ -149,11 +149,13 @@ function ServerChecks() {
     )
   const list = checks.data ?? []
   const open = list.filter((c) => c.status !== 'ok')
-  const text = (c: ServerCheck) => {
+  const params = (c: ServerCheck) => {
     const free = typeof c.params.free === 'number' ? formatBytes(lang, c.params.free) : ''
     const name = c.params.name === 'caddy' ? 'Caddy' : 'Traefik'
-    return t(`onboarding.check.${c.id}.${c.state}` as MessageKey, { ...c.params, free, name })
+    return { ...c.params, free, name }
   }
+  const text = (c: ServerCheck) => t(`onboarding.check.${c.id}.${c.state}` as MessageKey, params(c))
+  const note = (c: ServerCheck) => (c.note ? t(`onboarding.check.note.${c.note}` as MessageKey, params(c)) : '')
   return (
     <div className="grid gap-4" aria-busy={checks.isFetching}>
       <div role="status">
@@ -164,7 +166,15 @@ function ServerChecks() {
           </p>
         ) : (
           <Notice kind={open.length === 0 ? 'ok' : open.some((c) => c.status === 'bad') ? 'bad' : 'warn'}>
-            {open.length === 0 ? t('onboarding.allGood') : t('onboarding.toDo', { count: open.length })}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0">{open.length === 0 ? t('onboarding.allGood') : t('onboarding.toDo', { count: open.length })}</span>
+              {open.length > 0 && (
+                <Button type="button" size="sm" variant="outline" className="w-fit" onClick={onNext}>
+                  {t('onboarding.next')}
+                  <ArrowRight aria-hidden="true" />
+                </Button>
+              )}
+            </div>
           </Notice>
         )}
       </div>
@@ -189,6 +199,7 @@ function ServerChecks() {
                   <span className="grid min-w-0 gap-0.5">
                     <span className="text-sm font-medium">{t(`onboarding.check.${c.id}` as MessageKey)}</span>
                     <span className={cn('text-xs break-words', color)}>{text(c)}</span>
+                    {c.note && <span className="text-muted-foreground text-xs break-words">{note(c)}</span>}
                   </span>
                 </li>
               )

@@ -1,17 +1,21 @@
-import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StackableSheet } from '@/components/sheets'
 import { ApiError } from '@/api/client'
-import { cloudflareApi, keys } from '@/api/hooks'
-import type { CloudflareDnsApplyResult, CloudflareDnsChange, CloudflareDnsPreview, CloudflareDnsRecord } from '@/api/types'
+import { cloudflareApi, keys, siteApi } from '@/api/hooks'
+import type { CloudflareDnsApplyResult, CloudflareDnsChange, CloudflareDnsPreview, CloudflareDnsRecord, Domain } from '@/api/types'
+import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
-import { recordPairs } from '@/lib/domain-state'
+import { formatElapsed } from '@/lib/cloudflare-protection'
+import { dnsKind, recordPairs } from '@/lib/domain-state'
 import { BeforeAfter, RecordValue } from '@/ui/before-after'
 import { ErrorAlert } from '@/ui/form'
-import { invalidateSites } from './common'
+import { Indicator } from '@/ui/indicator'
+import { domainDetail, domainStatus } from '@/ui/status'
+import { invalidateSites, showSite } from './common'
 
 type Phase = 'preview' | 'applying' | 'result'
 
@@ -29,6 +33,25 @@ function RecordChanges({ changes, current }: { changes: CloudflareDnsChange[]; c
       after={t('change.after')}
       rows={recordPairs(changes, current).map((pair) => ({ key: pair.key, from: value(pair.from), to: value(pair.to), same: pair.same }))}
     />
+  )
+}
+
+function RecheckedStatus({ domain, sinceMs }: { domain: Domain; sinceMs?: number }) {
+  const { t } = useI18n()
+  const [now] = useState(() => Date.now())
+  const status = domainStatus(domain)
+  const detail =
+    domain.dns_state === 'propagating' && sinceMs
+      ? t('domain.detail.propagatingSince', { duration: formatElapsed(t, sinceMs, now) })
+      : domainDetail(t, domain) || t(status.key)
+  return (
+    <div role="status" className="grid gap-1 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Indicator kind={dnsKind(domain)} label={'DNS'} detail={detail} />
+        <span className="font-medium">{t('cloudflare.dns.rechecked', { status: t(status.key) })}</span>
+      </div>
+      <span className="text-muted-foreground break-words">{detail}</span>
+    </div>
   )
 }
 
@@ -98,6 +121,28 @@ export function CloudflareDnsFix({
   const [outcome, setOutcome] = useState<CloudflareDnsApplyResult | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [refreshed, setRefreshed] = useState(false)
+  const recheck = useMutation({
+    mutationFn: () => siteApi.checkDomains(siteId),
+    onSuccess: (result) => {
+      showSite(qc, result.site)
+      void qc.invalidateQueries({ queryKey: keys.cloudflareSite(siteId) })
+    },
+  })
+  const recheckNow = recheck.mutate
+  const recheckedKey = useRef('')
+  useEffect(() => {
+    const data = preview.data
+    if (!open || phase !== 'preview' || !data || data.has_changes) return
+    const key = `${data.domain}|${data.confirm}`
+    if (recheckedKey.current === key) return
+    recheckedKey.current = key
+    recheckNow()
+  }, [open, phase, preview.data, recheckNow])
+  const recheckedDomain =
+    preview.data && recheck.data
+      ? recheck.data.site.domains.find((d) => d.name.toLowerCase() === preview.data!.domain.toLowerCase())
+      : undefined
+  const recordUpdatedAt = Math.max(0, ...(preview.data?.current ?? []).map((r) => (r.modified_on ? Date.parse(r.modified_on) || 0 : 0)))
 
   function recalcStatus() {
     void qc.invalidateQueries({ queryKey: keys.site(siteId) })
@@ -115,6 +160,8 @@ export function CloudflareDnsFix({
     setError(null)
     setOutcome(null)
     setRefreshed(false)
+    recheckedKey.current = ''
+    recheck.reset()
     void preview.refetch()
   }
 
@@ -230,6 +277,24 @@ export function CloudflareDnsFix({
               : t('cloudflare.zone', { zone: preview.data.zone.name })}
           </p>
           <DnsPreview preview={preview.data} />
+          {!preview.data.has_changes && (
+            <div className="grid gap-2" aria-live="polite">
+              {recheck.isPending && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {t('cloudflare.dns.rechecking')}
+                </p>
+              )}
+              {recheck.isError && (
+                <div className="grid gap-2">
+                  <ErrorAlert message={errorMessage(t, recheck.error)} />
+                  <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => recheckNow()}>
+                    {t('common.retry')}
+                  </Button>
+                </div>
+              )}
+              {recheck.data && recheckedDomain && <RecheckedStatus domain={recheckedDomain} sinceMs={recordUpdatedAt || recheckedDomain.dns_propagating_since} />}
+            </div>
+          )}
         </div>
       )}
       {phase === 'applying' && (

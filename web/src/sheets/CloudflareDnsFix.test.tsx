@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SheetStackProvider } from '@/components/sheets'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
 import type { CloudflareDnsApplyResult, CloudflareDnsPreview, CloudflareDnsRecord } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
@@ -31,9 +32,26 @@ function appliedOf(changes = previewOf('token-1').changes): CloudflareDnsApplyRe
   return { domain: 'a.example.com', zone: ZONE, changed: true, applied: changes }
 }
 
+function checkedSite(dnsState: string) {
+  return {
+    id: 's_1',
+    name: 'Alpha',
+    state: 'active',
+    opens_on: '2026-12-19',
+    expires_on: '2027-12-19',
+    renewal: 'ok',
+    days_left: 365,
+    generation: 1,
+    domains: [{ name: 'a.example.com', display: 'a.example.com', primary: true, redirect: false, proxy_state: 'applied', tls_state: 'not_checked', dns_state: dnsState, checked_at: Date.now() }],
+    created_at: 1,
+    updated_at: 1,
+  }
+}
+
 type ResponseSpec = { status: number; body: unknown; hold?: boolean }
 let previewQueue: ResponseSpec[]
 let applyQueue: ResponseSpec[]
+let checkQueue: ResponseSpec[]
 let calls: { method: string; path: string; body?: string }[]
 let release: (() => void) | null
 let onClose: ReturnType<typeof vi.fn<() => void>>
@@ -43,6 +61,7 @@ beforeEach(() => {
   resetLayerStack()
   previewQueue = []
   applyQueue = []
+  checkQueue = []
   calls = []
   release = null
   onClose = vi.fn()
@@ -58,6 +77,10 @@ beforeEach(() => {
           return new Response(JSON.stringify(next.body), { status: next.status, headers: { 'Content-Type': 'application/json' } })
         }
         return new Response(JSON.stringify(previewOf('token-1')), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (method === 'POST' && url.pathname === '/api/sites/s_1/domains/check') {
+        const next = checkQueue.shift() ?? { status: 200, body: { site: checkedSite('ok') } }
+        return new Response(JSON.stringify(next.body), { status: next.status, headers: { 'Content-Type': 'application/json' } })
       }
       if (method === 'POST' && url.pathname === '/api/sites/s_1/cloudflare/dns/apply') {
         const next = applyQueue.shift() ?? { status: 200, body: appliedOf() }
@@ -78,9 +101,11 @@ function renderFix() {
   render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SheetStackProvider>
-          <CloudflareDnsFix open siteId="s_1" domain="a.example.com" display="a.example.com" onClose={onClose} />
-        </SheetStackProvider>
+        <TooltipProvider delayDuration={300}>
+          <SheetStackProvider>
+            <CloudflareDnsFix open siteId="s_1" domain="a.example.com" display="a.example.com" onClose={onClose} />
+          </SheetStackProvider>
+        </TooltipProvider>
       </QueryClientProvider>
     </I18nProvider>,
   )
@@ -116,7 +141,7 @@ it('shows the before/after comparison and applies the confirmed plan', async () 
   expect(onClose).toHaveBeenCalled()
 })
 
-it('shows no changes and offers no apply when records already match', async () => {
+it('shows no changes and rechecks the DNS status at once', async () => {
   previewQueue.push({
     status: 200,
     body: { ...previewOf('token-1'), current: [NEW], has_changes: false, changes: [] },
@@ -124,8 +149,22 @@ it('shows no changes and offers no apply when records already match', async () =
   renderFix()
   expect(await screen.findByText('Cloudflare DNS records already match this server.')).toBeInTheDocument()
   expect(screen.getByText('192.0.2.10')).toBeInTheDocument()
+  expect(await screen.findByText('Current DNS status: Connected')).toBeInTheDocument()
+  expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/sites/s_1/domains/check')).toHaveLength(1)
   expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
+})
+
+it('shows a propagating DNS result after the automatic recheck', async () => {
+  previewQueue.push({
+    status: 200,
+    body: { ...previewOf('token-1'), current: [NEW], has_changes: false, changes: [] },
+  })
+  checkQueue.push({ status: 200, body: { site: checkedSite('propagating') } })
+  renderFix()
+  expect(await screen.findByText('Current DNS status: DNS propagating')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^DNS: Cloudflare has the correct DNS records; public DNS is still catching up\./ })).toHaveAttribute('data-kind', 'warn')
+  expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/sites/s_1/domains/check')).toHaveLength(1)
 })
 
 it('refreshes the preview and explains when Cloudflare reports dns_changed', async () => {
