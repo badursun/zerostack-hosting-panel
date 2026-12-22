@@ -42,8 +42,9 @@ All notable changes to this project are documented here. The format follows
   specific DNS server.
 - **Fast static hosting** — the read-only non-root origin keeps serving if the panel is down: precompressed Brotli and
   Gzip, per-representation ETags, `304` without touching the disk, Range on identity, safe cache headers, immutable
-  fingerprinted assets, custom `/404.html`, trailing-slash handling and localized public error pages. Previews use
-  `p.<panel host>` signed one-hour links that work before DNS points at the server.
+  fingerprinted assets, custom `/404.html`, trailing-slash handling and localized public error pages. The preview host
+  defaults one level below the panel's DNS zone (from NS/SOA records) and previews use signed one-hour links that work
+  before DNS points at the server.
 - **Caddy and Traefik integration** — routes managed through the Caddy Admin API or Traefik file provider without
   touching other applications' routes, reconciled on changes, startup and every ten minutes; observed DNS/TLS state
   and a private probe confirming each site through the proxy; Compose examples for Caddy, Traefik and standalone

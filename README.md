@@ -99,7 +99,7 @@ The first release is still in development. Its scope includes:
 - **Two tabs, no lost edits** — Multi-field saves are versioned: when another tab or window changed the same settings or list,
   the panel shows what changed and keeps what you typed, with *Load the newer version* or *Keep my changes*. An editor draft
   survives a session that ends elsewhere.
-- **Previews** — look at a site through a signed link before its DNS points to the server.
+- **Previews** — look at a site through a signed link before its DNS points to the server; the default preview host sits one level below the panel's DNS zone so wildcard certificates cover it.
 - **Faster pages** — finds broken links and heavy files, converts images to WebP and serves smaller HTML, CSS and JavaScript after showing the plan, and has a load test.
 - **Cloudflare (optional)** — DNS records with a before/after view, origin certificates, cache and protection.
 - **In-app updates** — signed releases with their changes in the panel; a version that does not work is taken back by itself.

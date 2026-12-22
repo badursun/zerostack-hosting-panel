@@ -24,7 +24,7 @@
 #   --dynamic-dir PATH    host directory watched by Traefik's file provider
 #   --entrypoint NAME     Traefik entry point that listens on 443
 #   --cert-resolver NAME  Traefik certificate resolver (empty string: none)
-#   --preview-host NAME   preview host (default p.<panel host>; "off" disables previews)
+#   --preview-host NAME   preview host (default one level below the panel host's DNS zone; "off" disables previews)
 set -euo pipefail
 if ! command -v python3 >/dev/null 2>&1; then
   # The installer itself is written in Python, so this part says what is missing without it.
@@ -63,10 +63,12 @@ import shutil
 import socket
 import ssl
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import textwrap
+from datetime import datetime, timedelta, timezone
 import threading
 import time
 from pathlib import Path
@@ -548,36 +550,149 @@ def validate_names(o):
         o.preview_host = "off"
 
 
-# Second-level names under which a country's registry sells domains (example.com.tr).
-REGISTRY_LABELS = {"com", "net", "org", "gen", "web", "info", "biz", "co", "ac", "edu", "gov", "or", "ne", "go",
-                   "ltd", "plc", "me", "sch", "k12", "bel", "av", "dr", "name", "tv", "tel", "bbs", "pol"}
+def dns_servers():
+    servers = []
+    try:
+        for line in Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == "nameserver":
+                address = parts[1].split("%", 1)[0]
+                if address and address not in servers:
+                    servers.append(address)
+    except OSError:
+        pass
+    return servers
 
 
-def registered_labels(labels):
-    """How many labels the registered domain has: example.com 2, example.com.tr 3."""
-    return 3 if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in REGISTRY_LABELS else 2
+def skip_dns_name(data, pos):
+    while pos < len(data):
+        length = data[pos]
+        if length == 0:
+            return pos + 1
+        if length & 0xC0 == 0xC0:
+            return pos + 2
+        pos += 1 + length
+    raise ValueError("truncated DNS name")
 
 
-def beside_panel(domain):
-    """A preview name on the level of the panel, or "" when that would be somebody else's domain."""
-    labels = domain.split(".")
-    return f"{labels[0]}-preview.{'.'.join(labels[1:])}" if len(labels) > registered_labels(labels) else ""
+def dns_zone_record(name, qtype):
+    """Whether the resolver has an NS (2) or SOA (6) answer at name."""
+    if not name:
+        return False
+    qname = b"".join(bytes([len(part)]) + part.encode("ascii") for part in name.rstrip(".").split(".")) + b"\0"
+    ident = int.from_bytes(os.urandom(2), "big") or 1
+    query = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", qtype, 1)
+    for server in dns_servers():
+        family = socket.AF_INET6 if ":" in server else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        sock.settimeout(1.5)
+        try:
+            sock.sendto(query, (server, 53))
+            data, _ = sock.recvfrom(4096)
+        except OSError:
+            continue
+        finally:
+            sock.close()
+        if len(data) < 12:
+            continue
+        rid, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", data[:12])
+        if rid != ident:
+            continue
+        rcode = flags & 0x0F
+        if rcode == 3:
+            return False
+        if rcode != 0 or qdcount != 1:
+            continue
+        try:
+            pos = skip_dns_name(data, 12) + 4
+            for _ in range(ancount):
+                pos = skip_dns_name(data, pos)
+                rtype, _, _, rdlength = struct.unpack("!HHIH", data[pos:pos + 10])
+                pos += 10
+                if rtype == qtype:
+                    return True
+                pos += rdlength
+        except (ValueError, struct.error):
+            pass
+        return False
+    return False
+
+
+def dns_has_zone_record(name):
+    for qtype in (2, 6):  # NS, then SOA
+        if dns_zone_record(name, qtype):
+            return True
+    return False
+
+
+def zone_for_host(host):
+    """The DNS zone of host: the first suffix with NS or SOA records (never a guessed suffix)."""
+    h = host.strip().rstrip(".").lower()
+    if "." not in h:
+        return ""
+    try:
+        ipaddress.ip_address(h)
+        return ""
+    except ValueError:
+        pass
+    labels = h.split(".")
+    for i in range(0, len(labels) - 1):
+        candidate = ".".join(labels[i:])
+        if dns_has_zone_record(candidate):
+            return candidate
+    return ""
+
+
+def preview_for(panel, zone):
+    """The preview host one label below the DNS zone, or ("", False) when the panel shape
+    cannot produce one (other than an exact zone apex, which uses p.<zone>)."""
+    p, z = panel.strip().rstrip(".").lower(), zone.strip().rstrip(".").lower()
+    if not p or not z or "." not in z:
+        return "", False
+    if p == z:
+        return "p." + z, True
+    suffix = "." + z
+    if not p.endswith(suffix):
+        return "", False
+    label = p[:-len(suffix)]
+    if not label or "." in label:
+        return "", False
+    return f"{label}-preview.{z}", True
+
+
+def preview_covered(preview, zone):
+    if not zone:
+        return True
+    p = preview.strip().rstrip(".").lower()
+    return p == zone or preview_for(p, zone)[1]
 
 
 def preview_settings(o):
-    """Default p.<panel>. Certificates that cover one level (Cloudflare's free one) do not reach it
-    when the panel is a subdomain itself; a name beside the panel then is the better choice."""
-    preview = o.preview_host if o.preview_host is not None else "p." + o.domain
-    if preview == "off":
+    """Pick the default preview host one label below the panel host's DNS zone; when the
+    zone cannot be found (or the panel is deeper), keep p.<panel> and warn."""
+    if o.preview_host is not None:
+        preview = o.preview_host
+        if preview == "off":
+            return preview, ""
+        zone = zone_for_host(o.domain) if o.domain else ""
+        p = preview.strip().rstrip(".").lower()
+        if zone and p.endswith("." + zone) and not preview_covered(p, zone):
+            return preview, (f"the preview host {preview} is below {zone} by more than one level; if Cloudflare is in front, "
+                             "its free certificate reaches one level only. Use a name one level below the zone, or --preview-host off.")
         return preview, ""
-    labels = preview.split(".")
-    if len(labels) <= registered_labels(labels) + 1:
-        return preview, ""
-    hint = "--preview-host off"
-    if beside_panel(o.domain):
-        hint = f"--preview-host {beside_panel(o.domain)} (a DNS record beside the panel's) or " + hint
-    return preview, (f"if Cloudflare is in front, its free certificate does not cover the preview host {preview}: "
-                     f"it reaches one level only. Use {hint}.")
+    zone = zone_for_host(o.domain) if o.domain else ""
+    if zone:
+        suggestion, ok = preview_for(o.domain, zone)
+        if ok:
+            return suggestion, ""
+        preview = "p." + o.domain
+        return preview, (f"the panel host {o.domain} is below its DNS zone {zone} by more than one level; the default preview "
+                         f"host {preview} is below the zone by more than one level too. If Cloudflare is in front, its free "
+                         "certificate reaches one level only. Use --preview-host NAME one level below the zone, or --preview-host off.")
+    preview = "p." + o.domain
+    return preview, (f"could not find the DNS zone for {o.domain} (SOA/NS); the default preview host {preview} may be below "
+                     "the zone by more than one level. If Cloudflare is in front, its free certificate reaches one level only. "
+                     "Use --preview-host NAME one level below the zone, or --preview-host off.")
 
 
 def public_ip():
@@ -920,11 +1035,102 @@ def port_from_address(addr):
     return None
 
 
+def traefik_env(c):
+    env = {}
+    for item in (c.get("Config") or {}).get("Env") or []:
+        if "=" in item:
+            k, v = item.split("=", 1)
+            env[k] = v
+    return env
+
+
+def env_get(env, name):
+    for k, v in env.items():
+        if k.lower() == name.lower():
+            return v
+    return None
+
+
+def traefik_workdir(c):
+    wd = (c.get("Config") or {}).get("WorkingDir") or "/"
+    if not isinstance(wd, str) or not wd.strip():
+        wd = "/"
+    if not wd.startswith("/"):
+        wd = "/" + wd
+    return os.path.normpath(wd)
+
+
+def traefik_static_candidates(c, config_arg, env):
+    """Traefik's own static config search: /etc/traefik, $XDG_CONFIG_HOME, $HOME/.config
+    and the working directory (default /), traefik.{toml,yaml,yml} in that order."""
+    if config_arg:
+        path = config_arg
+        if not path.startswith("/"):
+            path = os.path.normpath(os.path.join(traefik_workdir(c), path))
+        return [path]
+    dirs = ["/etc/traefik"]
+    xdg = env_get(env, "XDG_CONFIG_HOME")
+    if xdg:
+        dirs.append(xdg)
+    home = env_get(env, "HOME")
+    if home:
+        dirs.append(os.path.join(home, ".config"))
+    dirs.append(traefik_workdir(c))
+    out = []
+    for d in dirs:
+        base = os.path.normpath(os.path.join(d, "traefik"))
+        for ext in ("toml", "yaml", "yml"):
+            candidate = base + "." + ext
+            if candidate not in out:
+                out.append(candidate)
+    return out
+
+
+def mounted_dynamic_candidates(c):
+    """Host bind-mount sources that look like a Traefik dynamic directory."""
+    out = []
+    for m in bind_mounts(c):
+        src = os.path.normpath(m["Source"])
+        dest = os.path.normpath(m["Destination"])
+        dest_parts = [part.lower() for part in dest.split("/") if part]
+        if os.path.isdir(src):
+            if os.path.basename(src).lower() == "dynamic" or "dynamic" in dest_parts:
+                if src not in out:
+                    out.append(src)
+            nested = os.path.join(src, "dynamic")
+            if os.path.isdir(nested) and nested not in out:
+                out.append(nested)
+        elif os.path.isfile(src):
+            parent = os.path.dirname(src)
+            if (os.path.basename(parent).lower() == "dynamic" or "dynamic" in dest_parts) and os.path.isdir(parent) and parent not in out:
+                out.append(parent)
+    return out
+
+
+def traefik_missing_config_message(c):
+    candidates = mounted_dynamic_candidates(c)
+    lines = [
+        "Traefik's static configuration file was not found in its container (looked for "
+        "traefik.toml, traefik.yaml and traefik.yml in /etc/traefik, $XDG_CONFIG_HOME, "
+        "$HOME/.config and its working directory).",
+        "Leave Traefik's own configuration untouched. Tell ZeroStack the host directory its file "
+        "provider watches and the HTTPS entry point name:",
+        "    --dynamic-dir <host directory> --entrypoint <entry point name>",
+    ]
+    if candidates:
+        lines.append("Host directory candidates from Traefik's bind mounts:")
+        for candidate in candidates:
+            lines.append(f"    --dynamic-dir {shlex.quote(candidate)} --entrypoint <entry point name>")
+        lines.append("Add the HTTPS entry point name from Traefik's configuration, for example --entrypoint websecure.")
+    return "\n".join(lines)
+
+
 def traefik_config(c):
-    """Merge Traefik static config from mounted file, env and command flags. Values that might
+    """Merge Traefik static config from its mounted file, env and command flags. Values that might
     be secrets (ACME credentials, emails, ...) are never kept or printed."""
     cfg = {"directory": None, "filename": None, "watch": None,
-           "entrypoints": {}, "resolvers": [], "config_file": None, "parse_error": None}
+           "entrypoints": {}, "resolvers": [], "config_file": None, "parse_error": None,
+           "config_missing": False, "searched": []}
     tokens = container_config_tokens(c)
     flags = []
     i = 0
@@ -952,36 +1158,32 @@ def traefik_config(c):
         if key.lower() in ("configfile", "config-file"):
             config_arg = val
 
-    env = {}
-    for item in (c.get("Config") or {}).get("Env") or []:
-        if "=" in item:
-            k, v = item.split("=", 1)
-            env[k] = v
-    if not config_arg and "TRAEFIK_CONFIGFILE" in env:
-        config_arg = env["TRAEFIK_CONFIGFILE"]
+    env = traefik_env(c)
+    if not config_arg:
+        config_arg = env_get(env, "TRAEFIK_CONFIGFILE") or ""
 
-    candidates = []
-    if config_arg:
-        candidates.append(config_arg)
-    else:
-        for cp in ("/etc/traefik/traefik.yml", "/etc/traefik/traefik.yaml", "/etc/traefik/traefik.toml"):
-            candidates.append(cp)
-
+    candidates = traefik_static_candidates(c, config_arg, env)
+    cfg["searched"] = candidates
     data = None
+    found = False
     for cp in candidates:
         hp = host_path_for(c, cp)
         if hp and os.path.isfile(hp):
+            found = True
             cfg["config_file"] = hp
             try:
                 data = parse_config_file(hp)
             except Exception as e:
                 cfg["parse_error"] = f"{hp}: {e}"
             break
-    if data is None and config_arg:
-        hp = host_path_for(c, config_arg)
-        if hp:
-            cfg["config_file"] = hp
-            if not os.path.isfile(hp):
+    if not found:
+        cfg["config_missing"] = True
+        if config_arg:
+            cp = candidates[0]
+            hp = host_path_for(c, cp)
+            if not hp:
+                cfg["parse_error"] = f"{cp}: not found inside a host bind mount of Traefik"
+            else:
                 cfg["parse_error"] = f"{cp}: not found on the host ({hp})"
 
     def apply_data(d):
@@ -1281,9 +1483,11 @@ def detect_traefik(c, o, containers):
                 "not a host bind mount, so ZeroStack's containers cannot share it.\n"
                 "Mount a host directory into Traefik, for example:\n"
                 f"    -v /srv/traefik-dynamic:{directory}\n"
-                f"and configure providers.file.directory: {directory}. Traefik must be restarted to change mounts.")
+                f"and configure providers.file.directory: {directory}.")
     elif filename:
         pass  # blocker already added
+    elif cfg.get("config_missing"):
+        blockers.append(traefik_missing_config_message(c))
     elif cfg.get("parse_error"):
         blockers.append(
             f"Could not read Traefik's static configuration ({cfg['parse_error']}); ZeroStack cannot find\n"
@@ -1655,7 +1859,7 @@ def build_plan(d, o, preview, preview_note):
         plan += [
             (f"  - Continue the unfinished installation in {o.dir} (compose.yml and .env refreshed; secret key and volumes kept)" if continuing
              else f"  - Create {o.dir} with compose.yml and .env (mode 0600)"),
-            f"  - Start ZeroStack containers on network \"{d['network']}\" as zerostack-control and zerostack-origin",
+            f"  - Start ZeroStack containers on network \"{d['network']}\" as {o.project}-control-1 and {o.project}-origin-1",
             f"  - Image: {o.image}",
             f"  - Data: Docker volumes {o.project}_*",
         ]
@@ -1968,14 +2172,41 @@ def caddy_remove_panel_route(d):
     caddy_request(image, d["network"], f"{d['admin_url']}/id/{PANEL_ROUTE_ID}", "DELETE")
 
 
-def setup_code_from_logs(dir_path):
+def parse_setup_details(text, now=None):
+    """The one-time code and its expiry from control's log line, as "HH:MM UTC"."""
+    code = ""
+    matches = re.findall(r'"setup_code":"([^"]+)"', text)
+    if matches:
+        code = matches[-1]
+    else:
+        matches = re.findall(r'setup_code[=:]\s*"?([A-Za-z0-9_-]+)"?', text)
+        if matches:
+            code = matches[-1]
+    expires = ""
+    if code:
+        matches = re.findall(r'"setup_expires":"([^"]+)"', text)
+        if matches:
+            try:
+                expires = datetime.fromisoformat(matches[-1].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%H:%M UTC")
+            except ValueError:
+                pass
+        if not expires:
+            matches = re.findall(r"valid until (\d{2}:\d{2} UTC)", text)
+            if matches:
+                expires = matches[-1]
+        if not expires:
+            expires = ((now or datetime.now(timezone.utc)) + timedelta(minutes=30)).strftime("%H:%M UTC")
+    return code, expires
+
+
+def setup_details_from_logs(dir_path):
     p = compose(dir_path, "logs", "--no-log-prefix", "control")
     text = (p.stdout or "") + (p.stderr or "")
-    m = re.search(r'"setup_code":"([^"]+)"', text)
-    if m:
-        return m.group(1)
-    m = re.search(r'setup_code[=:]\s*"?([A-Za-z0-9_-]+)"?', text)
-    return m.group(1) if m else ""
+    return parse_setup_details(text)
+
+
+def setup_code_from_logs(dir_path):
+    return setup_details_from_logs(dir_path)[0]
 
 
 def compose_up(dir_path):
@@ -2175,7 +2406,8 @@ def install(o, d, preview):
             os.unlink(marker)
         except OSError as e:
             warn(f"could not remove {marker}: {e}; the next run would continue this installation")
-        code = setup_code_from_logs(dir_path)
+        code, code_expires = setup_details_from_logs(dir_path)
+        compose_file = shlex.quote(os.path.join(dir_path, "compose.yml"))
         say("")
         global rail
         if PRETTY:
@@ -2195,6 +2427,10 @@ def install(o, d, preview):
             say("  3. Create the administrator with the one-time code above")
         else:
             say(f"  3. Create the administrator with this one-time code: {code or 'see: cd ' + dir_path + ' && docker compose logs control'}")
+        if code and code_expires:
+            say(f"     The one-time code is valid until {code_expires}.")
+        say(f"     If it expires, create the administrator now: docker compose -f {compose_file} exec control zerostack admin create")
+        say(f"     or get a new code: docker compose -f {compose_file} restart control, then docker compose -f {compose_file} logs control | grep setup_code")
         if d["mode"] == "caddy":
             say("")
             say(f"Add this to your Caddyfile ({d['caddyfile']}), or the panel is gone when Caddy loads it again:")
@@ -2439,11 +2675,11 @@ def show_address(label, name, o):
     here = o.ip or "this server"
     done(f"{label}: {name}" + {"here": " points to this server", "cloudflare": " goes through Cloudflare"}.get(state, ""))
     if state == "none":
-        warn(f"It has no DNS record yet. Add one of type A to {here}; you can do that after the installation.")
+        warn(f"{name} has no DNS record yet. Add an A record for {name} pointing to {here}; you can do that after the installation.")
     elif state == "elsewhere":
-        warn(f"It points to {', '.join(found)} and not to {here}. Change the DNS record, or it will not open.")
+        warn(f"{name} points to {', '.join(found)} and not to {here}. Change the DNS record, or it will not open.")
     elif state == "unknown":
-        warn(f"It points to {', '.join(found)}. Make sure that is this server.")
+        warn(f"{name} points to {', '.join(found)}. Make sure that is this server.")
     return state
 
 
@@ -2469,7 +2705,8 @@ def ask_addresses(d, o):
     dns = show_address("Panel", o.domain, o)
     preview, note = preview_settings(o)
     if o.preview_host is None and not o.yes and not o.check:
-        best = beside_panel(o.domain) if note and beside_panel(o.domain) else preview
+        best = preview
+        fallback_note = note
         say("")
         say("Previews show a site before its own domain points here. They need a second address with a DNS record.")
         while True:
@@ -2485,6 +2722,8 @@ def ask_addresses(d, o):
                 break
         o.preview_host = name
         preview, note = preview_settings(o)
+        if name == best and fallback_note:
+            note = fallback_note
     if preview == "off":
         done("Previews: off")
     else:
