@@ -2061,25 +2061,25 @@ def caddy_remove_panel_route(d):
 def parse_setup_details(text, now=None):
     """The one-time code and its expiry from control's log line, as "HH:MM UTC"."""
     code = ""
-    m = re.search(r'"setup_code":"([^"]+)"', text)
-    if m:
-        code = m.group(1)
+    matches = re.findall(r'"setup_code":"([^"]+)"', text)
+    if matches:
+        code = matches[-1]
     else:
-        m = re.search(r'setup_code[=:]\s*"?([A-Za-z0-9_-]+)"?', text)
-        if m:
-            code = m.group(1)
+        matches = re.findall(r'setup_code[=:]\s*"?([A-Za-z0-9_-]+)"?', text)
+        if matches:
+            code = matches[-1]
     expires = ""
     if code:
-        m = re.search(r'"setup_expires":"([^"]+)"', text)
-        if m:
+        matches = re.findall(r'"setup_expires":"([^"]+)"', text)
+        if matches:
             try:
-                expires = datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%H:%M UTC")
+                expires = datetime.fromisoformat(matches[-1].replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%H:%M UTC")
             except ValueError:
                 pass
         if not expires:
-            m = re.search(r"valid until (\d{2}:\d{2} UTC)", text)
-            if m:
-                expires = m.group(1)
+            matches = re.findall(r"valid until (\d{2}:\d{2} UTC)", text)
+            if matches:
+                expires = matches[-1]
         if not expires:
             expires = ((now or datetime.now(timezone.utc)) + timedelta(minutes=30)).strftime("%H:%M UTC")
     return code, expires

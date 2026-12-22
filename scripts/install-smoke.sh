@@ -1185,6 +1185,9 @@ code, expires = installer.parse_setup_details('level=WARN msg="setup_code=XYZ_98
 assert code == "XYZ_987" and expires == "09:10 UTC", (code, expires)
 code, expires = installer.parse_setup_details('setup_code=XYZ_987', datetime(2026, 1, 1, 8, 5, tzinfo=timezone.utc))
 assert code == "XYZ_987" and expires == "08:35 UTC", (code, expires)
+code, expires = installer.parse_setup_details(
+    '{"setup_code":"OLD_CODE","setup_expires":"2026-12-22T08:00:00Z"}\n{"setup_code":"NEW_CODE","setup_expires":"2026-12-22T08:35:00Z"}')
+assert code == "NEW_CODE" and expires == "08:35 UTC", (code, expires)
 PYTHON
   ) || die "Traefik discovery paths, env/flags and missing-config guidance"
   ok "Traefik static config is found in its search paths; env/flags work; missing config gives flags and mount candidates"
