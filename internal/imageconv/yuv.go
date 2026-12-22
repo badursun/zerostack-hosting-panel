@@ -5,6 +5,19 @@ import (
 	"image/color"
 )
 
+// Go's YCbCr planes are full range, while WebP's YUV input is limited range (Y 16..235,
+// Cb/Cr 16..240) centred at 128. Scale values before handing them to the encoder.
+func limitedY(v byte) byte { return byte(16 + (int(v)*219+127)/255) }
+
+func limitedC(v byte) byte {
+	d := int(v) - 128
+	n := d * 224
+	if n >= 0 {
+		return byte(128 + (n+127)/255)
+	}
+	return byte(128 - (-n+127)/255)
+}
+
 // WebP lossy encoding works directly on YUV420. Building those planes ourselves keeps a large
 // photo from having several full-size RGBA copies in memory at once.
 
@@ -147,7 +160,7 @@ func ycbcrAFromImage(img image.Image, orientation int) *image.NYCbCrA {
 					}
 					r, g, bl, al := src.at(sx, sy)
 					yy, cb, cr := color.RGBToYCbCr(r, g, bl)
-					ycc.Y[ycc.YOffset(x, y)] = yy
+					ycc.Y[ycc.YOffset(x, y)] = limitedY(yy)
 					if !src.opaque {
 						a[y*ycc.YStride+x] = al
 					}
@@ -156,15 +169,15 @@ func ycbcrAFromImage(img image.Image, orientation int) *image.NYCbCrA {
 					n++
 				}
 			}
-			ycc.Cb[ycc.COffset(dx, dy)] = uint8((sumCb + n/2) / n)
-			ycc.Cr[ycc.COffset(dx, dy)] = uint8((sumCr + n/2) / n)
+			ycc.Cb[ycc.COffset(dx, dy)] = limitedC(uint8((sumCb + n/2) / n))
+			ycc.Cr[ycc.COffset(dx, dy)] = limitedC(uint8((sumCr + n/2) / n))
 		}
 	}
 	return &image.NYCbCrA{YCbCr: *ycc, A: a, AStride: ycc.YStride}
 }
 
-// reusableYCbCr420 returns a view of a decoded JPEG that is already YUV420, so encoding does not
-// need to copy its planes into RGB and back.
+// reusableYCbCr420 copies and scales a decoded JPEG's YUV420 planes into the limited range WebP
+// expects. The original decoded planes can then be collected before encoding.
 func reusableYCbCr420(img image.Image, orientation int) *image.NYCbCrA {
 	if orientation >= 2 && orientation <= 8 {
 		return nil
@@ -173,13 +186,30 @@ func reusableYCbCr420(img image.Image, orientation int) *image.NYCbCrA {
 	if !ok || y.SubsampleRatio != image.YCbCrSubsampleRatio420 || y.Rect.Empty() {
 		return nil
 	}
-	h := y.Rect.Dy()
+	r := y.Rect
+	w, h := r.Dx(), r.Dy()
 	if y.YStride <= 0 || h <= 0 {
 		return nil
 	}
-	a := make([]byte, y.YStride*h)
+	scaled := image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio420)
+	for py := 0; py < h; py++ {
+		sy := r.Min.Y + py
+		for px := 0; px < w; px++ {
+			scaled.Y[py*scaled.YStride+px] = limitedY(y.Y[y.YOffset(r.Min.X+px, sy)])
+		}
+	}
+	cw, ch := (w+1)/2, (h+1)/2
+	for cy := 0; cy < ch; cy++ {
+		sy := r.Min.Y + cy*2
+		for cx := 0; cx < cw; cx++ {
+			sx := r.Min.X + cx*2
+			scaled.Cb[cy*scaled.CStride+cx] = limitedC(y.Cb[y.COffset(sx, sy)])
+			scaled.Cr[cy*scaled.CStride+cx] = limitedC(y.Cr[y.COffset(sx, sy)])
+		}
+	}
+	a := make([]byte, scaled.YStride*h)
 	for i := range a {
 		a[i] = 0xff
 	}
-	return &image.NYCbCrA{YCbCr: *y, A: a, AStride: y.YStride}
+	return &image.NYCbCrA{YCbCr: *scaled, A: a, AStride: scaled.YStride}
 }

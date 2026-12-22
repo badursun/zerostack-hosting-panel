@@ -50,7 +50,6 @@ type ImageConversion struct {
 	To     string `json:"to"`
 	Before int64  `json:"before"`
 	After  int64  `json:"after"`
-	Lossy  bool   `json:"lossy,omitempty"` // a large PNG converted with loss because of size
 }
 
 // ImagePage is what the images of one page weigh.
@@ -68,7 +67,6 @@ type ImagesResult struct {
 	Skipped    map[string]int    `json:"skipped"` // by reason
 	Before     int64             `json:"before_bytes"`
 	After      int64             `json:"after_bytes"`
-	Lossy      int               `json:"lossy"` // large PNGs converted with loss because of size
 	References int               `json:"references"`
 	Files      int               `json:"files"` // pages, styles and scripts with new names
 	Images     []ImageConversion `json:"images"`
@@ -323,7 +321,6 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, cho
 		e := ix.Files[pth]
 		s := ImageStep{Kind: "skip", Path: pth, Before: e.Size, Done: i + 1, Total: len(images)}
 		var out []byte
-		var lossy bool
 		switch {
 		case slices.Contains(choice.KeepImages, pth):
 			s.Reason = skipChosen
@@ -339,7 +336,7 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, cho
 			if err != nil {
 				return res, err
 			}
-			out, s.Reason, lossy = imageconv.ConvertContext(ctx, data)
+			out, s.Reason = imageconv.ConvertContext(ctx, data)
 			if err := ctx.Err(); err != nil {
 				return res, err
 			}
@@ -368,11 +365,8 @@ func (p *Publisher) ConvertImages(ctx context.Context, site, tempDir string, cho
 		res.Converted++
 		res.Before += s.Before
 		res.After += s.After
-		if lossy {
-			res.Lossy++
-		}
 		if len(res.Images) < maxImageResults {
-			res.Images = append(res.Images, ImageConversion{Path: pth, To: to, Before: s.Before, After: s.After, Lossy: lossy})
+			res.Images = append(res.Images, ImageConversion{Path: pth, To: to, Before: s.Before, After: s.After})
 		}
 		step(s)
 	}

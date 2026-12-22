@@ -23,6 +23,7 @@ TimeoutStopSec=30s
 # The control process and its content workers share this limit.
 MemoryAccounting=true
 MemoryMax=1G
+OOMPolicy=continue
 StateDirectory=zerostack
 StateDirectoryMode=0750
 ReadWritePaths=/var/lib/zerostack

@@ -643,10 +643,9 @@ export type ImagesResult = {
   skipped: Record<string, number>
   before_bytes: number
   after_bytes: number
-  lossy?: number
   references: number
   files: number
-  images: { path: string; to: string; before: number; after: number; lossy?: boolean }[]
+  images: { path: string; to: string; before: number; after: number }[]
   pages: { path: string; before: number; after: number }[]
 }
 

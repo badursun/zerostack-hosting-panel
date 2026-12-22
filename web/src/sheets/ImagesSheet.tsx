@@ -289,11 +289,6 @@ function Result({ result, finishedAt }: { result: ImagesResult; finishedAt: numb
             : t(result.used > 0 ? 'images.nothing' : 'images.noImages')}
         </Notice>
       </div>
-      {result.converted > 0 && (result.lossy ?? 0) > 0 && (
-        <Notice kind="warn">
-          <p>{t('images.lossy', { count: result.lossy ?? 0 })}</p>
-        </Notice>
-      )}
       {result.converted > 0 && (
         <section aria-label={t('images.sizes')} className="grid gap-3 border p-4">
           <AmountBars

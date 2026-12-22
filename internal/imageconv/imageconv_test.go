@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"testing"
 
 	"github.com/gen2brain/webp"
@@ -169,14 +170,13 @@ func TestPixelBudgetAcceptsTypicalPhotosAndRejectsExtremes(t *testing.T) {
 		wantAllowed bool
 	}{
 		{"24 MP JPEG", 6000, 4000, "jpeg", nil, true},
-		{"48 MP JPEG", 8000, 6000, "jpeg", nil, true},
+		{"32 MP JPEG", 8000, 4000, "jpeg", nil, true},
+		{"48 MP JPEG", 8000, 6000, "jpeg", nil, false},
 		{"100 MP JPEG", 10000, 10000, "jpeg", nil, false},
 		{"24 MP 8-bit PNG", 6000, 4000, "png", png8, true},
-		{"48 MP 8-bit PNG", 8000, 6000, "png", png8, true},
-		{"64 MP 8-bit PNG", 8000, 8000, "png", png8, false},
+		{"48 MP 8-bit PNG", 8000, 6000, "png", png8, false},
 		{"12 MP 16-bit PNG", 4000, 3000, "png", png16, true},
-		{"20 MP 16-bit PNG", 5000, 4000, "png", png16, true},
-		{"32 MP 16-bit PNG", 8000, 4000, "png", png16, false},
+		{"20 MP 16-bit PNG", 5000, 4000, "png", png16, false},
 		{"over 100 MP", 10001, 10000, "jpeg", nil, false},
 	} {
 		if got := pixelBudgetAllows(tc.w, tc.h, tc.format, tc.data); got != tc.wantAllowed {
@@ -197,6 +197,14 @@ func TestModerateImageIsNotRejectedAsTooLarge(t *testing.T) {
 	binary.BigEndian.PutUint32(incomplete[29:], crc32.ChecksumIEEE(incomplete[12:29]))
 	if out, skip := Convert(incomplete); skip != SkipUnreadable || out != nil {
 		t.Fatalf("4 MP truncated PNG: skip %q, %d bytes", skip, len(out))
+	}
+	// A PNG just over the lossless pixel budget is reported as such before decoding.
+	overlossless := append([]byte{}, b.Bytes()...)
+	binary.BigEndian.PutUint32(overlossless[16:], 2001)
+	binary.BigEndian.PutUint32(overlossless[20:], 2000)
+	binary.BigEndian.PutUint32(overlossless[29:], crc32.ChecksumIEEE(overlossless[12:29]))
+	if out, skip := Convert(overlossless); skip != SkipTooLargeLossless || out != nil {
+		t.Fatalf("over-lossless PNG: skip %q, %d bytes", skip, len(out))
 	}
 	// An extreme header is rejected before decoding.
 	huge := append([]byte{}, b.Bytes()...)
@@ -234,5 +242,153 @@ func TestYCbCrPathAppliesOrientationAndAlpha(t *testing.T) {
 	a := ycc.A[ycc.AOffset(17, 2)]
 	if a < 250 {
 		t.Fatalf("opaque pixel alpha %d", a)
+	}
+}
+
+func TestWorkerReplyRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		out  []byte
+		skip string
+	}{
+		{[]byte("webp-output"), ""},
+		{nil, SkipTooLarge},
+		{nil, SkipTooLargeLossless},
+	} {
+		out, skip := decodeWorkerReply(encodeWorkerReply(tc.out, tc.skip))
+		if string(out) != string(tc.out) || skip != tc.skip {
+			t.Fatalf("reply: %q %q, want %q %q", out, skip, tc.out, tc.skip)
+		}
+	}
+}
+
+func TestYCbCrRangeIsLimitedForWebP(t *testing.T) {
+	white := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	for i := range white.Pix {
+		white.Pix[i] = 0xff
+	}
+	got := ycbcrAFromImage(white, 1)
+	if y := got.Y[got.YOffset(0, 0)]; y != 235 {
+		t.Fatalf("white Y = %d, want 235", y)
+	}
+	if cb, cr := got.Cb[got.COffset(0, 0)], got.Cr[got.COffset(0, 0)]; cb != 128 || cr != 128 {
+		t.Fatalf("white chroma = %d,%d, want 128,128", cb, cr)
+	}
+	black := image.NewNRGBA(image.Rect(0, 0, 4, 4))
+	got = ycbcrAFromImage(black, 1)
+	if y := got.Y[got.YOffset(0, 0)]; y != 16 {
+		t.Fatalf("black Y = %d, want 16", y)
+	}
+	ycc := image.NewYCbCr(image.Rect(0, 0, 4, 4), image.YCbCrSubsampleRatio420)
+	for i := range ycc.Y {
+		ycc.Y[i] = 255
+	}
+	for i := range ycc.Cb {
+		ycc.Cb[i], ycc.Cr[i] = 128, 128
+	}
+	direct := reusableYCbCr420(ycc, 1)
+	if direct == nil || direct.Y[0] != 235 || direct.Cb[0] != 128 {
+		t.Fatalf("limited direct YUV: %+v", direct)
+	}
+}
+
+// limitedToRGB decodes a WebP bitstream's limited-range YUV planes without going through the
+// encoder library's own helpers. x/image/webp returns those planes directly.
+func limitedToRGB(t *testing.T, m image.Image, x, y int) (int, int, int) {
+	t.Helper()
+	var ycc color.YCbCr
+	switch im := m.(type) {
+	case *image.YCbCr:
+		ycc = im.YCbCrAt(x, y)
+	case *image.NYCbCrA:
+		ycc = im.YCbCrAt(x, y)
+	default:
+		r, g, b, _ := m.At(x, y).RGBA()
+		return int(r >> 8), int(g >> 8), int(b >> 8)
+	}
+	clamp := func(v float64) int {
+		if v < 0 {
+			return 0
+		}
+		if v > 255 {
+			return 255
+		}
+		return int(math.Round(v))
+	}
+	luma := (float64(ycc.Y) - 16) * 255 / 219
+	cb, cr := float64(ycc.Cb)-128, float64(ycc.Cr)-128
+	return clamp(luma + 1.596*cr), clamp(luma - 0.391762*cb - 0.812968*cr), clamp(luma + 2.017232*cb)
+}
+
+func TestConvertedJPEGColorsStayClose(t *testing.T) {
+	patches := []color.NRGBA{
+		{255, 255, 255, 255},
+		{0, 0, 0, 255},
+		{128, 128, 128, 255},
+		{220, 30, 30, 255},
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 256, 256))
+	for i, c := range patches {
+		x0, y0 := (i%2)*128, (i/2)*128
+		for y := y0; y < y0+128; y++ {
+			for x := x0; x < x0+128; x++ {
+				img.SetNRGBA(x, y, c)
+			}
+		}
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	out, skip := Convert(b.Bytes())
+	if skip != "" {
+		t.Fatalf("convert: %q", skip)
+	}
+	m, err := exact.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatalf("independent decode: %v", err)
+	}
+	for i, want := range patches {
+		x, y := (i%2)*128+64, (i/2)*128+64
+		r, g, bl := limitedToRGB(t, m, x, y)
+		got := [3]int{r, g, bl}
+		w := [3]int{int(want.R), int(want.G), int(want.B)}
+		for c := range 3 {
+			if d := got[c] - w[c]; d > 10 || d < -10 {
+				t.Errorf("patch %d channel %d: got %d, want %d (all %v vs %v)", i, c, got[c], w[c], got, w)
+			}
+		}
+	}
+}
+
+func TestConvertedYCbCrPatchesStayClose(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	patches := []color.NRGBA{{255, 255, 255, 255}, {0, 0, 0, 255}, {128, 128, 128, 255}, {220, 30, 30, 255}}
+	for i, c := range patches {
+		x0, y0 := (i%2)*32, (i/2)*32
+		for y := y0; y < y0+32; y++ {
+			for x := x0; x < x0+32; x++ {
+				img.SetNRGBA(x, y, c)
+			}
+		}
+	}
+	ycc := ycbcrAFromImage(img, 1)
+	var b bytes.Buffer
+	if err := webp.Encode(&b, ycc, webp.Options{Quality: 82, Method: 4}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := exact.Decode(bytes.NewReader(b.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range patches {
+		x, y := (i%2)*32+16, (i/2)*32+16
+		r, g, bl := limitedToRGB(t, m, x, y)
+		got := [3]int{r, g, bl}
+		w := [3]int{int(want.R), int(want.G), int(want.B)}
+		for c := range 3 {
+			if d := got[c] - w[c]; d > 12 || d < -12 {
+				t.Errorf("patch %d channel %d: got %d, want %d (all %v vs %v)", i, c, got[c], w[c], got, w)
+			}
+		}
 	}
 }
