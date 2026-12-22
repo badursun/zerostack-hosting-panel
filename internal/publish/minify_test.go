@@ -579,3 +579,10 @@ func TestMinifyContextCancellationStopsWaiting(t *testing.T) {
 		t.Fatalf("cancelled minify returned after %v", d)
 	}
 }
+
+func TestMinifyWorkerFailureHasOwnReason(t *testing.T) {
+	src := []byte("x=" + strings.Repeat("!", 128<<10) + "1")
+	if _, reason, _, _ := evaluateMinify(kindJS, "text/javascript", src, OptimizeBrotliQuality); reason != MinifyFailed {
+		t.Fatalf("worker failure reason = %q, want %q", reason, MinifyFailed)
+	}
+}

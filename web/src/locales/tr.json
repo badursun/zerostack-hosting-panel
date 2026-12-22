@@ -1827,6 +1827,7 @@
   "minify.reason.integrity": "Bir sayfada sağlama koduyla adı geçiyor",
   "minify.reason.encoding": "UTF-8 değil; harfleri bozulabilir",
   "minify.reason.syntax": "Sözdizimi hatası; dokunulmadı",
+  "minify.reason.failed": "Burada küçültmek için çok büyük",
   "minify.reason.too_large": "5 MB’tan büyük",
   "minify.reason.not_smaller": "Zaten yeterince küçük",
   "minify.reason.chosen": "Siz dışarıda bıraktınız",

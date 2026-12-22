@@ -34,6 +34,23 @@ var (
 	ErrWorkerFailed   = errors.New("worker: failed")
 )
 
+// WorkerExitError reports a child process that exited with a status other than zero. A handler
+// that returns an ordinary error exits with status 1; a crash or resource limit usually exits
+// with 2 or a signal.
+type WorkerExitError struct {
+	Code   int
+	Stderr string
+}
+
+func (e *WorkerExitError) Error() string {
+	if e.Stderr != "" {
+		return fmt.Sprintf("%s: exit status %d: %s", ErrWorkerFailed, e.Code, e.Stderr)
+	}
+	return fmt.Sprintf("%s: exit status %d", ErrWorkerFailed, e.Code)
+}
+
+func (e *WorkerExitError) Unwrap() error { return ErrWorkerFailed }
+
 // Handler processes one item in the child process. arg is the small routing value passed in the
 // child's environment; input is stdin.
 type Handler func(arg string, input []byte) ([]byte, error)
@@ -221,6 +238,10 @@ func Run(ctx context.Context, req Request, input []byte) ([]byte, error) {
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return nil, &WorkerExitError{Code: exitErr.ExitCode(), Stderr: strings.TrimSpace(errBuf.String())}
 		}
 		msg := strings.TrimSpace(errBuf.String())
 		if msg != "" {

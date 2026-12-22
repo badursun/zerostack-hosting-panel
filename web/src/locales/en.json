@@ -1832,6 +1832,7 @@
   "minify.reason.integrity": "Named in a page with an integrity checksum",
   "minify.reason.encoding": "Not UTF-8; its letters could be damaged",
   "minify.reason.syntax": "Syntax error; left alone",
+  "minify.reason.failed": "Too large to minify here",
   "minify.reason.too_large": "Larger than 5 MB",
   "minify.reason.not_smaller": "Already small enough",
   "minify.reason.chosen": "You left it out",

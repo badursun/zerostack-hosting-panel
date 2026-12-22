@@ -44,6 +44,7 @@ const (
 	MinifySyntax     = "syntax"      // the minifier could not parse it
 	MinifyEncoding   = "encoding"    // not UTF-8, as old sites can be: the minifier would damage its letters
 	MinifyTooLarge   = "too_large"   // over 5 MB
+	MinifyFailed     = "failed"      // the worker ran out of memory, time or crashed
 	MinifyNotSmaller = "not_smaller" // no smaller after Brotli at quality 11
 	MinifyChosen     = "chosen"      // left out by the person
 )
@@ -153,9 +154,14 @@ func codeNestingTooDeep(src []byte) bool {
 }
 
 const (
-	minifyWorkerMemory  = 192 << 20
+	minifyWorkerMemory  = 256 << 20
 	minifyWorkerTimeout = 60 * time.Second
 	minifyWorkerOutput  = 16 << 20
+)
+
+var (
+	errMinifySyntax = errors.New("minify syntax")
+	errMinifyFailed = errors.New("minify worker failed")
 )
 
 func init() {
@@ -201,19 +207,30 @@ func minifyCode(kind textKind, src []byte) (out []byte, err error) {
 
 func minifyCodeContext(ctx context.Context, kind textKind, src []byte) (out []byte, err error) {
 	if len(src) > maxMinifyBytes {
-		return nil, errors.New("code is too large")
+		return nil, fmt.Errorf("%w: code is too large", errMinifySyntax)
 	}
 	arg, err := minifyKindArg(kind)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errMinifySyntax, err)
 	}
 	if codeNestingTooDeep(src) {
-		return nil, errors.New("code is nested too deeply")
+		return nil, fmt.Errorf("%w: code is nested too deeply", errMinifySyntax)
 	}
-	return workerproc.Run(ctx, workerproc.Request{
+	out, err = workerproc.Run(ctx, workerproc.Request{
 		Mode: "minify", Arg: arg, Timeout: minifyWorkerTimeout,
 		InputLimit: maxMinifyBytes, OutputLimit: minifyWorkerOutput, MemoryBytes: minifyWorkerMemory,
 	}, src)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var exitErr *workerproc.WorkerExitError
+		if errors.As(err, &exitErr) && exitErr.Code == 1 {
+			return nil, fmt.Errorf("%w: %s", errMinifySyntax, exitErr.Stderr)
+		}
+		return nil, fmt.Errorf("%w: %v", errMinifyFailed, err)
+	}
+	return out, nil
 }
 
 // minifyLocal is the in-process minifier used only inside the worker child.
@@ -281,7 +298,10 @@ func evaluateMinifyContext(ctx context.Context, kind textKind, contentType strin
 	}
 	out, err := minifyCodeContext(ctx, kind, src)
 	if err != nil {
-		return nil, MinifySyntax, 0, 0
+		if errors.Is(err, errMinifySyntax) {
+			return nil, MinifySyntax, 0, 0
+		}
+		return nil, MinifyFailed, 0, 0
 	}
 	beforeBr = brotliSize(src, quality)
 	afterBr = brotliSize(out, quality)

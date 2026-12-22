@@ -19,6 +19,9 @@ func init() {
 	Main("env", 1024, 128<<20, func(string, []byte) ([]byte, error) {
 		return []byte(strings.Join(os.Environ(), "\n")), nil
 	})
+	Main("fail", 1024, 128<<20, func(string, []byte) ([]byte, error) {
+		return nil, errors.New("bad input")
+	})
 	Main("big", 1024, 128<<20, func(string, []byte) ([]byte, error) {
 		return bytes.Repeat([]byte("x"), 2000), nil
 	})
@@ -146,5 +149,14 @@ func TestImageAndMinifySlotsAreIndependent(t *testing.T) {
 	}
 	if err := <-imageDone; err != nil {
 		t.Fatalf("image: %v", err)
+	}
+}
+
+func TestWorkerExitCodeIsReported(t *testing.T) {
+	req := Request{Mode: "fail", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
+	_, err := Run(context.Background(), req, nil)
+	var exitErr *WorkerExitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 1 || !errors.Is(err, ErrWorkerFailed) {
+		t.Fatalf("exit error: %v (%+v)", err, exitErr)
 	}
 }
