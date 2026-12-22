@@ -22,8 +22,12 @@ const (
 	analyzeWorkerOutputLimit = 8 << 20
 	analyzeWorkerMemory      = 256 << 20
 	analyzeWorkerTimeout     = 30 * time.Second
+	analyzeTotalBudget       = 90 * time.Second
 	analyzeTextBatchBytes    = 3 << 20
 	analyzeTextBatchItems    = 512
+	analyzeImageBatchBytes   = 6 << 20
+	analyzeImageBatchItems   = 256
+	analyzeImageOutputLimit  = 1 << 20
 )
 
 func init() {
@@ -33,7 +37,7 @@ func init() {
 		case "text":
 			return analyzeTextWorker(input)
 		case "image":
-			return analyzeImageWorker(input)
+			return analyzeImagesWorker(input)
 		}
 		return nil, fmt.Errorf("analyze worker: unknown mode %q", arg)
 	})
@@ -136,23 +140,61 @@ func scanKnownNames(text []byte, known map[string]bool) []string {
 	return out
 }
 
-type analyzeImageResult struct {
-	Width  int  `json:"width,omitempty"`
-	Height int  `json:"height,omitempty"`
-	OK     bool `json:"ok,omitempty"`
+type analyzeImageWorkerHeader struct {
+	Items []analyzeImageWorkerItem `json:"items"`
 }
 
-func analyzeImageWorker(data []byte) ([]byte, error) {
+type analyzeImageWorkerItem struct {
+	Size int `json:"size"`
+}
+
+type analyzeImageBatchResult struct {
+	Items []analyzeImageResult `json:"items"`
+}
+
+type analyzeImageResult struct {
+	Width      int    `json:"width,omitempty"`
+	Height     int    `json:"height,omitempty"`
+	OK         bool   `json:"ok,omitempty"`
+	Processed  bool   `json:"-"`
+	SkipReason string `json:"-"`
+}
+
+func analyzeImageData(data []byte) analyzeImageResult {
 	res := analyzeImageResult{}
 	if len(data) == 0 {
-		return json.Marshal(res)
+		return res
 	}
 	if w, h, ok := webpDimensions(data); ok {
 		res.Width, res.Height, res.OK = w, h, true
 	} else if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 		res.Width, res.Height, res.OK = cfg.Width, cfg.Height, true
 	}
-	return json.Marshal(res)
+	return res
+}
+
+func analyzeImagesWorker(input []byte) ([]byte, error) {
+	split := bytes.IndexByte(input, '\n')
+	if split < 0 {
+		return nil, errors.New("analyze worker: missing header")
+	}
+	var hdr analyzeImageWorkerHeader
+	if err := json.Unmarshal(input[:split], &hdr); err != nil {
+		return nil, err
+	}
+	rest := input[split+1:]
+	out := analyzeImageBatchResult{Items: make([]analyzeImageResult, 0, len(hdr.Items))}
+	for _, it := range hdr.Items {
+		if it.Size < 0 || it.Size > len(rest) {
+			return nil, errors.New("analyze worker: bad item size")
+		}
+		out.Items = append(out.Items, analyzeImageData(rest[:it.Size]))
+		rest = rest[it.Size:]
+	}
+	if len(rest) != 0 {
+		return nil, errors.New("analyze worker: trailing bytes")
+	}
+	return json.Marshal(out)
 }
 
 func encodeAnalyzeTextWorkerInput(knownNames []string, items []analyzeTextItem) ([]byte, error) {
@@ -181,13 +223,51 @@ func encodeAnalyzeTextWorkerInput(knownNames []string, items []analyzeTextItem) 
 	return buf.Bytes(), nil
 }
 
-func analyzeTextBatch(ctx context.Context, knownNames []string, items []analyzeTextItem) ([]analyzeTextItemResult, error) {
+func encodeAnalyzeImagesInput(images [][]byte) ([]byte, error) {
+	hdr := analyzeImageWorkerHeader{Items: make([]analyzeImageWorkerItem, len(images))}
+	total := 0
+	for i, data := range images {
+		hdr.Items[i] = analyzeImageWorkerItem{Size: len(data)}
+		total += len(data)
+	}
+	hb, err := json.Marshal(hdr)
+	if err != nil {
+		return nil, err
+	}
+	total += len(hb) + 1
+	if total > analyzeWorkerInputLimit {
+		return nil, workerproc.ErrInputTooLarge
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, total))
+	buf.Write(hb)
+	buf.WriteByte('\n')
+	for _, data := range images {
+		buf.Write(data)
+	}
+	return buf.Bytes(), nil
+}
+
+func analyzeTimeout(deadline time.Time) time.Duration {
+	d := time.Until(deadline)
+	if d <= 0 {
+		return 0
+	}
+	if d > analyzeWorkerTimeout {
+		return analyzeWorkerTimeout
+	}
+	return d
+}
+
+func analyzeTextBatch(ctx context.Context, knownNames []string, items []analyzeTextItem, timeout time.Duration) ([]analyzeTextItemResult, error) {
+	if timeout <= 0 {
+		return nil, workerproc.ErrTimeout
+	}
 	input, err := encodeAnalyzeTextWorkerInput(knownNames, items)
 	if err != nil {
 		return nil, err
 	}
 	out, err := workerproc.Run(ctx, workerproc.Request{
-		Mode: "analyze", Arg: "text", Timeout: analyzeWorkerTimeout,
+		Mode: "analyze", Arg: "text", Timeout: timeout,
 		InputLimit: analyzeWorkerInputLimit, OutputLimit: analyzeWorkerOutputLimit, MemoryBytes: analyzeWorkerMemory,
 	}, input)
 	if err != nil {
@@ -207,12 +287,15 @@ func analyzeTextBatch(ctx context.Context, knownNames []string, items []analyzeT
 }
 
 // analyzeTexts parses a batch in the child process. If the batch fails, items are retried one
-// at a time so only the file that failed is skipped.
-func analyzeTexts(ctx context.Context, knownNames []string, items []analyzeTextItem) ([]analyzeTextItemResult, error) {
+// at a time so only the file that failed is skipped. deadline bounds the whole analysis.
+func analyzeTexts(ctx context.Context, knownNames []string, items []analyzeTextItem, deadline time.Time) ([]analyzeTextItemResult, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
-	res, err := analyzeTextBatch(ctx, knownNames, items)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	res, err := analyzeTextBatch(ctx, knownNames, items, analyzeTimeout(deadline))
 	if err == nil {
 		return res, nil
 	}
@@ -221,11 +304,11 @@ func analyzeTexts(ctx context.Context, knownNames []string, items []analyzeTextI
 	}
 	if len(items) > 1 && errors.Is(err, workerproc.ErrInputTooLarge) {
 		mid := len(items) / 2
-		left, lerr := analyzeTexts(ctx, knownNames, items[:mid])
+		left, lerr := analyzeTexts(ctx, knownNames, items[:mid], deadline)
 		if lerr != nil {
 			return nil, lerr
 		}
-		right, rerr := analyzeTexts(ctx, knownNames, items[mid:])
+		right, rerr := analyzeTexts(ctx, knownNames, items[mid:], deadline)
 		if rerr != nil {
 			return nil, rerr
 		}
@@ -236,13 +319,87 @@ func analyzeTexts(ctx context.Context, knownNames []string, items []analyzeTextI
 	}
 	out := make([]analyzeTextItemResult, len(items))
 	for i := range items {
-		r, ierr := analyzeTextBatch(ctx, knownNames, items[i:i+1])
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		r, ierr := analyzeTextBatch(ctx, knownNames, items[i:i+1], analyzeTimeout(deadline))
 		if ierr == nil {
 			out[i] = r[0]
 			continue
 		}
+		out[i].SkipReason = analyzeSkipReason(ierr)
+	}
+	return out, nil
+}
+
+func analyzeImageBatch(ctx context.Context, images [][]byte, timeout time.Duration) ([]analyzeImageResult, error) {
+	if timeout <= 0 {
+		return nil, workerproc.ErrTimeout
+	}
+	input, err := encodeAnalyzeImagesInput(images)
+	if err != nil {
+		return nil, err
+	}
+	out, err := workerproc.Run(ctx, workerproc.Request{
+		Mode: "analyze", Arg: "image", Timeout: timeout,
+		InputLimit: analyzeWorkerInputLimit, OutputLimit: analyzeImageOutputLimit, MemoryBytes: analyzeWorkerMemory,
+	}, input)
+	if err != nil {
+		return nil, err
+	}
+	var res analyzeImageBatchResult
+	if err := json.Unmarshal(out, &res); err != nil {
+		return nil, err
+	}
+	if len(res.Items) != len(images) {
+		return nil, errors.New("analyze worker: wrong result count")
+	}
+	for i := range res.Items {
+		res.Items[i].Processed = true
+	}
+	return res.Items, nil
+}
+
+// analyzeImages reads image headers in the child process, retrying one at a time after a
+// failed batch so only the image that failed is skipped.
+func analyzeImages(ctx context.Context, images [][]byte, deadline time.Time) ([]analyzeImageResult, error) {
+	if len(images) == 0 {
+		return nil, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	res, err := analyzeImageBatch(ctx, images, analyzeTimeout(deadline))
+	if err == nil {
+		return res, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if len(images) > 1 && errors.Is(err, workerproc.ErrInputTooLarge) {
+		mid := len(images) / 2
+		left, lerr := analyzeImages(ctx, images[:mid], deadline)
+		if lerr != nil {
+			return nil, lerr
+		}
+		right, rerr := analyzeImages(ctx, images[mid:], deadline)
+		if rerr != nil {
+			return nil, rerr
+		}
+		return append(left, right...), nil
+	}
+	if len(images) == 1 {
+		return []analyzeImageResult{{SkipReason: analyzeSkipReason(err)}}, nil
+	}
+	out := make([]analyzeImageResult, len(images))
+	for i := range images {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		r, ierr := analyzeImageBatch(ctx, images[i:i+1], analyzeTimeout(deadline))
+		if ierr == nil {
+			out[i] = r[0]
+			continue
 		}
 		out[i].SkipReason = analyzeSkipReason(ierr)
 	}
@@ -257,25 +414,4 @@ func analyzeSkipReason(err error) string {
 		return "parse_too_large"
 	}
 	return "parse_failed"
-}
-
-func runAnalyzeImageWorker(ctx context.Context, data []byte) (int, int, bool, error) {
-	if len(data) == 0 {
-		return 0, 0, false, nil
-	}
-	out, err := workerproc.Run(ctx, workerproc.Request{
-		Mode: "analyze", Arg: "image", Timeout: analyzeWorkerTimeout,
-		InputLimit: maxAnalyzeImage, OutputLimit: 4096, MemoryBytes: analyzeWorkerMemory,
-	}, data)
-	if err != nil {
-		return 0, 0, false, err
-	}
-	var res analyzeImageResult
-	if err := json.Unmarshal(out, &res); err != nil {
-		return 0, 0, false, err
-	}
-	if !res.OK {
-		return 0, 0, false, nil
-	}
-	return res.Width, res.Height, true, nil
 }

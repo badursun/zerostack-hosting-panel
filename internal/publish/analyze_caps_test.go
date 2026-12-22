@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestScanReferencesIsCappedPerPage(t *testing.T) {
@@ -105,7 +106,7 @@ func TestAnalyzeSkipsFileThatFailsParsing(t *testing.T) {
 	// Control bytes are escaped six times in the worker's JSON reply, so this page exceeds its
 	// output limit while staying compressible enough for the upload limits.
 	var b strings.Builder
-	b.WriteString(`<a href="`)
+	b.WriteString(`<img src="/only-named-in-huge.png"><a href="`)
 	rng := rand.New(rand.NewSource(1))
 	for b.Len() < maxAnalyzeText-64 {
 		b.WriteByte(byte(1 + rng.Intn(7)))
@@ -114,7 +115,7 @@ func TestAnalyzeSkipsFileThatFailsParsing(t *testing.T) {
 	huge := b.String()
 	site, _, err := f.p.Create(context.Background(), CreateInput{
 		Name: "Skip", Domain: "skip.example.com", ExpiresOn: "2030-01-01",
-		ZipPath: f.zip(map[string]string{"index.html": `<img src="/missing.png">`, "huge.html": huge}),
+		ZipPath: f.zip(map[string]string{"index.html": `<img src="/missing.png">`, "huge.html": huge, "only-named-in-huge.png": "x"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +135,19 @@ func TestAnalyzeSkipsFileThatFailsParsing(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("other files were not analyzed: missing=%+v", a.MissingReferences)
+	}
+	if len(a.Unnamed) != 0 {
+		t.Fatalf("unnamed files suggested after a skipped page: %+v", a.Unnamed)
+	}
+}
+
+func TestAnalyzeTextsStopsWhenBudgetIsOver(t *testing.T) {
+	res, err := analyzeTexts(context.Background(), []string{"x.html"}, []analyzeTextItem{{Path: "/x.html", Text: []byte("<html>")}}, time.Now().Add(-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].Analyzed || res[0].SkipReason != "parse_timeout" {
+		t.Fatalf("past-deadline result: %+v", res)
 	}
 }
 

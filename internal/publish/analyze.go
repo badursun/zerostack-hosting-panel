@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/policy"
@@ -220,6 +221,8 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		}
 	}
 	slices.Sort(knownNames)
+	deadline := time.Now().Add(analyzeTotalBudget)
+	textSkipped := false
 	seenMissing := map[[32]byte]bool{}
 	seenForm := map[[32]byte]bool{}
 	seenURL := map[[32]byte]bool{}
@@ -239,7 +242,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		for j := range pending {
 			items[j] = pending[j].item
 		}
-		results, err := analyzeTexts(ctx, knownNames, items)
+		results, err := analyzeTexts(ctx, knownNames, items, deadline)
 		if err != nil {
 			return err
 		}
@@ -248,6 +251,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			pth := item.item.Path
 			if !res.Analyzed {
 				if res.SkipReason != "" {
+					textSkipped = true
 					a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: pth, Reason: res.SkipReason})
 				}
 				continue
@@ -354,8 +358,43 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 				}
 			}
 		}
+		clear(pending)
 		pending = pending[:0]
 		pendingBytes = 0
+		return nil
+	}
+	type pendingImage struct {
+		path string
+		size int64
+		data []byte
+	}
+	var pendingImages []pendingImage
+	pendingImageBytes := 0
+	flushImages := func() error {
+		if len(pendingImages) == 0 {
+			return nil
+		}
+		images := make([][]byte, len(pendingImages))
+		for j := range pendingImages {
+			images[j] = pendingImages[j].data
+		}
+		results, err := analyzeImages(ctx, images, deadline)
+		if err != nil {
+			return err
+		}
+		for j, item := range pendingImages {
+			res := results[j]
+			if res.SkipReason != "" {
+				a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: item.path, Reason: res.SkipReason})
+				continue
+			}
+			if res.OK && (res.Width > oversizedImagePx || res.Height > oversizedImagePx) {
+				a.OversizedImages = appendCapped(a.OversizedImages, ImageAsset{Path: item.path, Size: item.size, Width: res.Width, Height: res.Height})
+			}
+		}
+		clear(pendingImages)
+		pendingImages = pendingImages[:0]
+		pendingImageBytes = 0
 		return nil
 	}
 	for _, pth := range paths {
@@ -402,14 +441,20 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			a.LargeImages = appendCapped(a.LargeImages, AssetRef{Path: pth, Size: e.Size, Type: e.Type})
 		}
 		if isImage {
-			w, h, ok, werr := p.readImageDims(ctx, reader, site, e)
-			if werr != nil {
+			data, ierr := p.readImageObject(reader, site, e)
+			if ierr != nil {
 				if ctx.Err() != nil {
 					return Analysis{}, ctx.Err()
 				}
-				a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: pth, Reason: analyzeSkipReason(werr)})
-			} else if ok && (w > oversizedImagePx || h > oversizedImagePx) {
-				a.OversizedImages = appendCapped(a.OversizedImages, ImageAsset{Path: pth, Size: e.Size, Width: w, Height: h})
+				a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: pth, Reason: "read_failed"})
+			} else {
+				pendingImages = append(pendingImages, pendingImage{path: pth, size: e.Size, data: data})
+				pendingImageBytes += len(data)
+				if pendingImageBytes >= analyzeImageBatchBytes || len(pendingImages) >= analyzeImageBatchItems {
+					if err := flushImages(); err != nil {
+						return Analysis{}, err
+					}
+				}
 			}
 		}
 		isHTML := strings.HasPrefix(e.Type, "text/html")
@@ -429,6 +474,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			if ctx.Err() != nil {
 				return Analysis{}, ctx.Err()
 			}
+			textSkipped = true
 			a.Skipped = appendCapped(a.Skipped, AnalyzeSkip{Path: pth, Reason: "read_failed"})
 			continue
 		}
@@ -443,10 +489,17 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	if err := flush(); err != nil {
 		return Analysis{}, err
 	}
+	if err := flushImages(); err != nil {
+		return Analysis{}, err
+	}
 	a.ReferencesScanned = refsScanned
 	a.SavingsBytes = a.SourceBytes - a.TransferBytes
 	a.Kinds, a.HeaviestPages = files.kindList(), files.heaviest(ix.Files)
-	a.Unnamed = files.unnamed(ix.Files)
+	if textSkipped {
+		a.Unnamed = []AssetRef{}
+	} else {
+		a.Unnamed = files.unnamed(ix.Files)
+	}
 	return a, nil
 }
 
@@ -497,17 +550,13 @@ func (p *Publisher) readTextObject(reader *content.Reader, site string, e *conte
 	return io.ReadAll(io.LimitReader(f, limit))
 }
 
-func (p *Publisher) readImageDims(ctx context.Context, reader *content.Reader, site string, e *content.Entry) (int, int, bool, error) {
+func (p *Publisher) readImageObject(reader *content.Reader, site string, e *content.Entry) ([]byte, error) {
 	f, err := reader.OpenObject(site, e)
 	if err != nil {
-		return 0, 0, false, err
+		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxAnalyzeImage))
-	if err != nil {
-		return 0, 0, false, err
-	}
-	return runAnalyzeImageWorker(ctx, data)
+	return io.ReadAll(io.LimitReader(f, maxAnalyzeImage))
 }
 
 // scanReferences extracts resource references from HTML attributes, srcset and CSS url()s.
