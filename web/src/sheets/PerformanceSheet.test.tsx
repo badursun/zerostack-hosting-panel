@@ -286,11 +286,11 @@ it('converts images with the progress line by line and shows what it brought', a
   expect(log).toHaveTextContent('−75%')
   expect(s.getByText('1 of 3')).toBeInTheDocument()
   imageSteps = [...imageSteps, { kind: 'skip', path: '/img/b.png', reason: 'animated', before: 9, done: 2, total: 3 }]
-  expect(await s.findByText('2 of 3', undefined, { timeout: 3000 })).toBeInTheDocument()
+  expect(await s.findByText('2 of 3')).toBeInTheDocument()
   expect(log.children).toHaveLength(3)
   expect(log).toHaveTextContent('Animated')
   state = perf()
-  expect(await s.findByText(`2 pictures converted, ${formatBytes('en', 2 * 1024 * 1024)} less to download.`, undefined, { timeout: 4000 })).toBeInTheDocument()
+  expect(await s.findByText(`2 pictures converted, ${formatBytes('en', 2 * 1024 * 1024)} less to download.`)).toBeInTheDocument()
   expect(s.getByRole('region', { name: 'Pictures per page' })).toHaveTextContent('/index.html')
   expect(s.getByRole('region', { name: 'Left as they are' })).toHaveTextContent('Already small enough1')
 })
