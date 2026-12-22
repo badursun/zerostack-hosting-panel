@@ -4,6 +4,8 @@
 
 ZeroStack reads `ZEROSTACK_*` variables from the process environment and an optional env file (`--config FILE`); values in the process environment take precedence. Required entries depend on the mode (`control`, `origin`, `admin`). A variable marked secret also accepts `<NAME>_FILE=/path/to/file` in place of the value.
 
+The supplied Compose files and the systemd control unit limit control (including its content workers) to 1 GiB of memory; each worker also enforces its own smaller limit. On Linux the worker memory limit uses RLIMIT_DATA; on other systems the worker keeps its stack, GOMEMLIMIT and time limits.
+
 | Variable | Default | Required | Description |
 | --- | --- | --- | --- |
 | `ZEROSTACK_DATA_DIR` | — | control, origin, admin | Directory holding the database, content store and releases. |

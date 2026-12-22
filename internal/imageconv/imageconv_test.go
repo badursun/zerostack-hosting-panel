@@ -151,30 +151,88 @@ func TestLeftAlone(t *testing.T) {
 	}
 }
 
-func TestPixelLimitLeavesRoomForTheEncoderAndTheProcess(t *testing.T) {
-	// The largest input the converter accepts must fit in a 512 MiB process; 100 bytes a pixel
-	// is the worst measured peak for a 16-bit PNG, with the rest left for the process itself.
-	const (
-		budget             = 512 << 20
-		worstBytesPerPixel = 100
-	)
-	if used := int64(MaxPixels) * worstBytesPerPixel; used > 384<<20 {
-		t.Fatalf("largest accepted image may use %d MiB, too close to a 512 MiB limit", used>>20)
+func pngHeaderWithDepth(depth byte) []byte {
+	b := make([]byte, 26)
+	copy(b, []byte("\x89PNG\r\n\x1a\n"))
+	copy(b[12:16], "IHDR")
+	b[24] = depth
+	return b
+}
+
+func TestPixelBudgetAcceptsTypicalPhotosAndRejectsExtremes(t *testing.T) {
+	png8, png16 := pngHeaderWithDepth(8), pngHeaderWithDepth(16)
+	for _, tc := range []struct {
+		name        string
+		w, h        int
+		format      string
+		data        []byte
+		wantAllowed bool
+	}{
+		{"24 MP JPEG", 6000, 4000, "jpeg", nil, true},
+		{"48 MP JPEG", 8000, 6000, "jpeg", nil, true},
+		{"100 MP JPEG", 10000, 10000, "jpeg", nil, false},
+		{"24 MP 8-bit PNG", 6000, 4000, "png", png8, true},
+		{"48 MP 8-bit PNG", 8000, 6000, "png", png8, true},
+		{"64 MP 8-bit PNG", 8000, 8000, "png", png8, false},
+		{"12 MP 16-bit PNG", 4000, 3000, "png", png16, true},
+		{"20 MP 16-bit PNG", 5000, 4000, "png", png16, true},
+		{"32 MP 16-bit PNG", 8000, 4000, "png", png16, false},
+		{"over 100 MP", 10001, 10000, "jpeg", nil, false},
+	} {
+		if got := pixelBudgetAllows(tc.w, tc.h, tc.format, tc.data); got != tc.wantAllowed {
+			t.Errorf("%s: allowed = %v, want %v", tc.name, got, tc.wantAllowed)
+		}
 	}
 }
 
-func TestRealisticOverLimitImageIsSkipped(t *testing.T) {
+func TestModerateImageIsNotRejectedAsTooLarge(t *testing.T) {
 	var b bytes.Buffer
 	if err := png.Encode(&b, photo(32, 32)); err != nil {
 		t.Fatal(err)
 	}
-	// A header for 2000×2000 pixels is over the accepted pixel count even though the image data
-	// is not there; the limit must be checked before decoding or encoding.
+	// A 4 MP header without image data is a decoding failure, not a size rejection.
+	incomplete := append([]byte{}, b.Bytes()...)
+	binary.BigEndian.PutUint32(incomplete[16:], 2000)
+	binary.BigEndian.PutUint32(incomplete[20:], 2000)
+	binary.BigEndian.PutUint32(incomplete[29:], crc32.ChecksumIEEE(incomplete[12:29]))
+	if out, skip := Convert(incomplete); skip != SkipUnreadable || out != nil {
+		t.Fatalf("4 MP truncated PNG: skip %q, %d bytes", skip, len(out))
+	}
+	// An extreme header is rejected before decoding.
 	huge := append([]byte{}, b.Bytes()...)
-	binary.BigEndian.PutUint32(huge[16:], 2000)
-	binary.BigEndian.PutUint32(huge[20:], 2000)
+	binary.BigEndian.PutUint32(huge[16:], 20000)
+	binary.BigEndian.PutUint32(huge[20:], 20000)
 	binary.BigEndian.PutUint32(huge[29:], crc32.ChecksumIEEE(huge[12:29]))
 	if out, skip := Convert(huge); skip != SkipTooLarge || out != nil {
-		t.Fatalf("over-limit PNG: skip %q, %d bytes", skip, len(out))
+		t.Fatalf("extreme PNG: skip %q, %d bytes", skip, len(out))
+	}
+}
+
+func TestYCbCrPathAppliesOrientationAndAlpha(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 40, 20))
+	for y := 0; y < 20; y++ {
+		for x := 0; x < 40; x++ {
+			c := color.NRGBA{40, 60, 160, 128}
+			if x < 10 && y < 5 {
+				c = color.NRGBA{240, 20, 20, 255}
+			}
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	ycc := ycbcrAFromImage(img, 6)
+	if ycc == nil || ycc.Rect.Dx() != 20 || ycc.Rect.Dy() != 40 {
+		t.Fatalf("bounds: %+v", ycc)
+	}
+	var out bytes.Buffer
+	if err := webp.Encode(&out, ycc, webp.Options{Quality: 82, Method: 4}); err != nil {
+		t.Fatal(err)
+	}
+	m, err := webp.Decode(&out)
+	if err != nil || m.Bounds().Dx() != 20 || m.Bounds().Dy() != 40 || !red(m.At(17, 2)) {
+		t.Fatalf("decoded: %v %v red=%v", m, err, err == nil && red(m.At(17, 2)))
+	}
+	a := ycc.A[ycc.AOffset(17, 2)]
+	if a < 250 {
+		t.Fatalf("opaque pixel alpha %d", a)
 	}
 }

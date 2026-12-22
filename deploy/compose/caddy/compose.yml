@@ -34,7 +34,7 @@ services:
       - releases:/var/lib/zerostack/releases
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 512M}
+        limits: {cpus: "1.0", memory: 1G}
     healthcheck:
       test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "control"]
       interval: 30s
