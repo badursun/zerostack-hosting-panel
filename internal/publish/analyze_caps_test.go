@@ -2,9 +2,13 @@ package publish
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math/rand"
 	"strings"
 	"testing"
+	"time"
+	"unsafe"
 )
 
 func TestScanReferencesIsCappedPerPage(t *testing.T) {
@@ -72,5 +76,115 @@ func TestAnalyzeReportsWhenReferenceLimitIsReached(t *testing.T) {
 	}
 	if !a.ReferenceScanLimited || a.ReferencesScanned != maxAnalyzeRefsPerPage {
 		t.Fatalf("limit report: limited=%v scanned=%d", a.ReferenceScanLimited, a.ReferencesScanned)
+	}
+}
+
+func TestScanKnownNamesKeepsOnlySiteFiles(t *testing.T) {
+	known := map[string]bool{"real.png": true, "page.html": true}
+	var b strings.Builder
+	for i := 0; i < 2000; i++ {
+		fmt.Fprintf(&b, "fake%04d.png ", i)
+	}
+	b.WriteString("real.png REAL.PNG page.html")
+	names := scanKnownNames([]byte(b.String()), known)
+	if len(names) != 2 || names[0] != "real.png" || names[1] != "page.html" {
+		t.Fatalf("names not limited to site files: %v", names)
+	}
+}
+
+func TestClipAnalyzeRefBoundsReportedReference(t *testing.T) {
+	long := strings.Repeat("a", maxAnalyzeRefValue*2)
+	got := clipAnalyzeRef(long)
+	if len(got) != maxAnalyzeRefValue {
+		t.Fatalf("clipped reference length %d", len(got))
+	}
+	if unsafe.StringData(got) == unsafe.StringData(long) {
+		t.Fatal("clipped reference still shares the full input string")
+	}
+	if got := clipAnalyzeRef("gone.png"); got != "gone.png" {
+		t.Fatalf("short reference changed: %q", got)
+	}
+}
+
+func TestAnalyzeSkipsFileThatFailsParsing(t *testing.T) {
+	f := newFx(t)
+	// Control bytes are escaped six times in the worker's JSON reply, so this page exceeds its
+	// output limit while staying compressible enough for the upload limits.
+	var b strings.Builder
+	b.WriteString(`<img src="/only-named-in-huge.png"><a href="`)
+	rng := rand.New(rand.NewSource(1))
+	for b.Len() < maxAnalyzeText-64 {
+		b.WriteByte(byte(1 + rng.Intn(7)))
+	}
+	b.WriteString(`">x</a>`)
+	huge := b.String()
+	site, _, err := f.p.Create(context.Background(), CreateInput{
+		Name: "Skip", Domain: "skip.example.com", ExpiresOn: "2030-01-01",
+		ZipPath: f.zip(map[string]string{"index.html": `<img src="/missing.png">`, "huge.html": huge, "only-named-in-huge.png": "x"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.p.Analyze(context.Background(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Skipped) != 1 || a.Skipped[0].Path != "/huge.html" || a.Skipped[0].Reason != "parse_too_large" {
+		t.Fatalf("skipped files: %+v", a.Skipped)
+	}
+	found := false
+	for _, m := range a.MissingReferences {
+		if m.From == "/index.html" && m.Target == "/missing.png" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("other files were not analyzed: missing=%+v", a.MissingReferences)
+	}
+	if len(a.Unnamed) != 0 {
+		t.Fatalf("unnamed files suggested after a skipped page: %+v", a.Unnamed)
+	}
+}
+
+func TestAnalyzeTextsStopsWhenBudgetIsOver(t *testing.T) {
+	res, err := analyzeTexts(context.Background(), []string{"x.html"}, []analyzeTextItem{{Path: "/x.html", Text: []byte("<html>")}}, time.Now().Add(-time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].Analyzed || res[0].SkipReason != "parse_timeout" {
+		t.Fatalf("past-deadline result: %+v", res)
+	}
+}
+
+func TestAnalyzeClipsLongAbsoluteLinkResult(t *testing.T) {
+	f := newFx(t)
+	var pad strings.Builder
+	for x, k := uint32(1)*2654435761, 0; k < 5000; k++ {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		fmt.Fprintf(&pad, "%08x ", x)
+	}
+	page := "<!doctype html><!--" + pad.String() + "--><a href=http://h" + strings.Repeat("a", 1<<20-100) + "/>"
+	site, _, err := f.p.Create(context.Background(), CreateInput{
+		Name: "LongHost", Domain: "longhost.example.com", ExpiresOn: "2030-01-01",
+		ZipPath: f.zip(map[string]string{"index.html": page}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.p.Analyze(context.Background(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.AbsoluteLinks) != 1 || len(a.AbsoluteLinks[0].Host) > maxAnalyzeRefValue || len(a.AbsoluteLinks[0].URL) > maxAnalyzeRefValue {
+		t.Fatalf("absolute link was not clipped: %+v", a.AbsoluteLinks)
+	}
+	out, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) > 1<<20 {
+		t.Fatalf("analysis result grew with the link: %d bytes", len(out))
 	}
 }

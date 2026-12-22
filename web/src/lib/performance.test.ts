@@ -38,4 +38,13 @@ describe('analysisFindings', () => {
     const turkish = analysisFindings(createTranslator('tr', tr as Catalog), 'tr', analysis).find((f) => f.id === 'formsDisabled')
     expect(turkish?.title).toBe('Formlar kapalı: bu form gönderilemez')
   })
+
+  it('reports files that were skipped as a warning finding', () => {
+    const withSkipped = { ...analysis, skipped: [{ path: '/huge.html', reason: 'parse_too_large' }] }
+    const finding = analysisFindings(createTranslator('en', en as Catalog), 'en', withSkipped).find((f) => f.id === 'skipped')
+    expect(finding?.level).toBe('warn')
+    expect(finding?.items[0]).toMatchObject({ title: '/huge.html', detail: 'skipped: too large to read' })
+    const turkish = analysisFindings(createTranslator('tr', tr as Catalog), 'tr', withSkipped).find((f) => f.id === 'skipped')
+    expect(turkish?.items[0]?.detail).toBe('atlandı: okunması için çok büyük')
+  })
 })
