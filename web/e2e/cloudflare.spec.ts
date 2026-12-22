@@ -209,7 +209,19 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await page.getByLabel('Filter accounts').fill('')
 
   await page.getByRole('button', { name: 'Add account' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Add Cloudflare account' })
+  let sheet = page.getByRole('dialog', { name: 'Add Cloudflare account' })
+  const firstBox = sheet.getByRole('checkbox', { name: 'I did this: Open Cloudflare’s token form' })
+  await expect(firstBox).not.toBeChecked()
+  await firstBox.check()
+  await expect(firstBox).toBeChecked()
+  await expect(sheet.getByRole('checkbox', { name: 'I did this: Add an Account policy for Turnstile' })).not.toBeChecked()
+  // The checklist is stored in this browser and survives a page reload; it never blocks the token.
+  await expect(sheet.getByLabel('API token', { exact: true })).toBeEnabled()
+  await page.reload()
+  await expect(page.getByText('Production')).toBeVisible()
+  await page.getByRole('button', { name: 'Add account' }).click()
+  sheet = page.getByRole('dialog', { name: 'Add Cloudflare account' })
+  await expect(sheet.getByRole('checkbox', { name: 'I did this: Open Cloudflare’s token form' })).toBeChecked()
   await sheet.getByRole('button', { name: 'Verify and connect' }).click()
   await expect(sheet.getByText('Enter an API token.')).toBeVisible()
   await page.screenshot({ path: info.outputPath('00-cloudflare-add.png') })
@@ -228,6 +240,7 @@ test('cloudflare accounts and domain status', async ({ page }, info) => {
   await expect(sheet.getByText('The token has what it needs.')).toBeVisible()
   await sheet.getByRole('button', { name: 'Done' }).click()
   await expect(sheet).toBeHidden()
+  expect(await page.evaluate(() => localStorage.getItem('zerostack.cloudflare-token-checklist.v1'))).toBeNull()
   await expect(page.getByText('Demo')).toBeVisible()
   expect(posts).toBe(1)
 

@@ -20,7 +20,7 @@ import { GuideLink } from '@/ui/guide-link'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { Steps } from '@/ui/steps'
-import { TokenCheck, TokenGuide } from './CloudflareToken'
+import { TokenCheck, TokenGuide, clearTokenGuideProgress } from './CloudflareToken'
 import { SettingsCard } from './SettingsCard'
 
 const DAY_MS = 86_400_000
@@ -202,6 +202,7 @@ function AddAccountForm({ onClose, onConnected }: { onClose: () => void; onConne
   const add = useMutation({
     mutationFn: (value: string) => cloudflareApi.add({ token: value.trim(), label: label.trim() }),
     onSuccess: (account) => {
+      clearTokenGuideProgress()
       toast(t('cloudflare.connected'))
       void qc.invalidateQueries({ queryKey: ['cloudflare'] })
       onConnected(account.id)
