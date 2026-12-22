@@ -1,0 +1,266 @@
+package publish
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"strings"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/textenc"
+	"github.com/badursun/zerostack-hosting-panel/internal/workerproc"
+)
+
+const (
+	analyzeWorkerInputLimit  = 8 << 20
+	analyzeWorkerOutputLimit = 8 << 20
+	analyzeWorkerMemory      = 256 << 20
+	analyzeWorkerTimeout     = 30 * time.Second
+	analyzeTextBatchBytes    = 3 << 20
+	analyzeTextBatchItems    = 16
+)
+
+func init() {
+	workerproc.Configure("analyze", 1)
+	workerproc.Main("analyze", analyzeWorkerInputLimit, analyzeWorkerMemory, func(arg string, input []byte) ([]byte, error) {
+		switch arg {
+		case "text":
+			return analyzeTextWorker(input)
+		case "image":
+			return analyzeImageWorker(input)
+		}
+		return nil, fmt.Errorf("analyze worker: unknown mode %q", arg)
+	})
+}
+
+type analyzeTextWorkerHeader struct {
+	KnownNames []string                `json:"known_names,omitempty"`
+	Items      []analyzeTextWorkerItem `json:"items"`
+}
+
+type analyzeTextWorkerItem struct {
+	Path   string `json:"path"`
+	Size   int    `json:"size"`
+	IsHTML bool   `json:"html,omitempty"`
+	IsCSS  bool   `json:"css,omitempty"`
+}
+
+type analyzeTextBatchResult struct {
+	Items []analyzeTextItemResult `json:"items"`
+}
+
+type analyzeTextItemResult struct {
+	Charset        string   `json:"charset,omitempty"`
+	Declared       string   `json:"declared,omitempty"`
+	ValidUTF8      bool     `json:"valid_utf8,omitempty"`
+	MissingCharset bool     `json:"missing_charset,omitempty"`
+	Refs           []string `json:"refs,omitempty"`
+	RefsLimited    bool     `json:"refs_limited,omitempty"`
+	Names          []string `json:"names,omitempty"`
+	Analyzed       bool     `json:"-"`
+}
+
+type analyzeTextItem struct {
+	Path          string
+	Text          []byte
+	IsHTML, IsCSS bool
+}
+
+// analyzeTextWorker handles one batch of site texts in the child process. matched names are
+// limited to the site's own file names, so output does not grow with page content.
+func analyzeTextWorker(input []byte) ([]byte, error) {
+	split := bytes.IndexByte(input, '\n')
+	if split < 0 {
+		return nil, errors.New("analyze worker: missing header")
+	}
+	var hdr analyzeTextWorkerHeader
+	if err := json.Unmarshal(input[:split], &hdr); err != nil {
+		return nil, err
+	}
+	rest := input[split+1:]
+	known := make(map[string]bool, len(hdr.KnownNames))
+	for _, name := range hdr.KnownNames {
+		known[name] = true
+	}
+	out := analyzeTextBatchResult{Items: make([]analyzeTextItemResult, 0, len(hdr.Items))}
+	for _, it := range hdr.Items {
+		if it.Size < 0 || it.Size > len(rest) {
+			return nil, errors.New("analyze worker: bad item size")
+		}
+		text := rest[:it.Size]
+		rest = rest[it.Size:]
+		info := textenc.InspectBytes(it.Path, text)
+		res := analyzeTextItemResult{
+			Charset:        info.Charset,
+			Declared:       info.Declared,
+			ValidUTF8:      info.ValidUTF8,
+			MissingCharset: it.IsHTML && !metaCharset.Match(text),
+			Names:          scanKnownNames(text, known),
+		}
+		if it.IsHTML || it.IsCSS {
+			res.Refs, res.RefsLimited = scanReferences(text, it.IsHTML, it.IsCSS)
+		}
+		out.Items = append(out.Items, res)
+	}
+	if len(rest) != 0 {
+		return nil, errors.New("analyze worker: trailing bytes")
+	}
+	return json.Marshal(out)
+}
+
+// scanKnownNames returns the site file names that occur in a text, each once.
+func scanKnownNames(text []byte, known map[string]bool) []string {
+	if len(known) == 0 {
+		return nil
+	}
+	var seen map[string]bool
+	var out []string
+	for _, m := range fileNameRe.FindAll(text, -1) {
+		name := strings.ToLower(string(m))
+		if !known[name] || seen[name] {
+			continue
+		}
+		if seen == nil {
+			seen = map[string]bool{}
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+type analyzeImageResult struct {
+	Width  int  `json:"width,omitempty"`
+	Height int  `json:"height,omitempty"`
+	OK     bool `json:"ok,omitempty"`
+}
+
+func analyzeImageWorker(data []byte) ([]byte, error) {
+	res := analyzeImageResult{}
+	if len(data) == 0 {
+		return json.Marshal(res)
+	}
+	if w, h, ok := webpDimensions(data); ok {
+		res.Width, res.Height, res.OK = w, h, true
+	} else if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+		res.Width, res.Height, res.OK = cfg.Width, cfg.Height, true
+	}
+	return json.Marshal(res)
+}
+
+func encodeAnalyzeTextWorkerInput(knownNames []string, items []analyzeTextItem) ([]byte, error) {
+	hdr := analyzeTextWorkerHeader{KnownNames: knownNames, Items: make([]analyzeTextWorkerItem, len(items))}
+	total := 0
+	for i, it := range items {
+		hdr.Items[i] = analyzeTextWorkerItem{
+			Path: it.Path, Size: len(it.Text), IsHTML: it.IsHTML, IsCSS: it.IsCSS,
+		}
+		total += len(it.Text)
+	}
+	hb, err := json.Marshal(hdr)
+	if err != nil {
+		return nil, err
+	}
+	total += len(hb) + 1
+	if total > analyzeWorkerInputLimit {
+		return nil, workerproc.ErrInputTooLarge
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, total))
+	buf.Write(hb)
+	buf.WriteByte('\n')
+	for _, it := range items {
+		buf.Write(it.Text)
+	}
+	return buf.Bytes(), nil
+}
+
+func analyzeTextBatch(ctx context.Context, knownNames []string, items []analyzeTextItem) ([]analyzeTextItemResult, error) {
+	input, err := encodeAnalyzeTextWorkerInput(knownNames, items)
+	if err != nil {
+		return nil, err
+	}
+	out, err := workerproc.Run(ctx, workerproc.Request{
+		Mode: "analyze", Arg: "text", Timeout: analyzeWorkerTimeout,
+		InputLimit: analyzeWorkerInputLimit, OutputLimit: analyzeWorkerOutputLimit, MemoryBytes: analyzeWorkerMemory,
+	}, input)
+	if err != nil {
+		return nil, err
+	}
+	var res analyzeTextBatchResult
+	if err := json.Unmarshal(out, &res); err != nil {
+		return nil, err
+	}
+	if len(res.Items) != len(items) {
+		return nil, errors.New("analyze worker: wrong result count")
+	}
+	for i := range res.Items {
+		res.Items[i].Analyzed = true
+	}
+	return res.Items, nil
+}
+
+// analyzeTexts parses a batch in the child process. If the batch fails, items are retried one
+// at a time so only the file that failed is skipped.
+func analyzeTexts(ctx context.Context, knownNames []string, items []analyzeTextItem) ([]analyzeTextItemResult, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	res, err := analyzeTextBatch(ctx, knownNames, items)
+	if err == nil {
+		return res, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if len(items) > 1 && errors.Is(err, workerproc.ErrInputTooLarge) {
+		mid := len(items) / 2
+		left, lerr := analyzeTexts(ctx, knownNames, items[:mid])
+		if lerr != nil {
+			return nil, lerr
+		}
+		right, rerr := analyzeTexts(ctx, knownNames, items[mid:])
+		if rerr != nil {
+			return nil, rerr
+		}
+		return append(left, right...), nil
+	}
+	if len(items) == 1 {
+		return []analyzeTextItemResult{{}}, nil
+	}
+	out := make([]analyzeTextItemResult, len(items))
+	for i := range items {
+		r, ierr := analyzeTextBatch(ctx, knownNames, items[i:i+1])
+		if ierr == nil {
+			out[i] = r[0]
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	return out, nil
+}
+
+func runAnalyzeImageWorker(ctx context.Context, data []byte) (int, int, bool) {
+	if len(data) == 0 {
+		return 0, 0, false
+	}
+	out, err := workerproc.Run(ctx, workerproc.Request{
+		Mode: "analyze", Arg: "image", Timeout: analyzeWorkerTimeout,
+		InputLimit: maxAnalyzeImage, OutputLimit: 4096, MemoryBytes: analyzeWorkerMemory,
+	}, data)
+	if err != nil {
+		return 0, 0, false
+	}
+	var res analyzeImageResult
+	if err := json.Unmarshal(out, &res); err != nil || !res.OK {
+		return 0, 0, false
+	}
+	return res.Width, res.Height, true
+}

@@ -74,3 +74,26 @@ func TestAnalyzeReportsWhenReferenceLimitIsReached(t *testing.T) {
 		t.Fatalf("limit report: limited=%v scanned=%d", a.ReferenceScanLimited, a.ReferencesScanned)
 	}
 }
+
+func TestScanKnownNamesKeepsOnlySiteFiles(t *testing.T) {
+	known := map[string]bool{"real.png": true, "page.html": true}
+	var b strings.Builder
+	for i := 0; i < 2000; i++ {
+		fmt.Fprintf(&b, "fake%04d.png ", i)
+	}
+	b.WriteString("real.png REAL.PNG page.html")
+	names := scanKnownNames([]byte(b.String()), known)
+	if len(names) != 2 || names[0] != "real.png" || names[1] != "page.html" {
+		t.Fatalf("names not limited to site files: %v", names)
+	}
+}
+
+func TestClipAnalyzeRefBoundsReportedReference(t *testing.T) {
+	long := strings.Repeat("a", maxAnalyzeRefValue*2)
+	if got := clipAnalyzeRef(long); len(got) != maxAnalyzeRefValue {
+		t.Fatalf("clipped reference length %d", len(got))
+	}
+	if got := clipAnalyzeRef("gone.png"); got != "gone.png" {
+		t.Fatalf("short reference changed: %q", got)
+	}
+}

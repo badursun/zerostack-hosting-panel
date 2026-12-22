@@ -1,13 +1,9 @@
 package publish
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
 	"io"
 	"maps"
 	"net/url"
@@ -116,6 +112,7 @@ const (
 	maxAnalyzeRefsSite    = 500000
 	maxAnalyzeText        = 2 << 20 // scan at most this much of one HTML/CSS file
 	maxAnalyzeImage       = 8 << 20 // header readers for images
+	maxAnalyzeRefValue    = 4096    // report at most this much of one reference
 	largeFileBytes        = 1 << 20
 	largeImageBytes       = 300 << 10
 	oversizedImagePx      = 2560
@@ -206,11 +203,151 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	}
 	folded := content.Fold(ix)
 	paths := slices.Sorted(maps.Keys(ix.Files))
-	seenMissing := map[string]bool{}
-	seenForm := map[string]bool{}
-	seenURL := map[string]bool{}
-	seenASP := map[string]bool{}
+	knownNames := make([]string, 0, len(ix.Files))
+	knownSet := map[string]bool{}
+	for pth := range ix.Files {
+		name := strings.ToLower(path.Base(pth))
+		if !knownSet[name] {
+			knownSet[name] = true
+			knownNames = append(knownNames, name)
+		}
+	}
+	slices.Sort(knownNames)
+	seenMissing := map[[32]byte]bool{}
+	seenForm := map[[32]byte]bool{}
+	seenURL := map[[32]byte]bool{}
+	seenASP := map[[32]byte]bool{}
 	refsScanned := 0
+	type pendingText struct {
+		item        analyzeTextItem
+		storedLabel string
+	}
+	var pending []pendingText
+	pendingBytes := 0
+	flush := func() error {
+		if len(pending) == 0 {
+			return nil
+		}
+		items := make([]analyzeTextItem, len(pending))
+		for j := range pending {
+			items[j] = pending[j].item
+		}
+		results, err := analyzeTexts(ctx, knownNames, items)
+		if err != nil {
+			return err
+		}
+		for j, item := range pending {
+			res := results[j]
+			if !res.Analyzed {
+				continue
+			}
+			pth := item.item.Path
+			encLabel := res.Charset
+			if encLabel == "" {
+				encLabel = item.storedLabel
+			}
+			if encLabel != "" && encLabel != "utf-8" {
+				a.Encodings = appendCapped(a.Encodings, EncodingFile{Path: pth, Encoding: encLabel})
+			}
+			if item.item.IsHTML && res.Declared == "utf-8" && !res.ValidUTF8 && len(item.item.Text) < maxAnalyzeText {
+				a.WrongCharset = appendStringCapped(a.WrongCharset, pth)
+			}
+			files.addNames(res.Names)
+			if !item.item.IsHTML && !item.item.IsCSS {
+				continue
+			}
+			if item.item.IsHTML && res.MissingCharset {
+				a.MissingCharset = appendStringCapped(a.MissingCharset, pth)
+			}
+			var refs []string
+			if refsScanned < maxAnalyzeRefsSite {
+				refs = res.Refs
+				if res.RefsLimited {
+					a.ReferenceScanLimited = true
+				}
+			} else {
+				a.ReferenceScanLimited = true
+			}
+			for _, ref := range refs {
+				if refsScanned >= maxAnalyzeRefsSite {
+					a.ReferenceScanLimited = true
+					break
+				}
+				refsScanned++
+				raw := strings.TrimSpace(ref)
+				if raw == "" || strings.HasPrefix(raw, "#") {
+					continue
+				}
+				low := strings.ToLower(raw)
+				if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
+					u, perr := url.Parse(raw)
+					if perr == nil && u.Host != "" {
+						host := strings.ToLower(u.Hostname())
+						a.AbsoluteLinks = appendCapped(a.AbsoluteLinks, AbsoluteLinkProblem{From: pth, URL: clipAnalyzeRef(raw), Host: host, Self: isSelfHost(host, domains)})
+					}
+					if strings.HasPrefix(low, "http://") {
+						key := analyzeSeenKey(pth, raw)
+						if !seenURL[key] {
+							seenURL[key] = true
+							a.MixedContent = appendCapped(a.MixedContent, URLProblem{From: pth, URL: clipAnalyzeRef(raw)})
+						}
+					}
+					continue
+				}
+				resolved, ok := resolveReference(pth, raw)
+				if !ok {
+					continue
+				}
+				if isFormPath(resolved) {
+					if formsEnabled == 0 {
+						key := analyzeSeenKey(pth, raw)
+						if !seenForm[key] {
+							seenForm[key] = true
+							a.FormsDisabled = appendCapped(a.FormsDisabled, ReferenceProblem{From: pth, Target: clipAnalyzeRef(raw), Path: clipAnalyzeRef(resolved)})
+						}
+					}
+					continue
+				}
+				actual := folded.File(resolved)
+				if ix.Files[resolved] != nil || (actual != "" && ix.Files[actual] != nil) {
+					target := resolved
+					if ix.Files[resolved] == nil {
+						target = actual
+					}
+					files.use(pth, target)
+				}
+				if _, exists := ix.Files[resolved]; !exists {
+					// A folder reference may resolve to its index.html; a redirect rule also
+					// covers the path.
+					if _, dirExists := ix.Files[strings.TrimSuffix(resolved, "/")+"/index.html"]; !dirExists && folded.Redirect(resolved) == "" {
+						key := analyzeSeenKey(pth, raw)
+						if seenMissing[key] {
+							continue
+						}
+						seenMissing[key] = true
+						if actual != "" && strings.TrimSuffix(actual, "/") != strings.TrimSuffix(resolved, "/") {
+							a.CaseLinks = appendCapped(a.CaseLinks, CaseProblem{From: pth, Target: clipAnalyzeRef(raw), Actual: clipAnalyzeRef(actual)})
+						} else {
+							a.MissingReferences = appendCapped(a.MissingReferences, ReferenceProblem{From: pth, Target: clipAnalyzeRef(raw), Path: clipAnalyzeRef(resolved)})
+						}
+					}
+				}
+				resolvedBase := strings.ToLower(resolved)
+				if strings.HasSuffix(resolvedBase, ".asp") || strings.HasSuffix(resolvedBase, ".aspx") {
+					if folded.Redirect(resolved) == "" && folded.Redirect(raw) == "" {
+						key := analyzeSeenKey(pth, raw)
+						if !seenASP[key] {
+							seenASP[key] = true
+							a.ASPLinks = appendCapped(a.ASPLinks, ASPLinkProblem{From: pth, Target: clipAnalyzeRef(raw), Path: clipAnalyzeRef(resolved)})
+						}
+					}
+				}
+			}
+		}
+		pending = pending[:0]
+		pendingBytes = 0
+		return nil
+	}
 	for _, pth := range paths {
 		if err := ctx.Err(); err != nil {
 			return Analysis{}, err
@@ -255,7 +392,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			a.LargeImages = appendCapped(a.LargeImages, AssetRef{Path: pth, Size: e.Size, Type: e.Type})
 		}
 		if isImage {
-			if w, h, ok := p.readImageDims(reader, site, e); ok && (w > oversizedImagePx || h > oversizedImagePx) {
+			if w, h, ok := p.readImageDims(ctx, reader, site, e); ok && (w > oversizedImagePx || h > oversizedImagePx) {
 				a.OversizedImages = appendCapped(a.OversizedImages, ImageAsset{Path: pth, Size: e.Size, Width: w, Height: h})
 			}
 		}
@@ -264,6 +401,9 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		kind := fileKind(pth, e.Type)
 		if !isHTML && !isCSS && kind != "scripts" && !strings.Contains(e.Type, "json") && !strings.Contains(e.Type, "xml") {
 			if storedLabel != "" && storedLabel != "utf-8" {
+				if err := flush(); err != nil {
+					return Analysis{}, err
+				}
 				a.Encodings = appendCapped(a.Encodings, EncodingFile{Path: pth, Encoding: storedLabel})
 			}
 			continue
@@ -272,108 +412,16 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		if err != nil {
 			continue
 		}
-		info := textenc.InspectBytes(pth, text)
-		encLabel := info.Charset
-		if encLabel == "" {
-			encLabel = storedLabel
-		}
-		if encLabel != "" && encLabel != "utf-8" {
-			a.Encodings = appendCapped(a.Encodings, EncodingFile{Path: pth, Encoding: encLabel})
-		}
-		if isHTML && info.Declared == "utf-8" && !info.ValidUTF8 && len(text) < maxAnalyzeText {
-			a.WrongCharset = appendStringCapped(a.WrongCharset, pth)
-		}
-		files.read(text)
-		if !isHTML && !isCSS {
-			continue
-		}
-		if isHTML && !metaCharset.Match(text) {
-			a.MissingCharset = appendStringCapped(a.MissingCharset, pth)
-		}
-		if refsScanned >= maxAnalyzeRefsSite {
-			a.ReferenceScanLimited = true
-		}
-		var refs []string
-		if refsScanned < maxAnalyzeRefsSite {
-			var truncated bool
-			refs, truncated = scanReferences(text, isHTML, isCSS)
-			if truncated {
-				a.ReferenceScanLimited = true
+		pending = append(pending, pendingText{item: analyzeTextItem{Path: pth, Text: text, IsHTML: isHTML, IsCSS: isCSS}, storedLabel: storedLabel})
+		pendingBytes += len(text)
+		if pendingBytes >= analyzeTextBatchBytes || len(pending) >= analyzeTextBatchItems {
+			if err := flush(); err != nil {
+				return Analysis{}, err
 			}
 		}
-		for _, ref := range refs {
-			if refsScanned >= maxAnalyzeRefsSite {
-				a.ReferenceScanLimited = true
-				break
-			}
-			refsScanned++
-			raw := strings.TrimSpace(ref)
-			if raw == "" || strings.HasPrefix(raw, "#") {
-				continue
-			}
-			low := strings.ToLower(raw)
-			if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
-				u, perr := url.Parse(raw)
-				if perr == nil && u.Host != "" {
-					host := strings.ToLower(u.Hostname())
-					a.AbsoluteLinks = appendCapped(a.AbsoluteLinks, AbsoluteLinkProblem{From: pth, URL: raw, Host: host, Self: isSelfHost(host, domains)})
-				}
-				if strings.HasPrefix(low, "http://") {
-					key := pth + "\x00" + raw
-					if !seenURL[key] {
-						seenURL[key] = true
-						a.MixedContent = appendCapped(a.MixedContent, URLProblem{From: pth, URL: raw})
-					}
-				}
-				continue
-			}
-			resolved, ok := resolveReference(pth, raw)
-			if !ok {
-				continue
-			}
-			if isFormPath(resolved) {
-				if formsEnabled == 0 {
-					key := pth + "\x00" + raw
-					if !seenForm[key] {
-						seenForm[key] = true
-						a.FormsDisabled = appendCapped(a.FormsDisabled, ReferenceProblem{From: pth, Target: raw, Path: resolved})
-					}
-				}
-				continue
-			}
-			actual := folded.File(resolved)
-			if f := ix.Files[resolved]; f == nil && ix.Files[actual] != nil {
-				files.use(pth, actual)
-			} else {
-				files.use(pth, resolved)
-			}
-			if _, exists := ix.Files[resolved]; !exists {
-				// A folder reference may resolve to its index.html; a redirect rule also
-				// covers the path.
-				if _, dirExists := ix.Files[strings.TrimSuffix(resolved, "/")+"/index.html"]; !dirExists && folded.Redirect(resolved) == "" {
-					key := pth + "\x00" + raw
-					if seenMissing[key] {
-						continue
-					}
-					seenMissing[key] = true
-					if actual != "" && strings.TrimSuffix(actual, "/") != strings.TrimSuffix(resolved, "/") {
-						a.CaseLinks = appendCapped(a.CaseLinks, CaseProblem{From: pth, Target: raw, Actual: actual})
-					} else {
-						a.MissingReferences = appendCapped(a.MissingReferences, ReferenceProblem{From: pth, Target: raw, Path: resolved})
-					}
-				}
-			}
-			resolvedBase := strings.ToLower(resolved)
-			if strings.HasSuffix(resolvedBase, ".asp") || strings.HasSuffix(resolvedBase, ".aspx") {
-				if folded.Redirect(resolved) == "" && folded.Redirect(raw) == "" {
-					key := pth + "\x00" + raw
-					if !seenASP[key] {
-						seenASP[key] = true
-						a.ASPLinks = appendCapped(a.ASPLinks, ASPLinkProblem{From: pth, Target: raw, Path: resolved})
-					}
-				}
-			}
-		}
+	}
+	if err := flush(); err != nil {
+		return Analysis{}, err
 	}
 	a.ReferencesScanned = refsScanned
 	a.SavingsBytes = a.SourceBytes - a.TransferBytes
@@ -393,6 +441,17 @@ func isSelfHost(host string, domains map[string]bool) bool {
 		return true
 	}
 	return false
+}
+
+func clipAnalyzeRef(s string) string {
+	if len(s) <= maxAnalyzeRefValue {
+		return s
+	}
+	return s[:maxAnalyzeRefValue]
+}
+
+func analyzeSeenKey(from, raw string) [32]byte {
+	return sha256.Sum256([]byte(from + "\x00" + raw))
 }
 
 func appendCapped[T any](list []T, item T) []T {
@@ -418,24 +477,17 @@ func (p *Publisher) readTextObject(reader *content.Reader, site string, e *conte
 	return io.ReadAll(io.LimitReader(f, limit))
 }
 
-func (p *Publisher) readImageDims(reader *content.Reader, site string, e *content.Entry) (int, int, bool) {
+func (p *Publisher) readImageDims(ctx context.Context, reader *content.Reader, site string, e *content.Entry) (int, int, bool) {
 	f, err := reader.OpenObject(site, e)
 	if err != nil {
 		return 0, 0, false
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxAnalyzeImage))
-	if err != nil || len(data) == 0 {
-		return 0, 0, false
-	}
-	if w, h, ok := webpDimensions(data); ok {
-		return w, h, true
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return 0, 0, false
 	}
-	return cfg.Width, cfg.Height, true
+	return runAnalyzeImageWorker(ctx, data)
 }
 
 // scanReferences extracts resource references from HTML attributes, srcset and CSS url()s.

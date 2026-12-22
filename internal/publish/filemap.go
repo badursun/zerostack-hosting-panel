@@ -73,9 +73,10 @@ func (m *fileMap) add(p string, e *content.Entry) {
 	m.kinds[k].Transfer += entryTransfer(e)
 }
 
-func (m *fileMap) read(text []byte) {
-	for _, name := range fileNameRe.FindAll(text, -1) {
-		m.names[strings.ToLower(string(name))] = true
+// addNames records file names that were seen in a text and are real site files.
+func (m *fileMap) addNames(names []string) {
+	for _, name := range names {
+		m.names[name] = true
 	}
 }
 
