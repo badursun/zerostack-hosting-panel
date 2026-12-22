@@ -469,3 +469,36 @@ func TestHealth200SitesResponseTime(t *testing.T) {
 	}
 	t.Logf("GET /api/health/sites with 200 sites took %s", elapsed)
 }
+
+func TestHealthProxiedEdgeReadyOriginMismatchIsFine(t *testing.T) {
+	e := newEnv(t)
+	now := time.Now().UnixMilli()
+	insertHealthSite(t, e, "s_cf", "Cloudflare site", "active")
+	if _, err := e.s.db.W.Exec(`UPDATE site_domains SET proxy_state = 'applied', dns_state = 'proxied',
+		tls_state = 'ready', tls_edge_state = 'ready', tls_edge_zone = 'example.com', tls_origin_state = 'mismatch',
+		tls_expires_at = ?, last_error = '', checked_at = ? WHERE site_id = 's_cf'`, now+60*24*3600*1000, now); err != nil {
+		t.Fatal(err)
+	}
+	var origin string
+	if err := e.s.db.R.QueryRow(`SELECT tls_origin_state FROM site_domains WHERE site_id = 's_cf'`).Scan(&origin); err != nil || origin != "mismatch" {
+		t.Fatalf("origin state: %q %v", origin, err)
+	}
+	cookie, _ := e.login()
+	rec := e.do(req{method: "GET", path: "/api/health/sites", cookie: cookie})
+	if rec.Code != 200 {
+		t.Fatalf("health: %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Summary healthSummary `json:"summary"`
+		Sites   []siteHealth  `json:"sites"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Summary.Total != 1 || body.Summary.Fine != 1 || body.Summary.Attention != 0 || body.Summary.Red != 0 || body.Summary.Neutral != 0 {
+		t.Fatalf("summary: %+v", body.Summary)
+	}
+	if len(body.Sites) != 1 || body.Sites[0].Status != healthOK || body.Sites[0].Reason != "" {
+		t.Fatalf("sites: %+v", body.Sites)
+	}
+}
