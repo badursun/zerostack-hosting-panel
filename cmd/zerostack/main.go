@@ -39,6 +39,49 @@ Configuration is read from ZEROSTACK_* environment variables and an optional env
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
+// execInstalled replaces the current process with the installed release selected for an
+// administrative or recovery command; tests replace it to observe the decision.
+var execInstalled = func(d launcher.Decision, args, env []string) error { return d.Run(args, env) }
+
+// withImageVersionEnv keeps the original image/base binary version when an installed release
+// takes over, so the panel can report when the image is older than the running release.
+func withImageVersionEnv(env []string) []string {
+	image := ""
+	clean := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, launcher.ImageVersionEnv+"="); ok {
+			image = v
+			continue
+		}
+		clean = append(clean, e)
+	}
+	if image == "" {
+		image = buildinfo.Version
+	}
+	return append(clean, launcher.ImageVersionEnv+"="+image)
+}
+
+// useInstalledRelease execs the active installed release for admin and restore commands when
+// it is newer than this (usually older image-embedded) binary. The launcher selection verifies
+// the target against the signed install record. It returns handled=true when this process was
+// replaced or must stop; the caller must not continue with its own code then.
+func useInstalledRelease(cfg *config.Config, cliArgs []string, stderr io.Writer) (code int, handled bool) {
+	if cfg == nil || cfg.DataDir == "" {
+		return 0, false
+	}
+	d := launcher.SelectAdmin(cfg.DataDir, buildinfo.Version, os.Getenv(launcher.LaunchedEnv))
+	if d.Exec == "" {
+		return 0, false
+	}
+	fmt.Fprintf(stderr, "zerostack: using installed release %s\n", d.Version)
+	args := append([]string{os.Args[0]}, cliArgs...)
+	if err := execInstalled(d, args, withImageVersionEnv(os.Environ())); err != nil {
+		fmt.Fprintf(stderr, "zerostack: cannot start installed release %s: %v\n", d.Version, err)
+		return 1, true
+	}
+	return 0, true
+}
+
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
@@ -135,12 +178,13 @@ func serve(mode config.Mode, args []string, stdout, stderr io.Writer) int {
 	}
 	if decision.Exec != "" {
 		// Only comes back when the release cannot be started; then this binary serves.
+		env := withImageVersionEnv(os.Environ())
 		err := error(nil)
 		if mode == config.ModeOrigin {
-			err = decision.SelfTest(context.Background(), os.Args, os.Environ())
+			err = decision.SelfTest(context.Background(), os.Args, env)
 		}
 		if err == nil {
-			err = decision.Run(os.Args, os.Environ())
+			err = decision.Run(os.Args, env)
 		}
 		log.Error("installed release not started", "version", decision.Version, "error", err)
 	}

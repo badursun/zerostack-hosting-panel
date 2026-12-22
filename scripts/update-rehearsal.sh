@@ -709,6 +709,30 @@ origin_restarts_after=$(restart_count origin)
 [ "$origin_restarts_after" = "$origin_restarts_before" ] || die "origin container restarted during hand-over (restarts $origin_restarts_before -> $origin_restarts_after)"
 ok "control restarted for the update; origin switched in place (container restarts unchanged)"
 wait_until "site on origin after update" 30 site_ok
+image_ver=$(update_field image_version)
+[ "$image_ver" = "$VERSION_A" ] || die "image_version after in-app update: got '$image_ver', want $VERSION_A"
+ok "panel reports image $image_ver and running version $VERSION_B"
+
+# The container image is still vA while the panel runs vB. Admin commands from the image must
+# hand over to the installed vB binary and be refused while control is running.
+log "checking compose run admin rollback from the older vA image while control runs $VERSION_B"
+if out=$(dc run --rm --no-deps -T control admin rollback 2>&1); then
+  printf '%s\n' "$out" >&2
+  die "admin rollback ran while control was running"
+fi
+printf '%s\n' "$out" | sed 's/^/   /'
+case "$out" in
+  *"using installed release $VERSION_B"*) ;;
+  *) die "admin command from the vA image did not switch to the installed $VERSION_B binary: $out" ;;
+esac
+case "$out" in
+  *"control is running"*) ;;
+  *) die "admin rollback from the vA image was not refused while control ran: $out" ;;
+esac
+wait_healthy control 60
+wait_version control "$VERSION_B" 30
+[ "$(update_field rollback.available)" = true ] || die "refused rollback changed the release state"
+ok "admin command from the vA image switched to installed $VERSION_B and refused while control was running"
 
 # Container restart keeps vB (image vA launcher picks the healthy vB release).
 log "restarting the compose containers"
@@ -784,6 +808,10 @@ if out=$(dc run --rm --no-deps -T control admin rollback 2>&1); then
   die "admin rollback ran while control was running"
 fi
 printf '%s\n' "$out" | sed 's/^/   /'
+case "$out" in
+  *"using installed release $VERSION_B"*) ;;
+  *) die "admin command did not switch to the installed $VERSION_B binary: $out" ;;
+esac
 case "$out" in
   *"control is running"*) ;;
   *) die "unexpected refusal while control is running: $out" ;;

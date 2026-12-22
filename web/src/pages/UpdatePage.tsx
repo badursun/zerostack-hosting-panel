@@ -7,7 +7,7 @@ import { keys, updateApi, useUpdateInfo } from '@/api/hooks'
 import { putQueryData } from '@/api/cache'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { UPDATE_IMAGE_COMMAND, changelogFor, updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from '@/lib/update'
+import { changelogFor, updateCodeText, updateErrorText, updateImageCommand, updateSupportText, updateUnavailableText } from '@/lib/update'
 import { UpdateSheet } from '@/sheets/UpdateSheet'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert, Row } from '@/ui/form'
@@ -70,6 +70,8 @@ export function UpdatePage() {
   }
 
   const data = info.data
+  const imageVersion = data.image_version ?? ''
+  const imageOutdated = imageVersion !== '' && imageVersion !== data.version
   const changelog = changelogFor(data.release.changelog, data.version, data.release.version)
   const unavailableKind =
     data.available_reason === 'update.not_newer'
@@ -93,10 +95,21 @@ export function UpdatePage() {
             <Row label={t('update.current')}>
               <span className="font-mono tabular-nums">{data.version}</span>
             </Row>
+            {imageOutdated && (
+              <Row label={t('update.imageVersion')}>
+                <span className="font-mono tabular-nums">{imageVersion}</span>
+              </Row>
+            )}
             <Row label={t('update.lastCheck')}>
               {data.checked_at > 0 ? formatDateTime(lang, data.checked_at) : t('update.never')}
             </Row>
           </div>
+
+          {imageOutdated && (
+            <Notice kind="warn">
+              <p>{t('update.imageOutdated', { image: imageVersion, version: data.version })}</p>
+            </Notice>
+          )}
 
           {!data.supported ? (
             <Notice kind="warn">
@@ -145,7 +158,7 @@ export function UpdatePage() {
               {data.mode === 'image' ? (
                 <div className="grid gap-2">
                   <p className="text-muted-foreground text-sm">{t('update.imageHint')}</p>
-                  <Copyable label={t('update.imageCommand')} value={UPDATE_IMAGE_COMMAND} />
+                  <Copyable label={t('update.imageCommand')} value={updateImageCommand(data.release.version)} block />
                 </div>
               ) : data.can_apply ? (
                 <ToolRow

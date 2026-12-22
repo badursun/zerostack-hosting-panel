@@ -222,3 +222,29 @@ func TestRun(t *testing.T) {
 		t.Fatal("no error for a missing binary")
 	}
 }
+
+func TestSelectAdminUsesNewestHealthyReleaseAndIgnoresTrial(t *testing.T) {
+	f := newFx(t)
+	healthy := f.install("v0.2.0")
+	trial := f.install("v0.3.0")
+	f.save(State{Healthy: &healthy, Trial: &Trial{Installed: trial, Attempts: 1}})
+	d := SelectAdmin(f.dir, "v0.1.0", "")
+	if d.Version != "v0.2.0" || d.Exec != update.BinaryPath(Releases(f.dir), "v0.2.0") {
+		t.Fatalf("admin decision: %+v", d)
+	}
+	if s := f.state(); s.Trial == nil || s.Trial.Attempts != 1 || s.Trial.Version != "v0.3.0" {
+		t.Fatalf("admin selection touched the trial: %+v", s)
+	}
+	if d := SelectAdmin(f.dir, "v0.2.0", ""); d.Exec != "" {
+		t.Fatalf("current healthy release selected again: %+v", d)
+	}
+	if d := SelectAdmin(f.dir, "v0.3.0", ""); d.Exec != "" {
+		t.Fatalf("older healthy release selected over newer binary: %+v", d)
+	}
+	damaged := healthy
+	damaged.SHA256 = strings.Repeat("0", 64)
+	f.save(State{Healthy: &damaged, Trial: &Trial{Installed: trial, Attempts: 1}})
+	if d := SelectAdmin(f.dir, "v0.1.0", ""); d.Exec != "" {
+		t.Fatalf("damaged installed release selected: %+v", d)
+	}
+}

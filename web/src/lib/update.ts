@@ -3,8 +3,23 @@ import type { UpdateInfo } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey, Translate } from '@/i18n/i18n'
 
-/** The exact command for installations that update by pulling the container image. */
-export const UPDATE_IMAGE_COMMAND = 'docker compose pull && docker compose up -d'
+/**
+ * The exact commands for an installation that updates from the container image: the installer
+ * pins ZEROSTACK_IMAGE to a digest, so pulling alone changes nothing until the digest is read
+ * from the target release's IMAGE_DIGEST asset and written to .env.
+ */
+export function updateImageCommand(version: string): string {
+  const tag = /^v\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(version) ? version : 'vX.Y.Z'
+  return [
+    `TAG=${tag}`,
+    'digest=$(curl -fsSL "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")',
+    'case "$digest" in sha256:*) ;; *) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac',
+    'cp .env .env.bak',
+    'sed -i "s|^ZEROSTACK_IMAGE=.*|ZEROSTACK_IMAGE=ghcr.io/badursun/zerostack@$digest|" .env',
+    'docker compose pull control origin',
+    'docker compose up -d control origin',
+  ].join('\n')
+}
 
 /** Translates an update error or job code; unknown codes fall back to the generic message. */
 export function updateCodeText(t: Translate, code: string): string {

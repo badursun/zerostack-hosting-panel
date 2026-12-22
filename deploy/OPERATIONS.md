@@ -49,13 +49,27 @@ When the new version does not work, the old one comes back by itself, with the d
 failed version is not offered again. Changes made in the panel during that test are lost in this case.
 Sites stay online all the time.
 
-**With the image.** Set `ZEROSTACK_UPDATE_MODE=image` to be told about new versions only, and update with
+**With the image.** Set `ZEROSTACK_UPDATE_MODE=image` to be told about new versions only. The installer pins
+`ZEROSTACK_IMAGE` in `.env` to the release digest, so `docker compose pull` alone does not change the image.
+Update it to a release with:
 
 ```sh
-docker compose pull && docker compose up -d
+TAG=v0.1.0-rc.4
+digest=$(curl -fsSL "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")
+case "$digest" in sha256:*) ;; *) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
+cp .env .env.bak
+sed -i "s|^ZEROSTACK_IMAGE=.*|ZEROSTACK_IMAGE=ghcr.io/badursun/zerostack@$digest|" .env
+docker compose pull control origin
+docker compose up -d control origin
 ```
 
-`ZEROSTACK_UPDATE_MODE=off` makes no requests for updates at all.
+The digest is the release's `IMAGE_DIGEST` asset, over the same HTTPS release trust anchor as the installer.
+`docker compose up -d` recreates the changed containers. `ZEROSTACK_UPDATE_MODE=off` makes no requests for
+updates at all.
+
+An in-app update installs a newer release under `releases/` while the container image stays as it was. Settings >
+Update shows the image version when it differs from the running version; update the image as above when
+convenient so `docker compose run control …` and the panel run the same release.
 
 **Back to the version before**, also when the panel does not start. Run the commands in this order:
 
@@ -66,10 +80,17 @@ docker compose up -d
 ```
 
 `docker compose up -d` alone does not restart a container that is already running, and `admin rollback` refuses
-while control is still running, so stop control and origin first. This undoes an update made from the panel and
-records the rollback in the audit log; the rolled-back version is offered again, while a version blocked by a
-failed trial stays blocked. When the new version changed the structure of the database, the command says so and
-needs `--restore-database`, which loses what was changed since the update.
+while control is still running, so stop control and origin first. The command checks both the data-directory lock
+and the activity lease control refreshes in the database; `restore` refuses a running control the same way. This
+undoes an update made from the panel and records the rollback in the audit log; the rolled-back version is offered
+again, while a version blocked by a failed trial stays blocked. When the new version changed the structure of the
+database, the command says so and needs `--restore-database`, which loses what was changed since the update.
+
+**Images older than the running release:** `docker compose run … control admin …` starts the binary embedded in
+the image. `admin` and `restore` switch to the active installed release when it is newer, but an image from before
+this guard contains an old binary that knows neither the lock nor the activity lease and can modify the database
+while control is running. Update the image first (see **With the image**), or do not run its admin or restore
+commands against a running control.
 
 ## Backups
 
