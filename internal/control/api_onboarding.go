@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/previewhost"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 )
 
@@ -70,6 +71,9 @@ type serverCheck struct {
 	Status string         `json:"status"` // ok | warn | bad
 	State  string         `json:"state"`
 	Params map[string]any `json:"params"`
+	// Note is an optional second code for information that does not change the status
+	// (for example Cloudflare SSL mode Full versus Full strict, or the one-level rule).
+	Note string `json:"note,omitempty"`
 }
 
 const (
@@ -198,6 +202,30 @@ func (s *Server) checkHost(ctx context.Context, id, host string) serverCheck {
 		c.State = "elsewhere"
 	case proxy.DNSError:
 		c.State = "unknown"
+	case proxy.DNSProxied:
+		switch st.Edge {
+		case proxy.EdgeStateReady:
+			// A visitor sees a valid Cloudflare edge certificate; the origin behind
+			// Cloudflare does not have to present one for SSL mode Full.
+			c.Status, c.State = "ok", "cloudflare_ready"
+			if st.Origin != "" && st.Origin != proxy.OriginStateReady {
+				c.Note = "cloudflare_origin"
+			}
+		case proxy.EdgeStateError:
+			c.Status, c.State = "bad", "cloudflare_"+st.EdgeReason
+			c.Params["zone"] = st.EdgeZone
+			if st.EdgeDeep {
+				c.Note = "cloudflare_two_level"
+				if id == "preview" {
+					if suggested, ok := previewhost.PreviewFor(s.cfg.PanelHost, st.EdgeZone); ok {
+						c.Note = "cloudflare_two_level_preview"
+						c.Params["suggested"] = suggested
+					}
+				}
+			}
+		default:
+			c.State = "no_certificate"
+		}
 	default:
 		switch st.TLS {
 		case proxy.TLSPending, proxy.TLSError:

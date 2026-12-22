@@ -183,6 +183,7 @@ func (s *Server) addCloudflareAccount(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.invalidateCFZoneCache()
 	writeJSON(w, http.StatusCreated, cfAccountView{ID: id, Label: label, TokenHint: secrets.Hint(token),
 		TokenExpiresOn: expires, CreatedAt: createdAt})
 }
@@ -211,6 +212,7 @@ func (s *Server) removeCloudflareAccount(w http.ResponseWriter, r *http.Request)
 		s.writeDomainError(w, r, err)
 		return
 	}
+	s.invalidateCFZoneCache()
 	writeJSON(w, http.StatusOK, map[string]any{"removed": true})
 }
 

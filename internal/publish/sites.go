@@ -32,8 +32,15 @@ type Domain struct {
 	// TLSExpires (Unix milliseconds) and TLSIssuer describe the certificate last seen.
 	TLSExpires *int64 `json:"tls_expires_at,omitempty"`
 	TLSIssuer  string `json:"tls_issuer,omitempty"`
-	CheckedAt  *int64 `json:"checked_at,omitempty"`
-	Error      string `json:"last_error,omitempty"`
+	// Behind Cloudflare's proxy: the edge certificate a visitor sees, why it failed, whether
+	// the name is more than one level below its zone, and the origin certificate state.
+	TLSEdge      string `json:"tls_edge_state,omitempty"`
+	TLSEdgeError string `json:"tls_edge_error,omitempty"`
+	TLSEdgeDeep  bool   `json:"tls_edge_deep,omitempty"`
+	TLSEdgeZone  string `json:"tls_edge_zone,omitempty"`
+	TLSOrigin    string `json:"tls_origin_state,omitempty"`
+	CheckedAt    *int64 `json:"checked_at,omitempty"`
+	Error        string `json:"last_error,omitempty"`
 }
 
 // Site is a site as the API shows it.
@@ -363,7 +370,8 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 		return out, nil
 	}
 	drows, err := p.db.R.QueryContext(ctx, `SELECT domain, site_id, is_primary, redirect, proxy_state, tls_state, dns_state, dns_detail,
-		tls_expires_at, tls_issuer, checked_at, last_error FROM site_domains ORDER BY is_primary DESC, domain`)
+		tls_expires_at, tls_issuer, tls_edge_state, tls_edge_error, tls_edge_deep, tls_edge_zone, tls_origin_state,
+		checked_at, last_error FROM site_domains ORDER BY is_primary DESC, domain`)
 	if err != nil {
 		return nil, err
 	}
@@ -371,10 +379,13 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 	for drows.Next() {
 		var d Domain
 		var site string
+		var edgeDeep int
 		if err := drows.Scan(&d.Name, &site, &d.Primary, &d.Redirect, &d.Proxy, &d.TLS, &d.DNS, &d.DNSDetail,
-			&d.TLSExpires, &d.TLSIssuer, &d.CheckedAt, &d.Error); err != nil {
+			&d.TLSExpires, &d.TLSIssuer, &d.TLSEdge, &d.TLSEdgeError, &edgeDeep, &d.TLSEdgeZone, &d.TLSOrigin,
+			&d.CheckedAt, &d.Error); err != nil {
 			return nil, err
 		}
+		d.TLSEdgeDeep = edgeDeep != 0
 		if i, ok := idx[site]; ok {
 			d.Display = sites.DisplayDomain(d.Name)
 			out[i].Domains = append(out[i].Domains, d)

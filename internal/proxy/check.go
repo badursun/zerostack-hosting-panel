@@ -34,16 +34,41 @@ const (
 	TLSNotChecked = "not_checked" // DNS does not point here: nothing to check
 )
 
+// Edge states, reasons and origin states for a domain behind Cloudflare's proxy.
+const (
+	EdgeStateReady = "ready"
+	EdgeStateError = "error"
+
+	EdgeReasonHandshake   = "handshake"   // Cloudflare refused the TLS handshake
+	EdgeReasonHostname    = "hostname"    // Cloudflare's certificate does not cover the name
+	EdgeReasonCertificate = "certificate" // Cloudflare's certificate is expired or invalid
+	EdgeReasonUnreachable = "unreachable" // no Cloudflare address could be reached
+
+	OriginStateReady    = "ready"     // a valid origin certificate matching the name
+	OriginStateMismatch = "mismatch"  // the origin certificate does not cover the name
+	OriginStateNotReady = "not_ready" // missing, untrusted or invalid origin certificate
+)
+
 // DomainState is the real, observed state of one domain.
 type DomainState struct {
 	DNS       string
 	DNSDetail string
 	TLS       string
 	TLSDetail string
-	// Expires and Issuer describe the valid certificate the proxy presented.
+	// Expires and Issuer describe the valid certificate the proxy presented (for a proxied
+	// domain, the Cloudflare edge certificate a visitor sees).
 	Expires time.Time
 	Issuer  string
 	Routed  bool // the proxy forwards the domain to origin, which answered for this site
+
+	// For a domain behind Cloudflare's proxy: what a visitor's TLS connection reaches at
+	// Cloudflare's edge (Edge / EdgeReason / EdgeDeep / EdgeZone) and what certificate the
+	// origin behind Cloudflare presents (Origin).
+	Edge       string
+	EdgeReason string
+	EdgeDeep   bool
+	EdgeZone   string
+	Origin     string
 }
 
 // Checker observes DNS, TLS and routing of domains from the control plane.
@@ -54,6 +79,12 @@ type Checker struct {
 	ProbeToken string         // origin echoes the site id only for requests carrying it
 	LookupIP   func(ctx context.Context, host string) ([]netip.Addr, error)
 	Timeout    time.Duration
+	// EdgeAddr, when set, is the host:port of a TLS listener used for the Cloudflare edge
+	// check instead of the domain's Cloudflare addresses on port 443 (tests).
+	EdgeAddr string
+	// ZoneFor resolves the registered DNS zone of a host (Cloudflare's API when an account
+	// is connected, otherwise DNS NS/SOA). When nil the static Zone helper is used.
+	ZoneFor func(ctx context.Context, host string) string
 }
 
 // NewChecker builds a checker with the system resolver.
@@ -147,14 +178,21 @@ func (c *Checker) CheckCert(ctx context.Context, domain, site string, own *x509.
 			st.DNS = DNSMismatch
 		}
 	}
-	if st.DNS == DNSMissing || st.DNS == DNSMismatch || st.DNS == DNSError || c.ProbeAddr == "" {
+	if st.DNS == DNSMissing || st.DNS == DNSMismatch || st.DNS == DNSError {
 		st.TLS = TLSNotChecked
-		if c.ProbeAddr == "" {
-			st.TLSDetail = "probe address not configured"
-		}
 		return st
 	}
-	st.TLS, st.TLSDetail = c.checkTLS(ctx, domain, &st)
+	if st.DNS == DNSProxied {
+		return c.checkProxied(ctx, domain, site, addrs, own, st)
+	}
+	if c.ProbeAddr == "" {
+		st.TLS = TLSNotChecked
+		st.TLSDetail = "probe address not configured"
+		return st
+	}
+	observation := c.observeOriginTLS(ctx, domain)
+	st.Expires, st.Issuer = observation.expires, observation.issuer
+	st.TLS, st.TLSDetail = observation.state, observation.detail
 	if own != nil && st.TLS == TLSPending && own.VerifyHostname(domain) == nil && time.Now().Before(own.NotAfter) {
 		if leaf, err := c.Served(ctx, domain); err == nil && leaf.Equal(own) {
 			st.TLS, st.TLSDetail = TLSReady, "valid until "+own.NotAfter.UTC().Format(time.DateOnly)
@@ -167,39 +205,51 @@ func (c *Checker) CheckCert(ctx context.Context, domain, site string, own *x509.
 	return st
 }
 
-// checkTLS returns the certificate state and records the certificate's facts in st.
-func (c *Checker) checkTLS(ctx context.Context, domain string, st *DomainState) (string, string) {
+// tlsObservation is what a TLS connection to the origin through the web server showed.
+type tlsObservation struct {
+	state    string
+	detail   string
+	expires  time.Time
+	issuer   string
+	mismatch bool // a certificate was presented but it does not cover the name
+}
+
+// observeOriginTLS returns the certificate state and the certificate's facts. It only checks
+// the certificate; the caller decides how it affects the domain's state.
+func (c *Checker) observeOriginTLS(ctx context.Context, domain string) tlsObservation {
 	d := tls.Dialer{Config: &tls.Config{ServerName: domain, RootCAs: c.RootCAs, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", c.ProbeAddr)
 	if err == nil {
 		defer conn.Close()
 		cert := conn.(*tls.Conn).ConnectionState().PeerCertificates[0]
-		st.Expires, st.Issuer = cert.NotAfter, issuerName(cert)
+		expires, issuer := cert.NotAfter, issuerName(cert)
 		// Renewal normally happens with a third of the lifetime left (90-day ACME certificates:
 		// 30 days). Less than a tenth left means renewal is failing.
 		if left, total := time.Until(cert.NotAfter), cert.NotAfter.Sub(cert.NotBefore); left < total/10 {
-			return TLSError, fmt.Sprintf("certificate expires %s and was not renewed", cert.NotAfter.UTC().Format(time.DateOnly))
+			return tlsObservation{state: TLSError, detail: fmt.Sprintf("certificate expires %s and was not renewed", cert.NotAfter.UTC().Format(time.DateOnly)), expires: expires, issuer: issuer}
 		}
-		return TLSReady, "valid until " + cert.NotAfter.UTC().Format(time.DateOnly)
+		return tlsObservation{state: TLSReady, detail: "valid until " + cert.NotAfter.UTC().Format(time.DateOnly), expires: expires, issuer: issuer}
 	}
 	var cve *tls.CertificateVerificationError
 	var alert tls.AlertError
 	switch {
 	case errors.As(err, &cve) && len(cve.UnverifiedCertificates) > 0:
 		leaf := cve.UnverifiedCertificates[0]
+		expires, issuer := leaf.NotAfter, issuerName(leaf)
+		mismatch := leaf.VerifyHostname(domain) != nil
 		switch {
 		case time.Now().After(leaf.NotAfter):
-			return TLSError, "certificate expired on " + leaf.NotAfter.UTC().Format(time.DateOnly)
-		case leaf.VerifyHostname(domain) != nil:
+			return tlsObservation{state: TLSError, detail: "certificate expired on " + leaf.NotAfter.UTC().Format(time.DateOnly), expires: expires, issuer: issuer, mismatch: mismatch}
+		case mismatch:
 			// The proxy's default certificate: none issued for this domain yet.
-			return TLSPending, "no certificate for this domain yet"
+			return tlsObservation{state: TLSPending, detail: "no certificate for this domain yet", mismatch: true}
 		default:
-			return TLSPending, "certificate not trusted yet (self-signed or staging issuer)"
+			return tlsObservation{state: TLSPending, detail: "certificate not trusted yet (self-signed or staging issuer)", expires: expires, issuer: issuer}
 		}
 	case errors.As(err, &alert):
-		return TLSPending, "no certificate for this domain yet"
+		return tlsObservation{state: TLSPending, detail: "no certificate for this domain yet"}
 	default:
-		return TLSError, "TLS connection failed"
+		return tlsObservation{state: TLSError, detail: "TLS connection failed"}
 	}
 }
 

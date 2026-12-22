@@ -9,6 +9,11 @@ export type Domain = {
   dns_detail?: string
   tls_expires_at?: number
   tls_issuer?: string
+  tls_edge_state?: string
+  tls_edge_error?: string
+  tls_edge_deep?: boolean
+  tls_edge_zone?: string
+  tls_origin_state?: string
   checked_at?: number
   last_error?: string
 }
@@ -147,6 +152,7 @@ export type ServerCheck = {
   status: 'ok' | 'warn' | 'bad'
   state: string
   params: Record<string, string | number>
+  note?: string
 }
 
 export type BackupStorage = { endpoint: string; region: string; bucket: string; prefix: string; access_key: string }
