@@ -293,21 +293,23 @@ func TestDeliverySMTPUnknownNeverRetriesOrFallsBack(t *testing.T) {
 }
 
 func TestDeliveryResendUnknownRetrySameProviderWithKey(t *testing.T) {
+	ctx, cancelAttempt := context.WithCancel(context.Background())
+	defer cancelAttempt()
 	release := make(chan struct{})
 	defer close(release)
 	f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
 		if call == 1 {
-			<-release // request received, no response before the client timeout
+			cancelAttempt() // request received, no response before the client gives up
+			<-release
 			return
 		}
 		_, _ = fmt.Fprintf(w, `{"id":"re_%d"}`, call)
 	}}
 	e, _ := setupResendEnv(t, f, resendSettings())
-	e.svc.resendTimeout = 200 * time.Millisecond
-	ctx := context.Background()
+	plain := context.Background()
 	e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
-	if _, err := e.svc.PlanReminders(ctx); err != nil {
+	if _, err := e.svc.PlanReminders(plain); err != nil {
 		t.Fatal(err)
 	}
 	msgID := e.latestMessageID()
@@ -321,7 +323,7 @@ func TestDeliveryResendUnknownRetrySameProviderWithKey(t *testing.T) {
 		t.Fatalf("state: %s", e.messageState(msgID))
 	}
 	e.now = e.now.Add(time.Minute)
-	if err := e.svc.Deliver(ctx, msgID, 2); err != nil {
+	if err := e.svc.Deliver(plain, msgID, 2); err != nil {
 		t.Fatal(err)
 	}
 	attempts := e.attempts(msgID)
@@ -338,18 +340,23 @@ func TestDeliveryResendUnknownRetrySameProviderWithKey(t *testing.T) {
 }
 
 func TestDeliveryResendUnknownNoRetryOutside24hWindow(t *testing.T) {
+	ctx, cancelAttempt := context.WithCancel(context.Background())
+	defer cancelAttempt()
 	release := make(chan struct{})
 	defer close(release)
-	f := &fakeResend{handler: func(_ int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
-		<-release
+	f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
+		if call == 1 {
+			cancelAttempt() // request received, no response before the client gives up
+			<-release
+			return
+		}
 		_, _ = w.Write([]byte(`{"id":"late"}`))
 	}}
 	e, _ := setupResendEnv(t, f, resendSettings())
-	e.svc.resendTimeout = 200 * time.Millisecond
-	ctx := context.Background()
+	plain := context.Background()
 	e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 	e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
-	if _, err := e.svc.PlanReminders(ctx); err != nil {
+	if _, err := e.svc.PlanReminders(plain); err != nil {
 		t.Fatal(err)
 	}
 	msgID := e.latestMessageID()
@@ -358,7 +365,7 @@ func TestDeliveryResendUnknownNoRetryOutside24hWindow(t *testing.T) {
 	}
 	hits := f.count()
 	e.now = e.now.Add(25 * time.Hour)
-	if err := e.svc.Deliver(ctx, msgID, 2); err != nil {
+	if err := e.svc.Deliver(plain, msgID, 2); err != nil {
 		t.Fatal(err)
 	}
 	if e.messageState(msgID) != "uncertain" {
@@ -717,12 +724,14 @@ func TestPruneKeepsExpiredMarkerSoItDoesNotRepeat(t *testing.T) {
 
 func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
 	t.Run("unknown then transient retries exhausted", func(t *testing.T) {
+		attemptCtx, cancelAttempt := context.WithCancel(context.Background())
+		defer cancelAttempt()
 		release := make(chan struct{})
 		defer close(release)
 		f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
 			if call == 1 {
+				cancelAttempt() // request received, no response before the client gives up
 				<-release
-				_, _ = w.Write([]byte(`{"id":"late"}`))
 				return
 			}
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -732,7 +741,6 @@ func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
 		st.FallbackEnabled = true
 		st.SMTP = SMTPConfig{Host: "127.0.0.1", Port: smtpSrv.port(), TLS: TLSNone, From: "ZeroStack <no-reply@example.com>"}
 		e, _ := setupResendEnv(t, f, st)
-		e.svc.resendTimeout = 200 * time.Millisecond
 		ctx := context.Background()
 		e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 		e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -741,7 +749,11 @@ func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
 		}
 		msgID := e.latestMessageID()
 		for k := 1; k <= 4; k++ {
-			if err := e.svc.Deliver(ctx, msgID, k); err != nil {
+			attempt := ctx
+			if k == 1 {
+				attempt = attemptCtx
+			}
+			if err := e.svc.Deliver(attempt, msgID, k); err != nil {
 				t.Fatal(err)
 			}
 			if k < 4 {
@@ -772,10 +784,13 @@ func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
 	})
 
 	t.Run("unknown then provider-fault rejection", func(t *testing.T) {
+		attemptCtx, cancelAttempt := context.WithCancel(context.Background())
+		defer cancelAttempt()
 		release := make(chan struct{})
 		defer close(release)
 		f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
 			if call == 1 {
+				cancelAttempt() // request received, no response before the client gives up
 				<-release
 				return
 			}
@@ -786,7 +801,6 @@ func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
 		st.FallbackEnabled = true
 		st.SMTP = SMTPConfig{Host: "127.0.0.1", Port: smtpSrv.port(), TLS: TLSNone, From: "ZeroStack <no-reply@example.com>"}
 		e, _ := setupResendEnv(t, f, st)
-		e.svc.resendTimeout = 200 * time.Millisecond
 		ctx := context.Background()
 		e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 		e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -794,7 +808,7 @@ func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
 			t.Fatal(err)
 		}
 		msgID := e.latestMessageID()
-		if err := e.svc.Deliver(ctx, msgID, 1); err != nil {
+		if err := e.svc.Deliver(attemptCtx, msgID, 1); err != nil {
 			t.Fatal(err)
 		}
 		e.now = e.now.Add(time.Minute)
@@ -819,11 +833,14 @@ func TestUnknownBlocksFallbackAndEndsUncertain(t *testing.T) {
 
 func TestResendConflictHandling(t *testing.T) {
 	t.Run("conflict after unknown is uncertain and not resent", func(t *testing.T) {
+		attemptCtx, cancelAttempt := context.WithCancel(context.Background())
+		defer cancelAttempt()
 		release := make(chan struct{})
 		defer close(release)
 		f := &fakeResend{handler: func(call int, w http.ResponseWriter, _ *http.Request, _ resendRequest, _ string, _ []byte) {
 			switch call {
 			case 1:
+				cancelAttempt() // request received, no response before the client gives up
 				<-release
 			case 2:
 				w.WriteHeader(http.StatusConflict)
@@ -838,7 +855,6 @@ func TestResendConflictHandling(t *testing.T) {
 		st.FallbackEnabled = true
 		st.SMTP = SMTPConfig{Host: "127.0.0.1", Port: smtpSrv.port(), TLS: TLSNone, From: "ZeroStack <no-reply@example.com>"}
 		e, _ := setupResendEnv(t, f, st)
-		e.svc.resendTimeout = 200 * time.Millisecond
 		ctx := context.Background()
 		e.addSite("s_1", "Alpha", "alpha.example.com", "2026-12-23")
 		e.now = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
@@ -846,7 +862,7 @@ func TestResendConflictHandling(t *testing.T) {
 			t.Fatal(err)
 		}
 		msgID := e.latestMessageID()
-		if err := e.svc.Deliver(ctx, msgID, 1); err != nil {
+		if err := e.svc.Deliver(attemptCtx, msgID, 1); err != nil {
 			t.Fatal(err)
 		}
 		e.now = e.now.Add(time.Minute)

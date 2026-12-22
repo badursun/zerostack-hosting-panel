@@ -44,24 +44,26 @@ func DBPath(dataDir string) string { return filepath.Join(dataDir, "control", "z
 
 // Server is the control plane.
 type Server struct {
-	cfg       *config.Config
-	log       *slog.Logger
-	db        *db.DB
-	auth      *auth.Store
-	limiter   *auth.Limiter
-	audit     *audit.Log
-	secrets   *secrets.Box
-	jobs      *jobs.Runner
-	proxies   netx.Proxies
-	setup     *auth.SetupToken
-	pub       *publish.Publisher
-	provider  proxy.Provider
-	fetcher   *fetch.Fetcher
-	backups   atomic.Pointer[backup.Manager] // nil: storage not configured
-	key       []byte                         // ZEROSTACK_SECRET_KEY
-	proxyMu   sync.Mutex                     // serializes proxy changes
-	storageMu sync.Mutex                     // serializes backup storage configuration changes
-	retries   retryGate
+	cfg            *config.Config
+	log            *slog.Logger
+	db             *db.DB
+	auth           *auth.Store
+	limiter        *auth.Limiter
+	audit          *audit.Log
+	auditMu        sync.Mutex
+	auditThrottled map[string]*auditThrottleEntry
+	secrets        *secrets.Box
+	jobs           *jobs.Runner
+	proxies        netx.Proxies
+	setup          *auth.SetupToken
+	pub            *publish.Publisher
+	provider       proxy.Provider
+	fetcher        *fetch.Fetcher
+	backups        atomic.Pointer[backup.Manager] // nil: storage not configured
+	key            []byte                         // ZEROSTACK_SECRET_KEY
+	proxyMu        sync.Mutex                     // serializes proxy changes
+	storageMu      sync.Mutex                     // serializes backup storage configuration changes
+	retries        retryGate
 	// zoneCache is the per-connected-account Cloudflare zone list cache used by proxied
 	// domain checks (see zone_cache.go).
 	zoneCacheMu sync.Mutex
@@ -254,12 +256,13 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s := &Server{
 		cfg: cfg, log: log, db: d, proxies: proxies, tempLock: tempLock,
-		imageVersion: detectImageVersion(cfg.DataDir),
-		auth:         auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
-		limiter:      auth.NewLimiter(),
-		audit:        audit.New(d.W, d.R),
-		secrets:      secrets.NewBox(key, d.W, d.R),
-		jobs:         jobs.NewRunner(d.W, d.R, log),
+		imageVersion:   detectImageVersion(cfg.DataDir),
+		auth:           auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
+		limiter:        auth.NewLimiter(),
+		audit:          audit.New(d.W, d.R),
+		auditThrottled: map[string]*auditThrottleEntry{},
+		secrets:        secrets.NewBox(key, d.W, d.R),
+		jobs:           jobs.NewRunner(d.W, d.R, log),
 
 		proxySettle: 4 * time.Second,
 
@@ -454,10 +457,10 @@ func (s *Server) apiRoutes() []route {
 	return []route{
 		{http.MethodGet, "/api/health", false, s.health},
 		{http.MethodGet, "/api/session", false, s.getSession},
-		{http.MethodPost, "/api/session", false, s.withRecoverySpace(s.login)},
+		{http.MethodPost, "/api/session", false, s.login},
 		{http.MethodDelete, "/api/session", true, s.logout},
-		{http.MethodPost, "/api/setup", false, s.withRecoverySpace(s.createAdmin)},
-		{http.MethodPost, "/api/account/password", true, s.withRecoverySpace(s.changePassword)},
+		{http.MethodPost, "/api/setup", false, s.createAdmin},
+		{http.MethodPost, "/api/account/password", true, s.changePassword},
 		{http.MethodGet, "/api/account/sessions", true, s.listSessions},
 		{http.MethodDelete, "/api/account/sessions", true, s.endOtherSessions},
 		{http.MethodGet, "/api/audit", true, s.listAudit},

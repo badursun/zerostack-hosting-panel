@@ -728,7 +728,8 @@ func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) webhookDenied(w http.ResponseWriter, r *http.Request, id string) {
-	_ = s.audit.Record(r.Context(), audit.Entry{Actor: "webhook", IP: s.clientIP(r), Action: "site.git_webhook", Target: id, Result: audit.Denied})
+	_ = s.recordThrottledAudit(r.Context(), audit.Entry{At: s.nowTime(), Actor: "webhook", IP: s.clientIP(r),
+		Action: "site.git_webhook", Target: id, Result: audit.Denied}, true)
 	writeError(w, http.StatusForbidden, "webhook.signature", nil)
 }
 
