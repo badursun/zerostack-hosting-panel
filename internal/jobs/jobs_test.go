@@ -290,3 +290,71 @@ func TestTwoRunnersDoNotRunTheSameJob(t *testing.T) {
 	_ = rnA.Close()
 	_ = rnB.Close()
 }
+
+func TestKeyedJobRunningAllowsOneQueuedFollowUpAndLatestPayload(t *testing.T) {
+	rn, _, _ := newRunner(t)
+	rn.now = time.Now
+	rn.Poll = 10 * time.Millisecond
+	var active, peak, runs atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	completed := make(chan string, 4)
+	rn.Register(Kind{Name: "keyed", Concurrency: 2, Handler: func(_ context.Context, payload json.RawMessage) error {
+		n := active.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		if runs.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		var msg string
+		if err := json.Unmarshal(payload, &msg); err != nil {
+			return err
+		}
+		completed <- msg
+		active.Add(-1)
+		return nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		rn.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	if _, err := rn.Enqueue(ctx, "keyed", "k", "first", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	// While the first copy runs, one queued follow-up is allowed.
+	if _, err := rn.Enqueue(ctx, "keyed", "k", "second", time.Time{}); err != nil {
+		t.Fatalf("follow-up enqueue: %v", err)
+	}
+	// A third trigger collapses into that queued follow-up and updates its payload.
+	if _, err := rn.Enqueue(ctx, "keyed", "k", "third", time.Time{}); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("third trigger: %v", err)
+	}
+	close(release)
+	var got []string
+	for range 2 {
+		select {
+		case v := <-completed:
+			got = append(got, v)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for completions: %v", got)
+		}
+	}
+	if len(got) != 2 || got[0] != "first" || got[1] != "third" {
+		t.Fatalf("completed payloads = %v, want [first third]", got)
+	}
+	if runs.Load() != 2 || peak.Load() != 1 {
+		t.Fatalf("runs=%d peak=%d, want 2 and 1", runs.Load(), peak.Load())
+	}
+}

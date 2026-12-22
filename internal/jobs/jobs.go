@@ -172,14 +172,26 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 		if lerr == nil && ok {
 			_ = unlockFlock(f)
 			_ = f.Close()
-			res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
-				WHERE state = 'running' AND runner = ?`, rn.now().UnixMilli(), owner)
-			if uerr == nil {
+			ids, qerr := rn.runningIDs(ctx, owner)
+			if qerr != nil {
+				return qerr
+			}
+			for _, id := range ids {
+				res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
+					WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, owner)
+				if uniqueConflict(uerr) {
+					rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
+						WHERE id = ? AND state = 'running' AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, owner)
+					continue
+				}
+				if uerr != nil {
+					continue
+				}
 				if n, _ := res.RowsAffected(); n > 0 {
 					recovered += n
-					_ = os.Remove(path)
 				}
 			}
+			_ = os.Remove(path)
 		} else {
 			_ = f.Close()
 		}
@@ -211,6 +223,23 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 	return nil
 }
 
+func (rn *Runner) runningIDs(ctx context.Context, owner string) ([]int64, error) {
+	rows, err := rn.r.QueryContext(ctx, `SELECT id FROM jobs WHERE state = 'running' AND runner = ? ORDER BY id`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // Register adds a job kind.
 func (rn *Runner) Register(k Kind) {
 	if k.Concurrency <= 0 {
@@ -225,10 +254,16 @@ func (rn *Runner) Register(k Kind) {
 	rn.kinds[k.Name] = &k
 }
 
-// ErrDuplicate is returned by Enqueue when a job with the same kind and key is pending.
-var ErrDuplicate = errors.New("job already queued or running")
+// ErrDuplicate is returned by Enqueue when a job with the same kind and key is already queued.
+// The queued copy's payload is updated to the latest call's payload before returning.
+var ErrDuplicate = errors.New("job already queued")
 
-// Enqueue adds a job. key may be empty; a non-empty key is unique among pending jobs.
+func uniqueConflict(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE")
+}
+
+// Enqueue adds a job. key may be empty; a non-empty key may exist once as queued while one copy
+// is running. A duplicate queued request keeps the newest payload and run time.
 func (rn *Runner) Enqueue(ctx context.Context, kind, key string, payload any, runAfter time.Time) (int64, error) {
 	k, ok := rn.kinds[kind]
 	if !ok {
@@ -248,7 +283,15 @@ func (rn *Runner) Enqueue(ctx context.Context, kind, key string, payload any, ru
 	res, err := rn.w.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, state, max_attempts, run_after, created_at)
 		VALUES (?, ?, ?, 'queued', ?, ?, ?)`, kind, keyArg, string(b), k.MaxAttempts, runAfter.UnixMilli(), rn.now().UnixMilli())
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
+		if uniqueConflict(err) && key != "" {
+			if _, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET payload = ?, max_attempts = ?, run_after = ?
+				WHERE kind = ? AND key = ? AND state = 'queued'`, string(b), k.MaxAttempts, runAfter.UnixMilli(), kind, key); uerr != nil {
+				return 0, uerr
+			}
+			select {
+			case rn.wake <- struct{}{}:
+			default:
+			}
 			return 0, ErrDuplicate
 		}
 		return 0, err
@@ -282,8 +325,16 @@ func (rn *Runner) claim(ctx context.Context) (*Kind, int64, json.RawMessage, err
 		var id int64
 		var payload string
 		err := rn.w.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, runner = ?
-			WHERE id = (SELECT id FROM jobs WHERE kind = ? AND run_after <= ? AND
-				(state = 'queued' OR (state = 'running' AND lease_until < ?)) ORDER BY run_after, id LIMIT 1)
+			WHERE id = (
+				SELECT q.id FROM jobs q
+				WHERE q.kind = ? AND q.run_after <= ?
+					AND (q.state = 'queued' OR (q.state = 'running' AND q.lease_until < ?))
+					AND (q.key IS NULL OR NOT EXISTS (
+						SELECT 1 FROM jobs running
+						WHERE running.kind = q.kind AND running.key = q.key AND running.state = 'running' AND running.id <> q.id
+					))
+				ORDER BY q.run_after, q.id LIMIT 1
+			)
 			RETURNING id, payload`, now+k.Lease.Milliseconds(), rn.nonce, name, now, now).Scan(&id, &payload)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -344,10 +395,15 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 		return
 	}
 	if ctx.Err() != nil {
-		// Shutting down gracefully: put the job back for the next process at once. If this
-		// update cannot run, the lease expires and the next start recovers it.
-		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
+		// Shutting down gracefully: put the job back for the next process at once. If another
+		// queued copy of the same key exists, that copy will handle the pending work; retire
+		// this one instead of leaving it running. Other failures leave it to lease recovery.
+		_, uerr := rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
 			WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, rn.nonce)
+		if uniqueConflict(uerr) {
+			rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
+				WHERE id = ? AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, rn.nonce)
+		}
 		return
 	}
 	var attempts, maxAttempts int
@@ -364,8 +420,13 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 		return
 	}
 	rn.log.Warn("job will be retried", "kind", k.Name, "id", id, "attempt", attempts, "error", msg)
-	rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', last_error = ?, run_after = ? WHERE id = ? AND runner = ?`,
+	_, uerr := rn.w.ExecContext(bg, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', last_error = ?, run_after = ? WHERE id = ? AND runner = ?`,
 		msg, rn.now().Add(backoff(attempts)).UnixMilli(), id, rn.nonce)
+	if uniqueConflict(uerr) {
+		// A queued follow-up with the same key is already waiting for the latest state.
+		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
+			WHERE id = ? AND runner = ?`, msg, rn.now().UnixMilli(), id, rn.nonce)
+	}
 }
 
 // RunOnce claims and runs ready jobs until none is left (used by tests and at startup).

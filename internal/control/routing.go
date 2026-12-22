@@ -142,6 +142,11 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	s.requestObserve(applyErr)
+	return applyErr // retried with backoff by the job runner
+}
+
+func (s *Server) requestObserve(applyErr error) {
 	payload := observePayload{}
 	if applyErr != nil {
 		payload.ApplyError = sanitize(applyErr.Error())
@@ -149,7 +154,6 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 	if _, err := s.jobs.Enqueue(context.Background(), JobDomainObserve, "pending", payload, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
 		s.log.Error("cannot queue domain observation", "error", err)
 	}
-	return applyErr // retried with backoff by the job runner
 }
 
 // observeJob observes the domains of every published site after a route change.
