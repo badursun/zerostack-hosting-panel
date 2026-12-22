@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Backup health before the first backup** — a newly connected backup storage no longer reports *Backup is older than 2 days* before any backup has run. The storage gets 48 hours for its first backup; after that the reason is *No backup yet*, with the daily backup time and *Back up now* under *Settings > Backups*.
+- **Update notes since the installed version** — *Changes* shows only the changelog sections for versions newer than the running one. `release.json` carries the sections after the oldest direct-update version, so skipped releases are not lost.
+
+## [0.1.0-rc.2] - 2026-12-22
+
 ### Added
 
 - **Installation and removal** — `deploy/install.sh` sets ZeroStack up with its own Caddy on a free server or beside an
