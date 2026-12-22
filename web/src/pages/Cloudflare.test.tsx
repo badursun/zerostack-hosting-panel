@@ -217,7 +217,7 @@ it('guides to the token, connects when it is pasted and then checks its permissi
   ).toBeInTheDocument()
   expect(
     s.getByText(
-      'The token link opens with “All accounts” and “All zones” selected. Set Zone Resources → “Include” and only the zones the panel manages, and Account Resources → “Include” and only this account. On a shared account, never leave “All zones” or “All accounts”.',
+      'The token link opens with “All accounts” and “All zones” selected. Set Zone Resources → “Include” and only the zones the panel manages. If you added the Account policy, set Account Resources → “Include” and only this account. On a shared account, never leave “All zones” — or “All accounts” if the Account policy is present.',
     ),
   ).toBeInTheDocument()
 

@@ -54,12 +54,13 @@ token oluşturmadan bunları sonra da token'a ekleyebilirsiniz.
    | İzin | Policy | Panelin bununla yaptığı iş |
    |---|---|---|
    | *Turnstile* → *Edit* | Account, isteğe bağlı | *İletişim formları için Cloudflare Turnstile kurar* |
-5. Alan adlarınızı ve hesabınızı açıkça seçin. Token formu bağlantısı **All accounts** ve **All zones** seçili olarak
-   açılır; ikisini de değiştirin:
+5. Zone kapsamını, bir de Account policy eklediyseniz hesap kapsamını seçin. Token formu bağlantısı **All accounts** ve
+   **All zones** seçili olarak açılır; değiştirin:
    - **Zone policy** altında **Zone Resources** → **Include** ve yalnızca panelin yönettiği alan adları.
-   - **Account policy** altında **Account Resources** → **Include** ve yalnızca bu hesap.
+   - 4. adımda **Account policy** eklediyseniz **Account Resources** → **Include** ve yalnızca bu hesap.
 
-   Özellikle başka kişilerle ortak kullanılan bir hesapta **All zones** veya **All accounts** seçili kalmasın.
+   **All zones** seçili kalmasın; Account policy varsa **All accounts** da seçili kalmasın. Özellikle başka kişilerle ortak
+   kullanılan bir hesapta.
 6. Formu kendiniz oluşturuyorsanız token’a bir ad verin, örnek `ZeroStack`. İsterseniz **Token expiration** altında bir son
    kullanma süresi belirleyebilirsiniz; token’ın süresi varsa panel son 14 gününde uyarır ve süresi geçince *Token süresi
    doldu* gösterir. Sonra **Continue to summary** düğmesini seçin, izinleri kontrol edin, **Create token** deyip token’ı

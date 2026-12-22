@@ -54,12 +54,14 @@ features; you can add them to the token later without creating a new token.
    | Permission | Policy | What the panel uses it for |
    |---|---|---|
    | *Turnstile* → *Edit* | Account, optional | *Sets up Cloudflare Turnstile for contact forms* |
-5. Choose the zones and the account explicitly. The token form link opens with **All accounts** and **All zones**
-   preselected; change both:
+5. Choose the zone scope, and the account scope if you added the Account policy. The token form link opens with
+   **All accounts** and **All zones** preselected; change them:
    - Under the **Zone policy**, set **Zone Resources** to **Include** and choose only the zones the panel manages.
-   - Under the **Account policy**, set **Account Resources** to **Include** and choose only this account.
+   - If you added the **Account policy** in step 4, set **Account Resources** to **Include** and choose only this
+     account.
 
-   Do not leave **All zones** or **All accounts**, especially on an account shared with other people.
+   Do not leave **All zones**, or **All accounts** when the Account policy is present, especially on an account shared
+   with other people.
 6. Give the token a name if you are creating it yourself, for example `ZeroStack`. You can set an expiry under **Token
    expiration** if you want; if a token has an expiry, the panel warns during its last 14 days and shows *Token expired*
    once it has passed. Then select **Continue to summary**, check the permissions, select **Create token** and copy the
