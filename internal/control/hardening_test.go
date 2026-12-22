@@ -15,11 +15,17 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 )
 
-func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
-	e := newEnv(t)
+func createFastAdmin(t *testing.T, e *env) {
+	t.Helper()
+	e.s.auth.Params = auth.Params{Memory: 8, Time: 1, Threads: 1}
 	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
+	e := newEnv(t)
+	createFastAdmin(t, e)
 	const n = 100
 	var ok401, limited atomic.Int64
 	var wg sync.WaitGroup
@@ -45,11 +51,10 @@ func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
 
 func TestForeignFailuresDoNotLockOutAdministrator(t *testing.T) {
 	e := newEnv(t)
-	if _, _ = e.login(); false {
-	}
+	createFastAdmin(t, e)
 	for i := 0; i < 100; i++ {
 		rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: fmt.Sprintf("198.51.%d.7:1", i+1),
-			body: `{"username":"x","password":"wrong"}`})
+			body: `{"username":"admin","password":"wrong password 123"}`})
 		if rec.Code != 401 {
 			t.Fatalf("foreign failure %d: %d %s", i, rec.Code, rec.Body.String())
 		}
@@ -63,8 +68,7 @@ func TestForeignFailuresDoNotLockOutAdministrator(t *testing.T) {
 
 func TestPasswordResetFromShellClearsLockout(t *testing.T) {
 	e := newEnv(t)
-	if _, _ = e.login(); false {
-	}
+	createFastAdmin(t, e)
 	if _, err := e.s.db.W.Exec(`UPDATE admin SET password_changed_at = ? WHERE id = 1`, time.Now().Add(-time.Hour).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +98,7 @@ func TestPasswordResetFromShellClearsLockout(t *testing.T) {
 
 func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
 	e := newEnv(t)
-	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
-		t.Fatal(err)
-	}
+	createFastAdmin(t, e)
 	for i := 0; i < 300; i++ {
 		rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "198.51.100.9:1",
 			body: `{"username":"admin","password":"wrong password 123"}`})
@@ -126,9 +128,7 @@ func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
 
 func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
 	e := newEnv(t)
-	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
-		t.Fatal(err)
-	}
+	createFastAdmin(t, e)
 	e.s.limiter.GlobalDelay = 0
 	for i := 0; i < 130; i++ {
 		e.do(req{method: "POST", path: "/api/session", origin: origin, remote: fmt.Sprintf("198.51.%d.7:1", i+1),
@@ -162,9 +162,7 @@ func TestWebhookDenialsShareOneAuditRow(t *testing.T) {
 
 func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
 	e := newEnv(t)
-	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
-		t.Fatal(err)
-	}
+	createFastAdmin(t, e)
 	path := filepath.Join(t.TempDir(), "reserve")
 	if err := os.WriteFile(path, make([]byte, 4096), 0o600); err != nil {
 		t.Fatal(err)
