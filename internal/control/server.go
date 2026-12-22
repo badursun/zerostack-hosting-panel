@@ -331,8 +331,10 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	} else if !has {
 		s.setup = auth.NewSetupToken(30 * time.Minute)
-		log.Warn("no administrator exists: open the panel and use this one-time setup token (valid 30 minutes), "+
-			"or run `zerostack admin create`", "setup_code", s.setup.Value())
+		expires := s.setup.ExpiresAt().UTC()
+		log.Warn(fmt.Sprintf("no administrator exists: open the panel and use this one-time setup token "+
+			"(valid 30 minutes; valid until %s), or run `zerostack admin create`", expires.Format("15:04 UTC")),
+			"setup_code", s.setup.Value(), "setup_expires", expires.Format(time.RFC3339))
 	}
 	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
 	if err := os.MkdirAll(tmpDir, 0o700); err != nil {

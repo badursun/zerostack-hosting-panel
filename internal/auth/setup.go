@@ -27,6 +27,9 @@ func NewSetupToken(ttl time.Duration) *SetupToken {
 // Value returns the token (for printing once at startup).
 func (s *SetupToken) Value() string { return s.token }
 
+// ExpiresAt returns when the token stops being accepted.
+func (s *SetupToken) ExpiresAt() time.Time { return s.expires }
+
 // Consume checks and invalidates the token.
 func (s *SetupToken) Consume(t string) bool {
 	s.mu.Lock()

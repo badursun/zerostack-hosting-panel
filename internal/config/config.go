@@ -12,6 +12,7 @@ package config
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -24,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/previewhost"
 )
 
 // Mode is the subcommand the configuration is validated for.
@@ -72,7 +75,7 @@ type Config struct {
 	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" help:"Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365)."`
 	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
 	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
-	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (default p.<panel host>; \"off\" disables). Needs a DNS record."`
+	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (control default: one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; origin uses the published manifest; \"off\" disables). Needs a DNS record."`
 	PreviewURL             string        `env:"ZEROSTACK_PREVIEW_URL" help:"Base URL of the preview host as browsers reach it (default https://<preview host>)."`
 	Proxy                  string        `env:"ZEROSTACK_PROXY" default:"none" help:"Reverse proxy integration: caddy, traefik or none (routes managed by hand)."`
 	OriginUpstream         string        `env:"ZEROSTACK_ORIGIN_UPSTREAM" default:"http://127.0.0.1:8081" help:"Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081."`
@@ -190,7 +193,7 @@ func Load(mode Mode, lookup func(string) (string, bool), envFile string) (*Confi
 			errs = append(errs, fmt.Errorf("%s: %w", env, err))
 		}
 	}
-	errs = append(errs, cfg.validate()...)
+	errs = append(errs, cfg.validate(mode)...)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
@@ -239,7 +242,19 @@ func setField(f reflect.Value, raw string) error {
 	return nil
 }
 
-func (c *Config) validate() []error {
+// previewZoneFinder is a variable so tests can replace DNS lookups.
+var previewZoneFinder = previewhost.Zone
+
+func defaultPreviewHost(panelHost string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), previewhost.LookupTimeout)
+	defer cancel()
+	if preview, _, ok := previewhost.DefaultPreviewWith(ctx, panelHost, previewZoneFinder); ok {
+		return preview
+	}
+	return "p." + panelHost
+}
+
+func (c *Config) validate(mode Mode) []error {
 	var errs []error
 	if c.BusinessTZ != "" {
 		loc, err := time.LoadLocation(c.BusinessTZ)
@@ -265,8 +280,9 @@ func (c *Config) validate() []error {
 	switch {
 	case c.PreviewHost == "off":
 		c.PreviewHost, c.PreviewURL = "", ""
-	case c.PreviewHost == "" && c.PanelHost != "":
-		c.PreviewHost = "p." + c.PanelHost
+	case c.PreviewHost == "" && c.PanelHost != "" && mode == ModeControl:
+		// Control resolves the default once; origin serves PreviewHost from the published manifest.
+		c.PreviewHost = defaultPreviewHost(c.PanelHost)
 	}
 	if c.PreviewHost != "" {
 		c.PreviewHost = strings.ToLower(strings.TrimSuffix(c.PreviewHost, "."))
