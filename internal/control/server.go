@@ -298,6 +298,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	s.checker.ZoneFor = s.zoneForHost
 	s.pub.PreviewHost, s.pub.PanelOrigin = cfg.PreviewHost, s.panelBase()
 	if cfg.DevMode {
 		s.pub.PanelOrigin += ":*"

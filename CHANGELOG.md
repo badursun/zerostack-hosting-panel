@@ -74,7 +74,13 @@ All notable changes to this project are documented here. The format follows
   mode for a site's hosts and bot protection with impact preview; Cloudflare Turnstile setup for contact forms, also
   for domains not at Cloudflare, with retry-safe widget creation, preview/apply progress and an Account policy for
   Turnstile; the token guide follows Cloudflare's form with Zone and Account policies and names what each permission
-  is for.
+  is for. A domain behind Cloudflare's proxy is checked at Cloudflare's edge as a visitor sees it: a valid edge
+  certificate shows it as ready through Cloudflare, a missing or mismatched origin certificate is an informational
+  note (SSL mode Full works; Full strict needs an origin certificate; Flexible should not be used), and a rejected
+  edge handshake or uncovered certificate is a clear error; names more than one level below their zone also say
+  that the free certificate covers one level only, with the preview suggestion (for example
+  `name-preview.example.com`) or turning preview off. The installer, panel defaults and panel checks share the same
+  preview-host rule, taking the zone from connected Cloudflare accounts or DNS.
 - **Backups and restore** — daily backups to private Cloudflare R2, MinIO or other S3-compatible storage with three
   restore points, only changed sites uploaded, per-site and whole-installation restore from the panel or
   `zerostack restore --snapshot latest`; storage can be connected in the panel (the connection test writes no local

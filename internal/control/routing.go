@@ -181,7 +181,7 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 	for _, d := range domains {
 		st := s.checker.CheckCert(ctx, d, r.Site, own)
 		lastErr := proxyErr
-		if !st.Routed && st.TLS != proxy.TLSNotChecked && proxyState != "error" {
+		if !st.Routed && st.TLS != proxy.TLSNotChecked && s.checker.ProbeAddr != "" && st.Edge != proxy.EdgeStateError && proxyState != "error" {
 			// TLS answered but origin did not identify this site behind the proxy.
 			lastErr = "proxy does not forward this domain to origin yet"
 		}
@@ -189,9 +189,15 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 		if !st.Expires.IsZero() {
 			expires = st.Expires.UnixMilli()
 		}
+		edgeDeep := 0
+		if st.EdgeDeep {
+			edgeDeep = 1
+		}
 		if _, err := s.db.W.ExecContext(ctx, `UPDATE site_domains SET proxy_state = ?, tls_state = ?, dns_state = ?, dns_detail = ?,
-			tls_expires_at = ?, tls_issuer = ?, last_error = ?, checked_at = ? WHERE domain = ? AND site_id = ?`,
-			proxyState, st.TLS, st.DNS, st.DNSDetail, expires, st.Issuer, firstNonEmpty(lastErr, detailIfProblem(st.TLS, st.TLSDetail)),
+			tls_expires_at = ?, tls_issuer = ?, tls_edge_state = ?, tls_edge_error = ?, tls_edge_deep = ?, tls_edge_zone = ?,
+			tls_origin_state = ?, last_error = ?, checked_at = ? WHERE domain = ? AND site_id = ?`,
+			proxyState, st.TLS, st.DNS, st.DNSDetail, expires, st.Issuer, st.Edge, st.EdgeReason, edgeDeep, st.EdgeZone,
+			st.Origin, firstNonEmpty(lastErr, detailIfProblem(st.TLS, st.TLSDetail)),
 			time.Now().UnixMilli(), d, r.Site); err != nil {
 			return err
 		}
