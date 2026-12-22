@@ -154,7 +154,7 @@ func codeNestingTooDeep(src []byte) bool {
 
 const (
 	minifyWorkerMemory  = 128 << 20
-	minifyWorkerTimeout = 30 * time.Second
+	minifyWorkerTimeout = 60 * time.Second
 	minifyWorkerOutput  = 16 << 20
 )
 
