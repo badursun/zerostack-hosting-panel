@@ -553,3 +553,15 @@ func TestMinifyRejectsDeeplyNestedCode(t *testing.T) {
 		t.Fatalf("plan reason = %q, want %q", reason, MinifySyntax)
 	}
 }
+
+func TestMinifyDeepUnarySurvivesWorker(t *testing.T) {
+	src := []byte("x=" + strings.Repeat("!", 128<<10) + "1")
+	out, err := minifyCode(kindJS, src)
+	if err == nil || out != nil {
+		t.Fatalf("deep unary: %d bytes, error %v", len(out), err)
+	}
+	out, err = minifyCode(kindJS, []byte("function pad(){ return 1 + 2 }\n"))
+	if err != nil || len(out) == 0 {
+		t.Fatalf("normal code after worker failure: %q %v", out, err)
+	}
+}

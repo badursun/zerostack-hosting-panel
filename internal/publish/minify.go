@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/andybalholm/brotli"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/textenc"
+	"github.com/badursun/zerostack-hosting-panel/internal/workerproc"
 )
 
 // Code minification (ADR-0020): HTML, CSS and JavaScript get a smaller served copy. Source
@@ -150,8 +152,67 @@ func codeNestingTooDeep(src []byte) bool {
 	return false
 }
 
-// minifyCode minifies one file. No bundling, no target lowering, no name changes at top level.
+const (
+	minifyWorkerMemory  = 384 << 20
+	minifyWorkerTimeout = 30 * time.Second
+	minifyWorkerOutput  = 16 << 20
+)
+
+func init() {
+	workerproc.Main("minify", maxMinifyBytes, minifyWorkerMemory, func(arg string, src []byte) ([]byte, error) {
+		kind, err := minifyKind(arg)
+		if err != nil {
+			return nil, err
+		}
+		return minifyLocal(kind, src)
+	})
+}
+
+func minifyKind(arg string) (textKind, error) {
+	switch arg {
+	case "js":
+		return kindJS, nil
+	case "css":
+		return kindCSS, nil
+	case "html":
+		return kindHTML, nil
+	}
+	return kindNone, fmt.Errorf("not a code file: %q", arg)
+}
+
+func minifyKindArg(kind textKind) (string, error) {
+	switch kind {
+	case kindJS:
+		return "js", nil
+	case kindCSS:
+		return "css", nil
+	case kindHTML:
+		return "html", nil
+	}
+	return "", errors.New("not a code file")
+}
+
+// minifyCode minifies one file in a child process. No bundling, no target lowering, no name
+// changes at top level. A crash or limit in the child leaves only this file unchanged.
 func minifyCode(kind textKind, src []byte) (out []byte, err error) {
+	if len(src) > maxMinifyBytes {
+		return nil, errors.New("code is too large")
+	}
+	arg, err := minifyKindArg(kind)
+	if err != nil {
+		return nil, err
+	}
+	if codeNestingTooDeep(src) {
+		return nil, errors.New("code is nested too deeply")
+	}
+	return workerproc.Run(context.Background(), workerproc.Request{
+		Mode: "minify", Arg: arg, Timeout: minifyWorkerTimeout,
+		InputLimit: maxMinifyBytes, OutputLimit: minifyWorkerOutput, MemoryBytes: minifyWorkerMemory,
+	}, src)
+}
+
+// minifyLocal is the in-process minifier used only inside the worker child.
+func minifyLocal(kind textKind, src []byte) (out []byte, err error) {
 	if codeNestingTooDeep(src) {
 		return nil, errors.New("code is nested too deeply")
 	}

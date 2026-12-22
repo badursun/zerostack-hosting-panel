@@ -1,0 +1,90 @@
+package workerproc
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func init() {
+	Main("echo", 1024, 128<<20, func(arg string, input []byte) ([]byte, error) {
+		return append([]byte(arg+":"), input...), nil
+	})
+	Main("env", 1024, 128<<20, func(string, []byte) ([]byte, error) {
+		return []byte(strings.Join(os.Environ(), "\n")), nil
+	})
+	Main("big", 1024, 128<<20, func(string, []byte) ([]byte, error) {
+		return bytes.Repeat([]byte("x"), 2000), nil
+	})
+	Main("sleep", 1024, 128<<20, func(string, []byte) ([]byte, error) {
+		time.Sleep(5 * time.Second)
+		return []byte("late"), nil
+	})
+	Main("grow", 1024, 128<<20, func(string, []byte) ([]byte, error) {
+		b := make([]byte, 256<<20)
+		for i := 0; i < len(b); i += 4096 {
+			b[i] = 1
+		}
+		return []byte("grown"), nil
+	})
+}
+
+func TestWorkerRunsWithCleanEnvironment(t *testing.T) {
+	t.Setenv("ZEROSTACK_TEST_SECRET", "do-not-pass-this-secret")
+	req := Request{Mode: "echo", Arg: "a", Timeout: 5 * time.Second, InputLimit: 100, OutputLimit: 100, MemoryBytes: 128 << 20}
+	out, err := Run(context.Background(), req, []byte("hello"))
+	if err != nil || string(out) != "a:hello" {
+		t.Fatalf("echo: %q %v", out, err)
+	}
+	envReq := Request{Mode: "env", Timeout: 5 * time.Second, OutputLimit: 4096, MemoryBytes: 128 << 20}
+	env, err := Run(context.Background(), envReq, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(env), "do-not-pass-this-secret") || strings.Contains(string(env), "ZEROSTACK_TEST_SECRET") {
+		t.Fatalf("secret leaked into worker environment:\n%s", env)
+	}
+}
+
+func TestWorkerInputAndOutputLimits(t *testing.T) {
+	req := Request{Mode: "echo", Arg: "a", Timeout: 5 * time.Second, InputLimit: 4, OutputLimit: 100, MemoryBytes: 128 << 20}
+	if _, err := Run(context.Background(), req, []byte("12345")); !errors.Is(err, ErrInputTooLarge) {
+		t.Fatalf("input limit: %v", err)
+	}
+	req = Request{Mode: "big", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
+	if _, err := Run(context.Background(), req, nil); !errors.Is(err, ErrOutputTooLarge) {
+		t.Fatalf("output limit: %v", err)
+	}
+}
+
+func TestWorkerTimeout(t *testing.T) {
+	req := Request{Mode: "sleep", Timeout: 100 * time.Millisecond, OutputLimit: 100, MemoryBytes: 128 << 20}
+	start := time.Now()
+	if _, err := Run(context.Background(), req, nil); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("timeout: %v", err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("timeout took %v", d)
+	}
+}
+
+func TestWorkerMemoryLimit(t *testing.T) {
+	if runtime.GOOS != "linux" || raceBuild {
+		t.Skip("the child memory limit is enforced on Linux in non-race builds")
+	}
+	req := Request{Mode: "grow", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
+	if _, err := Run(context.Background(), req, nil); !errors.Is(err, ErrWorkerFailed) {
+		t.Fatalf("a child exceeding its memory limit: %v", err)
+	}
+	// The parent is still alive and can start another worker.
+	req = Request{Mode: "echo", Arg: "ok", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
+	out, err := Run(context.Background(), req, []byte("!"))
+	if err != nil || string(out) != "ok:!" {
+		t.Fatalf("after limit: %q %v", out, err)
+	}
+}
