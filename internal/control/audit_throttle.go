@@ -14,6 +14,7 @@ const (
 	// second, so a flood cannot grow the database with one row or one write per request.
 	auditThrottleWindow = 10 * time.Minute
 	auditThrottleFlush  = time.Second
+	auditThrottleExact  = 16 // counts up to this are written for every event
 	auditAnonRowCap     = 100
 )
 
@@ -36,15 +37,16 @@ func cloneAuditDetails(in map[string]any) map[string]any {
 	return out
 }
 
-// recordThrottledAudit stores a denial record aggregated per action, address and window.
-// Anonymous keys share a per-window row cap; events above it go into one overflow row.
+// recordThrottledAudit stores a denial record aggregated per action, target, result,
+// address and window. Anonymous keys share a per-window row cap; events above it go into
+// one overflow row per action and result.
 func (s *Server) recordThrottledAudit(ctx context.Context, e audit.Entry, anon bool) error {
 	if e.At.IsZero() {
 		e.At = s.nowTime()
 	}
 	windowMs := auditThrottleWindow.Milliseconds()
 	window := e.At.UnixMilli() / windowMs * windowMs
-	key := e.Action + "\x00" + e.IP
+	key := e.Action + "\x00" + e.Target + "\x00" + e.Result + "\x00" + e.IP
 
 	s.auditMu.Lock()
 	defer s.auditMu.Unlock()
@@ -65,7 +67,7 @@ func (s *Server) recordThrottledAudit(ctx context.Context, e audit.Entry, anon b
 			}
 		}
 		if active >= auditAnonRowCap {
-			key = e.Action + "\x00*\x00overflow"
+			key = e.Action + "\x00" + e.Result + "\x00*\x00overflow"
 			en = s.auditThrottled[key]
 		}
 	}
@@ -87,7 +89,7 @@ func (s *Server) recordThrottledAudit(ctx context.Context, e audit.Entry, anon b
 	en.count++
 	en.result = e.Result
 	en.details = cloneAuditDetails(e.Details)
-	if en.count-en.written < en.written && e.At.Sub(en.lastWrite) < auditThrottleFlush {
+	if en.count > auditThrottleExact && en.count-en.written < en.written && e.At.Sub(en.lastWrite) < auditThrottleFlush {
 		return nil
 	}
 	details := cloneAuditDetails(en.details)

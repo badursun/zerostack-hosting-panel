@@ -110,19 +110,21 @@ func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
 	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND ip = '198.51.100.0/24'`).Scan(&rows); err != nil {
 		t.Fatal(err)
 	}
-	if rows != 1 {
-		t.Fatalf("rejected logins from one address wrote %d audit rows, want 1", rows)
+	if rows != 2 {
+		t.Fatalf("rejected logins from one address wrote %d audit rows, want failed and denied rows", rows)
 	}
-	var details string
-	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'auth.login' AND ip = '198.51.100.0/24'`).Scan(&details); err != nil {
-		t.Fatal(err)
-	}
-	var d map[string]any
-	if err := json.Unmarshal([]byte(details), &d); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := d["count"].(float64); n < 2 {
-		t.Fatalf("aggregated audit count = %v, details %s", d["count"], details)
+	for result, want := range map[string]float64{"failed": 5, "denied": 100} {
+		var details string
+		if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'auth.login' AND ip = '198.51.100.0/24' AND result = ?`, result).Scan(&details); err != nil {
+			t.Fatal(err)
+		}
+		var d map[string]any
+		if err := json.Unmarshal([]byte(details), &d); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := d["count"].(float64); n < want {
+			t.Fatalf("%s audit count = %v, want at least %v (%s)", result, d["count"], want, details)
+		}
 	}
 }
 
@@ -143,20 +145,35 @@ func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
 	}
 }
 
-func TestWebhookDenialsShareOneAuditRow(t *testing.T) {
+func TestWebhookDenialsShareOneRowPerTarget(t *testing.T) {
 	e := newEnv(t)
-	for i := 0; i < 50; i++ {
-		if err := e.s.recordThrottledAudit(context.Background(), audit.Entry{At: e.s.nowTime(), Actor: "webhook",
-			IP: "203.0.113.9", Action: "site.git_webhook", Target: "s_x", Result: audit.Denied}, true); err != nil {
-			t.Fatal(err)
+	for _, target := range []string{"s_a", "s_b"} {
+		for i := 0; i < 50; i++ {
+			if err := e.s.recordThrottledAudit(context.Background(), audit.Entry{At: e.s.nowTime(), Actor: "webhook",
+				IP: "203.0.113.9", Action: "site.git_webhook", Target: target, Result: audit.Denied}, true); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	var rows int
-	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'site.git_webhook' AND ip = '203.0.113.9'`).Scan(&rows); err != nil {
-		t.Fatal(err)
-	}
-	if rows != 1 {
-		t.Fatalf("webhook denials wrote %d rows, want 1", rows)
+	for _, target := range []string{"s_a", "s_b"} {
+		var rows int
+		if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'site.git_webhook' AND ip = '203.0.113.9' AND target = ?`, target).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		if rows != 1 {
+			t.Fatalf("webhook denials for %s wrote %d rows, want 1", target, rows)
+		}
+		var details string
+		if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'site.git_webhook' AND target = ?`, target).Scan(&details); err != nil {
+			t.Fatal(err)
+		}
+		var d map[string]any
+		if err := json.Unmarshal([]byte(details), &d); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := d["count"].(float64); n < 30 {
+			t.Fatalf("webhook %s aggregated count = %v, details %s", target, d["count"], details)
+		}
 	}
 }
 
@@ -167,13 +184,21 @@ func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
 	if err := os.WriteFile(path, make([]byte, 4096), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := &spaceReserve{path: path, target: func() int64 { return 4096 }, available: func(string) (int64, error) { return 0, nil }}
+	targetCalls := 0
+	r := &spaceReserve{path: path, size: 4096, available: func(string) (int64, error) { return 0, nil }}
+	r.target = func() int64 {
+		targetCalls++
+		if targetCalls == 1 {
+			return 4096
+		}
+		return 0
+	}
 	e.s.reserve = r
 	for i := 0; i < 20; i++ {
 		e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "198.51.100.9:1",
 			body: `{"username":"admin","password":"wrong password 123"}`})
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("rejected logins released the disk reserve: %v", err)
+	if info, err := os.Stat(path); err != nil || info.Size() != 4096 {
+		t.Fatalf("rejected logins released the disk reserve: stat=%v targetCalls=%d", err, targetCalls)
 	}
 }
