@@ -881,22 +881,23 @@ if [ "${1:-}" = "compose" ] && [ -n "${ZS_SMOKE_FAIL_COMPOSE:-}" ]; then
       exit 1
     fi
     if [ "$ZS_SMOKE_FAIL_COMPOSE" = "race" ]; then
-      # Another container takes a Docker-assigned HTTPS port between the check and compose up;
+      # A host listener takes a free port between the installer's check and compose up;
       # shell environment overrides .env, so compose tries to publish the same port and fails.
-      "$REAL_DOCKER" run -d --name "${ZS_SMOKE_RACE_CONTAINER:?}" -p "127.0.0.1::80" nginx:alpine >/dev/null 2>&1 || true
-      python3 - "$REAL_DOCKER" "$ZS_SMOKE_RACE_CONTAINER" "${ZS_SMOKE_RACE_PORT:?}" <<'PY'
-import subprocess, sys, time
-for _ in range(100):
-    if subprocess.run([sys.argv[1], "inspect", "-f", "{{.State.Running}}", sys.argv[2]], capture_output=True, text=True).stdout.strip() == "true":
-        break
-    time.sleep(0.1)
-else:
-    raise SystemExit(1)
-port = subprocess.run([sys.argv[1], "port", sys.argv[2], "80"], check=True, capture_output=True, text=True).stdout.strip().rsplit(":", 1)[1]
-with open(sys.argv[3], "w") as f:
-    f.write(port)
+      race_file="${ZS_SMOKE_RACE_PORT:?}"
+      rm -f "$race_file" "$race_file.pid"
+      python3 - "$race_file" >/dev/null 2>&1 <<'PY' &
+import socket, sys, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 0))
+s.listen(0)
+with open(sys.argv[1], "w") as f:
+    f.write(str(s.getsockname()[1]))
+time.sleep(300)
 PY
-      export ZEROSTACK_HTTPS_PORT="$(cat "${ZS_SMOKE_RACE_PORT:?}")"
+      echo "$!" > "$race_file.pid"
+      while [ ! -s "$race_file" ]; do sleep 0.01; done
+      export ZEROSTACK_HTTPS_PORT="127.0.0.1:$(cat "$race_file")"
     fi
   fi
 fi
@@ -929,8 +930,10 @@ WRAPPER
     die "[$proxy] installer returned success when compose could not bind the port"
   fi
   race_port=$(cat "$race_file")
-  docker rm -f "$RACE_CONTAINER" >/dev/null 2>&1 || true
-  RACE_CONTAINER=""
+  CUR_LISTENER_PID=$(cat "$race_file.pid")
+  kill "$CUR_LISTENER_PID" >/dev/null 2>&1 || true
+  wait "$CUR_LISTENER_PID" 2>/dev/null || true
+  CUR_LISTENER_PID=""
   sleep 0.3
   grep -q "could not start the containers" "$TMP/failed-start.log" || die "[$proxy] a compose start failure was not named: $(cat "$TMP/failed-start.log")"
   grep -q "same command again" "$TMP/failed-start.log" || die "[$proxy] a compose failure did not say how to continue: $(cat "$TMP/failed-start.log")"
