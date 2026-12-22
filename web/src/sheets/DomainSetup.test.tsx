@@ -36,18 +36,34 @@ function siteWith(dnsState: string, checkedAt: number, proxyState = 'manual'): S
   }
 }
 
-function renderSetup(site: Site) {
+function renderSetup(site: Site, dnsUpdated = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <I18nProvider>
       <QueryClientProvider client={client}>
         <ToastProvider>
           <TooltipProvider delayDuration={300}>
-            <DomainSetup site={site} />
+            <DomainSetup site={site} dnsUpdated={dnsUpdated} />
           </TooltipProvider>
         </ToastProvider>
       </QueryClientProvider>
     </I18nProvider>,
+  )
+}
+
+function stubDomainFetch(site: Site, cloudflare: unknown = { configured: false, domains: [] }) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string, init?: RequestInit) => {
+      const path = String(input)
+      const method = init?.method ?? 'GET'
+      if (path === '/api/system') return Promise.resolve(json({ version: 'test', proxy: 'none', public_ips: ['192.0.2.10'], panel_host: 'panel.example.com', preview_host: '', domain_checks: false, max_upload: 0 }))
+      if (path === '/api/cloudflare/accounts') return Promise.resolve(json({ accounts: [] }))
+      if (path === '/api/sites/s_1/cloudflare') return Promise.resolve(json(cloudflare))
+      if (path === '/api/sites/s_1/domains/check' && method === 'POST') return Promise.resolve(json({ site }))
+      if (path === '/api/sites/s_1' && method === 'GET') return Promise.resolve(json({ site }))
+      return Promise.resolve(json({}))
+    }),
   )
 }
 
@@ -123,4 +139,39 @@ it('says a failed DNS lookup will be retried and checks again by itself', async 
   })
   expect(checks).toBe(2)
   expect(screen.getByRole('button', { name: 'DNS: The domain has no DNS records yet.' })).toBeInTheDocument()
+})
+
+it('shows a correct Cloudflare record that is still propagating in yellow with its time', async () => {
+  const fiveMinAgo = Date.now() - 5 * 60_000
+  const site = siteWith('propagating', fiveMinAgo)
+  stubDomainFetch(site, {
+    configured: true,
+    auto_purge: false,
+    domains: [{ domain: 'alpha.example.com', zone_found: true, proxied: true, record_updated_at: fiveMinAgo, ssl_mode: 'full', warnings: [] }],
+    missing_permissions: [],
+    account_problems: [],
+    certificate_available: false,
+  })
+  renderSetup(site)
+  const dns = await screen.findByRole('button', { name: /^DNS: DNS is propagating: Cloudflare has the correct records and public DNS is still catching up \(5m\)\./ })
+  expect(dns).toHaveAttribute('data-kind', 'warn')
+  expect(screen.getByText(/Cloudflare has the correct records and public DNS is still catching up \(5m\)/)).toBeInTheDocument()
+})
+
+it('never shows the green DNS updated note beside a red DNS cross', async () => {
+  const bad = siteWith('nxdomain', 10)
+  stubDomainFetch(bad)
+  renderSetup(bad, true)
+  expect(screen.queryByText(/DNS was updated at Cloudflare\./)).toBeNull()
+  const dns = await screen.findByRole('button', { name: 'DNS: The domain has no DNS records yet.' })
+  expect(dns).toHaveAttribute('data-kind', 'bad')
+})
+
+it('keeps the green DNS updated note while the domain is propagating', async () => {
+  const site = siteWith('propagating', Date.now() - 30_000)
+  stubDomainFetch(site)
+  renderSetup(site, true)
+  expect(await screen.findByText(/DNS was updated at Cloudflare\./)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'DNS: The domain has no DNS records yet.' })).toBeNull()
+  expect(screen.getByRole('button', { name: /^DNS: DNS is propagating/ })).toHaveAttribute('data-kind', 'warn')
 })

@@ -107,7 +107,7 @@ func (s *Server) restartCertificate(ctx context.Context, id, domain string) erro
 	} else if !slices.Contains(routes[at].Domains, domain) {
 		return publish.ErrNotFound
 	}
-	switch st := s.checker.CheckCert(ctx, domain, id, ownCert(routes[at])); {
+	switch st := s.checkDomainState(ctx, domain, id, ownCert(routes[at])); {
 	case st.DNS == proxy.DNSMissing || st.DNS == proxy.DNSMismatch || st.DNS == proxy.DNSError:
 		return &publish.Error{Code: "domain.dns_first"}
 	case st.TLS == proxy.TLSReady:

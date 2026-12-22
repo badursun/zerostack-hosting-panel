@@ -42,6 +42,7 @@ export function domainStatus(d: Domain): { kind: keyof typeof tone; key: Message
   if (d.proxy_state === 'pending') return { kind: 'muted', key: 'domain.status.pending' }
   if (d.dns_state === 'mismatch' || d.dns_state === 'nxdomain') return { kind: 'warn', key: 'domain.status.waitingDNS' }
   if (d.dns_state === 'error') return { kind: 'muted', key: 'domain.status.lookupError' }
+  if (d.dns_state === 'propagating') return { kind: 'warn', key: 'domain.status.propagating' }
   if (d.tls_state === 'pending') return { kind: 'warn', key: 'domain.status.waitingTLS' }
   if (d.tls_state === 'error') return { kind: 'bad', key: 'domain.status.tlsError' }
   if (d.tls_state === 'ready') return d.last_error ? { kind: 'warn', key: 'domain.status.notRouted' } : { kind: 'ok', key: 'domain.status.live' }
@@ -63,6 +64,7 @@ export function domainDetail(t: ReturnType<typeof useI18n>['t'], d: Domain): str
   if (d.dns_state === 'mismatch') return t('domain.detail.mismatch', { ips: d.dns_detail ?? '' })
   if (d.dns_state === 'nxdomain') return t('domain.detail.nxdomain')
   if (d.dns_state === 'error') return t('domain.detail.lookupError')
+  if (d.dns_state === 'propagating') return t('domain.detail.propagating')
   if (d.tls_state === 'pending') return t('domain.detail.tlsPending')
   if (d.tls_state === 'error') return t('domain.detail.tlsError')
   if (d.tls_state === 'ready' && d.last_error) return t('domain.detail.notRouted')

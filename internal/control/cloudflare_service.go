@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
@@ -21,15 +22,16 @@ type cfLastPurge struct {
 }
 
 type cfDomainStatus struct {
-	Domain       string   `json:"domain"`
-	ZoneFound    bool     `json:"zone_found"`
-	ZoneID       string   `json:"zone_id,omitempty"`
-	ZoneName     string   `json:"zone_name,omitempty"`
-	AccountID    string   `json:"account_id,omitempty"`
-	AccountLabel string   `json:"account_label,omitempty"`
-	Proxied      *bool    `json:"proxied"`
-	SSLMode      string   `json:"ssl_mode"`
-	Warnings     []string `json:"warnings"`
+	Domain          string   `json:"domain"`
+	ZoneFound       bool     `json:"zone_found"`
+	ZoneID          string   `json:"zone_id,omitempty"`
+	ZoneName        string   `json:"zone_name,omitempty"`
+	AccountID       string   `json:"account_id,omitempty"`
+	AccountLabel    string   `json:"account_label,omitempty"`
+	Proxied         *bool    `json:"proxied"`
+	RecordUpdatedAt *int64   `json:"record_updated_at,omitempty"`
+	SSLMode         string   `json:"ssl_mode"`
+	Warnings        []string `json:"warnings"`
 }
 
 type cfSiteStatus struct {
@@ -192,15 +194,36 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 		if info.gone {
 			continue
 		}
-		proxied, found, derr := s.cf.DNSProxied(ctx, z.Token, z.ID, ds.Domain)
+		records, derr := s.cf.ListDNSRecords(ctx, z.Token, z.ID, ds.Domain)
 		switch {
 		case derr == nil:
+			found, proxied, updated := false, false, int64(0)
+			for _, rec := range records {
+				if !strings.EqualFold(strings.TrimSuffix(rec.Name, "."), ds.Domain) {
+					continue
+				}
+				switch strings.ToUpper(rec.Type) {
+				case "A", "AAAA", "CNAME":
+					found = true
+					if rec.Proxied {
+						proxied = true
+					}
+					if rec.ModifiedOn != "" {
+						if t, err := time.Parse(time.RFC3339Nano, rec.ModifiedOn); err == nil && t.UnixMilli() > updated {
+							updated = t.UnixMilli()
+						}
+					}
+				}
+			}
 			if found {
 				ds.Proxied = &proxied
 			} else {
 				f := false
 				ds.Proxied = &f
 				ds.Warnings = addWarn(ds.Warnings, "dns_record_missing")
+			}
+			if updated > 0 {
+				ds.RecordUpdatedAt = &updated
 			}
 			if !proxied && cert != nil && slices.Contains(cert.Hosts, ds.Domain) {
 				// Visitors now reach this server directly, where only Cloudflare trusts the certificate.

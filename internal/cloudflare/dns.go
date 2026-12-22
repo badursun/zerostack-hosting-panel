@@ -12,12 +12,13 @@ import (
 // DNSRecord is one Cloudflare DNS record. Only the fields the panel shows and edits are
 // decoded; other fields of the API response are ignored.
 type DNSRecord struct {
-	ID      string `json:"id,omitempty"`
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Content string `json:"content"`
-	TTL     int    `json:"ttl"`
-	Proxied bool   `json:"proxied"`
+	ID         string `json:"id,omitempty"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	Content    string `json:"content"`
+	TTL        int    `json:"ttl"`
+	Proxied    bool   `json:"proxied"`
+	ModifiedOn string `json:"modified_on,omitempty"`
 }
 
 // DNSRecordInput is the body for creating a DNS record.

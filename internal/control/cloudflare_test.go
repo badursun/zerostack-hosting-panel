@@ -41,12 +41,13 @@ type fakeCFAccount struct {
 }
 
 type fakeCFRecord struct {
-	ID      string `json:"id,omitempty"`
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Content string `json:"content,omitempty"`
-	TTL     int    `json:"ttl,omitempty"`
-	Proxied bool   `json:"proxied"`
+	ID         string `json:"id,omitempty"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	Content    string `json:"content,omitempty"`
+	TTL        int    `json:"ttl,omitempty"`
+	Proxied    bool   `json:"proxied"`
+	ModifiedOn string `json:"modified_on,omitempty"`
 }
 
 type fakeCFDNSWrite struct {

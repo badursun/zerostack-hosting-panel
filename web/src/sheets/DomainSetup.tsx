@@ -6,6 +6,7 @@ import { siteApi, useCloudflareSite, useSite, useSystem } from '@/api/hooks'
 import type { CloudflareSiteStatus, Domain, Site } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
+import { formatElapsed } from '@/lib/cloudflare-protection'
 import { addressPairs, dnsKind, sslKind } from '@/lib/domain-state'
 import { formatTimestampDate } from '@/lib/format'
 import { BeforeAfter, RecordValue } from '@/ui/before-after'
@@ -23,13 +24,14 @@ export const dnsRetryDelayMs = 3000
 /** After a site was created: whether its domain reaches this server, what is missing for that, and
  * its certificate. The check starts by itself, and keeps trying by itself while the DNS lookup
  * cannot be answered at all (a temporary resolver failure, not a domain without records). */
-export function DomainSetup({ site: created }: { site: Site }) {
+export function DomainSetup({ site: created, dnsUpdated = false }: { site: Site; dnsUpdated?: boolean }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const system = useSystem()
   const cloudflare = useCloudflareSite(created.id)
   const site = useSite(created.id).data ?? created
   const domain = site.domains.find((d) => d.primary) ?? site.domains[0]
+  const badDns = site.domains.some((d) => dnsKind(d) === 'bad')
   const show = (r: { site: Site }) => showSite(qc, r.site)
   const check = useMutation({ mutationFn: () => siteApi.checkDomains(created.id), onSuccess: show })
   const retry = useMutation({ mutationFn: (name: string) => siteApi.retryCertificate(created.id, name), onSuccess: show })
@@ -46,6 +48,11 @@ export function DomainSetup({ site: created }: { site: Site }) {
   const failed = check.error ?? retry.error
   return (
     <section aria-label={t('new.step.dns')} className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4">
+      {dnsUpdated && !badDns && (
+        <p role="status" className="text-sm font-medium text-[var(--status-ok-fg)]">
+          {t('new.dnsUpdated')}
+        </p>
+      )}
       <span className="min-w-0 text-sm font-medium break-all">{domain.display}</span>
       <DomainState siteId={site.id} domain={domain} ips={system.data.public_ips} managed={managed} cloudflare={cloudflare.data} busy={retry.isPending} onRetry={() => retry.mutate(domain.name)} />
       {!managed && <p className="text-muted-foreground text-xs">{t('domains.noProxy')}</p>}
@@ -78,17 +85,25 @@ export function DomainState({
   onRetry: () => void
 }) {
   const { t, lang } = useI18n()
+  const [now] = useState(() => Date.now())
   const dns = dnsKind(d)
+  const propagating = d.dns_state === 'propagating'
+  const cfDomain = cloudflare?.domains?.find((row) => row.domain.toLowerCase() === d.name.toLowerCase())
+  const since = cfDomain?.record_updated_at ?? d.checked_at
   const dnsText =
     d.dns_state === 'mismatch'
       ? t('domain.detail.mismatch', { ips: d.dns_detail ?? '' })
       : d.dns_state === 'nxdomain'
         ? t('domain.detail.nxdomain')
-        : d.dns_state === 'proxied'
-          ? t('domain.detail.proxied')
-          : d.dns_state === 'error'
-            ? t('domain.detail.lookupError')
-            : t(dns === 'ok' ? 'cloudflare.shortcut.dnsOk' : 'cloudflare.shortcut.dnsUnknown')
+        : propagating
+          ? since
+            ? t('domain.detail.propagatingSince', { duration: formatElapsed(t, since, now) })
+            : t('domain.detail.propagating')
+          : d.dns_state === 'proxied'
+            ? t('domain.detail.proxied')
+            : d.dns_state === 'error'
+              ? t('domain.detail.lookupError')
+              : t(dns === 'ok' ? 'cloudflare.shortcut.dnsOk' : 'cloudflare.shortcut.dnsUnknown')
   const until = d.tls_state === 'ready' && d.tls_expires_at ? formatTimestampDate(lang, d.tls_expires_at) : ''
   const problem = d.tls_state === 'pending' || d.tls_state === 'error'
   const sslText = until
@@ -114,6 +129,7 @@ export function DomainState({
         )}
       </div>
       {routing && <p className="text-destructive text-xs break-words">{routing}</p>}
+      {propagating && <p role="status" className="text-xs break-words text-[var(--status-warn-fg)]">{dnsText}</p>}
       {dns === 'bad' && <DnsRecords siteId={siteId} domain={d} ips={ips} cloudflare={cloudflare} />}
     </div>
   )

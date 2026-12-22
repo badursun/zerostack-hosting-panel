@@ -41,6 +41,7 @@ const (
 	healthReasonMaintenance         = "maintenance"
 	healthReasonNotChecked          = "not_checked"
 	healthReasonCheckFailed         = "check_failed"
+	healthReasonDNSPropagating      = "dns_propagating"
 	healthDailyDayKey               = "health.daily_day"
 	healthCertWarning               = 14 * 24 * time.Hour
 	healthBackupMaxAge              = 48 * time.Hour
@@ -263,6 +264,9 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 		}
 		if d.DNSState == "error" {
 			checkFailed = true
+		}
+		if d.DNSState == "propagating" {
+			addYellow(1, healthReasonDNSPropagating)
 		}
 		lastErr := strings.TrimSpace(d.LastError)
 		if d.ProxyState == "error" || d.DNSState == "mismatch" || d.DNSState == "nxdomain" ||

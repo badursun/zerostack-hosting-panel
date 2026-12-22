@@ -75,15 +75,20 @@ func newChecker(cfg *config.Config, token string) (*proxy.Checker, error) {
 		}
 	}
 	checker := proxy.NewChecker(ips, cfg.ProbeAddr, roots, token)
+	baseLookup := checker.LookupIP
+	resolver := net.DefaultResolver
 	if server := strings.TrimSpace(cfg.DNSServer); server != "" {
-		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "udp", server)
 		}}
-		checker.LookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		baseLookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return resolver.LookupNetIP(ctx, "ip", host)
 		}
 	}
+	// Ask the domain's authoritative nameservers first so a local resolver's negative cache
+	// (for example systemd-resolved after Cloudflare created a record) cannot hide a change.
+	checker.LookupIP = proxy.AuthoritativeLookupWithResolver(baseLookup, resolver)
 	return checker, nil
 }
 
@@ -178,8 +183,12 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 		proxyState = "manual"
 	}
 	own := ownCert(r)
+	truths := s.cfDNSTruthForDomains(ctx, domains)
 	for _, d := range domains {
 		st := s.checker.CheckCert(ctx, d, r.Site, own)
+		if truth, ok := truths[d]; ok {
+			applyCFDNSTruth(&st, truth)
+		}
 		lastErr := proxyErr
 		if !st.Routed && st.TLS != proxy.TLSNotChecked && proxyState != "error" {
 			// TLS answered but origin did not identify this site behind the proxy.
