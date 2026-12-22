@@ -59,6 +59,7 @@ let progressPaths: string[] = []
 let progressResponses: { done: number; total: number; running: boolean }[] = []
 let abortSites: (typeof site)[] = []
 let requestOrder: string[] | null = null
+let progressGate: Promise<void> | null = null
 let createGate: Promise<Response> | null = null
 let createRequests: { path: string; headers: Record<string, string> }[] = []
 const site = {
@@ -86,6 +87,16 @@ function renderSheet(onClose = vi.fn()) {
   return onClose
 }
 
+/** Holds the next progress answer so the test can assert the state before the site lookup
+ * without racing the app's poll timer when timers run late under load. */
+function holdProgress() {
+  let release!: () => void
+  progressGate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return release
+}
+
 function fillZip(name: string, domain: string) {
   fireEvent.change(screen.getByLabelText(/Site name/), { target: { value: name } })
   fireEvent.change(screen.getByLabelText(/^Domain/), { target: { value: domain } })
@@ -102,6 +113,7 @@ beforeEach(() => {
   progressResponses = []
   abortSites = []
   requestOrder = null
+  progressGate = null
   createGate = null
   createRequests = []
   FakeUploadXHR.instances = []
@@ -124,6 +136,7 @@ beforeEach(() => {
         progressPaths.push(path)
         requestOrder?.push('progress')
         const next = progressResponses.shift()
+        if (progressGate) await progressGate
         return json(next ?? { done: 2, total: 4, running: true })
       }
       if (path === '/api/dashboard') {
@@ -245,11 +258,13 @@ it('waits for a late server commit after cancel and reports the created site', a
   const confirm = await screen.findByRole('alertdialog')
   expect(confirm).toHaveTextContent('The upload is still running. If you stop before publishing starts, the site will not be created. If publishing has already started, the site may still be created; the panel will tell you the result.')
   requestOrder = []
+  const releaseProgress = holdProgress()
   fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel upload' }))
 
   await waitFor(() => expect(requestOrder).toContain('progress'))
   expect(requestOrder).not.toContain('sites')
   expect(within(confirm).getByRole('button', { name: 'Cancel upload' })).toBeDisabled()
+  releaseProgress()
 
   await waitFor(() => expect(requestOrder).toContain('sites'), { timeout: 2500 })
   expect(requestOrder.indexOf('progress')).toBeLessThan(requestOrder.indexOf('sites'))
@@ -309,10 +324,12 @@ async function testDeferredSourceCreate(kind: 'url' | 'git') {
   expect(confirm).toHaveTextContent('Download in progress')
   expect(confirm).toHaveTextContent('The download is still running. If you stop before publishing starts, the site will not be created. If publishing has already started, the site may still be created; the panel will tell you the result.')
   requestOrder = []
+  const releaseProgress = holdProgress()
   fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel download' }))
   await waitFor(() => expect(requestOrder).toContain('progress'))
   expect(requestOrder).not.toContain('sites')
   expect(within(confirm).getByRole('button', { name: 'Cancel download' })).toBeDisabled()
+  releaseProgress()
   await waitFor(() => expect(requestOrder).toContain('sites'), { timeout: 2500 })
   expect(requestOrder.indexOf('progress')).toBeLessThan(requestOrder.indexOf('sites'))
   await waitFor(() => expect(onClose).toHaveBeenCalled())
