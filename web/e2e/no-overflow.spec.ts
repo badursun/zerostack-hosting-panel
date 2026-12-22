@@ -80,6 +80,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
   }
   const nameA = longName('Çok uzun isimli müşteri sitesi 2026 deneme ', 'A')
   const nameB = longName('Bakımda uzun isimli müşteri sitesi kaydı ', 'B')
+  const longContactName = 'Çok uzun isimli müşteri iletişim sorumlusu ve galeri yöneticisi'
   const suffix = info.project.name.replace(/[^a-z0-9]/g, '-')
   const domainA = `uzun-alan-adi-${suffix}-${'a'.repeat(30)}.example.com`
   const domainB = `uzun-alan-adi-${suffix}-${'b'.repeat(30)}.example.com`
@@ -131,7 +132,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     data: {
       version: settingsCurrent.version ?? '',
       contact_details: {
-        name: 'Çok uzun isimli müşteri iletişim sorumlusu ve galeri yöneticisi',
+        name: longContactName,
         phone: '+90 212 000 00 00',
         email: 'iletisim@example.com',
         website: 'https://example.com/galeri',
@@ -418,8 +419,11 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
       ['server', 'settings server'],
     ] as const) {
       await page.goto(`/settings/${section}`)
-      await page.waitForLoadState('networkidle')
       await expect(page.locator('[data-slot="settings-card"]').first()).toBeVisible()
+      await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
+      if (section === 'general') await expect(page.locator('#contact-name')).toHaveValue(longContactName)
+      if (section === 'security') await expect(page.locator('#audit-retention-days')).toBeEnabled()
+      if (section === 'server') await expect(page.getByText('Sürüm', { exact: true })).toBeVisible()
       await audit(label)
     }
     await page.route('**/api/update', async (route) => {
@@ -580,12 +584,14 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
 
     // Audit and e-mail log pages, with the first details folded open when there is one.
     await page.goto('/audit')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('heading', { name: 'Denetim kaydı', exact: true })).toBeVisible()
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
     const details = page.locator('details summary').first()
     if (await details.isVisible()) await details.click()
     await audit('audit page')
     await page.goto('/mail-log')
-    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('heading', { name: 'E-posta günlüğü', exact: true })).toBeVisible()
+    await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
     await audit('mail log page')
   }
 
