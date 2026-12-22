@@ -93,6 +93,7 @@ type Server struct {
 
 	// In-app updates (P9). The fields are settable in tests.
 	updateMu          sync.Mutex // serializes checks and update applies
+	updateLegacyOnce  sync.Once  // logs a configured channel URL that would otherwise be doubled
 	updateKeys        update.Keys
 	updateKeyErr      error
 	updateVersion     string

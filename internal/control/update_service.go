@@ -90,7 +90,22 @@ func updateChannelName(prereleases bool) string {
 }
 
 func (s *Server) updateChannelBaseURL(prereleases bool) string {
-	return s.updateBaseURL() + "/" + updateChannelName(prereleases)
+	base := s.updateBaseURL()
+	// rc.2 and older installations could be pointed straight at a channel folder with
+	// ZEROSTACK_UPDATE_URL. Accept that value without appending the channel a second time,
+	// and warn once so the operator can return it to the releases/download root.
+	for _, channel := range []string{updateChannelStable, updateChannelPrerelease} {
+		if strings.HasSuffix(base, "/"+channel) {
+			s.updateLegacyOnce.Do(func() {
+				if s.log != nil {
+					s.log.Warn("ZEROSTACK_UPDATE_URL already names an update channel; using it without appending another channel. Set it to the releases/download root or remove it.",
+						"url", base)
+				}
+			})
+			return base
+		}
+	}
+	return base + "/" + updateChannelName(prereleases)
 }
 
 // updateSupport reports whether this build can check and apply updates at all.

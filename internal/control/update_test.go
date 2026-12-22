@@ -1092,3 +1092,39 @@ func TestUpdateCheckSignatureMismatchRetriesOnNextCheck(t *testing.T) {
 		t.Fatalf("view after channel update: %v", v)
 	}
 }
+
+func TestUpdateChannelURLAlreadyEndingInChannelIsNotDoubled(t *testing.T) {
+	for _, tc := range []struct {
+		name, channel string
+		prerelease    bool
+		setup         func(*updateServer, testKey)
+	}{
+		{"stable", updateChannelStable, false, func(u *updateServer, k testKey) { u.set(k, "v0.2.0", []byte("bin"), nil) }},
+		{"prerelease", updateChannelPrerelease, true, func(u *updateServer, k testKey) { u.setPre(k, "v0.2.0-rc.1", []byte("bin"), nil) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newUpdateServer(t)
+			k := newTestKey(t)
+			tc.setup(u, k)
+			e := newUpdateEnv(t, u, k.keys)
+			if err := e.s.setPrereleases(context.Background(), tc.prerelease); err != nil {
+				t.Fatal(err)
+			}
+			e.s.cfg.UpdateURL = u.srv.URL + "/" + tc.channel
+			cookie, csrf := e.login()
+			for i := 0; i < 2; i++ {
+				rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+				if rec.Code != 200 {
+					t.Fatalf("check %d: %d %s", i+1, rec.Code, rec.Body.String())
+				}
+				v := decodeBody(t, rec)
+				if v["available"] != true || (v["release"].(map[string]any))["version"] == "" {
+					t.Fatalf("check %d view: %v", i+1, v)
+				}
+			}
+			if got := strings.Count(e.logs.String(), "ZEROSTACK_UPDATE_URL already names an update channel"); got != 1 {
+				t.Fatalf("legacy channel URL warnings: %d in %s", got, e.logs.String())
+			}
+		})
+	}
+}
