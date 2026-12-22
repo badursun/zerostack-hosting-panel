@@ -27,7 +27,7 @@ the route is gone when Caddy loads that file again. `docker compose logs control
 
 | What | Why |
 |---|---|
-| `ZEROSTACK_SECRET_KEY` from `.env` | Backups and stored passwords can only be read with it. Nobody can recover it. |
+| `ZEROSTACK_SECRET_KEY` from `.env` | Stored secrets and the database backup can only be read with it. Nobody can recover it. |
 | Address, bucket and keys of the backup storage | A new server needs them to get the backups. |
 
 Do not change the key of a running installation: what was stored with the old one cannot be read any more.
@@ -99,6 +99,11 @@ commands against a running control.
 
 Connect the storage in Settings > Backups (Cloudflare R2, Amazon S3, MinIO and others). A backup is made every
 night; the newest three restore points are kept. Single sites are restored in the panel.
+
+**What is encrypted in the bucket.** Keep these storage details and `ZEROSTACK_SECRET_KEY` in a safe place outside
+this server. Site files and the site list are stored unencrypted in backups (the site list includes the site owners'
+e-mail addresses). Secrets (passwords and keys in settings) and the database backup are encrypted; they cannot be
+read without `ZEROSTACK_SECRET_KEY`. Keep the bucket to yourself.
 
 **Messages from contact forms are not in the backups.** They are personal and are deleted after the time set for the
 site, which a copy elsewhere would undo. Those already sent are in the mailbox of the receiver; those still waiting or

@@ -24,6 +24,8 @@ Both processes share `/var/lib/zerostack`:
 Both units still run unprivileged: no capabilities, a read-only root filesystem
 (`ProtectSystem=strict`), and origin is given `/var/lib/zerostack` as `ReadOnlyPaths` only.
 Control gets write access to `/var/lib/zerostack` through `StateDirectory=`/`ReadWritePaths=`.
+The control unit is capped at 1 GiB (`MemoryMax=1G`) including its content workers and uses
+`OOMPolicy=continue`, so a worker killed by the kernel does not stop the service.
 
 ### Install
 

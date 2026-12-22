@@ -4,6 +4,8 @@
 
 ZeroStack reads `ZEROSTACK_*` variables from the process environment and an optional env file (`--config FILE`); values in the process environment take precedence. Required entries depend on the mode (`control`, `origin`, `admin`). A variable marked secret also accepts `<NAME>_FILE=/path/to/file` in place of the value.
 
+The supplied Compose files and the systemd control unit limit control (including its content workers) to 1 GiB of memory. The image worker is capped at 640 MiB and each minification worker at 256 MiB; the shared worker admission budget is 896 MiB (one minification worker can run beside an image conversion, two when no image conversion is active). On Linux the worker memory limit uses RLIMIT_DATA; on other systems the worker keeps its stack, GOMEMLIMIT and time limits.
+
 | Variable | Default | Required | Description |
 | --- | --- | --- | --- |
 | `ZEROSTACK_DATA_DIR` | — | control, origin, admin | Directory holding the database, content store and releases. |
@@ -15,7 +17,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_ORIGIN_ADMIN_URL` | — | — | Base URL of origin's internal health/metrics listener as reachable from control (e.g. http://zerostack-origin:8091). Empty: http://<ZEROSTACK_ORIGIN_ADMIN_ADDR>. |
 | `ZEROSTACK_ORIGIN_RELOAD` | `1s` | — | How often origin checks the publication manifest for changes. |
 | `ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE` | `0` | — | Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged. |
-| `ZEROSTACK_SECRET_KEY` | — | control | 32-byte base64 key encrypting stored secrets and backups. Keep an offline copy. (secret; `ZEROSTACK_SECRET_KEY_FILE` is also accepted) |
+| `ZEROSTACK_SECRET_KEY` | — | control | 32-byte base64 key encrypting stored secrets and the database backup. Keep an offline copy. (secret; `ZEROSTACK_SECRET_KEY_FILE` is also accepted) |
 | `ZEROSTACK_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | — | Comma-separated CIDRs, addresses or host names (for example the Docker container/service name) of reverse proxies whose X-Forwarded-* headers are trusted; host names are resolved periodically. |
 | `ZEROSTACK_SESSION_IDLE` | `2h` | — | Panel session idle timeout. |
 | `ZEROSTACK_SESSION_MAX` | `12h` | — | Panel session absolute lifetime. |

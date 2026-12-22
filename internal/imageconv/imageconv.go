@@ -4,39 +4,127 @@ package imageconv
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/draw"
 	_ "image/jpeg"
 	_ "image/png"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"time"
 
 	"github.com/gen2brain/webp"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/workerproc"
 )
 
 // Why an image was left as it is.
 const (
-	SkipFormat     = "format"        // neither JPEG nor PNG, whatever its name says
-	SkipAnimated   = "animated"      // APNG
-	SkipTooLarge   = "too_large"     // would need too much memory
-	SkipColors     = "color_profile" // a wide-gamut profile or CMYK: the colours would change
-	SkipNoGain     = "not_smaller"
-	SkipUnreadable = "unreadable"
+	SkipFormat           = "format"             // neither JPEG nor PNG, whatever its name says
+	SkipAnimated         = "animated"           // APNG
+	SkipTooLarge         = "too_large"          // would need too much memory
+	SkipTooLargeLossless = "too_large_lossless" // PNG too large for lossless conversion
+	SkipColors           = "color_profile"      // a wide-gamut profile or CMYK: the colours would change
+	SkipNoGain           = "not_smaller"
+	SkipUnreadable       = "unreadable"
 )
 
 const (
-	// MaxBytes and MaxPixels bound the memory of one conversion (about 12 bytes a pixel).
-	MaxBytes  = 32 << 20
-	MaxPixels = 20_000_000
+	// MaxBytes and MaxPixels reject only extreme inputs; the decoded working set has its own
+	// budget. A typical 24 MP photo fits.
+	MaxBytes  = 64 << 20
+	MaxPixels = 100_000_000
+	// maxDecodedBytes bounds the decoded image and working planes. JPEG stays YUV and needs
+	// about 3 bytes per pixel with its alpha plane; PNG needs 4, or 8 for a 16-bit source.
+	maxDecodedBytes = 96 << 20
+	// maxLosslessPixels keeps the lossless PNG encoder inside the same process budget. A larger
+	// PNG is left as it is; lossless output is not traded for a lossy conversion.
+	maxLosslessPixels = 4_000_000
 	// jpegQuality is visually the same as a JPEG of the web's usual quality.
 	jpegQuality = 82
 	// minGain is the least saving worth another file, in percent.
 	minGain = 10
 	maxSide = 16383 // of the format
+
+	imageWorkerMemory  = 640 << 20
+	imageWorkerTimeout = 120 * time.Second
 )
 
-// Convert returns data as WebP: JPEG with a quality one does not see, PNG without any loss. skip is
-// the reason when there is no result.
+func init() {
+	workerproc.Configure("image", 1)
+	workerproc.Main("image", MaxBytes, imageWorkerMemory, func(_ string, data []byte) ([]byte, error) {
+		out, skip := convertLocal(data)
+		return encodeWorkerReply(out, skip), nil
+	})
+}
+
+// Convert returns data as WebP: JPEG with a quality one does not see; PNG lossless when its
+// encoder fits the memory budget. A 16-bit source is reduced to 8 bits first. skip is the reason
+// when there is no result.
 func Convert(data []byte) (out []byte, skip string) {
+	return ConvertContext(context.Background(), data)
+}
+
+// ConvertContext is Convert with cancellation.
+func ConvertContext(ctx context.Context, data []byte) (out []byte, skip string) {
+	if len(data) > MaxBytes {
+		return nil, SkipTooLarge
+	}
+	reply, err := workerproc.Run(ctx, workerproc.Request{
+		Mode: "image", Timeout: imageWorkerTimeout,
+		InputLimit: MaxBytes, OutputLimit: MaxBytes + 64, MemoryBytes: imageWorkerMemory,
+	}, data)
+	if err != nil {
+		return nil, workerErrorSkip(err)
+	}
+	out, skip = decodeWorkerReply(reply)
+	if skip == "" && len(out) == 0 {
+		return nil, SkipUnreadable
+	}
+	return out, skip
+}
+
+func workerErrorSkip(err error) string {
+	if errors.Is(err, workerproc.ErrTimeout) || errors.Is(err, workerproc.ErrOutputTooLarge) ||
+		strings.Contains(err.Error(), "out of memory") || strings.Contains(err.Error(), "cannot allocate memory") {
+		return SkipTooLarge
+	}
+	var exitErr *workerproc.WorkerExitError
+	if errors.As(err, &exitErr) && exitErr.Code < 0 {
+		return SkipTooLarge
+	}
+	return SkipUnreadable
+}
+
+func encodeWorkerReply(out []byte, skip string) []byte {
+	if skip != "" {
+		return append([]byte{'S'}, skip...)
+	}
+	reply := make([]byte, 1+len(out))
+	reply[0] = 'O'
+	copy(reply[1:], out)
+	return reply
+}
+
+func decodeWorkerReply(reply []byte) (out []byte, skip string) {
+	if len(reply) == 0 {
+		return nil, SkipUnreadable
+	}
+	switch reply[0] {
+	case 'O':
+		return reply[1:], ""
+	case 'S':
+		return nil, string(reply[1:])
+	default:
+		return nil, SkipUnreadable
+	}
+}
+
+// convertLocal does the work inside the worker child.
+func convertLocal(data []byte) (out []byte, skip string) {
 	// The encoder is translated WebAssembly, which panics where C would crash.
 	defer func() {
 		if recover() != nil {
@@ -50,7 +138,11 @@ func Convert(data []byte) (out []byte, skip string) {
 	if err != nil || format != "jpeg" && format != "png" {
 		return nil, SkipFormat
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxSide || cfg.Height > maxSide || cfg.Width*cfg.Height > MaxPixels {
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxSide || cfg.Height > maxSide {
+		return nil, SkipTooLarge
+	}
+	pixels := int64(cfg.Width) * int64(cfg.Height)
+	if !pixelBudgetAllows(cfg.Width, cfg.Height, format, data) {
 		return nil, SkipTooLarge
 	}
 	var m meta
@@ -65,6 +157,9 @@ func Convert(data []byte) (out []byte, skip string) {
 	case m.profile != nil && !isSRGB(m.profile):
 		return nil, SkipColors
 	}
+	if format == "png" && pixels > maxLosslessPixels {
+		return nil, SkipTooLargeLossless
+	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, SkipUnreadable
@@ -72,18 +167,71 @@ func Convert(data []byte) (out []byte, skip string) {
 	if _, cmyk := img.(*image.CMYK); cmyk {
 		return nil, SkipColors
 	}
-	opt := webp.Options{Quality: jpegQuality, Method: 4}
-	if format == "png" {
-		opt = webp.Options{Lossless: true, Exact: true, Method: 4}
-	}
 	var buf bytes.Buffer
-	if err := webp.Encode(&buf, upright(img, m.orientation), opt); err != nil {
+	if format == "png" {
+		if err := encodeWebP(&buf, upright(img, m.orientation), webp.Options{Lossless: true, Exact: true, Method: 4}, false); err != nil {
+			return nil, SkipUnreadable
+		}
+		if buf.Len() > len(data)*(100-minGain)/100 {
+			return nil, SkipNoGain
+		}
+		return buf.Bytes(), ""
+	}
+	encoded := reusableYCbCr420(img, m.orientation)
+	if encoded == nil {
+		encoded = ycbcrAFromImage(img, m.orientation)
+	}
+	if encoded == nil {
+		return nil, SkipUnreadable
+	}
+	img = nil
+	runtime.GC()
+	if err := encodeWebP(&buf, encoded, webp.Options{Quality: jpegQuality, Method: 4}, true); err != nil {
 		return nil, SkipUnreadable
 	}
 	if buf.Len() > len(data)*(100-minGain)/100 {
 		return nil, SkipNoGain
 	}
 	return buf.Bytes(), ""
+}
+
+// encodeWebP runs the encoder; for large images it asks the Go collector to keep less garbage
+// while the WebAssembly memory grows.
+func encodeWebP(buf *bytes.Buffer, img image.Image, opt webp.Options, lowerGC bool) error {
+	if lowerGC {
+		prev := debug.SetGCPercent(20)
+		defer debug.SetGCPercent(prev)
+	}
+	return webp.Encode(buf, img, opt)
+}
+
+// pixelBudgetAllows rejects only extreme dimensions or decoded working sets.
+func pixelBudgetAllows(width, height int, format string, data []byte) bool {
+	if width <= 0 || height <= 0 {
+		return false
+	}
+	pixels := int64(width) * int64(height)
+	return pixels <= MaxPixels && pixels*decodedBytesPerPixel(format, data) <= maxDecodedBytes
+}
+
+// decodedBytesPerPixel estimates the memory a decoded source needs together with the planes
+// used for encoding. JPEG stays YUV (plus the alpha plane); PNG is RGBA or RGBA64.
+func decodedBytesPerPixel(format string, data []byte) int64 {
+	if format == "jpeg" {
+		return 3
+	}
+	if is16BitPNG(data) {
+		return 8
+	}
+	return 4
+}
+
+// is16BitPNG reads the IHDR bit depth from the PNG header.
+func is16BitPNG(data []byte) bool {
+	if len(data) < 26 || !bytes.Equal(data[:8], []byte("\x89PNG\r\n\x1a\n")) || string(data[12:16]) != "IHDR" {
+		return false
+	}
+	return data[24] == 16
 }
 
 type meta struct {

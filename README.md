@@ -170,7 +170,7 @@ Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deplo
 
 ### Is ZeroStack ready for production?
 
-No — ZeroStack is not ready for production use yet. It is a release candidate ahead of `v0.1.0`: the release candidate is published and being tried on a real server, but the stable `v0.1.0` release has not been published yet. The screenshots and feature list describe the current build and v0.1 scope. Star or watch the repository to follow progress.
+No — ZeroStack is not ready for production use yet. It is a release candidate ahead of `v0.1.0`: the release candidate is published and being tried on a real server, but the stable `v0.1.0` release has not been published yet. The screenshots and feature list describe the current build and v0.1 scope. Star or watch the repository to follow progress. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases.
 
 ### Do contact forms work on a static site?
 

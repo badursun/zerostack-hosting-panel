@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -528,5 +529,60 @@ func TestMinifyRollbackRejectsMissingServeObject(t *testing.T) {
 	}
 	if _, err := f.p.Rollback(ctx, s.ID, 2); code(err) != "release.incomplete" {
 		t.Fatalf("rollback accepted a missing serve object: %v", err)
+	}
+}
+
+func TestMinifyRejectsDeeplyNestedCode(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind textKind
+		unit string
+	}{
+		{"js brackets", kindJS, "["},
+		{"js braces", kindJS, "{"},
+		{"css brackets", kindCSS, "["},
+		{"css braces", kindCSS, "{"},
+	} {
+		src := []byte(strings.Repeat(tc.unit, (1<<20)/len(tc.unit)))
+		out, err := minifyCode(tc.kind, src)
+		if err == nil || out != nil {
+			t.Fatalf("%s: minifyCode returned %d bytes and error %v", tc.name, len(out), err)
+		}
+	}
+	src := []byte(strings.Repeat("[", 1<<20))
+	if _, reason, _, _ := evaluateMinify(kindJS, "text/javascript", src, OptimizeBrotliQuality); reason != MinifySyntax {
+		t.Fatalf("plan reason = %q, want %q", reason, MinifySyntax)
+	}
+}
+
+func TestMinifyDeepUnarySurvivesWorker(t *testing.T) {
+	src := []byte("x=" + strings.Repeat("!", 128<<10) + "1")
+	out, err := minifyCode(kindJS, src)
+	if err == nil || out != nil {
+		t.Fatalf("deep unary: %d bytes, error %v", len(out), err)
+	}
+	out, err = minifyCode(kindJS, []byte("function pad(){ return 1 + 2 }\n"))
+	if err != nil || len(out) == 0 {
+		t.Fatalf("normal code after worker failure: %q %v", out, err)
+	}
+}
+
+func TestMinifyContextCancellationStopsWaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	out, err := minifyCodeContext(ctx, kindJS, []byte("function a(){ return 1 }\n"))
+	if out != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled minify: %q %v", out, err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("cancelled minify returned after %v", d)
+	}
+}
+
+func TestMinifyWorkerFailureHasOwnReason(t *testing.T) {
+	src := []byte("x=" + strings.Repeat("!", 128<<10) + "1")
+	if _, reason, _, _ := evaluateMinify(kindJS, "text/javascript", src, OptimizeBrotliQuality); reason != MinifyFailed {
+		t.Fatalf("worker failure reason = %q, want %q", reason, MinifyFailed)
 	}
 }
