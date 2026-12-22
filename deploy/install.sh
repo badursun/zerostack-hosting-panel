@@ -24,7 +24,7 @@
 #   --dynamic-dir PATH    host directory watched by Traefik's file provider
 #   --entrypoint NAME     Traefik entry point that listens on 443
 #   --cert-resolver NAME  Traefik certificate resolver (empty string: none)
-#   --preview-host NAME   preview host (default p.<panel host>; "off" disables previews)
+#   --preview-host NAME   preview host (default one level below the panel host's DNS zone; "off" disables previews)
 set -euo pipefail
 if ! command -v python3 >/dev/null 2>&1; then
   # The installer itself is written in Python, so this part says what is missing without it.
@@ -63,6 +63,7 @@ import shutil
 import socket
 import ssl
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -549,36 +550,149 @@ def validate_names(o):
         o.preview_host = "off"
 
 
-# Second-level names under which a country's registry sells domains (example.com.tr).
-REGISTRY_LABELS = {"com", "net", "org", "gen", "web", "info", "biz", "co", "ac", "edu", "gov", "or", "ne", "go",
-                   "ltd", "plc", "me", "sch", "k12", "bel", "av", "dr", "name", "tv", "tel", "bbs", "pol"}
+def dns_servers():
+    servers = []
+    try:
+        for line in Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == "nameserver":
+                address = parts[1].split("%", 1)[0]
+                if address and address not in servers:
+                    servers.append(address)
+    except OSError:
+        pass
+    return servers
 
 
-def registered_labels(labels):
-    """How many labels the registered domain has: example.com 2, example.com.tr 3."""
-    return 3 if len(labels) > 2 and len(labels[-1]) == 2 and labels[-2] in REGISTRY_LABELS else 2
+def skip_dns_name(data, pos):
+    while pos < len(data):
+        length = data[pos]
+        if length == 0:
+            return pos + 1
+        if length & 0xC0 == 0xC0:
+            return pos + 2
+        pos += 1 + length
+    raise ValueError("truncated DNS name")
 
 
-def beside_panel(domain):
-    """A preview name on the level of the panel, or "" when that would be somebody else's domain."""
-    labels = domain.split(".")
-    return f"{labels[0]}-preview.{'.'.join(labels[1:])}" if len(labels) > registered_labels(labels) else ""
+def dns_zone_record(name, qtype):
+    """Whether the resolver has an NS (2) or SOA (6) answer at name."""
+    if not name:
+        return False
+    qname = b"".join(bytes([len(part)]) + part.encode("ascii") for part in name.rstrip(".").split(".")) + b"\0"
+    ident = int.from_bytes(os.urandom(2), "big") or 1
+    query = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0) + qname + struct.pack("!HH", qtype, 1)
+    for server in dns_servers():
+        family = socket.AF_INET6 if ":" in server else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        sock.settimeout(1.5)
+        try:
+            sock.sendto(query, (server, 53))
+            data, _ = sock.recvfrom(4096)
+        except OSError:
+            continue
+        finally:
+            sock.close()
+        if len(data) < 12:
+            continue
+        rid, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", data[:12])
+        if rid != ident:
+            continue
+        rcode = flags & 0x0F
+        if rcode == 3:
+            return False
+        if rcode != 0 or qdcount != 1:
+            continue
+        try:
+            pos = skip_dns_name(data, 12) + 4
+            for _ in range(ancount):
+                pos = skip_dns_name(data, pos)
+                rtype, _, _, rdlength = struct.unpack("!HHIH", data[pos:pos + 10])
+                pos += 10
+                if rtype == qtype:
+                    return True
+                pos += rdlength
+        except (ValueError, struct.error):
+            pass
+        return False
+    return False
+
+
+def dns_has_zone_record(name):
+    for qtype in (2, 6):  # NS, then SOA
+        if dns_zone_record(name, qtype):
+            return True
+    return False
+
+
+def zone_for_host(host):
+    """The DNS zone of host: the first suffix with NS or SOA records (never a guessed suffix)."""
+    h = host.strip().rstrip(".").lower()
+    if "." not in h:
+        return ""
+    try:
+        ipaddress.ip_address(h)
+        return ""
+    except ValueError:
+        pass
+    labels = h.split(".")
+    for i in range(0, len(labels) - 1):
+        candidate = ".".join(labels[i:])
+        if dns_has_zone_record(candidate):
+            return candidate
+    return ""
+
+
+def preview_for(panel, zone):
+    """The preview host one label below the DNS zone, or ("", False) when the panel shape
+    cannot produce one (other than an exact zone apex, which uses p.<zone>)."""
+    p, z = panel.strip().rstrip(".").lower(), zone.strip().rstrip(".").lower()
+    if not p or not z or "." not in z:
+        return "", False
+    if p == z:
+        return "p." + z, True
+    suffix = "." + z
+    if not p.endswith(suffix):
+        return "", False
+    label = p[:-len(suffix)]
+    if not label or "." in label:
+        return "", False
+    return f"{label}-preview.{z}", True
+
+
+def preview_covered(preview, zone):
+    if not zone:
+        return True
+    p = preview.strip().rstrip(".").lower()
+    return p == zone or preview_for(p, zone)[1]
 
 
 def preview_settings(o):
-    """Default p.<panel>. Certificates that cover one level (Cloudflare's free one) do not reach it
-    when the panel is a subdomain itself; a name beside the panel then is the better choice."""
-    preview = o.preview_host if o.preview_host is not None else "p." + o.domain
-    if preview == "off":
+    """Pick the default preview host one label below the panel host's DNS zone; when the
+    zone cannot be found (or the panel is deeper), keep p.<panel> and warn."""
+    if o.preview_host is not None:
+        preview = o.preview_host
+        if preview == "off":
+            return preview, ""
+        zone = zone_for_host(o.domain) if o.domain else ""
+        p = preview.strip().rstrip(".").lower()
+        if zone and p.endswith("." + zone) and not preview_covered(p, zone):
+            return preview, (f"the preview host {preview} is below {zone} by more than one level; if Cloudflare is in front, "
+                             "its free certificate reaches one level only. Use a name one level below the zone, or --preview-host off.")
         return preview, ""
-    labels = preview.split(".")
-    if len(labels) <= registered_labels(labels) + 1:
-        return preview, ""
-    hint = "--preview-host off"
-    if beside_panel(o.domain):
-        hint = f"--preview-host {beside_panel(o.domain)} (a DNS record beside the panel's) or " + hint
-    return preview, (f"if Cloudflare is in front, its free certificate does not cover the preview host {preview}: "
-                     f"it reaches one level only. Use {hint}.")
+    zone = zone_for_host(o.domain) if o.domain else ""
+    if zone:
+        suggestion, ok = preview_for(o.domain, zone)
+        if ok:
+            return suggestion, ""
+        preview = "p." + o.domain
+        return preview, (f"the panel host {o.domain} is below its DNS zone {zone} by more than one level; the default preview "
+                         f"host {preview} is below the zone by more than one level too. If Cloudflare is in front, its free "
+                         "certificate reaches one level only. Use --preview-host NAME one level below the zone, or --preview-host off.")
+    preview = "p." + o.domain
+    return preview, (f"could not find the DNS zone for {o.domain} (SOA/NS); the default preview host {preview} may be below "
+                     "the zone by more than one level. If Cloudflare is in front, its free certificate reaches one level only. "
+                     "Use --preview-host NAME one level below the zone, or --preview-host off.")
 
 
 def public_ip():
@@ -1745,7 +1859,7 @@ def build_plan(d, o, preview, preview_note):
         plan += [
             (f"  - Continue the unfinished installation in {o.dir} (compose.yml and .env refreshed; secret key and volumes kept)" if continuing
              else f"  - Create {o.dir} with compose.yml and .env (mode 0600)"),
-            f"  - Start ZeroStack containers on network \"{d['network']}\" as zerostack-control and zerostack-origin",
+            f"  - Start ZeroStack containers on network \"{d['network']}\" as {o.project}-control-1 and {o.project}-origin-1",
             f"  - Image: {o.image}",
             f"  - Data: Docker volumes {o.project}_*",
         ]
@@ -2591,7 +2705,8 @@ def ask_addresses(d, o):
     dns = show_address("Panel", o.domain, o)
     preview, note = preview_settings(o)
     if o.preview_host is None and not o.yes and not o.check:
-        best = beside_panel(o.domain) if note and beside_panel(o.domain) else preview
+        best = preview
+        fallback_note = note
         say("")
         say("Previews show a site before its own domain points here. They need a second address with a DNS record.")
         while True:
@@ -2607,6 +2722,8 @@ def ask_addresses(d, o):
                 break
         o.preview_host = name
         preview, note = preview_settings(o)
+        if name == best and fallback_note:
+            note = fallback_note
     if preview == "off":
         done("Previews: off")
     else:

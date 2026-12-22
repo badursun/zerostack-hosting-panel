@@ -24,7 +24,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_AUDIT_RETENTION` | — | — | Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365). |
 | `ZEROSTACK_MAX_UPLOAD` | `536870912` | — | Largest accepted upload in bytes (ZIP or files), default 512 MiB. |
 | `ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS` | `false` | — | Allow site redirects to absolute https:// URLs on other hosts. |
-| `ZEROSTACK_PREVIEW_HOST` | — | — | Host that previews sites before their DNS points here (default p.<panel host>; "off" disables). Needs a DNS record. |
+| `ZEROSTACK_PREVIEW_HOST` | — | — | Host that previews sites before their DNS points here (default one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; "off" disables). Needs a DNS record. |
 | `ZEROSTACK_PREVIEW_URL` | — | — | Base URL of the preview host as browsers reach it (default https://<preview host>). |
 | `ZEROSTACK_PROXY` | `none` | — | Reverse proxy integration: caddy, traefik or none (routes managed by hand). |
 | `ZEROSTACK_ORIGIN_UPSTREAM` | `http://127.0.0.1:8081` | — | Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081. |

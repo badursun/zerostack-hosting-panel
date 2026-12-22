@@ -9,8 +9,10 @@ Docker, see [systemd](systemd/README.md) and run `zerostack …` as the user `ze
 
 When `deploy/install.sh` ran next to a Docker-based Traefik or Caddy, the installation folder
 (`/opt/zerostack` by default) and the Compose commands on this page are the same; the services are
-still `control` and `origin`. On the shared network they are reachable as `zerostack-control` and
-`zerostack-origin`, so another project's `control` or `origin` container does not clash with them.
+still `control` and `origin`; their container names are `zerostack-control-1` and `zerostack-origin-1`
+(`<project>-control-1` when `COMPOSE_PROJECT_NAME` is set). On the shared network they are reachable
+as `zerostack-control` and `zerostack-origin` (service aliases), so another project's `control` or
+`origin` container does not clash with them.
 
 The origin's internal health and metrics listener is private: in Docker it listens on the private network (the stack's own network in standalone), and under systemd on localhost; never publish it or attach it to a shared network.
 

@@ -203,6 +203,22 @@ generate_certs() {
   PROBE_DIR="$TMP/certs/probe"
 }
 
+assert_plan_container_names() { # assert_plan_container_names <label> <plan log>
+  local label=$1 log=$2 line plan_control plan_origin ps actual_control actual_origin
+  line=$(grep -m1 "Start ZeroStack containers on network" "$log" || true)
+  [ -n "$line" ] || die "[$label] plan does not list the ZeroStack containers"
+  plan_control=$(printf '%s\n' "$line" | sed -n 's/.* as \([^ ][^ ]*\) and \([^ ][^ ]*\)$/\1/p')
+  plan_origin=$(printf '%s\n' "$line" | sed -n 's/.* as \([^ ][^ ]*\) and \([^ ][^ ]*\)$/\2/p')
+  ps=$(dc ps --format '{{.Name}} {{.Service}}' 2>/dev/null || true)
+  actual_control=$(printf '%s\n' "$ps" | awk '$2 == "control" {print $1; exit}')
+  actual_origin=$(printf '%s\n' "$ps" | awk '$2 == "origin" {print $1; exit}')
+  [ -n "$plan_control" ] && [ "$plan_control" = "$actual_control" ] \
+    || die "[$label] plan control name '$plan_control' does not match docker compose ps '$actual_control'"
+  [ -n "$plan_origin" ] && [ "$plan_origin" = "$actual_origin" ] \
+    || die "[$label] plan origin name '$plan_origin' does not match docker compose ps '$actual_origin'"
+  ok "[$label] plan container names match docker compose ps ($actual_control, $actual_origin)"
+}
+
 container_ids() { # container_ids <service>
   dc ps -q "$1" 2>/dev/null | head -n 1 || true
 }
@@ -1193,22 +1209,57 @@ PYTHON
   ok "Traefik static config is found in its search paths; env/flags work; missing config gives flags and mount candidates"
 }
 
-check_preview_names() { # the suggestion never is a name that can belong to somebody else
+check_preview_names() { # the default preview host follows the DNS zone and never guesses public suffixes
   sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
   (cd "$TMP" && python3 - <<'PYTHON'
 import installer
-def warn(panel, preview=None):
-    o = installer.Options()
-    o.domain, o.preview_host = panel, preview
-    return installer.preview_settings(o)[1]
-assert warn("example.com") == "" and warn("example.com.tr") == ""
-assert "--preview-host panel-preview.example.com " in warn("panel.example.com")
-assert "--preview-host panel-preview.example.com.tr " in warn("panel.example.com.tr")
-assert warn("panel.example.com.tr", "look.example.com.tr") == "" and warn("panel.example.com", "off") == ""
-assert warn("panel.example.com", "a.b.example.com") != ""
+zones = {
+    "panel.example.com.tr": "example.com.tr",
+    "panel.example.com": "example.com",
+    "example.com": "example.com",
+    "a.b.example.com": "example.com",
+}
+orig_zone = installer.zone_for_host
+try:
+    installer.zone_for_host = lambda host: zones.get(host, "")
+    def setting(panel, preview=None):
+        o = installer.Options()
+        o.domain, o.preview_host = panel, preview
+        return installer.preview_settings(o)
+    p, note = setting("panel.example.com.tr")
+    assert p == "panel-preview.example.com.tr" and note == "", (p, note)
+    p, note = setting("panel.example.com")
+    assert p == "panel-preview.example.com" and note == "", (p, note)
+    p, note = setting("example.com")
+    assert p == "p.example.com" and note == "", (p, note)
+    p, note = setting("a.b.example.com")
+    assert p == "p.a.b.example.com" and "--preview-host" in note, (p, note)
+    p, note = setting("panel.zonecheck.invalid")
+    assert p == "p.panel.zonecheck.invalid" and "--preview-host" in note and "SOA/NS" in note, (p, note)
+    # An explicit host is untouched by the default rule.
+    p, note = setting("panel.example.com.tr", "look.example.com")
+    assert p == "look.example.com" and note == "", (p, note)
+    p, note = setting("panel.example.com.tr", "deep.look.example.com.tr")
+    assert p == "deep.look.example.com.tr" and "--preview-host off" in note, (p, note)
+    p, note = setting("panel.example.com", "look-preview.example.com")
+    assert p == "look-preview.example.com" and note == "", (p, note)
+    p, note = setting("panel.example.com", "off")
+    assert p == "off" and note == "", (p, note)
+finally:
+    installer.zone_for_host = orig_zone
+
+orig_dns = installer.dns_has_zone_record
+try:
+    installer.dns_has_zone_record = lambda name: name == "example.com.tr"
+    assert installer.zone_for_host("panel.example.com.tr") == "example.com.tr"
+    assert installer.zone_for_host("example.com.tr") == "example.com.tr"
+    assert installer.zone_for_host("panel.example.com") == ""
+    assert installer.zone_for_host("localhost") == ""
+finally:
+    installer.dns_has_zone_record = orig_dns
 PYTHON
-  ) || die "preview host suggestions"
-  ok "preview host suggestions stay inside the owner's domain"
+  ) || die "preview host zone rule"
+  ok "preview host defaults one level below the DNS zone (zone apex, subdomain, missing zone, explicit untouched)"
 }
 
 check_version_and_ref() { # version rule matches releasesign; compose files follow the image label
@@ -1558,7 +1609,7 @@ run_existing_traefik() {
   grep -q "HTTPS entry point: websecure" "$out" || die "[existing-traefik] entry point not detected: $(cat "$out")"
   grep -q "Certificate resolver: none" "$out" || die "[existing-traefik] missing no-resolver finding"
   grep -q "Shared network: $CUR_NETWORK" "$out" || die "[existing-traefik] network not detected"
-  grep -q "Cloudflare" "$out" && grep -q "panel-preview.example.com" "$out" || die "[existing-traefik] preview warning missing"
+  grep -q "Previews: panel-preview.example.com" "$out" || die "[existing-traefik] zone-based preview default missing: $(cat "$out")"
   grep -q "Check only: nothing was changed" "$out" || die "[existing-traefik] --check did not say nothing changed"
   ok "[existing-traefik] --check changed nothing and showed the plan"
 
@@ -1578,6 +1629,7 @@ run_existing_traefik() {
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] existing Traefik container was restarted"
   grep -q "was not restarted" "$out" || die "[existing-traefik] installer did not mention not restarting the proxy"
   ok "[existing-traefik] installed with existing proxy untouched (start time unchanged) and conflicting control container present"
+  assert_plan_container_names "existing-traefik" "$TMP/existing-traefik-check.log"
 
   exercise_existing_install existing-traefik "$out"
   check_preview existing-traefik "$SITE_ID" "$CSRF"
@@ -1854,7 +1906,7 @@ CADDYFILE
   out="$TMP/existing-caddy-check.log"
   if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-caddy] --check failed"; fi
   grep -q "Caddy admin API:" "$out" && grep -q "Caddy HTTP server: srv0" "$out" && grep -q "Shared network: $CUR_NETWORK" "$out" || die "[existing-caddy] findings missing: $(cat "$out")"
-  grep -q "Cloudflare" "$out" && grep -q "panel-preview.example.com" "$out" || die "[existing-caddy] preview warning missing"
+  grep -q "Previews: panel-preview.example.com" "$out" || die "[existing-caddy] zone-based preview default missing: $(cat "$out")"
   [ ! -e "$CUR_DIR" ] || die "[existing-caddy] --check created the install directory"
   [ "$(dir_checksum "$fx")" = "$before" ] || die "[existing-caddy] --check changed the Caddyfile"
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] --check restarted Caddy"
@@ -1872,6 +1924,7 @@ CADDYFILE
   printf '%s' "$routes_after" | grep -q '"zero-panel"' || die "[existing-caddy] panel route not added through admin API"
   printf '%s' "$routes_after" | grep -q "$PANEL_HOST" || die "[existing-caddy] panel route lacks the panel host"
   ok "[existing-caddy] installed through the admin API with existing Caddy untouched (start time unchanged)"
+  assert_plan_container_names "existing-caddy" "$out"
 
   grep -q "reverse_proxy zerostack-control:8080" "$out" || die "[existing-caddy] the lines for the Caddyfile are missing"
   exercise_existing_install existing-caddy "$out"
