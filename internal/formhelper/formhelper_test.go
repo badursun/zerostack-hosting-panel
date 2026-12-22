@@ -14,7 +14,7 @@ func TestScript(t *testing.T) {
 	if len(js) > 7<<10 || len(js) < 2<<10 {
 		t.Errorf("%d bytes", len(js))
 	}
-	for _, part := range []string{"/_zerostack/form/token", "_zs_trap", "zerostack:sent", "Teşekkürler"} {
+	for _, part := range []string{"/_zerostack/form/token", "_zs_trap", "zerostack:sent", "Teşekkürler", "was not sent", "gönderilmedi"} {
 		if !bytes.Contains(js, []byte(part)) {
 			t.Errorf("%q is missing", part)
 		}
