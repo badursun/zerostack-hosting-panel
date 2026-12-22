@@ -1605,6 +1605,7 @@
   "errors.update.invalid_password": "The password is wrong.",
   "errors.update.invalid_setting": "The update setting is not valid.",
   "errors.update.no_release": "No release has been published on this update channel yet.",
+  "errors.update.channel_updating": "The update channel is being updated. Try again shortly.",
   "errors.update.fetch_failed": "The update server could not be reached.",
   "errors.update.signature_invalid": "The update description is not signed by a trusted key.",
   "errors.update.invalid_release": "The update description is not valid.",

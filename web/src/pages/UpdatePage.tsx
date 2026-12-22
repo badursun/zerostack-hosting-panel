@@ -77,6 +77,12 @@ export function UpdatePage() {
         ? 'info'
         : 'warn'
   const jobRunning = data.job.state === 'queued' || data.job.state === 'running'
+  const checkErrorKind =
+    data.check_error === 'update.no_release'
+      ? 'info'
+      : data.check_error === 'update.channel_updating'
+        ? 'warn'
+        : 'bad'
 
   return (
     <>
@@ -159,7 +165,7 @@ export function UpdatePage() {
           )}
 
           {data.supported && !data.available && data.check_error && (
-            <Notice kind={data.check_error === 'update.no_release' ? 'info' : 'bad'}>
+            <Notice kind={checkErrorKind}>
               <p>{updateUnavailableText(t, data)}</p>
             </Notice>
           )}

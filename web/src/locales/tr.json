@@ -1600,6 +1600,7 @@
   "errors.update.invalid_password": "Parola yanlış.",
   "errors.update.invalid_setting": "Güncelleme ayarı geçersiz.",
   "errors.update.no_release": "Bu güncelleme kanalında henüz yayımlanmış bir sürüm yok.",
+  "errors.update.channel_updating": "Güncelleme kanalı güncelleniyor. Biraz sonra tekrar deneyin.",
   "errors.update.fetch_failed": "Güncelleme sunucusuna ulaşılamadı.",
   "errors.update.signature_invalid": "Güncelleme açıklaması güvenilir bir anahtarla imzalanmamış.",
   "errors.update.invalid_release": "Güncelleme açıklaması geçersiz.",

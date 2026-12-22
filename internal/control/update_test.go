@@ -209,7 +209,7 @@ func TestUpdateCheckVerifiesAndCaches(t *testing.T) {
 	}
 }
 
-func TestUpdateCheckRejectsTamperedOrWrongKey(t *testing.T) {
+func TestUpdateCheckSignatureMismatchIsTransient(t *testing.T) {
 	k := newTestKey(t)
 	other := newTestKey(t)
 	for name, setup := range map[string]func(*updateServer){
@@ -230,11 +230,11 @@ func TestUpdateCheckRejectsTamperedOrWrongKey(t *testing.T) {
 			e := newUpdateEnv(t, u, k.keys)
 			cookie, csrf := e.login()
 			rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
-			wantCode := "update.signature_invalid"
+			wantCode, wantStatus := "update.channel_updating", http.StatusServiceUnavailable
 			if name == "invalid release" {
-				wantCode = "update.invalid_release"
+				wantCode, wantStatus = "update.invalid_release", http.StatusUnprocessableEntity
 			}
-			if rec.Code != http.StatusUnprocessableEntity || errCode(t, rec) != wantCode {
+			if rec.Code != wantStatus || errCode(t, rec) != wantCode {
 				t.Fatalf("check: %d %s", rec.Code, rec.Body.String())
 			}
 			v := decodeBody(t, e.getJSON(cookie, "/api/update"))
@@ -1060,4 +1060,35 @@ func updateViewFrom(t *testing.T, rec *httptest.ResponseRecorder) (updateView, e
 		return v, err
 	}
 	return v, nil
+}
+
+func TestUpdateCheckSignatureMismatchRetriesOnNextCheck(t *testing.T) {
+	u := newUpdateServer(t)
+	k := newTestKey(t)
+	u.set(k, "v0.2.0", []byte("new binary"), nil)
+	good := u.stable
+	// The workflow writes the signature before the description: simulate that window with
+	// the old description and the new signature.
+	u.set(k, "v0.1.5", []byte("old binary"), nil)
+	u.stable.sig = good.sig
+	e := newUpdateEnv(t, u, k.keys)
+	cookie, csrf := e.login()
+	rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+	if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "update.channel_updating" {
+		t.Fatalf("mismatched channel pair: %d %s", rec.Code, rec.Body.String())
+	}
+	v := decodeBody(t, e.getJSON(cookie, "/api/update"))
+	if v["check_error"] != "update.channel_updating" || v["available"] != false {
+		t.Fatalf("view during channel update: %v", v)
+	}
+	// The next check retries and accepts the completed pair; no manual cache clearing needed.
+	u.stable = good
+	rec = e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+	if rec.Code != 200 {
+		t.Fatalf("check after channel update: %d %s", rec.Code, rec.Body.String())
+	}
+	v = decodeBody(t, rec)
+	if v["check_error"] != "" || v["available"] != true || (v["release"].(map[string]any))["version"] != "v0.2.0" {
+		t.Fatalf("view after channel update: %v", v)
+	}
 }

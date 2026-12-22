@@ -177,6 +177,8 @@ func statusForUpdateError(code string) int {
 		return http.StatusConflict
 	case "update.no_release":
 		return http.StatusNotFound
+	case "update.channel_updating":
+		return http.StatusServiceUnavailable
 	case "update.fetch_failed":
 		return http.StatusBadGateway
 	case "update.signature_invalid", "update.invalid_release":

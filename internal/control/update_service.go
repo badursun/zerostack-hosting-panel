@@ -362,7 +362,11 @@ func (s *Server) performUpdateCheck(ctx context.Context) (updateCheckRow, error)
 			default:
 				if _, err := update.Open(raw, sig, s.updateKeys); err != nil {
 					if errors.Is(err, update.ErrSignature) {
-						code = "update.signature_invalid"
+						// The release workflow replaces the signature before the description, so
+						// a mismatch can be the short channel-update window. Keep it transient:
+						// the next check reads both files again instead of caching a permanent
+						// invalid-release error.
+						code = "update.channel_updating"
 					} else {
 						code = "update.invalid_release"
 					}

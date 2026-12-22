@@ -215,5 +215,42 @@ jobs:
                 --title "Update channel $channel" \
                 --notes "Fixed location for the newest signed release description in this update channel."
             fi
-            gh release upload "$channel" dist/release.json.sig dist/release.json --clobber
+            current=""
+            current_file="$RUNNER_TEMP/channel-$channel.json"
+            rm -f "$current_file"
+            if gh release download "$channel" --pattern release.json --output "$current_file" --clobber 2>/dev/null; then
+              current=$(python3 - "$current_file" <<'PY'
+          import json, re, sys
+          try:
+              version = json.load(open(sys.argv[1])).get("version", "")
+          except Exception:
+              version = ""
+          print(version if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version) else "")
+          PY
+              )
+            fi
+            if [ -n "$current" ] && python3 - "$current" "$VERSION" <<'PY'
+          import re, sys
+          
+          def key(v):
+              m = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)(?:-rc\.([0-9]+))?", v)
+              if not m:
+                  return None
+              major, minor, patch, rc = m.groups()
+              return (int(major), int(minor), int(patch), 1 if rc is None else 0, int(rc or 0))
+          
+          current, version = key(sys.argv[1]), key(sys.argv[2])
+          if current is None or version is None:
+              sys.exit(1)
+          sys.exit(0 if current >= version else 1)
+          PY
+            then
+              echo "::notice::update channel $channel already offers $current (at least $VERSION); leaving it unchanged"
+              continue
+            fi
+            # Signature first, manifest second. During the short window between the two uploads
+            # a reader can see a signature mismatch; the panel treats that as transient and
+            # retries on the next check instead of keeping a permanent invalid-release error.
+            gh release upload "$channel" dist/release.json.sig --clobber
+            gh release upload "$channel" dist/release.json --clobber
           done
