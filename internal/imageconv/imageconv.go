@@ -78,18 +78,25 @@ func ConvertContext(ctx context.Context, data []byte) (out []byte, skip string) 
 		InputLimit: MaxBytes, OutputLimit: MaxBytes + 64, MemoryBytes: imageWorkerMemory,
 	}, data)
 	if err != nil {
-		if errors.Is(err, workerproc.ErrTimeout) || errors.Is(err, workerproc.ErrOutputTooLarge) ||
-			strings.Contains(err.Error(), "out of memory") || strings.Contains(err.Error(), "cannot allocate memory") ||
-			strings.Contains(err.Error(), "killed") {
-			return nil, SkipTooLarge
-		}
-		return nil, SkipUnreadable
+		return nil, workerErrorSkip(err)
 	}
 	out, skip = decodeWorkerReply(reply)
 	if skip == "" && len(out) == 0 {
 		return nil, SkipUnreadable
 	}
 	return out, skip
+}
+
+func workerErrorSkip(err error) string {
+	if errors.Is(err, workerproc.ErrTimeout) || errors.Is(err, workerproc.ErrOutputTooLarge) ||
+		strings.Contains(err.Error(), "out of memory") || strings.Contains(err.Error(), "cannot allocate memory") {
+		return SkipTooLarge
+	}
+	var exitErr *workerproc.WorkerExitError
+	if errors.As(err, &exitErr) && exitErr.Code < 0 {
+		return SkipTooLarge
+	}
+	return SkipUnreadable
 }
 
 func encodeWorkerReply(out []byte, skip string) []byte {

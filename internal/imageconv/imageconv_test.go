@@ -3,6 +3,7 @@ package imageconv
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/gen2brain/webp"
 	exact "golang.org/x/image/webp"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/workerproc"
 )
 
 // photo has a red top left corner, so that its orientation can be seen.
@@ -390,5 +393,17 @@ func TestConvertedYCbCrPatchesStayClose(t *testing.T) {
 				t.Errorf("patch %d channel %d: got %d, want %d (all %v vs %v)", i, c, got[c], w[c], got, w)
 			}
 		}
+	}
+}
+
+func TestWorkerErrorSkipMapping(t *testing.T) {
+	if got := workerErrorSkip(fmt.Errorf("wrapper: %w", &workerproc.WorkerExitError{Code: -1})); got != SkipTooLarge {
+		t.Fatalf("signal kill = %q, want %q", got, SkipTooLarge)
+	}
+	if got := workerErrorSkip(workerproc.ErrTimeout); got != SkipTooLarge {
+		t.Fatalf("timeout = %q, want %q", got, SkipTooLarge)
+	}
+	if got := workerErrorSkip(&workerproc.WorkerExitError{Code: 3, Stderr: "worker: panic: boom"}); got != SkipUnreadable {
+		t.Fatalf("panic = %q, want %q", got, SkipUnreadable)
 	}
 }

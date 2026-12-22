@@ -35,8 +35,8 @@ var (
 )
 
 // WorkerExitError reports a child process that exited with a status other than zero. A handler
-// that returns an ordinary error exits with status 1; a crash or resource limit usually exits
-// with 2 or a signal.
+// that returns an ordinary error exits with status 1, a recovered panic with 3, and a crash or
+// resource limit usually with 2 or a negative code for a signal.
 type WorkerExitError struct {
 	Code   int
 	Stderr string
@@ -97,6 +97,10 @@ func Main(mode string, inputLimit int, memoryBytes int64, handler Handler) {
 	out, err := callHandler(handler, os.Getenv(envArg), input)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "worker: %v\n", err)
+		var pf *panicFailure
+		if errors.As(err, &pf) {
+			os.Exit(3)
+		}
 		os.Exit(1)
 	}
 	if _, err := os.Stdout.Write(out); err != nil {
@@ -106,18 +110,22 @@ func Main(mode string, inputLimit int, memoryBytes int64, handler Handler) {
 	os.Exit(0)
 }
 
+type panicFailure struct{ value any }
+
+func (p *panicFailure) Error() string { return fmt.Sprintf("panic: %v", p.value) }
+
 func callHandler(handler Handler, arg string, input []byte) (out []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			out, err = nil, fmt.Errorf("panic: %v", r)
+			out, err = nil, &panicFailure{value: r}
 		}
 	}()
 	return handler(arg, input)
 }
 
 // Admission controls how many workers of each kind run together and how much worker memory they
-// may reserve in total. Minification stays independent from image conversion; two small
-// minification workers fit beside one image worker within the worker budget.
+// may reserve in total. Minification stays independent from image conversion: one minification
+// worker fits beside an image worker, and two fit when no image worker runs.
 const workerMemoryBudget = 896 << 20
 
 type admission struct {
