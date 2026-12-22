@@ -2,6 +2,8 @@ package config
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,8 +11,16 @@ import (
 	"time"
 )
 
+const testKey = "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE="
+
 func env(m map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+func TestMain(m *testing.M) {
+	// Config tests must not depend on DNS; the zone lookup is tested in internal/previewhost.
+	previewZoneFinder = func(context.Context, string) (string, error) { return "", errors.New("no zone in tests") }
+	os.Exit(m.Run())
 }
 
 func TestLoadReportsEveryMissingRequiredValue(t *testing.T) {
@@ -166,5 +176,67 @@ func TestAuditRetentionEnvOverrideAndValidation(t *testing.T) {
 	bad["ZEROSTACK_AUDIT_RETENTION"] = "-1h"
 	if _, err := Load(ModeControl, env(bad), ""); err == nil || !strings.Contains(err.Error(), "ZEROSTACK_AUDIT_RETENTION") {
 		t.Fatalf("negative retention accepted: %v", err)
+	}
+}
+
+func TestPreviewHostDefaultsFromDNSZone(t *testing.T) {
+	orig := previewZoneFinder
+	defer func() { previewZoneFinder = orig }()
+	zones := map[string]string{
+		"panel.example.com.tr": "example.com.tr",
+		"panel.example.com":    "example.com",
+		"example.com":          "example.com",
+		"a.b.example.com":      "example.com",
+	}
+	previewZoneFinder = func(_ context.Context, host string) (string, error) {
+		if zone, ok := zones[host]; ok {
+			return zone, nil
+		}
+		return "", errors.New("no zone")
+	}
+	for _, tc := range []struct{ panel, want string }{
+		{"panel.example.com.tr", "panel-preview.example.com.tr"},
+		{"panel.example.com", "panel-preview.example.com"},
+		{"example.com", "p.example.com"},
+		{"a.b.example.com", "p.a.b.example.com"},
+		{"panel.unknown.invalid", "p.panel.unknown.invalid"},
+	} {
+		cfg, err := Load(ModeControl, env(map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": tc.panel, "ZEROSTACK_SECRET_KEY": testKey}), "")
+		if err != nil {
+			t.Fatalf("%s: %v", tc.panel, err)
+		}
+		if cfg.PreviewHost != tc.want || cfg.PreviewURL != "https://"+tc.want {
+			t.Errorf("panel %s: preview=%q url=%q want %q", tc.panel, cfg.PreviewHost, cfg.PreviewURL, tc.want)
+		}
+	}
+	// An explicit host is never rewritten by the zone rule.
+	cfg, err := Load(ModeControl, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "panel.example.com.tr",
+		"ZEROSTACK_SECRET_KEY": testKey, "ZEROSTACK_PREVIEW_HOST": "preview.custom.example.com",
+	}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PreviewHost != "preview.custom.example.com" {
+		t.Errorf("explicit preview changed: %q", cfg.PreviewHost)
+	}
+}
+
+func TestOriginDoesNotResolveDefaultPreviewHost(t *testing.T) {
+	calls := 0
+	orig := previewZoneFinder
+	previewZoneFinder = func(context.Context, string) (string, error) {
+		calls++
+		return "example.com", nil
+	}
+	defer func() { previewZoneFinder = orig }()
+	cfg, err := Load(ModeOrigin, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "panel.example.com",
+	}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PreviewHost != "" || calls != 0 {
+		t.Fatalf("origin resolved preview host %q after %d DNS lookups; it uses the published manifest", cfg.PreviewHost, calls)
 	}
 }

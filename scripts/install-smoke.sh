@@ -203,6 +203,22 @@ generate_certs() {
   PROBE_DIR="$TMP/certs/probe"
 }
 
+assert_plan_container_names() { # assert_plan_container_names <label> <plan log>
+  local label=$1 log=$2 line plan_control plan_origin ps actual_control actual_origin
+  line=$(grep -m1 "Start ZeroStack containers on network" "$log" || true)
+  [ -n "$line" ] || die "[$label] plan does not list the ZeroStack containers"
+  plan_control=$(printf '%s\n' "$line" | sed -n 's/.* as \([^ ][^ ]*\) and \([^ ][^ ]*\)$/\1/p')
+  plan_origin=$(printf '%s\n' "$line" | sed -n 's/.* as \([^ ][^ ]*\) and \([^ ][^ ]*\)$/\2/p')
+  ps=$(dc ps --format '{{.Name}} {{.Service}}' 2>/dev/null || true)
+  actual_control=$(printf '%s\n' "$ps" | awk '$2 == "control" {print $1; exit}')
+  actual_origin=$(printf '%s\n' "$ps" | awk '$2 == "origin" {print $1; exit}')
+  [ -n "$plan_control" ] && [ "$plan_control" = "$actual_control" ] \
+    || die "[$label] plan control name '$plan_control' does not match docker compose ps '$actual_control'"
+  [ -n "$plan_origin" ] && [ "$plan_origin" = "$actual_origin" ] \
+    || die "[$label] plan origin name '$plan_origin' does not match docker compose ps '$actual_origin'"
+  ok "[$label] plan container names match docker compose ps ($actual_control, $actual_origin)"
+}
+
 container_ids() { # container_ids <service>
   dc ps -q "$1" 2>/dev/null | head -n 1 || true
 }
@@ -906,7 +922,10 @@ WRAPPER
   [ "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$CUR_DIR/.env")" = 0o600 ] || die "[$proxy] .env is readable by others"
   SETUP_CODE=$(sed -n 's/.*one-time code: \([A-Za-z0-9_-]*\)$/\1/p' "$out")
   [ -n "$SETUP_CODE" ] || { cat "$out" >&2; die "[$proxy] no one-time code shown"; }
-  ok "[$proxy] installed; panel address and one-time code shown"
+  grep -Eq "The one-time code is valid until [0-9]{2}:[0-9]{2} UTC\." "$out" || { cat "$out" >&2; die "[$proxy] setup code expiry time missing"; }
+  grep -q "docker compose -f $CUR_DIR/compose.yml exec control zerostack admin create" "$out" || { cat "$out" >&2; die "[$proxy] expired-code admin command missing"; }
+  grep -q "docker compose -f $CUR_DIR/compose.yml restart control, then docker compose -f $CUR_DIR/compose.yml logs control | grep setup_code" "$out" || { cat "$out" >&2; die "[$proxy] expired-code restart command missing"; }
+  ok "[$proxy] installed; panel address, one-time code, expiry and recovery commands shown"
 
   local old_ca=$CA_CERT
   CA_CERT="$TMP/standalone-ca.crt"
@@ -1077,22 +1096,181 @@ PYTHON
   ok "Traefik owner change shows who may lose write access and saves the original owner, group and mode"
 }
 
-check_preview_names() { # the suggestion never is a name that can belong to somebody else
+check_traefik_discovery() { # Traefik search paths, env/flags and missing-config guidance
+  sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
+  (cd "$TMP" && python3 - <<'PYTHON'
+import os, tempfile
+import installer
+
+root = tempfile.mkdtemp()
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+def mount(src, dest):
+    return {"Type": "bind", "Source": src, "Destination": dest}
+def container(mounts=None, env=None, cmd=None, workdir=""):
+    return {
+        "Name": "/traefik",
+        "Config": {"Image": "traefik:v3.6", "Cmd": cmd or [], "Entrypoint": [], "Env": env or [], "WorkingDir": workdir},
+        "Mounts": mounts or [],
+    }
+yml = "entryPoints:\n  websecure:\n    address: \":443\"\nproviders:\n  file:\n    directory: /dynamic\n    watch: true\n"
+
+# The server layout: traefik.yml at /traefik.yml, WorkingDir / (empty also defaults to /).
+actual = os.path.join(root, "actual")
+os.makedirs(os.path.join(actual, "dynamic"))
+write(os.path.join(actual, "traefik.yml"), yml)
+c = container(mounts=[mount(os.path.join(actual, "traefik.yml"), "/traefik.yml"),
+                      mount(os.path.join(actual, "dynamic"), "/dynamic")])
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(actual, "traefik.yml"), cfg
+assert cfg["directory"] == "/dynamic" and cfg["watch"] is True, cfg
+assert cfg["entrypoints"]["websecure"]["address"] == ":443", cfg
+
+# Traefik's order: /etc/traefik/traefik.toml before yaml/yml, then XDG, HOME/.config, WorkingDir.
+etc = os.path.join(root, "etc")
+write(os.path.join(etc, "traefik.toml"), '[providers.file]\ndirectory = "/etc-dyn"\n')
+write(os.path.join(etc, "traefik.yml"), "providers:\n  file:\n    directory: /etc-yml\n")
+c = container(mounts=[mount(os.path.join(etc, "traefik.toml"), "/etc/traefik/traefik.toml"),
+                      mount(os.path.join(etc, "traefik.yml"), "/etc/traefik/traefik.yml")], workdir="/wd")
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(etc, "traefik.toml") and cfg["directory"] == "/etc-dyn", cfg
+
+xdg = os.path.join(root, "xdg")
+write(os.path.join(xdg, "traefik.yaml"), "providers:\n  file:\n    directory: /xdg-dyn\n")
+c = container(mounts=[mount(os.path.join(xdg, "traefik.yaml"), "/xdg/traefik.yaml")],
+              env=["XDG_CONFIG_HOME=/xdg", "HOME=/home/traefik"])
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(xdg, "traefik.yaml") and cfg["directory"] == "/xdg-dyn", cfg
+
+home = os.path.join(root, "home")
+write(os.path.join(home, ".config", "traefik.yaml"), "providers:\n  file:\n    directory: /home-dyn\n")
+c = container(mounts=[mount(os.path.join(home, ".config", "traefik.yaml"), "/home/traefik/.config/traefik.yaml")],
+              env=["HOME=/home/traefik"])
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(home, ".config", "traefik.yaml") and cfg["directory"] == "/home-dyn", cfg
+
+wd = os.path.join(root, "app")
+write(os.path.join(wd, "traefik.yaml"), "providers:\n  file:\n    directory: /wd-dyn\n")
+c = container(mounts=[mount(os.path.join(wd, "traefik.yaml"), "/app/traefik.yaml")], workdir="/app")
+cfg = installer.traefik_config(c)
+assert cfg["config_file"] == os.path.join(wd, "traefik.yaml") and cfg["directory"] == "/wd-dyn", cfg
+
+# Static settings from TRAEFIK_* env and CLI flags.
+c = container(env=["TRAEFIK_PROVIDERS_FILE_DIRECTORY=/env-dyn", "TRAEFIK_PROVIDERS_FILE_WATCH=true",
+                   "TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443"])
+cfg = installer.traefik_config(c)
+assert cfg["config_missing"] is True and cfg["directory"] == "/env-dyn" and cfg["watch"] is True, cfg
+assert cfg["entrypoints"]["websecure"]["address"] == ":443", cfg
+
+c = container(cmd=["--providers.file.directory=/flag-dyn", "--providers.file.watch=true",
+                   "--entrypoints.websecure.address=:443"])
+cfg = installer.traefik_config(c)
+assert cfg["directory"] == "/flag-dyn" and cfg["watch"] is True, cfg
+assert cfg["entrypoints"]["websecure"]["address"] == ":443", cfg
+
+# No static file: no restart advice; name both flags and offer host bind-mount candidates.
+dyn = os.path.join(root, "hostdynamic")
+os.makedirs(dyn)
+c = container(mounts=[mount(dyn, "/dynamic")])
+cfg = installer.traefik_config(c)
+assert cfg["config_missing"] is True and cfg["config_file"] is None, cfg
+msg = installer.traefik_missing_config_message(c)
+assert "--dynamic-dir" in msg and "--entrypoint" in msg and dyn in msg, msg
+assert "must be restarted" not in msg.lower() and "traefik must be" not in msg.lower(), msg
+
+# The DNS warning names the host it is about (panel vs previews).
+messages = []
+orig_warn, orig_done, orig_dns = installer.warn, installer.done, installer.dns_state
+try:
+    installer.warn = messages.append
+    installer.done = lambda _: None
+    installer.dns_state = lambda name, ip: ("none", [])
+    installer.show_address("Previews", "p.panel.example.com", installer.Options())
+finally:
+    installer.warn, installer.done, installer.dns_state = orig_warn, orig_done, orig_dns
+assert messages and messages[0].startswith("p.panel.example.com has no DNS record yet"), messages
+
+# Setup code log parsing: JSON setup_expires, text fallback, and expiry fallback.
+from datetime import datetime, timezone
+code, expires = installer.parse_setup_details(
+    '{"msg":"no administrator exists: setup token (valid until 08:35 UTC)","setup_code":"abc_DEF-123","setup_expires":"2026-12-22T08:35:30Z"}')
+assert code == "abc_DEF-123" and expires == "08:35 UTC", (code, expires)
+code, expires = installer.parse_setup_details('level=WARN msg="setup_code=XYZ_987 valid until 09:10 UTC"')
+assert code == "XYZ_987" and expires == "09:10 UTC", (code, expires)
+code, expires = installer.parse_setup_details('setup_code=XYZ_987', datetime(2026, 1, 1, 8, 5, tzinfo=timezone.utc))
+assert code == "XYZ_987" and expires == "08:35 UTC", (code, expires)
+code, expires = installer.parse_setup_details(
+    '{"setup_code":"OLD_CODE","setup_expires":"2026-12-22T08:00:00Z"}\n{"setup_code":"NEW_CODE","setup_expires":"2026-12-22T08:35:00Z"}')
+assert code == "NEW_CODE" and expires == "08:35 UTC", (code, expires)
+PYTHON
+  ) || die "Traefik discovery paths, env/flags and missing-config guidance"
+  ok "Traefik static config is found in its search paths; env/flags work; missing config gives flags and mount candidates"
+}
+
+check_preview_names() { # the default preview host follows the DNS zone and never guesses public suffixes
   sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
   (cd "$TMP" && python3 - <<'PYTHON'
 import installer
-def warn(panel, preview=None):
-    o = installer.Options()
-    o.domain, o.preview_host = panel, preview
-    return installer.preview_settings(o)[1]
-assert warn("example.com") == "" and warn("example.com.tr") == ""
-assert "--preview-host panel-preview.example.com " in warn("panel.example.com")
-assert "--preview-host panel-preview.example.com.tr " in warn("panel.example.com.tr")
-assert warn("panel.example.com.tr", "look.example.com.tr") == "" and warn("panel.example.com", "off") == ""
-assert warn("panel.example.com", "a.b.example.com") != ""
+zones = {
+    "panel.example.com.tr": "example.com.tr",
+    "panel.example.com": "example.com",
+    "example.com": "example.com",
+    "a.b.example.com": "example.com",
+}
+orig_zone = installer.zone_for_host
+try:
+    installer.zone_for_host = lambda host: zones.get(host, "")
+    def setting(panel, preview=None):
+        o = installer.Options()
+        o.domain, o.preview_host = panel, preview
+        return installer.preview_settings(o)
+    p, note = setting("panel.example.com.tr")
+    assert p == "panel-preview.example.com.tr" and note == "", (p, note)
+    p, note = setting("panel.example.com")
+    assert p == "panel-preview.example.com" and note == "", (p, note)
+    p, note = setting("example.com")
+    assert p == "p.example.com" and note == "", (p, note)
+    p, note = setting("a.b.example.com")
+    assert p == "p.a.b.example.com" and "--preview-host" in note, (p, note)
+    p, note = setting("panel.zonecheck.invalid")
+    assert p == "p.panel.zonecheck.invalid" and "--preview-host" in note and "SOA/NS" in note, (p, note)
+    # An explicit host is untouched by the default rule.
+    p, note = setting("panel.example.com.tr", "look.example.com")
+    assert p == "look.example.com" and note == "", (p, note)
+    p, note = setting("panel.example.com.tr", "deep.look.example.com.tr")
+    assert p == "deep.look.example.com.tr" and "--preview-host off" in note, (p, note)
+    p, note = setting("panel.example.com", "look-preview.example.com")
+    assert p == "look-preview.example.com" and note == "", (p, note)
+    p, note = setting("panel.example.com", "off")
+    assert p == "off" and note == "", (p, note)
+finally:
+    installer.zone_for_host = orig_zone
+
+orig_dns = installer.dns_has_zone_record
+try:
+    installer.dns_has_zone_record = lambda name: name == "example.com.tr"
+    assert installer.zone_for_host("panel.example.com.tr") == "example.com.tr"
+    assert installer.zone_for_host("example.com.tr") == "example.com.tr"
+    assert installer.zone_for_host("panel.example.com") == ""
+    assert installer.zone_for_host("localhost") == ""
+finally:
+    installer.dns_has_zone_record = orig_dns
+
+# NS or SOA alone identifies the zone, as in the Go package's table.
+orig_record = installer.dns_zone_record
+try:
+    installer.dns_zone_record = lambda name, qtype: name == "ns.example.com" and qtype == 2
+    assert installer.dns_has_zone_record("ns.example.com") is True
+    installer.dns_zone_record = lambda name, qtype: name == "soa.example.com" and qtype == 6
+    assert installer.dns_has_zone_record("soa.example.com") is True
+    assert installer.dns_has_zone_record("none.example.com") is False
+finally:
+    installer.dns_zone_record = orig_record
 PYTHON
-  ) || die "preview host suggestions"
-  ok "preview host suggestions stay inside the owner's domain"
+  ) || die "preview host zone rule"
+  ok "preview host defaults one level below the DNS zone (zone apex, subdomain, missing zone, explicit untouched)"
 }
 
 check_version_and_ref() { # version rule matches releasesign; compose files follow the image label
@@ -1442,7 +1620,7 @@ run_existing_traefik() {
   grep -q "HTTPS entry point: websecure" "$out" || die "[existing-traefik] entry point not detected: $(cat "$out")"
   grep -q "Certificate resolver: none" "$out" || die "[existing-traefik] missing no-resolver finding"
   grep -q "Shared network: $CUR_NETWORK" "$out" || die "[existing-traefik] network not detected"
-  grep -q "Cloudflare" "$out" && grep -q "panel-preview.example.com" "$out" || die "[existing-traefik] preview warning missing"
+  grep -q "Previews: panel-preview.example.com" "$out" || die "[existing-traefik] zone-based preview default missing: $(cat "$out")"
   grep -q "Check only: nothing was changed" "$out" || die "[existing-traefik] --check did not say nothing changed"
   ok "[existing-traefik] --check changed nothing and showed the plan"
 
@@ -1462,6 +1640,7 @@ run_existing_traefik() {
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik] existing Traefik container was restarted"
   grep -q "was not restarted" "$out" || die "[existing-traefik] installer did not mention not restarting the proxy"
   ok "[existing-traefik] installed with existing proxy untouched (start time unchanged) and conflicting control container present"
+  assert_plan_container_names "existing-traefik" "$TMP/existing-traefik-check.log"
 
   exercise_existing_install existing-traefik "$out"
   check_preview existing-traefik "$SITE_ID" "$CSRF"
@@ -1599,6 +1778,83 @@ CERTSFILE
   cleanup_instance
 }
 
+run_existing_traefik_missing_config() {
+  setup_existing_project existing-traefik-missing
+  local fx="$TMP/existing-traefik-missing-fixture" dyn="$TMP/existing-traefik-missing-fixture/dynamic" out started list_before
+  mkdir -p "$dyn"
+  chmod 755 "$fx"
+  chmod 777 "$dyn"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -v "$dyn:/dyn" \
+    traefik:v3.6 --log.level=ERROR >/dev/null
+  wait_until "existing traefik (no static file) running" 30 container_running "$CUR_PROXY_CONTAINER"
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  list_before=$(docker_list)
+  out="$TMP/existing-traefik-missing.log"
+  if run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-missing] accepted a Traefik whose static configuration was not found"; fi
+  grep -q "static configuration file was not found" "$out" || die "[existing-traefik-missing] missing-config message absent: $(cat "$out")"
+  grep -q -- "--dynamic-dir" "$out" && grep -q "existing-traefik-missing-fixture/dynamic" "$out" || die "[existing-traefik-missing] bind-mount candidate flags absent: $(cat "$out")"
+  grep -q -- "--entrypoint" "$out" || die "[existing-traefik-missing] --entrypoint flag absent: $(cat "$out")"
+  if grep -q "must be restarted" "$out"; then cat "$out" >&2; die "[existing-traefik-missing] asked to restart Traefik"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-missing] --check created the install directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-missing] --check restarted Traefik"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik-missing] --check created a container"
+  ok "[existing-traefik-missing] missing static file gives --dynamic-dir/--entrypoint flags and host mount candidate without restart advice"
+  cleanup_instance
+}
+
+run_existing_traefik_workingdir() {
+  setup_existing_project existing-traefik-workingdir
+  local fx="$TMP/existing-traefik-workingdir-fixture" dyn="$TMP/existing-traefik-workingdir-fixture/dynamic" before out started list_before
+  write_existing_traefik_config "$fx" directory
+  chmod 777 "$dyn"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -w / \
+    -v "$fx/traefik.yml:/traefik.yml:ro" -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
+    traefik:v3.6 --log.level=ERROR >/dev/null
+  wait_until "existing traefik (working directory) HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  list_before=$(docker_list)
+  out="$TMP/existing-traefik-workingdir.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-workingdir] --check failed"; fi
+  grep -q "HTTPS entry point: websecure" "$out" && grep -q "Traefik file provider: directory /dyn (host" "$out" || die "[existing-traefik-workingdir] static config at /traefik.yml not detected: $(cat "$out")"
+  if grep -q "must be restarted" "$out"; then cat "$out" >&2; die "[existing-traefik-workingdir] asked to restart Traefik"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-workingdir] --check created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-workingdir] --check changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-workingdir] --check restarted Traefik"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik-workingdir] --check created a container"
+  ok "[existing-traefik-workingdir] traefik.yml at /traefik.yml with WorkingDir / was detected without restarting Traefik"
+  cleanup_instance
+}
+
+run_existing_traefik_env() {
+  setup_existing_project existing-traefik-env
+  local fx="$TMP/existing-traefik-env-fixture" dyn="$TMP/existing-traefik-env-fixture/dynamic" before out started list_before
+  write_existing_traefik_config "$fx" directory
+  chmod 777 "$dyn"
+  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
+    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" \
+    -e TRAEFIK_LOG_LEVEL=ERROR -e TRAEFIK_PROVIDERS_FILE_DIRECTORY=/dyn -e TRAEFIK_PROVIDERS_FILE_WATCH=true \
+    -e TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443 \
+    -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
+    traefik:v3.6 >/dev/null
+  wait_until "existing traefik (env) HTTPS" 45 proxy_https_ready
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  before=$(dir_checksum "$dyn")
+  list_before=$(docker_list)
+  out="$TMP/existing-traefik-env.log"
+  if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-traefik-env] --check failed"; fi
+  grep -q "HTTPS entry point: websecure" "$out" && grep -q "Traefik file provider: directory /dyn (host" "$out" || die "[existing-traefik-env] TRAEFIK_* static settings not detected: $(cat "$out")"
+  if grep -q "must be restarted" "$out"; then cat "$out" >&2; die "[existing-traefik-env] asked to restart Traefik"; fi
+  [ ! -e "$CUR_DIR" ] || die "[existing-traefik-env] --check created the install directory"
+  [ "$(dir_checksum "$dyn")" = "$before" ] || die "[existing-traefik-env] --check changed the dynamic directory"
+  [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-traefik-env] --check restarted Traefik"
+  [ "$(docker_list)" = "$list_before" ] || die "[existing-traefik-env] --check created a container"
+  ok "[existing-traefik-env] TRAEFIK_* environment static configuration was detected without restarting Traefik"
+  cleanup_instance
+}
+
 run_existing_traefik_resolver_check() {
   setup_existing_project existing-traefik-resolver
   local fx="$TMP/existing-traefik-resolver-fixture" dyn="$TMP/existing-traefik-resolver-fixture/dynamic" before out started list_before
@@ -1661,7 +1917,7 @@ CADDYFILE
   out="$TMP/existing-caddy-check.log"
   if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-caddy] --check failed"; fi
   grep -q "Caddy admin API:" "$out" && grep -q "Caddy HTTP server: srv0" "$out" && grep -q "Shared network: $CUR_NETWORK" "$out" || die "[existing-caddy] findings missing: $(cat "$out")"
-  grep -q "Cloudflare" "$out" && grep -q "panel-preview.example.com" "$out" || die "[existing-caddy] preview warning missing"
+  grep -q "Previews: panel-preview.example.com" "$out" || die "[existing-caddy] zone-based preview default missing: $(cat "$out")"
   [ ! -e "$CUR_DIR" ] || die "[existing-caddy] --check created the install directory"
   [ "$(dir_checksum "$fx")" = "$before" ] || die "[existing-caddy] --check changed the Caddyfile"
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] --check restarted Caddy"
@@ -1679,6 +1935,7 @@ CADDYFILE
   printf '%s' "$routes_after" | grep -q '"zero-panel"' || die "[existing-caddy] panel route not added through admin API"
   printf '%s' "$routes_after" | grep -q "$PANEL_HOST" || die "[existing-caddy] panel route lacks the panel host"
   ok "[existing-caddy] installed through the admin API with existing Caddy untouched (start time unchanged)"
+  assert_plan_container_names "existing-caddy" "$out"
 
   grep -q "reverse_proxy zerostack-control:8080" "$out" || die "[existing-caddy] the lines for the Caddyfile are missing"
   exercise_existing_install existing-caddy "$out"
@@ -1787,16 +2044,20 @@ PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
 check_traefik_owner_helpers
+check_traefik_discovery
 check_version_and_ref
 check_port_helpers
 check_one_installation
 check_requirements
 
-for proxy in ${SMOKE_ONLY:-caddy traefik standalone existing-traefik existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx}; do
+for proxy in ${SMOKE_ONLY:-caddy traefik standalone existing-traefik existing-traefik-missing existing-traefik-workingdir existing-traefik-env existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx}; do
   case "$proxy" in
     caddy | traefik) run_example "$proxy" ;;
     standalone) run_installer ;;
     existing-traefik) run_existing_traefik ;;
+    existing-traefik-missing) run_existing_traefik_missing_config ;;
+    existing-traefik-workingdir) run_existing_traefik_workingdir ;;
+    existing-traefik-env) run_existing_traefik_env ;;
     existing-traefik-flags) run_existing_traefik_flags ;;
     existing-traefik-filename) run_existing_traefik_filename ;;
     existing-traefik-conflict) run_existing_traefik_conflict ;;

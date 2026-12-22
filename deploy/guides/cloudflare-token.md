@@ -3,6 +3,11 @@
 The panel uses a Cloudflare API token to find your domains, show their status, fix DNS records and clear the cache. Extra
 permissions add server certificates, Under attack mode, bot protection and Cloudflare Turnstile for contact forms.
 
+**Preview address and Cloudflare certificates.** ZeroStack's default preview host is one level below the panel host's
+DNS zone (`panel.example.com` → `panel-preview.example.com`; zone apex `example.com` → `p.example.com`), so Cloudflare's
+free universal certificate covers it. Keep an explicitly set preview host at that level too; a name two levels below the
+zone fails the TLS handshake at Cloudflare.
+
 ## What you need
 
 - A Cloudflare account with the domains (zones) you want the panel to manage added to it.

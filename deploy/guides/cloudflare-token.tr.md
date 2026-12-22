@@ -4,6 +4,11 @@ Panel bir Cloudflare API token'ıyla alan adlarınızı bulur, durumlarını gö
 temizler. Ek izinler SSL sertifikası, “Sitem atak altında” modu, bot koruması ve iletişim formları için Cloudflare
 Turnstile ekler.
 
+**Önizleme adresi ve Cloudflare sertifikaları.** ZeroStack'in varsayılan önizleme adı panel adının DNS zone'unun bir
+seviye altındadır (`panel.example.com` → `panel-preview.example.com`; zone kökü `example.com` → `p.example.com`), bu
+yüzden Cloudflare'in ücretsiz universal sertifikası onu kapsar. Açıkça verdiğiniz önizleme adını da o seviyede tutun;
+zone'un iki seviye altındaki bir ad Cloudflare'de TLS el sıkışmasını geçemez.
+
 ## Önce ne lazım
 
 - Panelin yöneteceği alan adlarının eklendiği bir Cloudflare hesabı.
