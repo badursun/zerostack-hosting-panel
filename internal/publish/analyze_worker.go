@@ -23,7 +23,7 @@ const (
 	analyzeWorkerMemory      = 256 << 20
 	analyzeWorkerTimeout     = 30 * time.Second
 	analyzeTextBatchBytes    = 3 << 20
-	analyzeTextBatchItems    = 16
+	analyzeTextBatchItems    = 512
 )
 
 func init() {
