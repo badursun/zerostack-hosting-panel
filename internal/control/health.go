@@ -42,6 +42,7 @@ const (
 	healthReasonNotChecked          = "not_checked"
 	healthReasonCheckFailed         = "check_failed"
 	healthReasonCloudflareEdge      = "cloudflare_edge"
+	healthReasonDNSPropagating      = "dns_propagating"
 	healthDailyDayKey               = "health.daily_day"
 	healthCertWarning               = 14 * 24 * time.Hour
 	healthBackupMaxAge              = 48 * time.Hour
@@ -266,13 +267,16 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 		if d.DNSState == "error" {
 			checkFailed = true
 		}
-		lastErr := strings.TrimSpace(d.LastError)
-		if d.ProxyState == "error" || d.DNSState == "mismatch" || d.DNSState == "nxdomain" ||
-			(d.TLSState == "ready" && lastErr != "") || strings.HasPrefix(lastErr, "proxy does not forward") {
-			addRed(1, healthReasonDomainUnreachable)
+		if d.DNSState == "propagating" || d.DNSState == "propagating_stale" {
+			addYellow(1, healthReasonDNSPropagating)
 		}
 		if d.DNSState == "proxied" && d.EdgeState == "error" {
 			addRed(1, healthReasonCloudflareEdge)
+		}
+		lastErr := strings.TrimSpace(d.LastError)
+		if d.ProxyState == "error" || d.DNSState == "mismatch" || d.DNSState == "nxdomain" ||
+			(d.TLSState == "ready" && lastErr != "") || strings.HasPrefix(lastErr, "proxy does not forward") {
+			addRed(2, healthReasonDomainUnreachable)
 		}
 		switch d.TLSState {
 		case "error":

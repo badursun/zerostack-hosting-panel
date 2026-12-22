@@ -12,12 +12,13 @@ import (
 // DNSRecord is one Cloudflare DNS record. Only the fields the panel shows and edits are
 // decoded; other fields of the API response are ignored.
 type DNSRecord struct {
-	ID      string `json:"id,omitempty"`
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Content string `json:"content"`
-	TTL     int    `json:"ttl"`
-	Proxied bool   `json:"proxied"`
+	ID         string `json:"id,omitempty"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	Content    string `json:"content"`
+	TTL        int    `json:"ttl"`
+	Proxied    bool   `json:"proxied"`
+	ModifiedOn string `json:"modified_on,omitempty"`
 }
 
 // DNSRecordInput is the body for creating a DNS record.
@@ -53,10 +54,25 @@ func recordOpError(err error) error {
 	return err
 }
 
+// normalizeRecordHost accepts a normal host name or a wildcard name such as *.example.com.
+func normalizeRecordHost(host string) (string, bool) {
+	h := strings.ToLower(strings.TrimSpace(host))
+	h = strings.TrimSuffix(h, ".")
+	if strings.HasPrefix(h, "*.") {
+		rest, ok := NormalizeHost(strings.TrimPrefix(h, "*."))
+		if !ok {
+			return "", false
+		}
+		return "*." + rest, true
+	}
+	return NormalizeHost(host)
+}
+
 // ListDNSRecords returns all records at exactly host in the zone (paginated). The API's name
-// filter is exact in Cloudflare, and the result is filtered again client-side.
+// filter is exact in Cloudflare, and the result is filtered again client-side. Wildcard
+// record names (*.example.com) are accepted.
 func (c *Client) ListDNSRecords(ctx context.Context, token, zoneID, host string) ([]DNSRecord, error) {
-	h, ok := NormalizeHost(host)
+	h, ok := normalizeRecordHost(host)
 	if !ok {
 		return nil, &Error{Code: CodeInvalidHost, Detail: SanitizeError("invalid host "+host, token)}
 	}

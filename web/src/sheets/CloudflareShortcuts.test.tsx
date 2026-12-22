@@ -151,6 +151,9 @@ beforeEach(() => {
         }
         return new Response(JSON.stringify(purgeResult), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }
+      if (method === 'POST' && url.pathname === '/api/sites/s_1/domains/check') {
+        return new Response(JSON.stringify({ site }), { headers: { 'Content-Type': 'application/json' } })
+      }
       if (method === 'GET' && url.pathname === '/api/sites/s_1/cloudflare/dns/preview') {
         previewCalls += 1
         return new Response(

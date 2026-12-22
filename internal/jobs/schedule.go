@@ -45,7 +45,7 @@ func (rn *Runner) RunSchedules(ctx context.Context, schedules []Schedule) {
 		go func() {
 			for {
 				at, key := s.next(rn.now())
-				if _, err := rn.Enqueue(ctx, s.Kind, key, struct{}{}, at); err != nil && !errors.Is(err, ErrDuplicate) && ctx.Err() == nil {
+				if _, err := rn.EnqueueExclusive(ctx, s.Kind, key, struct{}{}, at); err != nil && !errors.Is(err, ErrDuplicate) && ctx.Err() == nil {
 					rn.log.Error("schedule enqueue failed", "kind", s.Kind, "error", err)
 				}
 				select {

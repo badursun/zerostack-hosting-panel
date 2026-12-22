@@ -288,13 +288,8 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
         <Steps step={2} labels={[t('new.step.site'), t('new.step.dns')]} />
         <p className="font-medium">{t('new.created', { name: result.site.name })}</p>
         <ReportView report={result.report} />
-        {dns && !dns.error && (
-          <p role="status" className="text-sm font-medium text-[var(--status-ok-fg)]">
-            {t('new.dnsUpdated')}
-          </p>
-        )}
         {!!dns?.error && <ErrorAlert message={t('new.dnsFailed', { error: cloudflareErrorText(t, dns.error) })} />}
-        <DomainSetup site={result.site} />
+        <DomainSetup site={result.site} dnsUpdated={!!dns && !dns.error} />
         <p className="text-muted-foreground text-xs">{t('new.later')}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>

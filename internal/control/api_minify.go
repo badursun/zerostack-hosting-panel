@@ -203,7 +203,7 @@ func (s *Server) setSiteMinify(w http.ResponseWriter, r *http.Request) {
 		writeConflict(w, plan)
 		return
 	}
-	_, err = s.jobs.Enqueue(r.Context(), JobMinify, "minify:"+id, minifyPayload{
+	_, err = s.jobs.EnqueueExclusive(r.Context(), JobMinify, "minify:"+id, minifyPayload{
 		SiteID: id, Generation: in.Generation, Enabled: *in.Enabled, KeepFiles: in.KeepFiles,
 	}, time.Time{})
 	if err != nil {

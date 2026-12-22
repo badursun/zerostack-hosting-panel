@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Check, Minus, X } from 'lucide-react'
+import { Check, Minus, TriangleAlert, X } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
-export type IndicatorKind = 'ok' | 'bad' | 'off'
+export type IndicatorKind = 'ok' | 'warn' | 'bad' | 'off'
 
 const look = {
   ok: { Icon: Check, box: 'bg-[var(--status-ok)] text-white', text: '' },
+  warn: { Icon: TriangleAlert, box: 'bg-[var(--status-warn)] text-white', text: 'text-[var(--status-warn-fg)]' },
   bad: { Icon: X, box: 'bg-[var(--status-bad)] text-white', text: 'text-[var(--status-bad-fg)]' },
   off: { Icon: Minus, box: 'bg-muted-foreground/25 text-foreground', text: 'text-muted-foreground' },
 } as const

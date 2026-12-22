@@ -75,15 +75,20 @@ func newChecker(cfg *config.Config, token string) (*proxy.Checker, error) {
 		}
 	}
 	checker := proxy.NewChecker(ips, cfg.ProbeAddr, roots, token)
+	baseLookup := checker.LookupIP
+	resolver := net.DefaultResolver
 	if server := strings.TrimSpace(cfg.DNSServer); server != "" {
-		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "udp", server)
 		}}
-		checker.LookupIP = func(ctx context.Context, host string) ([]netip.Addr, error) {
+		baseLookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return resolver.LookupNetIP(ctx, "ip", host)
 		}
 	}
+	// Ask the domain's authoritative nameservers first so a local resolver's negative cache
+	// (for example systemd-resolved after Cloudflare created a record) cannot hide a change.
+	checker.LookupIP = proxy.AuthoritativeLookupWithResolver(baseLookup, resolver)
 	return checker, nil
 }
 
@@ -121,11 +126,49 @@ func (s *Server) desiredRoutes(ctx context.Context) ([]proxy.Route, error) {
 	return out, nil
 }
 
-// reconcile applies every site's routes to the proxy, then observes each domain's real
-// DNS, TLS and routing state. Proxy failures are recorded per domain; published content and
-// other applications' routes are never touched.
+// JobDomainObserve records the observed DNS, TLS and routing state of each domain. It is a
+// separate job kind so a slow DNS lookup never holds up applying routes for the next change.
+const JobDomainObserve = "domain.observe"
+
+type observePayload struct {
+	ApplyError string `json:"apply_error,omitempty"`
+}
+
+// reconcile applies every site's routes to the proxy and queues a separate domain observation.
+// Proxy failures are recorded per domain; published content and other applications' routes are
+// never touched.
 func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
-	routes, applyErr, err := s.applyRoutes(ctx)
+	_, applyErr, err := s.applyRoutes(ctx)
+	if err != nil {
+		return err
+	}
+	s.requestObserve(applyErr)
+	return applyErr // retried with backoff by the job runner
+}
+
+func (s *Server) requestObserve(applyErr error) {
+	payload := observePayload{}
+	if applyErr != nil {
+		payload.ApplyError = sanitize(applyErr.Error())
+	}
+	if _, err := s.jobs.Enqueue(context.Background(), JobDomainObserve, "pending", payload, time.Time{}); err != nil && !errors.Is(err, jobs.ErrDuplicate) {
+		s.log.Error("cannot queue domain observation", "error", err)
+	}
+}
+
+// observeJob observes the domains of every published site after a route change.
+func (s *Server) observeJob(ctx context.Context, raw json.RawMessage) error {
+	var payload observePayload
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return err
+		}
+	}
+	var applyErr error
+	if payload.ApplyError != "" {
+		applyErr = errors.New(payload.ApplyError)
+	}
+	routes, err := s.desiredRoutes(ctx)
 	if err != nil {
 		return err
 	}
@@ -137,7 +180,7 @@ func (s *Server) reconcile(ctx context.Context, _ json.RawMessage) error {
 			return err
 		}
 	}
-	return applyErr // retried with backoff by the job runner
+	return nil
 }
 
 // applyRoutes makes the proxy match the database, one change at a time. The routes are read
@@ -178,8 +221,19 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 		proxyState = "manual"
 	}
 	own := ownCert(r)
-	for _, d := range domains {
-		st := s.checker.CheckCert(ctx, d, r.Site, own)
+	truthCh := make(chan map[string]cfDNSTruth, 1)
+	go func() { truthCh <- s.cfDNSTruthForDomains(ctx, domains) }()
+	checked := make([]proxy.DomainState, len(domains))
+	for i, d := range domains {
+		checked[i] = s.checker.CheckCert(ctx, d, r.Site, own)
+	}
+	truths := <-truthCh
+	now := s.nowTime()
+	for i, d := range domains {
+		st := checked[i]
+		if truth, ok := truths[d]; ok {
+			applyCFDNSTruth(&st, truth, now)
+		}
 		lastErr := proxyErr
 		if !st.Routed && st.TLS != proxy.TLSNotChecked && s.checker.ProbeAddr != "" && st.Edge != proxy.EdgeStateError && proxyState != "error" {
 			// TLS answered but origin did not identify this site behind the proxy.
