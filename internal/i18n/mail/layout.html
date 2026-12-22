@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{template "title" .}}</title>
+<style>
+:root { color-scheme: light dark; supported-color-schemes: light dark; }
+@media (max-width: 600px) {
+  .page { padding: 0 !important; }
+  .card { border-left: 0 !important; border-right: 0 !important; }
+  .pad { padding-left: 20px !important; padding-right: 20px !important; }
+  .button { display: block !important; text-align: center !important; }
+}
+@media (prefers-color-scheme: dark) {
+  .page { background: #111113 !important; }
+  .card { background: #1c1c1f !important; border-left-color: #34343a !important; border-right-color: #34343a !important; border-bottom-color: #34343a !important; }
+  .text, .value { color: #f4f4f5 !important; }
+  .muted { color: #a1a1aa !important; }
+  .line { border-color: #34343a !important; }
+  .button { background: #f4f4f5 !important; color: #18181b !important; }
+}
+</style>
+</head>
+<body class="page" style="margin:0;padding:0;background:#f4f4f5;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" style="background:#f4f4f5;">
+<tr><td align="center" class="page" style="padding:32px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="card" style="max-width:560px;background:#ffffff;border:1px solid #e4e4e7;border-top:4px solid {{template "tone" .}};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<tr><td class="pad" style="padding:24px 32px 0;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+<tr>
+<td width="32" valign="middle" style="width:32px;line-height:0;"><img src="cid:zerostack-logo@zerostack" width="32" height="32" alt="" style="display:block;width:32px;height:32px;border:0;outline:none;text-decoration:none;"></td>
+<td valign="middle" class="text" style="padding-left:10px;font-size:18px;line-height:24px;font-weight:700;color:#18181b;">ZeroStack</td>
+</tr>
+</table>
+</td></tr>
+<tr><td class="pad text" style="padding:18px 32px 0;font-size:22px;line-height:30px;font-weight:700;color:#18181b;">{{template "title" .}}</td></tr>
+{{block "message-row" .}}<tr><td class="pad text" style="padding:12px 32px 0;font-size:16px;line-height:24px;color:#18181b;">{{template "message" .}}</td></tr>{{end}}
+{{template "details" .}}
+{{block "action" .}}<tr><td class="pad" style="padding:24px 32px 32px;"><a href="{{.PanelURL}}" class="button" style="display:inline-block;padding:12px 24px;background:#18181b;color:#ffffff;font-size:16px;line-height:24px;font-weight:600;text-decoration:none;">{{t "mail.button"}}</a></td></tr>{{end}}
+<tr><td class="pad muted line" style="padding:16px 32px 24px;border-top:1px solid #e4e4e7;font-size:13px;line-height:20px;color:#71717a;">{{block "footer" .}}{{t "mail.footer"}}{{end}}</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+{{define "row-start"}}<tr><td class="line muted" style="padding:10px 12px 10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;color:#71717a;vertical-align:top;">{{end}}
+{{define "row-value"}}</td><td class="line value" align="right" style="padding:10px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;vertical-align:top;">{{end}}
+{{define "row-end"}}</td></tr>{{end}}
+{{define "site"}}<tr><td class="pad" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+{{template "row-start"}}{{t "mail.label.site"}}{{template "row-value"}}{{.Site}}{{template "row-end"}}
+{{template "row-start"}}{{t "mail.label.domain"}}{{template "row-value"}}{{.Domain}}{{template "row-end"}}
+{{template "row-start"}}{{t "mail.label.expires"}}{{template "row-value"}}{{.Expires}}{{template "row-end"}}
+</table></td></tr>{{end}}
+{{define "sites"}}<tr><td class="pad" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+{{range .Sites}}<tr><td class="line value" style="padding:12px 12px 12px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;word-break:break-word;vertical-align:top;">{{.Site}}<br><span class="muted" style="font-size:13px;font-weight:400;color:#71717a;">{{.Domain}}</span></td><td class="line value" align="right" style="padding:12px 0;border-top:1px solid #e4e4e7;font-size:14px;line-height:20px;font-weight:600;color:#18181b;vertical-align:top;">{{template "when" .}}<br><span class="muted" style="font-size:13px;font-weight:400;color:#71717a;">{{.Expires}}</span></td></tr>
+{{end}}</table></td></tr>{{end}}

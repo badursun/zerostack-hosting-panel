@@ -1,0 +1,10 @@
+Hello,
+
+The following websites are approaching expiry:
+{{range .Sites}}
+- {{.Site}} ({{.Domain}}): expires on {{.Expires}}{{if gt .DaysLeft 0}} ({{.DaysLeft}} days left){{else}} (expired){{end}}
+{{end}}
+Extend them from the panel:
+{{.PanelURL}}
+
+— ZeroStack

@@ -1,0 +1,10 @@
+Merhaba,
+
+Süresi yaklaşan siteler:
+{{range .Sites}}
+- {{.Site}} ({{.Domain}}): {{.Expires}} tarihinde doluyor{{if gt .DaysLeft 0}} ({{.DaysLeft}} gün kaldı){{else}} (süresi doldu){{end}}
+{{end}}
+Panelden uzatabilirsiniz:
+{{.PanelURL}}
+
+— ZeroStack

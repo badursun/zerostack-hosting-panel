@@ -7,5 +7,141 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- Project governance: license (AGPL-3.0), contributing guide, code of conduct, security policy,
-  issue forms, pull request template, branch model and CI skeleton.
+
+- **Installation and removal** — `deploy/install.sh` sets ZeroStack up with its own Caddy on a free server or beside an
+  existing Docker Traefik or Caddy without changing its configuration or restarting it; other web servers are
+  only reported. It shows
+  what it found and will do (`--check` changes nothing), asks before changing anything, refuses a second ZeroStack and
+  says where the first one is, detects ports held by silent listeners, takes its compose files and image from the
+  selected GitHub release, verifies the release's `SHA256SUMS`, pulls the image by digest (`IMAGE_DIGEST`) and
+  continues an unfinished installation when run again. When it changes a Traefik dynamic
+  directory's owner it saves the original values for the removal guide. `zerostack admin remove-routes` lists and
+  removes only ZeroStack's own routes and certificates from an existing Traefik or Caddy; the removal guide covers
+  standalone, Traefik and Caddy installations.
+- **In-app updates** — daily and on-demand check of signed releases (pre-release setting,
+  `ZEROSTACK_UPDATE_MODE=in-app|image|off`, `ZEROSTACK_UPDATE_URL`), release notes in a safe Markdown subset,
+  password re-entry, pre-update snapshot, trial version with a health gate and automatic rollback, the Update screen
+  with live progress and the image-mode pull command, and `zerostack admin rollback [--restore-database]` for a manual
+  rollback without the panel.
+- **Sites and publishing** — create and replace sites from a ZIP, a URL or Git; archive validation (traversal, absolute
+  paths, symlinks, special files, zip bombs, lying headers, duplicates, case conflicts, sizes, unusable names with `?`
+  or `#`, `index.html` requirement) and a report of skipped files; GitHub/GitLab accounts, deploy keys and push
+  webhooks for deployments; a release catalog with one-click rollback; atomic generations, startup recovery and
+  garbage collection; parallel durable publishing with progress through `X-Progress-Id` and `GET /api/progress/{id}`,
+  shown in the panel while publishing. Closing the new-site sheet during a publish asks first; cancelling aborts before
+  commit, removes partial content and leaves no site, while a commit already started is still reported once its progress
+  stops (if the server has not answered after ten seconds, the panel says the result is not clear yet and checks again
+  until it can report the outcome); retrying creates one site. An upload over the limit names the file size and the
+  limit, and the new-site, replace and file-upload forms refuse it before sending.
+- **Files, domains and old sites** — browser file manager and Monaco code editor with conflict handling; per-site
+  301/308 redirects with loop detection; domains and SSL in one sheet (main domain, aliases, certificates, checks);
+  subscription sheet with extend, suspend and delete; pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other
+  encodings served with the right letters and editable in their own encoding; links and rules that differ only in
+  upper and lower case resolved as Windows servers do and listed in the analysis; domain checks keep their result on
+  screen, retry a temporary DNS lookup failure by themselves and say so, and `ZEROSTACK_DNS_SERVER` lets them use a
+  specific DNS server.
+- **Fast static hosting** — the read-only non-root origin keeps serving if the panel is down: precompressed Brotli and
+  Gzip, per-representation ETags, `304` without touching the disk, Range on identity, safe cache headers, immutable
+  fingerprinted assets, custom `/404.html`, trailing-slash handling and localized public error pages. Previews use
+  `p.<panel host>` signed one-hour links that work before DNS points at the server.
+- **Caddy and Traefik integration** — routes managed through the Caddy Admin API or Traefik file provider without
+  touching other applications' routes, reconciled on changes, startup and every ten minutes; observed DNS/TLS state
+  and a private probe confirming each site through the proxy; Compose examples for Caddy, Traefik and standalone
+  installations with real Caddy and Traefik integration tests in CI.
+- **Overview and health** — an overview as the first page: sites and subscriptions, traffic for 24 hours, 7 and 30 days,
+  server load, what ends next and what needs a look, with only sums counted and never visitor addresses or pages. The
+  side menu shows the week hour by hour (aligned to local time, including half-hour time zones), the busiest sites and
+  whether Cloudflare, backup storage and e-mail work. A health strip shows how many sites are fine and how many need a
+  look with a sign and one short reason each; "Check now" checks domains and an optional daily e-mail lists sites that
+  got worse. Site changes refresh the overview and health counts at once.
+- **Contact forms** — forms receive messages in the panel's own encrypted database, one script line and
+  `data-zerostack-form` or the panel finding broken forms of a site; one-time tokens, a trap field, per-visitor and
+  per-site limits and quarantine instead of silent loss; reading, sending, deleting and test messages; plain-text
+  visitor content in the e-mail; helper scripts, connection guides in `deploy/guides` (English and Turkish) and
+  Caddy/Traefik routing of only `/_zerostack/*` with `ZEROSTACK_FORMS_UPSTREAM` override.
+- **Mail, reminders and notices** — SMTP and Resend providers in one ordered list with fallback, test e-mail and log
+  (a failed test says in plain language what went wrong and what to check, with sanitized technical details folded
+  away);
+  renewal reminders 30, 7 and 1 day before a site's end date and once after it, optional daily digest, catch-up and
+  safe retry/fallback rules that never blindly resend an uncertain message; notices to a site's owner from the site's
+  name with the customer's contact details; a shared responsive light/dark e-mail layout with an embedded inline
+  ZeroStack logo (no remote images), owner notices keeping unbranded copy; quarantine report and daily health e-mail
+  on the same layout; mail log with filters and retention.
+- **Cloudflare (optional)** — one or more scoped API tokens, stored encrypted and sent only to `api.cloudflare.com`
+  (Turnstile secret and visitor checks go to `challenges.cloudflare.com`); per-site status (zone match, proxy, SSL mode with a Flexible warning), hostname-only cache purge with optional
+  automatic purge after publications; DNS records previewed before/after and applied only after confirmation, with a
+  "Fix in Cloudflare" flow; origin certificates created for proxied domains and served by Caddy/Traefik; Under attack
+  mode for a site's hosts and bot protection with impact preview; Cloudflare Turnstile setup for contact forms, also
+  for domains not at Cloudflare, with retry-safe widget creation, preview/apply progress and an Account policy for
+  Turnstile; the token guide follows Cloudflare's form with Zone and Account policies and names what each permission
+  is for.
+- **Backups and restore** — daily backups to private Cloudflare R2, MinIO or other S3-compatible storage with three
+  restore points, only changed sites uploaded, per-site and whole-installation restore from the panel or
+  `zerostack restore --snapshot latest`; storage can be connected in the panel (the connection test writes no local
+  file) or by the environment; restores with a wrong `ZEROSTACK_SECRET_KEY` explain what to do and write nothing.
+- **Audit log and mail log** — audit log with URL-backed filters, keyset paging, readable action names and targets, an
+  entry for every change, retention of 30/90/180/365 days (or environment override) with an impact preview and
+  optional encrypted JSONL.gz archives verified before deletion; its own page for the e-mail log with filters and
+  retention.
+- **Performance tools** — per-site analysis with a map of files, heavy pages, missing references and unused files;
+  Optimize and WebP conversions planned before anything changes with before/after results and unchanged originals;
+  HTML/CSS/JS minification that leaves syntax errors, integrity-checked, over-5-MB or non-shrinking files alone
+  (turning it off shows an error and allows retry if the fresh plan cannot be read); a
+  bounded local load test; and a `make bench` harness that appends measured results to `docs/benchmarks.md`.
+- **Panel experience** — collapsible side menu with account menu, language, theme and sign out; stacked URL-addressed
+  sheets whose back strip and browser Back close one level at a time; searchable, filterable, paged lists; shared
+  Radix Select and DayPicker pickers (no native select or date fields); themes with miniature previews, six accent
+  colours, high contrast and colour-blind-safe status colours; 44px touch targets on touch screens, 16px inputs, a
+  phone-safe editor toolbar and contained overscroll; confirmation dialogs with typed names; toasts; a logo and icons
+  across the panel and sign-in page, and screenshots in the README; first-steps onboarding for e-mail, Cloudflare and
+  backups
+  that can be reopened later, saving the panel language as the public-page and e-mail language on first setup.
+- **Two tabs, no lost edits** — multi-field saves are versioned: when another tab or window changed the same settings
+  or list, the panel shows what changed and keeps what was typed, with *Load the newer version* or *Keep my changes*.
+  An editor draft survives a session that ends elsewhere.
+- **Keyboard, screen readers and contrast** — every page and sheet works with the keyboard alone: visible focus,
+  focus returns to the opener when a sheet closes (with a fallback when it is gone), Escape closes one level at a
+  time, labelled controls and landmarks, `aria-current` on the active navigation item, screen-reader descriptions
+  for the side-menu traffic and server charts and the Sites attention badge, and 44px touch targets on touch screens
+  only. Text and primary-button states meet WCAG AA in every theme, light/dark, high contrast and colour-blind-safe
+  mode, kept by a token-level contrast test; reduced-motion requests from the operating system stop animation cleanly; and long names,
+  domains, messages, hints, select labels and copied code stay inside their cards and sheets, including at 200% zoom.
+- **Connection and service guidance** — English and Turkish guides in `deploy/guides` for contact forms, Resend, SMTP,
+  Cloudflare API tokens and R2 backups, with the panel linking to the relevant guide from the related forms.
+- **Operations on a full disk and during restarts** — when the server disk is full, uploads, edits, publications, WebP
+  and minify jobs, Git/URL imports and database writes answer with one clear `disk_full` message that says to free
+  space, and partial temporary files are removed. Signing in, deleting a suspended site and cleanup jobs keep working
+  through a reserved space sized from the current manifest; interrupted jobs are requeued without double runs,
+  temporary files are cleaned under a lock, and read-only pages keep answering while a backup copies the database.
+  Large growing tables are read in index order instead of sorting the whole range, and big sorts and updates fit a
+  container with a temporary directory.
+- **Localization, testing and project setup** — English and Turkish for the panel, e-mails and public pages with i18n
+  and literal-string checks; Playwright browser tests on desktop, tablet, two phone sizes and WebKit in CI; smoke,
+  Compose, full-disk, recovery and update rehearsals in CI; `make check`, benchmark and fuzz targets, sample site
+  tool; AGPL-3.0 license, contributing guide, code of conduct, security policy and issue/PR templates.
+
+### Security
+
+- Single administrator with Argon2id password hashing, `__Host-` HttpOnly/Secure/SameSite=Strict sessions with idle and
+  absolute timeouts, CSRF tokens bound to the session, strict Origin checks, login throttling and a one-time setup
+  code; changing the password ends other sessions only after a successful change and refreshes the session list.
+- Panel host lock with trusted-proxy-aware `X-Forwarded-*` handling, no CORS, CSP with a per-response nonce for runtime
+  `<style>` elements and strict security headers; size-limited JSON bodies and errors returned as translatable codes.
+- Secrets encrypted at rest with XChaCha20-Poly1305 under `ZEROSTACK_SECRET_KEY`; stored secrets appear only as masked
+  placeholders in the panel and are never returned to the browser.
+- Path confinement, traversal and encoding rejection with fuzz tests; server-side source, secrets, executables and
+  system files are never published. The code editor uses DOMPurify 3.5.1 (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q),
+  checked by the build, and CI runs `pnpm audit --prod`.
+- `ZEROSTACK_TRUSTED_PROXIES` accepts the proxy container/service name and follows its addresses when it restarts;
+  a failed lookup keeps the last good address, retries and logs one warning. Only the web server is trusted rather than
+  the whole shared network, a whole-network CIDR warns, and another container on the shared network cannot spoof
+  `X-Forwarded-For` to bypass login or update throttling.
+- Push webhooks refuse unknown sites and sites without a Git source before reading the body; an existing source's
+  body is streamed through HMAC and a JSON `ref` parser with a 1.5 MiB bound covering GitHub's 2048-commit payloads,
+  and at most four requests process at once.
+- Source URL and Git downloads reject the complete special-purpose address table, including `0.0.0.0/8`, NAT64, 6to4
+  and IPv4-embedded addresses; when forms are unavailable the API returns only the stable error code and keeps the
+  detailed reason in the server log.
+- The release installer verifies every compose/Caddyfile asset and the image digest against the GitHub release's
+  `SHA256SUMS`, and the latest-release lookup never chooses a pre-release; the GitHub release is the documented trust
+  anchor for Docker installs. The origin health/metrics listener stays on the private network or localhost.

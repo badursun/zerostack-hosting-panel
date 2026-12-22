@@ -1,0 +1,5 @@
+{{define "tone"}}#d97706{{end}}
+{{define "title"}}{{.Count}} sites need attention{{end}}
+{{define "message"}}Hosting for these sites ends soon or has ended. You can extend them in the panel.{{end}}
+{{define "details"}}{{template "sites" .}}{{end}}
+{{define "when"}}{{if lt .DaysLeft 0}}expired{{else if eq .DaysLeft 0}}today{{else if eq .DaysLeft 1}}tomorrow{{else}}{{.DaysLeft}} days{{end}}{{end}}

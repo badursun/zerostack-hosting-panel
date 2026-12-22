@@ -1,0 +1,3 @@
+# Public keys that may sign ZeroStack releases, one per line: <key id> <base64 Ed25519 public key>.
+# The private keys are never in this repository. Without a key here, in-app updates are off.
+c07b36f8a8c2ad40 1hxXtPMTk9Swc0SrInzCfOXq1HL/m669rqxk8tt84rI=

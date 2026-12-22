@@ -1,0 +1,5 @@
+{{define "tone"}}#2563eb{{end}}
+{{define "title"}}{{.DaysLeft}} gün kaldı{{end}}
+{{define "message"}}<strong>{{.Site}}</strong> sitesinin barındırma süresi yakında doluyor. Yayında kalmasını istiyorsanız lütfen {{if .Contact.Name}}{{.Contact.Name}} ile{{else}}barındırmanızı yöneten kişiyle{{end}} iletişime geçin.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

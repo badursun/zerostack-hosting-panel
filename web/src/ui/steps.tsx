@@ -1,0 +1,29 @@
+import { Check } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+/** The steps of one task, joined by a line that is filled up to the current one. The labels are
+ * translated by the caller. */
+export function Steps({ step, labels }: { step: number; labels: readonly string[] }) {
+  return (
+    <ol className="flex items-center border-b pb-4 text-xs">
+      {labels.map((label, index) => {
+        const n = index + 1
+        const current = n === step
+        const last = n === labels.length
+        return (
+          <li key={label} aria-current={current ? 'step' : undefined} className={cn('flex items-center', !current && 'min-w-0', !last && 'flex-1', current ? 'font-medium' : 'text-muted-foreground')}>
+            <span
+              aria-hidden="true"
+              className={cn('flex size-7 shrink-0 items-center justify-center border', n <= step ? 'border-primary bg-primary text-primary-foreground' : 'bg-background', n < step && 'opacity-80')}
+            >
+              {n < step ? <Check className="size-3.5" /> : n}
+            </span>
+            {/* Three names do not fit on a phone: there only the current one is written out. */}
+            <span className={cn('ms-2 min-w-0', !current && labels.length > 2 && 'max-sm:sr-only')}>{label}</span>
+            {!last && <span aria-hidden="true" className={cn('mx-3 h-0.5 min-w-4 flex-1', labels.length > 3 && 'max-sm:mx-1.5 max-sm:min-w-2', n < step ? 'bg-primary' : 'bg-border')} />}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}

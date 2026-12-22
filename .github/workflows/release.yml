@@ -1,0 +1,196 @@
+# A version tag on main becomes a signed release. The job that signs runs in the protected "release"
+# environment: it waits for the owner's approval, and only there is the key available. Started by
+# hand, the workflow only builds and describes, without signing or publishing anything.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+            version=$GITHUB_REF_NAME
+          else
+            version=v0.0.0-rc.1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Checks
+        run: make ci-check
+      - name: Binaries and description
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: make release-files && cp LICENSE THIRD_PARTY_NOTICES dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: sign
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # provenance of the binaries
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Build the signing tool
+        run: go build -o "$RUNNER_TEMP/releasesign" ./tools/releasesign
+      - name: Sign
+        env:
+          ZEROSTACK_RELEASE_KEY: ${{ secrets.ZEROSTACK_RELEASE_KEY }}
+        run: '"$RUNNER_TEMP/releasesign" sign dist/release.json'
+      - name: Check as an installation would
+        run: |
+          "$RUNNER_TEMP/releasesign" verify dist/release.json
+          for f in compose-standalone.yml compose-caddy.yml compose-traefik.yml Caddyfile; do
+            test -s "dist/$f" || { echo "::error::$f is missing from the release"; exit 1; }
+          done
+          (cd dist && sha256sum --check SHA256SUMS)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/zerostack_*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: image
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/zerostack
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build metadata
+        id: info
+        run: |
+          echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          TZ: UTC
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          # Release candidates only get their own tag.
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=ZeroStack Hosting Panel
+            org.opencontainers.image.description=Lightweight self-hosted control panel for static websites
+            org.opencontainers.image.licenses=AGPL-3.0-only
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.build.outputs.version }}
+            COMMIT=${{ steps.info.outputs.commit }}
+            DATE=${{ steps.info.outputs.date }}
+          provenance: mode=max
+          sbom: true
+
+  publish:
+    name: publish
+    needs: [build, sign, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: dist
+      - name: Add image digest and check as an installation would
+        env:
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          case "$IMAGE_DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::the image job did not report a digest"; exit 1 ;;
+          esac
+          printf '%s\n' "$IMAGE_DIGEST" > dist/IMAGE_DIGEST
+          (cd dist && sha256sum IMAGE_DIGEST >> SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          case "$VERSION" in *-rc.*) kind=(--prerelease --latest=false) ;; *) kind=(--latest) ;; esac
+          # Installations look at the newest release: it appears only once every file is there.
+          gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file dist/NOTES.md \
+            dist/zerostack_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
+            dist/compose-standalone.yml dist/compose-caddy.yml dist/compose-traefik.yml dist/Caddyfile dist/IMAGE_DIGEST
+          gh release edit "$VERSION" --draft=false "${kind[@]}"

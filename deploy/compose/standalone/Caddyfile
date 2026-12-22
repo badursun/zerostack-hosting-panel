@@ -1,0 +1,12 @@
+# The web server of a ZeroStack installation of its own. ZeroStack adds a route for every site through
+# the admin API, which only the containers of this installation can reach.
+{
+	admin 0.0.0.0:2019 {
+		origins caddy:2019
+	}
+	{$ZEROSTACK_CADDY_OPTION}
+}
+
+{$ZEROSTACK_PANEL_HOST} {
+	reverse_proxy control:8080
+}

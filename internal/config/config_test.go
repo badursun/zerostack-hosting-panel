@@ -1,0 +1,170 @@
+package config
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func env(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+func TestLoadReportsEveryMissingRequiredValue(t *testing.T) {
+	_, err := Load(ModeControl, env(nil), "")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{"ZEROSTACK_DATA_DIR", "ZEROSTACK_PANEL_HOST", "ZEROSTACK_SECRET_KEY"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %s: %v", want, err)
+		}
+	}
+}
+
+func TestOriginDoesNotNeedControlValues(t *testing.T) {
+	cfg, err := Load(ModeOrigin, env(map[string]string{"ZEROSTACK_DATA_DIR": "/data"}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OriginAddr != "127.0.0.1:8081" || cfg.Location == nil {
+		t.Fatalf("defaults not applied: %+v", cfg)
+	}
+}
+
+func TestSecretFromFileAndRedaction(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "key")
+	if err := os.WriteFile(keyFile, []byte("canary-secret-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(ModeControl, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/data", "ZEROSTACK_PANEL_HOST": "panel.example.com",
+		"ZEROSTACK_SECRET_KEY_FILE": keyFile,
+	}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SecretKey.Reveal() != "canary-secret-value" {
+		t.Fatalf("secret not read from file")
+	}
+	var buf bytes.Buffer
+	cfg.Print(&buf)
+	if strings.Contains(buf.String(), "canary") {
+		t.Fatalf("secret leaked in Print output:\n%s", buf.String())
+	}
+	if s := strings.Join([]string{cfg.SecretKey.String(), cfg.SecretKey.GoString()}, ""); strings.Contains(s, "canary") {
+		t.Fatal("secret leaked through String/GoString")
+	}
+}
+
+func TestSecretAndFileBothSetIsAnError(t *testing.T) {
+	_, err := Load(ModeControl, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "x", "ZEROSTACK_SECRET_KEY_FILE": "/nope",
+	}), "")
+	if err == nil || !strings.Contains(err.Error(), "both set") {
+		t.Fatalf("want both-set error, got %v", err)
+	}
+}
+
+func TestEnvFileAndEnvironmentPrecedence(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "zerostack.env")
+	content := "# comment\nZEROSTACK_DATA_DIR=/from-file\nZEROSTACK_LOG_FORMAT=\"text\"\n"
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(ModeOrigin, env(map[string]string{"ZEROSTACK_DATA_DIR": "/from-env"}), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DataDir != "/from-env" || cfg.LogFormat != "text" {
+		t.Fatalf("precedence wrong: %+v", cfg)
+	}
+}
+
+func TestValidation(t *testing.T) {
+	_, err := Load(ModeOrigin, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_BUSINESS_TZ": "Mars/Olympus",
+		"ZEROSTACK_LOG_FORMAT": "xml", "ZEROSTACK_LOG_LEVEL": "loud", "ZEROSTACK_PANEL_HOST": "https://x",
+		"ZEROSTACK_DNS_SERVER": "127.0.0.1",
+	}), "")
+	if err == nil {
+		t.Fatal("expected errors")
+	}
+	for _, want := range []string{"BUSINESS_TZ", "LOG_FORMAT", "LOG_LEVEL", "PANEL_HOST", "DNS_SERVER"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %s in %v", want, err)
+		}
+	}
+}
+
+func TestFieldsDescribeEveryVariable(t *testing.T) {
+	for _, f := range Fields() {
+		if f.Help == "" {
+			t.Errorf("%s has no help text", f.Env)
+		}
+	}
+}
+
+func TestMailTimeValidationAndDefault(t *testing.T) {
+	base := map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=",
+	}
+	cfg, err := Load(ModeControl, env(base), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, m := cfg.MailTimeOfDay(); h != 9 || m != 0 {
+		t.Fatalf("default mail time %02d:%02d", h, m)
+	}
+	bad := map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=", "ZEROSTACK_MAIL_TIME": "25:00"}
+	if _, err := Load(ModeControl, env(bad), ""); err == nil || !strings.Contains(err.Error(), "ZEROSTACK_MAIL_TIME") {
+		t.Fatalf("invalid mail time accepted: %v", err)
+	}
+	good := map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=", "ZEROSTACK_MAIL_TIME": "07:45"}
+	cfg, err = Load(ModeControl, env(good), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, m := cfg.MailTimeOfDay(); h != 7 || m != 45 {
+		t.Fatalf("mail time %02d:%02d", h, m)
+	}
+}
+
+func TestAuditRetentionEnvOverrideAndValidation(t *testing.T) {
+	base := map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "p.example.com",
+		"ZEROSTACK_SECRET_KEY": "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=",
+	}
+	cfg, err := Load(ModeControl, env(base), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AuditRetention != 0 {
+		t.Fatalf("unset audit retention should be zero (panel setting applies), got %v", cfg.AuditRetention)
+	}
+	withEnv := map[string]string{}
+	for k, v := range base {
+		withEnv[k] = v
+	}
+	withEnv["ZEROSTACK_AUDIT_RETENTION"] = "720h"
+	cfg, err = Load(ModeControl, env(withEnv), "")
+	if err != nil || cfg.AuditRetention != 720*time.Hour {
+		t.Fatalf("env override: %v %v", cfg.AuditRetention, err)
+	}
+	bad := map[string]string{}
+	for k, v := range base {
+		bad[k] = v
+	}
+	bad["ZEROSTACK_AUDIT_RETENTION"] = "-1h"
+	if _, err := Load(ModeControl, env(bad), ""); err == nil || !strings.Contains(err.Error(), "ZEROSTACK_AUDIT_RETENTION") {
+		t.Fatalf("negative retention accepted: %v", err)
+	}
+}

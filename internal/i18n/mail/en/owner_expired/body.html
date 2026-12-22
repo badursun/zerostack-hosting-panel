@@ -1,0 +1,5 @@
+{{define "tone"}}#dc2626{{end}}
+{{define "title"}}Expired {{if eq .DaysAgo 1}}yesterday{{else}}{{.DaysAgo}} days ago{{end}}{{end}}
+{{define "message"}}The website <strong>{{.Site}}</strong> has expired. Please contact {{if .Contact.Name}}{{.Contact.Name}}{{else}}the person who manages your hosting{{end}} if you want it back online.{{end}}
+{{define "details"}}{{template "site" .}}{{end}}
+{{define "when"}}{{end}}

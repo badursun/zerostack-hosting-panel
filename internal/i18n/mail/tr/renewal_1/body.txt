@@ -1,0 +1,8 @@
+Merhaba,
+
+{{.Site}} ({{.Domain}}) adlı sitenin barındırma süresi {{if eq .DaysLeft 0}}bugün{{else}}yarın{{end}} ({{.Expires}}) doluyor.
+
+Panelden bir yıl uzatabilirsiniz:
+{{.PanelURL}}
+
+— ZeroStack

@@ -1,0 +1,82 @@
+# ZeroStack behind an existing Caddy. Caddy must share the "proxy" network and expose its
+# Admin API on that network only (see README.md in this folder).
+name: zerostack
+
+x-zerostack: &zerostack
+  image: ${ZEROSTACK_IMAGE:-ghcr.io/badursun/zerostack:latest}
+  env_file: .env
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  networks: [proxy]
+
+services:
+  control:
+    <<: *zerostack
+    command: ["control"]
+    networks:
+      proxy:
+        aliases: [zerostack-control]
+      private:
+    environment:
+      ZEROSTACK_PROXY: caddy
+      ZEROSTACK_CADDY_ADMIN: ${ZEROSTACK_CADDY_ADMIN:-http://caddy:2019}
+      ZEROSTACK_CADDY_SERVER: ${ZEROSTACK_CADDY_SERVER:-srv0}
+      ZEROSTACK_ORIGIN_UPSTREAM: http://zerostack-origin:8081
+      ZEROSTACK_ORIGIN_ADMIN_URL: http://origin-admin:8091
+      ZEROSTACK_FORMS_UPSTREAM: http://zerostack-control:8082
+      ZEROSTACK_PROBE_ADDR: ${ZEROSTACK_PROBE_ADDR:-caddy:443}
+    volumes:
+      - control:/var/lib/zerostack/control
+      - content:/var/lib/zerostack/content
+      - releases:/var/lib/zerostack/releases
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512M}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "control"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  origin:
+    <<: *zerostack
+    command: ["origin"]
+    networks:
+      proxy:
+        aliases: [zerostack-origin]
+      private:
+        aliases: [origin-admin]
+    environment:
+      # The counters of origin. The name is only known in the private network, so origin listens there and not
+      # in the network that it shares with the web server and others.
+      ZEROSTACK_ORIGIN_ADMIN_ADDR: origin-admin:8091
+    volumes:
+      # nocopy: only control fills the new volumes, or both at once get in each other's way.
+      - content:/var/lib/zerostack/content:ro,nocopy
+      - releases:/var/lib/zerostack/releases:ro,nocopy
+    # No hard CPU cap on origin by default; the memory limit protects the host.
+    deploy:
+      resources:
+        limits: {memory: 1G}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "origin"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  control:
+  content:
+  releases:
+
+networks:
+  proxy:
+    name: ${ZEROSTACK_PROXY_NETWORK:-proxy}
+    external: true
+  private:
+    internal: true

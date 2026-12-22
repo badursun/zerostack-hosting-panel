@@ -1,0 +1,214 @@
+# Running ZeroStack
+
+Commands for the day-to-day care of an installation. They are written for Docker Compose and run in the
+folder that has `compose.yml` and `.env` (after `deploy/install.sh` that is `/opt/zerostack`). Without
+Docker, see [systemd](systemd/README.md) and run `zerostack …` as the user `zerostack` with
+`--config /etc/zerostack/zerostack.env`.
+
+## Installed next to an existing web server
+
+When `deploy/install.sh` ran next to a Docker-based Traefik or Caddy, the installation folder
+(`/opt/zerostack` by default) and the Compose commands on this page are the same; the services are
+still `control` and `origin`. On the shared network they are reachable as `zerostack-control` and
+`zerostack-origin`, so another project's `control` or `origin` container does not clash with them.
+
+The origin's internal health and metrics listener is private: in Docker it listens on the private network (the stack's own network in standalone), and under systemd on localhost; never publish it or attach it to a shared network.
+
+The existing proxy is not restarted or reconfigured by ZeroStack. Behind Traefik, the installer
+writes the panel route to its own file `zero-panel.yml` in the watched dynamic directory; do not
+rename it to start with `zerostack-` (ZeroStack manages that prefix for site routes and certificates
+and removes files there that it does not own). Behind Caddy, the panel route (ID `zero-panel`) is
+added through Caddy's Admin API; add the panel to your Caddyfile too, as the installer says at its end, or
+the route is gone when Caddy loads that file again. `docker compose logs control`, backups, updates and rollbacks work as described below.
+
+## What to keep in a safe place
+
+| What | Why |
+|---|---|
+| `ZEROSTACK_SECRET_KEY` from `.env` | Backups and stored passwords can only be read with it. Nobody can recover it. |
+| Address, bucket and keys of the backup storage | A new server needs them to get the backups. |
+
+Do not change the key of a running installation: what was stored with the old one cannot be read any more.
+`docker compose exec control zerostack admin key-id` prints a short ID of the key, to compare a copy
+without showing the key itself.
+
+## Updates
+
+The release installer and its `SHA256SUMS` come from the GitHub release; that GitHub release is the trust anchor for Docker installs, while the release signing key protects `release.json` for the in-app updater.
+
+**From the panel.** Settings > Update shows a new version, what changed in it, and what will happen. It asks
+for your password. ZeroStack then
+
+1. checks the signature and the checksum of the download,
+2. copies the database,
+3. restarts the panel with the new version and tests it for up to two minutes.
+
+When the new version does not work, the old one comes back by itself, with the database as it was, and the
+failed version is not offered again. Changes made in the panel during that test are lost in this case.
+Sites stay online all the time.
+
+**With the image.** Set `ZEROSTACK_UPDATE_MODE=image` to be told about new versions only, and update with
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+`ZEROSTACK_UPDATE_MODE=off` makes no requests for updates at all.
+
+**Back to the version before**, also when the panel does not start:
+
+```sh
+docker compose stop control origin
+docker compose run --rm --no-deps control admin rollback
+docker compose up -d
+```
+
+This undoes an update made from the panel. When the new version changed the structure of the database, the
+command says so and needs `--restore-database`, which loses what was changed since the update.
+
+## Backups
+
+Connect the storage in Settings > Backups (Cloudflare R2, Amazon S3, MinIO and others). A backup is made every
+night; the newest three restore points are kept. Single sites are restored in the panel.
+
+**Messages from contact forms are not in the backups.** They are personal and are deleted after the time set for the
+site, which a copy elsewhere would undo. Those already sent are in the mailbox of the receiver; those still waiting or
+held back are lost with the server. The settings of the forms are in the backups.
+
+### After losing the server
+
+Prepare the installation folder on the new server without starting it: put `compose.yml` (and `Caddyfile`
+when ZeroStack has its own web server) from the matching folder in `deploy/compose/` into `/opt/zerostack`
+as in [By hand](compose/standalone/README.md#by-hand). Do not run `deploy/install.sh` yet: it creates a new
+key and starts control at once, so its data is no longer empty. Before the first start put the **old**
+`ZEROSTACK_SECRET_KEY` and the storage into `.env`. The storage is needed there even if it was connected in
+the panel before:
+
+```ini
+ZEROSTACK_PANEL_HOST=<panel address>
+ZEROSTACK_PUBLIC_IPS=<the server's public address>
+ZEROSTACK_SECRET_KEY=<the old key>
+ZEROSTACK_S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+ZEROSTACK_S3_BUCKET=<bucket>
+ZEROSTACK_S3_ACCESS_KEY=<key id>
+ZEROSTACK_S3_SECRET_KEY=<secret>
+```
+
+For an existing Traefik or Caddy also keep the proxy variables of that compose example in `.env`. Then:
+
+```sh
+docker compose run --rm --no-deps control restore --list
+docker compose run --rm --no-deps control restore --snapshot latest
+docker compose up -d
+```
+
+The data must still be empty: `restore` refuses to overwrite a database, so if control has already been
+started in this folder (for example by `deploy/install.sh`), prepare an empty installation instead. With a
+key that does not belong to the restore points the command stops with `backup.wrong_key` and writes nothing;
+put the old key in `.env` and run it again. The administrator, the
+settings and all sites come back; then point the DNS records to the new server. Moving to another server
+works the same way: make a backup in the panel first, and stop the old installation.
+
+## Forgotten password
+
+```sh
+docker compose exec control zerostack admin reset-password
+```
+
+It asks for the new password and signs out everyone. The panel can stay open meanwhile.
+
+## When something is wrong
+
+```sh
+docker compose ps                         # both must be "healthy"
+docker compose logs --tail 100 control    # panel, jobs, backups, updates
+docker compose logs --tail 100 origin     # the sites
+```
+
+- **The panel is down, the sites work:** that is by design. `origin` serves what was published last and needs
+  neither the panel nor the database. `docker compose restart control`.
+- **The one-time code for the first sign-in:** `docker compose logs control | grep setup_code`. A restart makes
+  a new one until there is an administrator.
+- **A domain has no certificate:** the site's "Domains and SSL" says what is missing. Most often its DNS does
+  not point to this server yet.
+- **Everything else:** Settings > Server > "Open the setup steps" checks storage, web server, DNS and
+  certificate of the panel.
+
+## Removing ZeroStack
+
+**Before you start.** Make sure you have a recent backup in your storage and keep `.env` (its `ZEROSTACK_SECRET_KEY`)
+if you may restore. Messages from contact forms are not in the backups; messages still waiting or held back live in
+the `control` volume and are lost when the volumes are deleted.
+
+While `control` runs it writes ZeroStack's routes back. Stop it first, remove only the routes ZeroStack wrote, then
+run `docker compose down`. Plain `docker compose down` keeps all data in Docker volumes. Deleting the volumes is
+optional, comes last and is **irreversible**: it deletes every site, form setting and the panel, leaving only the
+backups in your storage. To delete the data too, use `docker compose down -v` instead of `docker compose down` as the
+last command.
+
+The commands below run in the installation folder (`/opt/zerostack` after `deploy/install.sh`).
+
+### On a server of its own (standalone)
+
+ZeroStack's own Caddy runs in the same Compose project. `docker compose down` stops it together with the panel and
+the sites; there is no separate proxy and no route file left behind:
+
+```sh
+docker compose down
+```
+
+### Next to an existing Traefik
+
+```sh
+docker compose stop control
+docker compose run --rm --no-deps control admin remove-routes
+docker compose down
+```
+
+`admin remove-routes` lists first and asks before removing; add `--yes` when there is no terminal (for example in a
+script). It removes only ZeroStack's files in the watched dynamic directory (`TRAEFIK_DYNAMIC_DIR` in `.env`,
+`/traefik` inside the container): `zero-panel.yml` written by `deploy/install.sh`, `zerostack-origin.yml`,
+`zerostack-s_<site>.yml` and `zerostack-cert-s_<site>.yml`. Every file's router/service names and upstream are checked
+before it is removed; symbolic links are not followed, paths outside the directory are never touched, and a file that
+does not look like ZeroStack's is skipped and named. If control answers on its health address the command stops
+without deleting and tells you to stop it; if it cannot check (for example in a one-off container) it says so—make
+sure `control` is stopped first. Running the command again after an interruption is safe.
+
+If `deploy/install.sh` changed the owner of the dynamic directory to UID 65532, it saved the original owner, group and
+mode in `/opt/zerostack/traefik-dir-owner` (it keeps the original group when it changes the owner). Restore them after
+`docker compose down`:
+```sh
+sudo sh -c 'if [ -f /opt/zerostack/traefik-dir-owner ]; then . /opt/zerostack/traefik-dir-owner && chown "$uid:$gid" "$path" && chmod "$mode" "$path"; fi'
+```
+Adjust the path if you installed to another folder with `--dir`.
+
+### Next to an existing Caddy
+
+```sh
+docker compose stop control
+docker compose run --rm --no-deps control admin remove-routes
+docker compose down
+```
+
+`admin remove-routes` uses Caddy's Admin API and removes only ZeroStack's IDs: routes `zero-panel` and
+`zerostack-site-*` (the preview route is `zerostack-site-s_preview`), and certificates `zerostack-cert-*`. It deletes
+by `@id`, so the order of routes does not matter; an already missing ID (404) is not an error, and other routes and
+certificates are left alone. Caddy saves the change in its own configuration, so the removed routes do not come back
+on restart. If you added the panel block to your Caddyfile as the installer asked, remove that block too and reload
+or restart Caddy; the Admin API route is separate from the Caddyfile.
+
+### Putting routes back (undo)
+
+`admin remove-routes` does not touch the database, and the volumes stay until you delete them. If you stopped or
+removed the routes by mistake, start ZeroStack again:
+
+```sh
+docker compose up -d
+```
+
+Restarting control writes the site, preview and certificate routes again from the database; nothing has to be
+published again. The panel route is the one exception: `deploy/install.sh` wrote it once and control does not store
+it. If `admin remove-routes` removed it (the command warns before doing so), put it back as shown in
+[the Traefik README](compose/traefik/README.md) (`zero-panel.yml`, router and service `zero-panel` to
+`http://zerostack-control:8080`) or in [the Caddy README](compose/caddy/README.md) (the panel block in your
+Caddyfile, then reload Caddy), and open the panel again.

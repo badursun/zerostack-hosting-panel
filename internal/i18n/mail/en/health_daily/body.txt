@@ -1,0 +1,4 @@
+{{t "health.mail.heading"}}
+
+{{range .Lines}}{{.}}
+{{end}}

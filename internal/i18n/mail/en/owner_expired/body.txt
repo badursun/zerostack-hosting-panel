@@ -1,0 +1,9 @@
+Hello,
+
+The website {{.Site}} ({{.Domain}}) expired on {{.Expires}} ({{if eq .DaysAgo 1}}1 day ago{{else}}{{.DaysAgo}} days ago{{end}}).
+
+If you want the website back online, please contact {{if .Contact.Name}}{{.Contact.Name}}{{else}}the person who manages your hosting{{end}}.
+{{if .Contact.Phone}}Phone: {{.Contact.Phone}}
+{{end}}{{if .Contact.Email}}E-mail: {{.Contact.Email}}
+{{end}}{{if .Contact.Website}}Website: {{.Contact.Website}}
+{{end}}

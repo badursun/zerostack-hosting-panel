@@ -1,4 +1,4 @@
-# Builds run only when code lands on main.
+# Builds run only when code lands on main. Pull requests and develop run tests only (ci.yml).
 name: Build
 
 on:
@@ -22,39 +22,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Detect Dockerfile
-        id: detect
+      - name: Build metadata
+        id: info
         run: |
-          if [ -f Dockerfile ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
-      - name: Nothing to build yet
-        if: steps.detect.outputs.present != 'true'
-        run: echo "No Dockerfile yet (pre-P0); skipping image build."
+          echo "commit=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          TZ: UTC
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        if: steps.detect.outputs.present == 'true'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.detect.outputs.present == 'true'
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: steps.detect.outputs.present == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        if: steps.detect.outputs.present == 'true'
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=edge
             type=sha,prefix=sha-,format=short
+          labels: |
+            org.opencontainers.image.title=ZeroStack Hosting Panel
+            org.opencontainers.image.description=Lightweight self-hosted control panel for static websites
+            org.opencontainers.image.licenses=AGPL-3.0-only
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.detect.outputs.present == 'true'
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=edge-${{ steps.info.outputs.commit }}
+            COMMIT=${{ steps.info.outputs.commit }}
+            DATE=${{ steps.info.outputs.date }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha

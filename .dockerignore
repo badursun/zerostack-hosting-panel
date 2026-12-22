@@ -1,0 +1,12 @@
+.git
+.github
+.project
+docs
+CLAUDE.md
+bin
+data
+web/node_modules
+web/dist
+internal/webui/dist
+**/.DS_Store
+.secret
