@@ -24,12 +24,13 @@ const cfDNSStaleAfter = time.Hour
 // Cloudflare's records are the source of truth; public resolution can only tell whether the
 // change has propagated yet.
 type cfDNSTruth struct {
-	Known     bool
-	Missing   bool
-	Correct   bool
-	Proxied   bool
-	Detail    string
-	UpdatedAt time.Time
+	Known      bool
+	Missing    bool
+	Correct    bool
+	Proxied    bool
+	Detail     string
+	UpdatedAt  time.Time
+	StaleAfter time.Duration
 }
 
 // cfDNSTruthForDomains reads the exact-name (or matching wildcard) A/AAAA/CNAME records from
@@ -144,7 +145,7 @@ func (s *Server) cfDNSTruthForZone(ctx context.Context, z cfZoneRef, domain stri
 	if err != nil {
 		return cfDNSTruth{}, false
 	}
-	truth := cfDNSTruth{Known: true, Missing: len(existing) == 0}
+	truth := cfDNSTruth{Known: true, Missing: len(existing) == 0, StaleAfter: cfDNSStaleAfter}
 	if len(existing) > 0 {
 		truth.Proxied = slices.ContainsFunc(existing, func(r cloudflare.DNSRecord) bool { return r.Proxied })
 		truth.Correct = len(cfDNSChanges(existing, desired)) == 0
@@ -155,12 +156,21 @@ func (s *Server) cfDNSTruthForZone(ctx context.Context, z cfZoneRef, domain stri
 			}
 			truth.Detail = strings.Join(parts, ", ")
 		}
+		maxTTL := 0
 		for _, r := range existing {
+			if r.TTL > maxTTL {
+				maxTTL = r.TTL
+			}
 			if r.ModifiedOn == "" {
 				continue
 			}
 			if t, err := time.Parse(time.RFC3339Nano, r.ModifiedOn); err == nil && t.After(truth.UpdatedAt) {
 				truth.UpdatedAt = t
+			}
+		}
+		if maxTTL > 0 {
+			if ttlWait := 2 * time.Duration(maxTTL) * time.Second; ttlWait > truth.StaleAfter {
+				truth.StaleAfter = ttlWait
 			}
 		}
 	}
@@ -174,9 +184,10 @@ func (s *Server) cfDomainDNSRecords(ctx context.Context, z cfZoneRef, domain str
 	if err != nil {
 		return nil, err
 	}
-	existing := managedCFRecords(records, domain)
-	if len(existing) > 0 {
-		return existing, nil
+	if len(records) > 0 {
+		// Any record at the exact name (even a TXT-only name) means a wildcard does not
+		// synthesize address records for it (RFC 4592).
+		return managedCFRecords(records, domain), nil
 	}
 	for _, wildcard := range cfWildcardRecordNames(domain, z.Name) {
 		if ctx.Err() != nil {
@@ -240,7 +251,11 @@ func applyCFDNSTruth(st *proxy.DomainState, truth cfDNSTruth, now time.Time) {
 			expected = proxy.DNSProxied
 		}
 		if st.DNS != expected {
-			if !truth.UpdatedAt.IsZero() && now.Sub(truth.UpdatedAt) > cfDNSStaleAfter {
+			staleAfter := truth.StaleAfter
+			if staleAfter <= 0 {
+				staleAfter = cfDNSStaleAfter
+			}
+			if !truth.UpdatedAt.IsZero() && now.Sub(truth.UpdatedAt) > staleAfter {
 				st.DNS = proxy.DNSPropagatingStale
 			} else {
 				st.DNS = proxy.DNSPropagating

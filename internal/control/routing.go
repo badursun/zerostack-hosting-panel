@@ -231,7 +231,28 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 	now := s.nowTime()
 	for i, d := range domains {
 		st := checked[i]
+		propagatingSince := int64(-1) // preserve the stored value without fresh truth
 		if truth, ok := truths[d]; ok {
+			propagatingSince = 0
+			if truth.Known && truth.Correct && truth.UpdatedAt.IsZero() {
+				expected := proxy.DNSOK
+				if truth.Proxied {
+					expected = proxy.DNSProxied
+				}
+				if st.DNS != expected {
+					// The public answer started differing from the correct Cloudflare record:
+					// remember when that started until public DNS matches again.
+					var since int64
+					if err := s.db.R.QueryRowContext(ctx, `SELECT dns_propagating_since FROM site_domains WHERE domain = ? AND site_id = ?`, d, r.Site).Scan(&since); err != nil {
+						since = 0
+					}
+					if since <= 0 {
+						since = now.UnixMilli()
+					}
+					truth.UpdatedAt = time.UnixMilli(since)
+					propagatingSince = since
+				}
+			}
 			applyCFDNSTruth(&st, truth, now)
 		}
 		lastErr := proxyErr
@@ -249,9 +270,10 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 		}
 		if _, err := s.db.W.ExecContext(ctx, `UPDATE site_domains SET proxy_state = ?, tls_state = ?, dns_state = ?, dns_detail = ?,
 			tls_expires_at = ?, tls_issuer = ?, tls_edge_state = ?, tls_edge_error = ?, tls_edge_deep = ?, tls_edge_zone = ?,
-			tls_origin_state = ?, last_error = ?, checked_at = ? WHERE domain = ? AND site_id = ?`,
+			tls_origin_state = ?, dns_propagating_since = CASE WHEN ? < 0 THEN dns_propagating_since ELSE ? END,
+			last_error = ?, checked_at = ? WHERE domain = ? AND site_id = ?`,
 			proxyState, st.TLS, st.DNS, st.DNSDetail, expires, st.Issuer, st.Edge, st.EdgeReason, edgeDeep, st.EdgeZone,
-			st.Origin, firstNonEmpty(lastErr, detailIfProblem(st.TLS, st.TLSDetail)),
+			st.Origin, propagatingSince, propagatingSince, firstNonEmpty(lastErr, detailIfProblem(st.TLS, st.TLSDetail)),
 			time.Now().UnixMilli(), d, r.Site); err != nil {
 			return err
 		}

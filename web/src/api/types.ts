@@ -7,6 +7,7 @@ export type Domain = {
   tls_state: string
   dns_state?: string
   dns_detail?: string
+  dns_propagating_since?: number
   tls_expires_at?: number
   tls_issuer?: string
   tls_edge_state?: string
