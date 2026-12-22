@@ -72,8 +72,10 @@ The sites' routes come back by themselves.
       external: true
   ```
 
-  For a Caddy started with `docker run`, pass `--network zerostack-caddy-admin
-  --network-alias caddy-admin` every time it starts (or in its service definition).
+  For a Caddy started with `docker run`, keep its existing network and add the internal one
+  with its own alias every time it starts (or in its service definition):
+  `--network proxy --network name=zerostack-caddy-admin,alias=caddy-admin`. `--network-alias`
+  alone applies to the first network and can expose the admin API on `proxy`.
 
   In the Caddyfile point the admin address at that network alias, never `0.0.0.0`:
 

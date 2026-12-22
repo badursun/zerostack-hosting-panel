@@ -1,5 +1,5 @@
-# ZeroStack behind an existing Caddy. Caddy must share the "proxy" network and expose its
-# Admin API on that network only (see README.md in this folder).
+# ZeroStack behind an existing Caddy. Caddy shares the "proxy" network for sites and exposes
+# its Admin API only on the dedicated internal network ZEROSTACK_CADDY_ADMIN_NETWORK (see README.md).
 name: zerostack
 
 x-zerostack: &zerostack

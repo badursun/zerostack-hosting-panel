@@ -1294,6 +1294,7 @@
   "performance.loadtest.row.warm": "Normal pass",
   "performance.loadtest.row.conditional": "Repeat with cache check",
   "performance.analysis.scanLimited": "The reference scan limit was reached; {count} references were checked. Some findings may be missing.",
+  "performance.analysis.quarantined": "This site's analysis crashed the panel and is quarantined. Publish new content or run the analysis manually to try again.",
   "performance.analysis.failed": "The last analysis did not finish. What is shown is from before it; try again.",
   "crash.title": "This part could not be shown.",
   "crash.hint": "Nothing was changed by it, and the rest of the panel works. Try again; if it stays like this, reload the page.",
@@ -2292,5 +2293,10 @@
   "mail.test.next.config": "Check the server, sender and sign-in settings.",
   "mail.test.reason.transient": "The mail server is temporarily unavailable.",
   "mail.test.next.transient": "Wait a moment and try again.",
-  "mail.test.details": "Technical details"
+  "mail.test.details": "Technical details",
+  "audit.action.site.analyze_quarantined": "Analysis quarantined after a crash",
+  "audit.action.site.job_quarantined": "Job quarantined after a crash",
+  "audit.detail.kind": "Kind",
+  "audit.detail.crashes": "Crashes",
+  "audit.detail.generation": "Generation"
 }

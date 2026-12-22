@@ -1289,6 +1289,7 @@
   "performance.loadtest.row.warm": "Normal geçiş",
   "performance.loadtest.row.conditional": "Önbellek kontrolüyle tekrar",
   "performance.analysis.scanLimited": "Bağlantı tarama sınırına ulaşıldı; {count} bağlantı denetlendi. Bazı bulgular eksik olabilir.",
+  "performance.analysis.quarantined": "Bu sitenin analizi panelin çökmesine yol açtı ve karantinaya alındı. Yeniden denemek için yeni içerik yayımlayın ya da analizi elle çalıştırın.",
   "performance.analysis.failed": "Son analiz tamamlanamadı. Görünen sonuç ondan öncesine ait; yeniden deneyin.",
   "crash.title": "Bu bölüm gösterilemedi.",
   "crash.hint": "Hiçbir şey değişmedi, panelin geri kalanı çalışıyor. Yeniden deneyin; düzelmezse sayfayı yenileyin.",
@@ -2284,5 +2285,10 @@
   "mail.test.next.config": "Sunucu, gönderen ve giriş ayarlarını kontrol edin.",
   "mail.test.reason.transient": "Posta sunucusu geçici olarak kullanılamıyor.",
   "mail.test.next.transient": "Biraz bekleyip tekrar deneyin.",
-  "mail.test.details": "Teknik ayrıntılar"
+  "mail.test.details": "Teknik ayrıntılar",
+  "audit.action.site.analyze_quarantined": "Analiz çökme nedeniyle karantinaya alındı",
+  "audit.action.site.job_quarantined": "İş çökme nedeniyle karantinaya alındı",
+  "audit.detail.kind": "Tür",
+  "audit.detail.crashes": "Çökme sayısı",
+  "audit.detail.generation": "Üretim"
 }

@@ -240,6 +240,13 @@ it('shows when the analysis stopped at the reference scan limit', async () => {
   expect(await s.findByText('The reference scan limit was reached; 1000 references were checked. Some findings may be missing.')).toBeInTheDocument()
 })
 
+it('says when the analysis is quarantined after crashes', async () => {
+  state = perf({ failed: { analyze: true, optimize: false, loadtest: false }, quarantined: { analyze: true } })
+  renderSheet()
+  const s = await tool(/^Analyze/, 'Analyze')
+  expect(await s.findByText("This site's analysis crashed the panel and is quarantined. Publish new content or run the analysis manually to try again.")).toBeInTheDocument()
+})
+
 it('optimizes in three steps', async () => {
   holdOptimize = true
   renderSheet()

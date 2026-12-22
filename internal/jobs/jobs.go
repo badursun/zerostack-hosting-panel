@@ -63,6 +63,11 @@ type Runner struct {
 	// before the queued payload update. Nil in production.
 	afterConflict func()
 
+	// OnCrash, when set, is called for a running job left behind by a process that is gone
+	// (an unclean exit). Returning quarantine=true fails the job as quarantined instead of
+	// retrying it. A nil hook keeps the normal retry behavior.
+	OnCrash func(ctx context.Context, kind string, payload []byte) (quarantine bool, err error)
+
 	// LockDir holds one lock file per live runner (when set), so a new control process can
 	// tell that a job's previous owner is gone instead of waiting out its lease. The runner's
 	// start nonce is stored with each claimed job.
@@ -182,10 +187,23 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 			handledAll := true
 			now := rn.now().UnixMilli()
 			for _, job := range ids {
-				if job.attempts >= job.maxAttempts {
+				quarantined := false
+				if rn.OnCrash != nil {
+					q, cerr := rn.OnCrash(ctx, job.kind, []byte(job.payload))
+					if cerr != nil {
+						handledAll = false
+						continue
+					}
+					quarantined = q
+				}
+				if quarantined || job.attempts >= job.maxAttempts {
+					code := "max attempts reached"
+					if quarantined {
+						code = "job.quarantined"
+					}
 					res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '',
-						last_error = CASE WHEN last_error = '' THEN ? ELSE last_error END, finished_at = ?
-						WHERE id = ? AND state = 'running' AND runner = ?`, "max attempts reached", now, job.id, owner)
+						last_error = CASE WHEN ? = 'job.quarantined' OR last_error = '' THEN ? ELSE last_error END, finished_at = ?
+						WHERE id = ? AND state = 'running' AND runner = ?`, code, code, now, job.id, owner)
 					if uerr != nil {
 						handledAll = false
 						continue
@@ -253,11 +271,13 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 
 type runningJob struct {
 	id                    int64
+	kind                  string
+	payload               string
 	attempts, maxAttempts int
 }
 
 func (rn *Runner) runningJobs(ctx context.Context, owner string) ([]runningJob, error) {
-	rows, err := rn.r.QueryContext(ctx, `SELECT id, attempts, max_attempts FROM jobs WHERE state = 'running' AND runner = ? ORDER BY id`, owner)
+	rows, err := rn.r.QueryContext(ctx, `SELECT id, kind, payload, attempts, max_attempts FROM jobs WHERE state = 'running' AND runner = ? ORDER BY id`, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +285,7 @@ func (rn *Runner) runningJobs(ctx context.Context, owner string) ([]runningJob, 
 	var out []runningJob
 	for rows.Next() {
 		var job runningJob
-		if err := rows.Scan(&job.id, &job.attempts, &job.maxAttempts); err != nil {
+		if err := rows.Scan(&job.id, &job.kind, &job.payload, &job.attempts, &job.maxAttempts); err != nil {
 			return nil, err
 		}
 		out = append(out, job)

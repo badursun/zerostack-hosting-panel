@@ -204,7 +204,12 @@ function AnalysisSheet({ site, data, open, onClose, next, onNext }: { site: Site
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {run.isError && <ErrorAlert message={errorMessage(t, run.error)} />}
-        {!running && data.failed?.analyze && (
+        {!running && data.quarantined?.analyze && (
+          <Notice kind="bad">
+            <p role="alert">{t('performance.analysis.quarantined')}</p>
+          </Notice>
+        )}
+        {!running && !data.quarantined?.analyze && data.failed?.analyze && (
           <Notice kind="bad">
             <p role="alert">{t('performance.analysis.failed')}</p>
           </Notice>

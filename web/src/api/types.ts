@@ -662,6 +662,8 @@ export type SitePerformance = {
   pending: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
   /** The last run gave up: an older result is not its answer. */
   failed?: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
+  /** Jobs waiting for new content or a manual retry after repeated crashes. */
+  quarantined?: { analyze?: boolean; optimize?: boolean; loadtest?: boolean; images?: boolean; minify?: boolean }
 }
 
 export type UpdateRelease = {

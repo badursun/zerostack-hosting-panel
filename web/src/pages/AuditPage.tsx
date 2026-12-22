@@ -55,6 +55,9 @@ const detailLabels: Record<string, MessageKey> = {
   bucket: 'audit.detail.bucket',
   prefix: 'audit.detail.prefix',
   error: 'audit.detail.error',
+  kind: 'audit.detail.kind',
+  crashes: 'audit.detail.crashes',
+  generation: 'audit.detail.generation',
 }
 
 function localisedValue(t: Translate, key: string, value: unknown): string {
