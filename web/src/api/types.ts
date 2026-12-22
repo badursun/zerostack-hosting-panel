@@ -678,6 +678,8 @@ export type UpdateJob = { id: number; state: 'queued' | 'running' | 'done' | 'fa
 export type UpdateInfo = {
   mode: 'in-app' | 'image' | 'off' | string
   version: string
+  /** Version of the container image/base binary, when it differs from the running release. */
+  image_version?: string
   platform: string
   supported: boolean
   reason: string

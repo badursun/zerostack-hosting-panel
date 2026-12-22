@@ -95,6 +95,8 @@ type Server struct {
 	updateMu          sync.Mutex // serializes checks and update applies
 	updateLegacyOnce  sync.Once  // logs a configured channel URL that would otherwise be doubled
 	updateKeys        update.Keys
+	imageVersion      string
+	leaseEvery        time.Duration // activity lease heartbeat; zero means ControlLeaseEvery
 	updateKeyErr      error
 	updateVersion     string
 	updatePlatform    string
@@ -252,11 +254,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s := &Server{
 		cfg: cfg, log: log, db: d, proxies: proxies, tempLock: tempLock,
-		auth:    auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
-		limiter: auth.NewLimiter(),
-		audit:   audit.New(d.W, d.R),
-		secrets: secrets.NewBox(key, d.W, d.R),
-		jobs:    jobs.NewRunner(d.W, d.R, log),
+		imageVersion: detectImageVersion(cfg.DataDir),
+		auth:         auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
+		limiter:      auth.NewLimiter(),
+		audit:        audit.New(d.W, d.R),
+		secrets:      secrets.NewBox(key, d.W, d.R),
+		jobs:         jobs.NewRunner(d.W, d.R, log),
 
 		proxySettle: 4 * time.Second,
 
@@ -497,6 +500,8 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 // Run serves until ctx is cancelled, then shuts down gracefully.
 func (s *Server) Run(ctx context.Context) error {
+	stopLease := s.startControlLease()
+	defer stopLease()
 	formsCtx, stopForms := context.WithCancel(ctx)
 	defer stopForms()
 	go s.forms.Run(formsCtx)

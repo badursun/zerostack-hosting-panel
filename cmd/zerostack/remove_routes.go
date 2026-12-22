@@ -72,6 +72,9 @@ func adminRemoveRoutes(args []string, stdin *os.File, stdout, stderr io.Writer) 
 		fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err)
 		return 1
 	}
+	if code, done := useInstalledRelease(cfg, append([]string{"admin", "remove-routes"}, args...), stderr); done {
+		return code
+	}
 	switch cfg.Proxy {
 	case "", "none":
 		fmt.Fprintln(stdout, "ZeroStack does not manage routes in a reverse proxy (ZEROSTACK_PROXY=none); nothing to remove.")

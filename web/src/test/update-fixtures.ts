@@ -16,6 +16,7 @@ export function updateInfo(patch: Partial<UpdateInfo> = {}): UpdateInfo {
   return {
     mode: 'in-app',
     version: 'v0.1.0',
+    image_version: 'v0.1.0',
     platform: 'linux/amd64',
     supported: true,
     reason: '',
