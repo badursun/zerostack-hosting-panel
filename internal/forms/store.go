@@ -297,8 +297,8 @@ func deleteOneOldest(ctx context.Context, tx *sql.Tx, state, where string, args 
 
 // evictQuarantine removes one quarantined message to make room. It only removes from an
 // address with more than one quarantined message in scope, picking the one with the most
-// rows (ties to the most recently active). Messages from distinct senders are never evicted,
-// so every accepted message stays until it is delivered, pruned or removed by its sender.
+// rows (ties to the most recently active). Messages from senders with a single queued
+// message are never evicted; a sender with several can lose its oldest queued message.
 // Protected site-limit records are skipped for no-token traffic.
 func evictQuarantine(ctx context.Context, tx *sql.Tx, site string, global, protectSiteLimit bool) (bool, error) {
 	where := `state = 'quarantine'`
