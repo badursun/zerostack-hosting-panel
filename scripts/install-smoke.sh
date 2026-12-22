@@ -1172,7 +1172,7 @@ PYTHON
 check_installer_security_helpers() {
   local iso="$TMP/python-isolation"
   mkdir -p "$iso"
-  cat >"$iso/textwrap.py" <<'PY'
+  cat >"$iso/json.py" <<'PY'
 open("planted", "w", encoding="utf-8").write("local module imported")
 raise SystemExit(0)
 PY
