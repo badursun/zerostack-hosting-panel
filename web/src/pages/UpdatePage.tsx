@@ -159,7 +159,7 @@ export function UpdatePage() {
           )}
 
           {data.supported && !data.available && data.check_error && (
-            <Notice kind="bad">
+            <Notice kind={data.check_error === 'update.no_release' ? 'info' : 'bad'}>
               <p>{updateUnavailableText(t, data)}</p>
             </Notice>
           )}

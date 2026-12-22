@@ -143,3 +143,25 @@ func TestCleanupTempOrphansDoesNotFollowTmpSymlink(t *testing.T) {
 		t.Fatal("file outside a symlinked tmp was touched")
 	}
 }
+
+func TestControlHoldsDataDirectoryLock(t *testing.T) {
+	if !fslock.Supported {
+		t.Skip("advisory file locks are not supported on this platform")
+	}
+	e := newEnv(t)
+	dir := filepath.Join(e.s.cfg.DataDir, "control", "tmp")
+	if lock, ok, err := fslock.TryExclusivePath(dir); err != nil {
+		t.Fatal(err)
+	} else if ok {
+		lock.Close()
+		t.Fatal("exclusive lock acquired while control is running")
+	}
+	if err := e.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lock, ok, err := fslock.TryExclusivePath(dir)
+	if err != nil || !ok {
+		t.Fatalf("exclusive lock after close: ok=%v err=%v", ok, err)
+	}
+	lock.Close()
+}

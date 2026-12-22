@@ -194,3 +194,26 @@ jobs:
             dist/zerostack_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
             dist/compose-standalone.yml dist/compose-caddy.yml dist/compose-traefik.yml dist/Caddyfile dist/IMAGE_DIGEST
           gh release edit "$VERSION" --draft=false "${kind[@]}"
+      - name: Update fixed update channels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          # Fixed download locations for the updater: each channel release holds only the newest
+          # signed release description (and signature) for that channel. A stable release also
+          # replaces the pre-release channel so it always offers the highest version too.
+          channels=()
+          case "$VERSION" in
+            *-rc.*) channels=(channel-prerelease) ;;
+            *) channels=(channel-stable channel-prerelease) ;;
+          esac
+          for channel in "${channels[@]}"; do
+            # Never let the channel marker become GitHub's "latest" release.
+            if ! gh release view "$channel" >/dev/null 2>&1; then
+              gh release create "$channel" --target "$GITHUB_SHA" --prerelease --latest=false \
+                --title "Update channel $channel" \
+                --notes "Fixed location for the newest signed release description in this update channel."
+            fi
+            gh release upload "$channel" dist/release.json.sig dist/release.json --clobber
+          done

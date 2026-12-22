@@ -17,6 +17,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/fslock"
 	"github.com/badursun/zerostack-hosting-panel/internal/launcher"
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
@@ -158,6 +159,35 @@ func rollbackRecord(t *testing.T, dir string) (launcher.RollbackRecord, bool) {
 	return rec, true
 }
 
+func settingValue(t *testing.T, dir, key string) string {
+	t.Helper()
+	v, ok, err := db.ReadSetting(context.Background(), control.DBPath(dir), key)
+	if err != nil || !ok {
+		t.Fatalf("setting %s: ok=%v err=%v", key, ok, err)
+	}
+	return v
+}
+
+func checkRollbackAudit(t *testing.T, dir, from, to string, restored bool) {
+	t.Helper()
+	d, err := db.Open(context.Background(), control.DBPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	var details string
+	if err := d.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'update.rollback' AND result = 'ok' ORDER BY id DESC LIMIT 1`).Scan(&details); err != nil {
+		t.Fatalf("rollback audit row: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(details), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["from"] != from || got["to"] != to || got["database_restored"] != restored {
+		t.Fatalf("rollback audit details: %v", got)
+	}
+}
+
 func runAdminRollback(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -179,7 +209,7 @@ func TestAdminRollback(t *testing.T) {
 		}
 		schema := db.SchemaVersion()
 		d.Close()
-		if err := (launcher.State{Healthy: &cur}).Save(dir); err != nil {
+		if err := (launcher.State{Healthy: &cur, Blocked: []string{"v0.0.9"}}).Save(dir); err != nil {
 			t.Fatal(err)
 		}
 		putRollback(t, dir, launcher.RollbackRecord{
@@ -193,13 +223,20 @@ func TestAdminRollback(t *testing.T) {
 		if !strings.Contains(out, "rolled back from v0.2.0 to v0.1.0") || !strings.Contains(out, "database kept") {
 			t.Fatalf("output: %s", out)
 		}
+		if !strings.Contains(out, "docker compose stop control origin") || !strings.Contains(out, "docker compose up -d") {
+			t.Fatalf("output does not show the stop/start order: %s", out)
+		}
 		st, _ := launcher.Load(dir)
-		if st.Healthy == nil || st.Healthy.Version != "v0.1.0" || !containsString(st.Blocked, "v0.2.0") {
-			t.Fatalf("state: %+v", st)
+		if st.Healthy == nil || st.Healthy.Version != "v0.1.0" || containsString(st.Blocked, "v0.2.0") {
+			t.Fatalf("rolled-back release is blocked: %+v", st)
+		}
+		if !containsString(st.Blocked, "v0.0.9") {
+			t.Fatalf("existing failed release removed from blocked: %+v", st)
 		}
 		if _, ok := rollbackRecord(t, dir); ok {
 			t.Fatal("rollback record left in settings")
 		}
+		checkRollbackAudit(t, dir, "v0.2.0", "v0.1.0", false)
 	})
 
 	t.Run("previous was the embedded binary", func(t *testing.T) {
@@ -226,9 +263,10 @@ func TestAdminRollback(t *testing.T) {
 			t.Fatalf("output: %s", out)
 		}
 		st, _ := launcher.Load(dir)
-		if st.Healthy != nil || !containsString(st.Blocked, "v0.2.0") {
-			t.Fatalf("state: %+v", st)
+		if st.Healthy != nil || containsString(st.Blocked, "v0.2.0") {
+			t.Fatalf("rolled-back release is blocked or still healthy: %+v", st)
 		}
+		checkRollbackAudit(t, dir, "v0.2.0", "v0.1.0", false)
 	})
 
 	t.Run("schema advanced needs explicit snapshot restore", func(t *testing.T) {
@@ -240,12 +278,24 @@ func TestAdminRollback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d.Close()
-		snapshot := launcher.SnapshotName("v0.1.0", "v0.2.0")
-		if err := os.WriteFile(filepath.Join(dir, "control", snapshot), []byte("old database"), 0o600); err != nil {
+		if _, err := d.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('marker', 'before', 1)`); err != nil {
 			t.Fatal(err)
 		}
-		if err := (launcher.State{Healthy: &cur}).Save(dir); err != nil {
+		if _, err := d.W.Exec(`INSERT INTO jobs (kind, key, payload, state, attempts, max_attempts, run_after, created_at)
+			VALUES ('update', 'apply', '{"version":"v0.2.0","from":"v0.1.0"}', 'running', 1, 1, 0, 1)`); err != nil {
+			t.Fatal(err)
+		}
+		snapshot := launcher.SnapshotName("v0.1.0", "v0.2.0")
+		if err := d.Snapshot(ctx, filepath.Join(dir, "control", snapshot)); err != nil {
+			d.Close()
+			t.Fatal(err)
+		}
+		if _, err := d.W.Exec(`UPDATE settings SET value = 'after' WHERE key = 'marker'`); err != nil {
+			d.Close()
+			t.Fatal(err)
+		}
+		d.Close()
+		if err := (launcher.State{Healthy: &cur, Blocked: []string{"v0.0.9"}}).Save(dir); err != nil {
 			t.Fatal(err)
 		}
 		putRollback(t, dir, launcher.RollbackRecord{
@@ -259,8 +309,8 @@ func TestAdminRollback(t *testing.T) {
 		if st, _ := launcher.Load(dir); st.Healthy == nil || st.Healthy.Version != "v0.2.0" {
 			t.Fatalf("state changed: %+v", st)
 		}
-		if b, _ := os.ReadFile(control.DBPath(dir)); string(b) == "old database" {
-			t.Fatal("database restored without the flag")
+		if got := settingValue(t, dir, "marker"); got != "after" {
+			t.Fatalf("database restored without the flag: marker %q", got)
 		}
 		code, out, errOut := runAdminRollback(t, "--restore-database")
 		if code != 0 {
@@ -269,13 +319,77 @@ func TestAdminRollback(t *testing.T) {
 		if !strings.Contains(out, "database restored") {
 			t.Fatalf("output: %s", out)
 		}
-		if b, err := os.ReadFile(control.DBPath(dir)); err != nil || string(b) != "old database" {
-			t.Fatalf("database: %v %q", err, b)
+		if got := settingValue(t, dir, "marker"); got != "before" {
+			t.Fatalf("database not restored: marker %q", got)
 		}
 		st, _ := launcher.Load(dir)
-		if st.Healthy == nil || st.Healthy.Version != "v0.1.0" {
+		if st.Healthy == nil || st.Healthy.Version != "v0.1.0" || containsString(st.Blocked, "v0.2.0") {
 			t.Fatalf("state: %+v", st)
 		}
+		if !containsString(st.Blocked, "v0.0.9") {
+			t.Fatalf("existing failed release removed from blocked: %+v", st)
+		}
+		var jobState, jobErr string
+		d, err = db.Open(ctx, control.DBPath(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		if err := d.R.QueryRow(`SELECT state, last_error FROM jobs WHERE kind = 'update'`).Scan(&jobState, &jobErr); err != nil {
+			t.Fatal(err)
+		}
+		if jobState != "done" || jobErr != "" {
+			t.Fatalf("restored update job: state=%q error=%q", jobState, jobErr)
+		}
+		checkRollbackAudit(t, dir, "v0.2.0", "v0.1.0", true)
+	})
+
+	t.Run("control running refuses without touching data", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv("ZEROSTACK_DATA_DIR", dir)
+		prev := writeInstalled(t, dir, "v0.1.0")
+		cur := writeInstalled(t, dir, "v0.2.0")
+		d, err := db.Open(ctx, control.DBPath(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('marker', 'before', 1)`); err != nil {
+			t.Fatal(err)
+		}
+		d.Close()
+		if err := (launcher.State{Healthy: &cur}).Save(dir); err != nil {
+			t.Fatal(err)
+		}
+		putRollback(t, dir, launcher.RollbackRecord{
+			FromVersion: "v0.1.0", FromSchemaVersion: db.SchemaVersion(), FromInstalled: &prev,
+			ToVersion: "v0.2.0", Snapshot: "pre-update-v0.1.0-to-v0.2.0.db",
+		})
+		tmpDir := filepath.Join(dir, "control", "tmp")
+		if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		controlLock, err := fslock.LockShared(tmpDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stateBefore, _ := os.ReadFile(filepath.Join(dir, "releases", "state.json"))
+		dbBefore, _ := os.ReadFile(control.DBPath(dir))
+		code, _, errOut := runAdminRollback(t, "--restore-database")
+		if code != 1 || !strings.Contains(errOut, "control is running") || !strings.Contains(errOut, "docker compose stop control origin") {
+			t.Fatalf("rollback while control runs: %d %s", code, errOut)
+		}
+		stateAfter, _ := os.ReadFile(filepath.Join(dir, "releases", "state.json"))
+		dbAfter, _ := os.ReadFile(control.DBPath(dir))
+		if !bytes.Equal(stateBefore, stateAfter) || !bytes.Equal(dbBefore, dbAfter) {
+			t.Fatal("state or database changed while control was running")
+		}
+		if _, ok := rollbackRecord(t, dir); !ok {
+			t.Fatal("rollback record was removed while control was running")
+		}
+		if got := settingValue(t, dir, "marker"); got != "before" {
+			t.Fatalf("marker changed: %q", got)
+		}
+		controlLock.Close()
 	})
 
 	t.Run("trial or missing record is refused", func(t *testing.T) {
