@@ -67,6 +67,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from datetime import datetime, timedelta, timezone
 import threading
 import time
 from pathlib import Path
@@ -2057,14 +2058,41 @@ def caddy_remove_panel_route(d):
     caddy_request(image, d["network"], f"{d['admin_url']}/id/{PANEL_ROUTE_ID}", "DELETE")
 
 
-def setup_code_from_logs(dir_path):
-    p = compose(dir_path, "logs", "--no-log-prefix", "control")
-    text = (p.stdout or "") + (p.stderr or "")
+def parse_setup_details(text, now=None):
+    """The one-time code and its expiry from control's log line, as "HH:MM UTC"."""
+    code = ""
     m = re.search(r'"setup_code":"([^"]+)"', text)
     if m:
-        return m.group(1)
-    m = re.search(r'setup_code[=:]\s*"?([A-Za-z0-9_-]+)"?', text)
-    return m.group(1) if m else ""
+        code = m.group(1)
+    else:
+        m = re.search(r'setup_code[=:]\s*"?([A-Za-z0-9_-]+)"?', text)
+        if m:
+            code = m.group(1)
+    expires = ""
+    if code:
+        m = re.search(r'"setup_expires":"([^"]+)"', text)
+        if m:
+            try:
+                expires = datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%H:%M UTC")
+            except ValueError:
+                pass
+        if not expires:
+            m = re.search(r"valid until (\d{2}:\d{2} UTC)", text)
+            if m:
+                expires = m.group(1)
+        if not expires:
+            expires = ((now or datetime.now(timezone.utc)) + timedelta(minutes=30)).strftime("%H:%M UTC")
+    return code, expires
+
+
+def setup_details_from_logs(dir_path):
+    p = compose(dir_path, "logs", "--no-log-prefix", "control")
+    text = (p.stdout or "") + (p.stderr or "")
+    return parse_setup_details(text)
+
+
+def setup_code_from_logs(dir_path):
+    return setup_details_from_logs(dir_path)[0]
 
 
 def compose_up(dir_path):
@@ -2264,7 +2292,8 @@ def install(o, d, preview):
             os.unlink(marker)
         except OSError as e:
             warn(f"could not remove {marker}: {e}; the next run would continue this installation")
-        code = setup_code_from_logs(dir_path)
+        code, code_expires = setup_details_from_logs(dir_path)
+        compose_file = shlex.quote(os.path.join(dir_path, "compose.yml"))
         say("")
         global rail
         if PRETTY:
@@ -2284,6 +2313,10 @@ def install(o, d, preview):
             say("  3. Create the administrator with the one-time code above")
         else:
             say(f"  3. Create the administrator with this one-time code: {code or 'see: cd ' + dir_path + ' && docker compose logs control'}")
+        if code and code_expires:
+            say(f"     The one-time code is valid until {code_expires}.")
+        say(f"     If it expires, create the administrator now: docker compose -f {compose_file} exec control zerostack admin create")
+        say(f"     or get a new code: docker compose -f {compose_file} restart control, then docker compose -f {compose_file} logs control | grep setup_code")
         if d["mode"] == "caddy":
             say("")
             say(f"Add this to your Caddyfile ({d['caddyfile']}), or the panel is gone when Caddy loads it again:")

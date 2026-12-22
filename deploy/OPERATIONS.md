@@ -127,8 +127,11 @@ docker compose logs --tail 100 origin     # the sites
 
 - **The panel is down, the sites work:** that is by design. `origin` serves what was published last and needs
   neither the panel nor the database. `docker compose restart control`.
-- **The one-time code for the first sign-in:** `docker compose logs control | grep setup_code`. A restart makes
-  a new one until there is an administrator.
+- **The one-time code for the first sign-in:** `docker compose logs control | grep setup_code` (valid for 30
+  minutes; the log line says until when). If it has expired, create the administrator directly with
+  `docker compose -f /opt/zerostack/compose.yml exec control zerostack admin create`, or make a new code with
+  `docker compose -f /opt/zerostack/compose.yml restart control` and read it from the logs again. A restart
+  makes a new code until there is an administrator.
 - **A domain has no certificate:** the site's "Domains and SSL" says what is missing. Most often its DNS does
   not point to this server yet.
 - **Everything else:** Settings > Server > "Open the setup steps" checks storage, web server, DNS and

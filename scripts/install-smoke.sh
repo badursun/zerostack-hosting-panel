@@ -906,7 +906,10 @@ WRAPPER
   [ "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$CUR_DIR/.env")" = 0o600 ] || die "[$proxy] .env is readable by others"
   SETUP_CODE=$(sed -n 's/.*one-time code: \([A-Za-z0-9_-]*\)$/\1/p' "$out")
   [ -n "$SETUP_CODE" ] || { cat "$out" >&2; die "[$proxy] no one-time code shown"; }
-  ok "[$proxy] installed; panel address and one-time code shown"
+  grep -Eq "The one-time code is valid until [0-9]{2}:[0-9]{2} UTC\." "$out" || { cat "$out" >&2; die "[$proxy] setup code expiry time missing"; }
+  grep -q "docker compose -f $CUR_DIR/compose.yml exec control zerostack admin create" "$out" || { cat "$out" >&2; die "[$proxy] expired-code admin command missing"; }
+  grep -q "docker compose -f $CUR_DIR/compose.yml restart control, then docker compose -f $CUR_DIR/compose.yml logs control | grep setup_code" "$out" || { cat "$out" >&2; die "[$proxy] expired-code restart command missing"; }
+  ok "[$proxy] installed; panel address, one-time code, expiry and recovery commands shown"
 
   local old_ca=$CA_CERT
   CA_CERT="$TMP/standalone-ca.crt"
@@ -1172,6 +1175,16 @@ try:
 finally:
     installer.warn, installer.done, installer.dns_state = orig_warn, orig_done, orig_dns
 assert messages and messages[0].startswith("p.panel.example.com has no DNS record yet"), messages
+
+# Setup code log parsing: JSON setup_expires, text fallback, and expiry fallback.
+from datetime import datetime, timezone
+code, expires = installer.parse_setup_details(
+    '{"msg":"no administrator exists: setup token (valid until 08:35 UTC)","setup_code":"abc_DEF-123","setup_expires":"2026-12-22T08:35:30Z"}')
+assert code == "abc_DEF-123" and expires == "08:35 UTC", (code, expires)
+code, expires = installer.parse_setup_details('level=WARN msg="setup_code=XYZ_987 valid until 09:10 UTC"')
+assert code == "XYZ_987" and expires == "09:10 UTC", (code, expires)
+code, expires = installer.parse_setup_details('setup_code=XYZ_987', datetime(2026, 1, 1, 8, 5, tzinfo=timezone.utc))
+assert code == "XYZ_987" and expires == "08:35 UTC", (code, expires)
 PYTHON
   ) || die "Traefik discovery paths, env/flags and missing-config guidance"
   ok "Traefik static config is found in its search paths; env/flags work; missing config gives flags and mount candidates"
