@@ -91,7 +91,8 @@ export function DomainState({
   const { t, lang } = useI18n()
   const [now] = useState(() => Date.now())
   const dns = dnsKind(d)
-  const propagating = d.dns_state === 'propagating'
+  const propagating = d.dns_state === 'propagating' || d.dns_state === 'propagating_stale'
+  const propagatingStale = d.dns_state === 'propagating_stale'
   const cfDomain = cloudflare?.domains?.find((row) => row.domain.toLowerCase() === d.name.toLowerCase())
   const since = cfDomain?.record_updated_at ?? d.checked_at
   const proxied = d.dns_state === 'proxied'
@@ -104,10 +105,12 @@ export function DomainState({
       ? t('domain.detail.mismatch', { ips: d.dns_detail ?? '' })
       : d.dns_state === 'nxdomain'
         ? t('domain.detail.nxdomain')
-        : propagating
-          ? since
-            ? t('domain.detail.propagatingSince', { duration: formatElapsed(t, since, now) })
-            : t('domain.detail.propagating')
+        : propagatingStale
+          ? t('domain.detail.propagatingStale')
+          : propagating
+            ? since
+              ? t('domain.detail.propagatingSince', { duration: formatElapsed(t, since, now) })
+              : t('domain.detail.propagating')
           : proxied
             ? t(edgeReady ? 'domain.detail.cloudflareReady' : 'domain.detail.proxied')
             : d.dns_state === 'error'

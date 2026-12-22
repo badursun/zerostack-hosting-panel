@@ -66,6 +66,9 @@ type Server struct {
 	// domain checks (see zone_cache.go).
 	zoneCacheMu sync.Mutex
 	zoneCache   map[string]cfZoneCacheEntry
+	// domainNSLookup is a test hook for the DNS NS delegation check of Cloudflare zones;
+	// nil uses the configured/system resolver.
+	domainNSLookup func(ctx context.Context, domain string) ([]string, error)
 	// proxySettle is how long Traefik needs to notice a removed route file.
 	proxySettle  time.Duration
 	checker      *proxy.Checker

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
@@ -194,28 +193,21 @@ func (s *Server) cloudflareSiteStatus(ctx context.Context, site publish.Site) (c
 		if info.gone {
 			continue
 		}
-		records, derr := s.cf.ListDNSRecords(ctx, z.Token, z.ID, ds.Domain)
+		records, derr := s.cfDomainDNSRecords(ctx, z, ds.Domain)
 		switch {
 		case derr == nil:
-			found, proxied, updated := false, false, int64(0)
+			proxied, updated := false, int64(0)
 			for _, rec := range records {
-				if !strings.EqualFold(strings.TrimSuffix(rec.Name, "."), ds.Domain) {
-					continue
+				if rec.Proxied {
+					proxied = true
 				}
-				switch strings.ToUpper(rec.Type) {
-				case "A", "AAAA", "CNAME":
-					found = true
-					if rec.Proxied {
-						proxied = true
-					}
-					if rec.ModifiedOn != "" {
-						if t, err := time.Parse(time.RFC3339Nano, rec.ModifiedOn); err == nil && t.UnixMilli() > updated {
-							updated = t.UnixMilli()
-						}
+				if rec.ModifiedOn != "" {
+					if t, err := time.Parse(time.RFC3339Nano, rec.ModifiedOn); err == nil && t.UnixMilli() > updated {
+						updated = t.UnixMilli()
 					}
 				}
 			}
-			if found {
+			if len(records) > 0 {
 				ds.Proxied = &proxied
 			} else {
 				f := false

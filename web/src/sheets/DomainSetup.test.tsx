@@ -175,6 +175,15 @@ it('does not show the green DNS updated note beside a yellow propagating state',
   expect(screen.queryByText(/DNS was updated at Cloudflare\./)).toBeNull()
 })
 
+it('changes the propagating message after an hour of stale public DNS', async () => {
+  const site = siteWith('propagating_stale', Date.now() - 2 * 60 * 60_000)
+  stubDomainFetch(site)
+  renderSetup(site)
+  const dns = await screen.findByRole('button', { name: /^DNS: Cloudflare has the correct records, but public DNS has differed for over an hour/ })
+  expect(dns).toHaveAttribute('data-kind', 'warn')
+  expect(screen.getByText(/Check the domain's nameserver records\./)).toBeInTheDocument()
+})
+
 it('shows the green DNS updated note once the domain is connected', async () => {
   const site = siteWith('ok', Date.now())
   stubDomainFetch(site)

@@ -73,10 +73,11 @@ type TokenInfo struct {
 
 // Zone is a zone the token can read.
 type Zone struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Account struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Status      string   `json:"status"`
+	NameServers []string `json:"name_servers,omitempty"`
+	Account     struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"account"`

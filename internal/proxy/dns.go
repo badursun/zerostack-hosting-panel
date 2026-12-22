@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
 	"github.com/badursun/zerostack-hosting-panel/internal/previewhost"
 )
 
@@ -21,7 +22,16 @@ import (
 // public DNS resolution has not caught up with them yet.
 const DNSPropagating = "propagating"
 
-const authoritativeQueryTimeout = 1500 * time.Millisecond
+// DNSPropagatingStale is DNSPropagating after the record has been correct in Cloudflare for
+// over an hour while public DNS still answers differently.
+const DNSPropagatingStale = "propagating_stale"
+
+const (
+	authoritativeQueryTimeout = 1500 * time.Millisecond
+	// authoritativeBudget bounds the whole direct-NS attempt so the fallback resolver still
+	// runs with its own, still-live context inside CheckCert's timeout.
+	authoritativeBudget = 3 * time.Second
+)
 
 // authoritativeLookup asks a domain's authoritative nameservers directly, avoiding local
 // recursive caches (for example a caching systemd-resolved holding a negative answer). When
@@ -30,11 +40,13 @@ type authoritativeLookup struct {
 	base     func(ctx context.Context, host string) ([]netip.Addr, error)
 	resolver *net.Resolver
 	port     string
+	budget   time.Duration
 
-	// Test hooks; nil uses resolver/previewhost below.
+	// Test hooks; nil uses resolver/previewhost/fetch.Public below.
 	zoneFn    func(ctx context.Context, host string) (string, error)
 	nsFn      func(ctx context.Context, zone string) ([]string, error)
 	hostIPsFn func(ctx context.Context, host string) ([]netip.Addr, error)
+	allowNS   func(netip.Addr) bool
 }
 
 // AuthoritativeLookup wraps base with direct authoritative DNS queries using the system resolver.
@@ -55,7 +67,13 @@ func AuthoritativeLookupWithResolver(base func(context.Context, string) ([]netip
 // LookupIP answers host from its authoritative nameservers when possible and otherwise calls
 // base.
 func (l *authoritativeLookup) LookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
-	if addrs, err, ok := l.authoritative(ctx, host, 0); ok {
+	budget := l.budget
+	if budget <= 0 {
+		budget = authoritativeBudget
+	}
+	attemptCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	if addrs, err, ok := l.authoritative(attemptCtx, host, 0); ok {
 		return addrs, err
 	}
 	if l.base == nil {
@@ -118,6 +136,10 @@ func (l *authoritativeLookup) authoritative(ctx context.Context, host string, de
 		return nil, nil, false
 	}
 	servers := []netip.Addr{}
+	allow := l.allowNS
+	if allow == nil {
+		allow = fetch.Public
+	}
 	for _, name := range nsNames {
 		ips, err := l.hostIPs(ctx, name)
 		if err != nil {
@@ -125,6 +147,9 @@ func (l *authoritativeLookup) authoritative(ctx context.Context, host string, de
 		}
 		for _, ip := range ips {
 			ip = ip.Unmap()
+			if !allow(ip) {
+				continue
+			}
 			if !slices.Contains(servers, ip) {
 				servers = append(servers, ip)
 			}
@@ -165,10 +190,6 @@ func (l *authoritativeLookup) authoritative(ctx context.Context, host string, de
 	if cname != "" {
 		target := strings.TrimSuffix(cname, ".")
 		if caddrs, cerr, ok := l.authoritative(ctx, target, depth+1); ok {
-			return caddrs, cerr, true
-		}
-		if l.base != nil {
-			caddrs, cerr := l.base(ctx, target)
 			return caddrs, cerr, true
 		}
 		return nil, nil, false

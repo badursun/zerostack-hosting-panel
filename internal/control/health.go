@@ -267,7 +267,7 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 		if d.DNSState == "error" {
 			checkFailed = true
 		}
-		if d.DNSState == "propagating" {
+		if d.DNSState == "propagating" || d.DNSState == "propagating_stale" {
 			addYellow(1, healthReasonDNSPropagating)
 		}
 		if d.DNSState == "proxied" && d.EdgeState == "error" {

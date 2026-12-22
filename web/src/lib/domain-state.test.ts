@@ -40,6 +40,7 @@ it('compares the addresses a name has with those it needs', () => {
 it('shows a correct Cloudflare record that is still propagating as a warning', () => {
   const domain = { name: 'a.example.com', display: 'a.example.com', primary: true, redirect: false, proxy_state: 'applied', tls_state: 'not_checked' } as Domain
   expect(dnsKind({ ...domain, dns_state: 'propagating' })).toBe('warn')
+  expect(dnsKind({ ...domain, dns_state: 'propagating_stale' })).toBe('warn')
   expect(dnsKind({ ...domain, dns_state: 'nxdomain' })).toBe('bad')
   expect(dnsKind({ ...domain, dns_state: 'proxied' })).toBe('ok')
 })

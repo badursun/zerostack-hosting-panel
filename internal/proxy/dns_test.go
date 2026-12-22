@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"testing"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -84,8 +85,9 @@ func startAuthoritativeDNS(t *testing.T, reply func(q dnsmessage.Message) fakeDN
 
 func testLookup(base func(context.Context, string) ([]netip.Addr, error), port string, zones map[string]string) *authoritativeLookup {
 	return &authoritativeLookup{
-		base: base,
-		port: port,
+		base:    base,
+		port:    port,
+		allowNS: func(netip.Addr) bool { return true },
 		zoneFn: func(_ context.Context, host string) (string, error) {
 			if z, ok := zones[host]; ok {
 				return z, nil
@@ -194,5 +196,62 @@ func TestAuthoritativeLookupFollowsCNAME(t *testing.T) {
 	got, err := lookup.LookupIP(context.Background(), "alias.example.com")
 	if err != nil || len(got) != 1 || got[0].String() != "192.0.2.20" {
 		t.Fatalf("LookupIP = %v, %v", got, err)
+	}
+}
+
+func TestAuthoritativeLookupFallsBackWithLiveContextWhenSilent(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			if _, _, err := pc.ReadFrom(buf); err != nil {
+				return
+			}
+			// Never answer: the authoritative attempt must expire inside its own budget.
+		}
+	}()
+	host, port, err := net.SplitHostPort(pc.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = host
+	fallbackAlive := false
+	lookup := testLookup(func(ctx context.Context, _ string) ([]netip.Addr, error) {
+		fallbackAlive = ctx.Err() == nil
+		return []netip.Addr{netip.MustParseAddr("192.0.2.10")}, nil
+	}, port, map[string]string{"panel.example.com": "example.com"})
+	lookup.budget = 40 * time.Millisecond
+	parentCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := lookup.LookupIP(parentCtx, "panel.example.com")
+	if err != nil || len(got) != 1 || got[0].String() != "192.0.2.10" {
+		t.Fatalf("LookupIP = %v, %v", got, err)
+	}
+	if !fallbackAlive {
+		t.Fatal("fallback received a cancelled context after the authoritative budget expired")
+	}
+}
+
+func TestAuthoritativeLookupRejectsNonPublicNameserverAddresses(t *testing.T) {
+	fallbacks := 0
+	lookup := &authoritativeLookup{
+		base: func(context.Context, string) ([]netip.Addr, error) {
+			fallbacks++
+			return []netip.Addr{netip.MustParseAddr("192.0.2.10")}, nil
+		},
+		port:   "53",
+		zoneFn: func(context.Context, string) (string, error) { return "example.com", nil },
+		nsFn:   func(context.Context, string) ([]string, error) { return []string{"ns.example.com"}, nil },
+		hostIPsFn: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		},
+	}
+	got, err := lookup.LookupIP(context.Background(), "panel.example.com")
+	if err != nil || len(got) != 1 || got[0].String() != "192.0.2.10" || fallbacks != 1 {
+		t.Fatalf("LookupIP = %v, %v, fallbacks=%d", got, err, fallbacks)
 	}
 }

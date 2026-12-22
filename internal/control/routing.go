@@ -183,11 +183,18 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 		proxyState = "manual"
 	}
 	own := ownCert(r)
-	truths := s.cfDNSTruthForDomains(ctx, domains)
-	for _, d := range domains {
-		st := s.checker.CheckCert(ctx, d, r.Site, own)
+	truthCh := make(chan map[string]cfDNSTruth, 1)
+	go func() { truthCh <- s.cfDNSTruthForDomains(ctx, domains) }()
+	checked := make([]proxy.DomainState, len(domains))
+	for i, d := range domains {
+		checked[i] = s.checker.CheckCert(ctx, d, r.Site, own)
+	}
+	truths := <-truthCh
+	now := s.nowTime()
+	for i, d := range domains {
+		st := checked[i]
 		if truth, ok := truths[d]; ok {
-			applyCFDNSTruth(&st, truth)
+			applyCFDNSTruth(&st, truth, now)
 		}
 		lastErr := proxyErr
 		if !st.Routed && st.TLS != proxy.TLSNotChecked && s.checker.ProbeAddr != "" && st.Edge != proxy.EdgeStateError && proxyState != "error" {
