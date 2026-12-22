@@ -85,16 +85,6 @@ require_tool() {
   command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"
 }
 
-free_port() {
-  python3 - <<'PY'
-import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
-PY
-}
-
 wait_until() { # wait_until <description> <seconds> <command...>
   local desc=$1 limit=$2
   shift 2
@@ -221,23 +211,28 @@ start_release_server() {
   mkdir -p "$TMP/release"
   chmod 755 "$TMP/release"
   cat >"$TMP/releaseserver.py" <<'PY'
-import functools, http.server, ssl, sys
-port = int(sys.argv[1])
-directory, cert, key = sys.argv[2], sys.argv[3], sys.argv[4]
+import functools, http.server, os, ssl, sys
+port_file, directory, cert, key = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-httpd = http.server.ThreadingHTTPServer(("0.0.0.0", port), functools.partial(Handler, directory=directory))
+httpd = http.server.ThreadingHTTPServer(("0.0.0.0", 0), functools.partial(Handler, directory=directory))
+port = httpd.server_address[1]
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(cert, key)
 httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+with open(port_file + ".tmp", "w") as f:
+    f.write(str(port))
+os.replace(port_file + ".tmp", port_file)
 httpd.serve_forever()
 PY
-  RELEASE_PORT=$(free_port)
-  python3 "$TMP/releaseserver.py" "$RELEASE_PORT" "$TMP/release" "$TMP/tls/server.crt" "$TMP/tls/server.key" >"$TMP/release.log" 2>&1 &
+  rm -f "$TMP/release.port"
+  python3 "$TMP/releaseserver.py" "$TMP/release.port" "$TMP/release" "$TMP/tls/server.crt" "$TMP/tls/server.key" >"$TMP/release.log" 2>&1 &
   RELEASE_PID=$!
+  wait_until "local HTTPS release server port" 15 test -s "$TMP/release.port"
+  RELEASE_PORT=$(cat "$TMP/release.port")
   local deadline=$(( $(date +%s) + 15 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if curl -sk --noproxy '*' -o /dev/null --max-time 2 "https://127.0.0.1:$RELEASE_PORT/" 2>/dev/null; then

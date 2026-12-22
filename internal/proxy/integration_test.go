@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -79,15 +80,6 @@ func formsStub(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-func freePort(t *testing.T) int {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
-}
-
 // docker runs a docker command and returns the last line of its output (e.g. the container
 // id after "docker run -d", which may first print image pull progress).
 func docker(t *testing.T, args ...string) string {
@@ -98,6 +90,19 @@ func docker(t *testing.T, args ...string) string {
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func dockerPort(t *testing.T, container, port string) int {
+	t.Helper()
+	_, portText, err := net.SplitHostPort(docker(t, "port", container, port))
+	if err != nil {
+		t.Fatalf("docker port %s %s: %v", container, port, err)
+	}
+	n, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatalf("docker port %s %s: %v", container, port, err)
+	}
+	return n
 }
 
 func requireDocker(t *testing.T) {
@@ -227,11 +232,10 @@ func TestCaddy(t *testing.T) {
 	requireDocker(t)
 	originPort := originStub(t)
 	formsPort := formsStub(t)
-	adminPort, httpsPort := freePort(t), freePort(t)
 	upstream := fmt.Sprintf("host.docker.internal:%d", originPort)
 	formsURL := fmt.Sprintf("http://host.docker.internal:%d", formsPort)
 	cfg := map[string]any{
-		"admin": map[string]any{"listen": "0.0.0.0:2019", "origins": []string{fmt.Sprintf("127.0.0.1:%d", adminPort)}},
+		"admin": map[string]any{"listen": "0.0.0.0:2019", "origins": []string{"127.0.0.1"}},
 		"apps": map[string]any{
 			"http": map[string]any{"servers": map[string]any{"srv0": map[string]any{
 				"listen": []string{":443"},
@@ -250,9 +254,11 @@ func TestCaddy(t *testing.T) {
 	b, _ := json.Marshal(cfg)
 	os.WriteFile(filepath.Join(dir, "config.json"), b, 0o644)
 	id := docker(t, "run", "-d", "--rm", "--add-host", "host.docker.internal:host-gateway",
-		"-p", fmt.Sprintf("127.0.0.1:%d:2019", adminPort), "-p", fmt.Sprintf("127.0.0.1:%d:443", httpsPort),
+		"-p", "127.0.0.1::2019", "-p", "127.0.0.1::443",
 		"-v", dir+":/cfg:ro", caddyImage, "caddy", "run", "--config", "/cfg/config.json")
 	t.Cleanup(func() { exec.Command("docker", "rm", "-f", id).Run() })
+	adminPort := dockerPort(t, id, "2019")
+	httpsPort := dockerPort(t, id, "443")
 
 	admin := fmt.Sprintf("http://127.0.0.1:%d", adminPort)
 	eventually(t, "caddy admin", 30*time.Second, func() bool {
@@ -369,8 +375,13 @@ func TestCaddy(t *testing.T) {
 		t.Fatalf("third-party route changed:\nbefore %s\nafter  %s", before, after)
 	}
 
-	// Caddy restarted without its runtime changes: reconcile restores the routes.
+	// Caddy restarted without its runtime changes: reconcile restores the routes. Docker
+	// assigns new loopback ports when an ephemeral port mapping is restarted.
 	docker(t, "restart", id)
+	adminPort = dockerPort(t, id, "2019")
+	httpsPort = dockerPort(t, id, "443")
+	admin = fmt.Sprintf("http://127.0.0.1:%d", adminPort)
+	httpsAddr = fmt.Sprintf("127.0.0.1:%d", httpsPort)
 	eventually(t, "caddy back", 30*time.Second, func() bool {
 		res, err := http.Get(admin + "/config/")
 		if err == nil {
@@ -378,6 +389,11 @@ func TestCaddy(t *testing.T) {
 		}
 		return err == nil
 	})
+	p, err = caddy.New(admin, "srv0", upstream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.FormsUpstream = formsURL
 	if ok, _ := p.Inspect(ctx, route); ok {
 		t.Log("caddy kept the routes across restart (autosave)")
 	}
@@ -394,7 +410,6 @@ func TestTraefik(t *testing.T) {
 	requireDocker(t)
 	originPort := originStub(t)
 	formsPort := formsStub(t)
-	apiPort, httpsPort := freePort(t), freePort(t)
 	dir := t.TempDir()
 	upstream := fmt.Sprintf("http://host.docker.internal:%d", originPort)
 	formsURL := fmt.Sprintf("http://host.docker.internal:%d", formsPort)
@@ -402,11 +417,13 @@ func TestTraefik(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "other-app.yml"), []byte(third), 0o644)
 
 	id := docker(t, "run", "-d", "--rm", "--add-host", "host.docker.internal:host-gateway",
-		"-p", fmt.Sprintf("127.0.0.1:%d:8080", apiPort), "-p", fmt.Sprintf("127.0.0.1:%d:443", httpsPort),
+		"-p", "127.0.0.1::8080", "-p", "127.0.0.1::443",
 		"-v", dir+":/dyn", traefikImage,
 		"--providers.file.directory=/dyn", "--providers.file.watch=true",
 		"--entrypoints.websecure.address=:443", "--api.insecure=true", "--log.level=ERROR")
 	t.Cleanup(func() { exec.Command("docker", "rm", "-f", id).Run() })
+	apiPort := dockerPort(t, id, "8080")
+	httpsPort := dockerPort(t, id, "443")
 	api := fmt.Sprintf("http://127.0.0.1:%d", apiPort)
 	httpsAddr := fmt.Sprintf("127.0.0.1:%d", httpsPort)
 	eventually(t, "traefik api", 30*time.Second, func() bool {
