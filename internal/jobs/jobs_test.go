@@ -358,3 +358,33 @@ func TestKeyedJobRunningAllowsOneQueuedFollowUpAndLatestPayload(t *testing.T) {
 		t.Fatalf("runs=%d peak=%d, want 2 and 1", runs.Load(), peak.Load())
 	}
 }
+
+func TestEnqueueExclusiveRejectsRunningKey(t *testing.T) {
+	rn, _, _ := newRunner(t)
+	rn.now = time.Now
+	started := make(chan struct{})
+	release := make(chan struct{})
+	rn.Register(Kind{Name: "exclusive-key", Handler: func(context.Context, json.RawMessage) error {
+		close(started)
+		<-release
+		return nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		rn.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		close(release)
+		cancel()
+		<-done
+	}()
+	if _, err := rn.EnqueueExclusive(ctx, "exclusive-key", "k", nil, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if _, err := rn.EnqueueExclusive(ctx, "exclusive-key", "k", nil, time.Time{}); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("exclusive enqueue while running: %v", err)
+	}
+}

@@ -303,6 +303,35 @@ func (rn *Runner) Enqueue(ctx context.Context, kind, key string, payload any, ru
 	return res.LastInsertId()
 }
 
+// Active reports whether a job of kind with key is queued or running.
+func (rn *Runner) Active(ctx context.Context, kind, key string) (bool, error) {
+	var n int
+	err := rn.r.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE kind = ? AND key = ? AND state IN ('queued', 'running')`, kind, key).Scan(&n)
+	return n > 0, err
+}
+
+// EnqueueExclusive adds a job unless one with the same kind and key is already queued or
+// running. Callers that treat a duplicate request as busy/conflict use this instead of the
+// coalescing Enqueue, which allows one queued follow-up behind a running copy.
+func (rn *Runner) EnqueueExclusive(ctx context.Context, kind, key string, payload any, runAfter time.Time) (int64, error) {
+	if key != "" {
+		rn.mu.Lock()
+		active, err := rn.Active(ctx, kind, key)
+		if err != nil {
+			rn.mu.Unlock()
+			return 0, err
+		}
+		if active {
+			rn.mu.Unlock()
+			return 0, ErrDuplicate
+		}
+		id, err := rn.Enqueue(ctx, kind, key, payload, runAfter)
+		rn.mu.Unlock()
+		return id, err
+	}
+	return rn.Enqueue(ctx, kind, key, payload, runAfter)
+}
+
 // Get returns a job by ID.
 func (rn *Runner) Get(ctx context.Context, id int64) (Job, error) {
 	var j Job

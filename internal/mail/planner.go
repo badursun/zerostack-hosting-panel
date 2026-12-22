@@ -399,7 +399,7 @@ func (s *Service) enqueueAttempt(ctx context.Context, messageID int64, attemptNo
 		return false, nil
 	}
 	key := fmt.Sprintf("mail.deliver:%d:%d", messageID, attemptNo)
-	_, err := s.jobs.Enqueue(ctx, JobDeliver, key, deliverPayload{MessageID: messageID, AttemptNo: attemptNo}, runAfter)
+	_, err := s.jobs.EnqueueExclusive(ctx, JobDeliver, key, deliverPayload{MessageID: messageID, AttemptNo: attemptNo}, runAfter)
 	if errors.Is(err, jobs.ErrDuplicate) {
 		return false, nil
 	}

@@ -373,7 +373,7 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "update.disk_space", map[string]any{"required": need, "available": avail})
 		return
 	}
-	id, err := s.jobs.Enqueue(ctx, updateJobKind, "apply", updateApplyPayload{
+	id, err := s.jobs.EnqueueExclusive(ctx, updateJobKind, "apply", updateApplyPayload{
 		Version: rel.Version, From: s.updateVersion, Actor: "admin", IP: ip,
 	}, time.Time{})
 	if errors.Is(err, jobs.ErrDuplicate) {
