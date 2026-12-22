@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -386,5 +387,109 @@ func TestEnqueueExclusiveRejectsRunningKey(t *testing.T) {
 	<-started
 	if _, err := rn.EnqueueExclusive(ctx, "exclusive-key", "k", nil, time.Time{}); !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("exclusive enqueue while running: %v", err)
+	}
+}
+
+func TestEnqueueRetriesInsertWhenQueuedCopyClaimedDuringConflict(t *testing.T) {
+	rn, d, _ := newRunner(t)
+	rn.Register(Kind{Name: "coal"})
+	ctx := context.Background()
+	first, err := rn.Enqueue(ctx, "coal", "k", map[string]string{"v": "one"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rn.afterConflict = func() {
+		rn.afterConflict = nil
+		res, err := d.W.ExecContext(ctx, `UPDATE jobs SET state = 'running', attempts = 1, lease_until = ?, runner = 'other' WHERE id = ?`,
+			rn.now().Add(time.Hour).UnixMilli(), first)
+		if err != nil {
+			t.Errorf("simulate claim: %v", err)
+			return
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			t.Errorf("simulated claim affected %d rows", n)
+		}
+	}
+	second, err := rn.Enqueue(ctx, "coal", "k", map[string]string{"v": "two"}, time.Time{})
+	if err != nil || second == 0 || second == first {
+		t.Fatalf("retry enqueue = %d, %v; want a new queued follow-up after the claim", second, err)
+	}
+	var state1, state2, payload1, payload2 string
+	if err := d.R.QueryRow(`SELECT state, payload FROM jobs WHERE id = ?`, first).Scan(&state1, &payload1); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.R.QueryRow(`SELECT state, payload FROM jobs WHERE id = ?`, second).Scan(&state2, &payload2); err != nil {
+		t.Fatal(err)
+	}
+	if state1 != "running" || state2 != "queued" || payload1 != `{"v":"one"}` || payload2 != `{"v":"two"}` {
+		t.Fatalf("rows: %s %s / %s %s", state1, payload1, state2, payload2)
+	}
+}
+
+func TestRecoverOrphansKeepsLockFileOnDBError(t *testing.T) {
+	rn, d, now := newRunner(t)
+	rn.LockDir = t.TempDir()
+	ctx := context.Background()
+	const old = "0123456789abcdef0123456789abcdef"
+	lockPath := filepath.Join(rn.LockDir, ".jobs-"+old+".lock")
+	if err := os.WriteFile(lockPath, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rn.Register(Kind{Name: "once"})
+	id, err := rn.Enqueue(ctx, "once", "", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`UPDATE jobs SET state = 'running', attempts = 1, lease_until = ?, runner = ? WHERE id = ?`,
+		now.Add(10*time.Minute).UnixMilli(), old, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`CREATE TRIGGER fail_running_update BEFORE UPDATE ON jobs WHEN OLD.state = 'running'
+		BEGIN SELECT RAISE(ABORT, 'simulated database error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.recoverOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(lockPath); err != nil {
+		t.Fatalf("orphan lock file removed despite DB error: %v", err)
+	}
+}
+
+func TestClaimQueryUsesKeyStateIndex(t *testing.T) {
+	rn, _, _ := newRunner(t)
+	rows, err := rn.r.Query(`EXPLAIN QUERY PLAN
+		UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, runner = ?
+		WHERE id = (
+			SELECT q.id FROM jobs q
+			WHERE q.kind = ? AND q.run_after <= ?
+				AND (q.state = 'queued' OR (q.state = 'running' AND q.lease_until < ?))
+				AND (q.key IS NULL OR NOT EXISTS (
+					SELECT 1 FROM jobs running
+					WHERE running.kind = q.kind AND running.key = q.key AND running.state = 'running' AND running.id <> q.id
+				))
+			ORDER BY q.run_after, q.id LIMIT 1
+		)
+		RETURNING id, payload`, 1, "n", "k", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(plan, "\n")
+	t.Logf("query plan:\n%s", joined)
+	if !strings.Contains(joined, "jobs_key_state") {
+		t.Fatalf("claim query plan does not use jobs_key_state:\n%s", joined)
 	}
 }

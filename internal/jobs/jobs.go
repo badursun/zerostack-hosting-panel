@@ -59,6 +59,9 @@ type Runner struct {
 	now     func() time.Time
 	Poll    time.Duration
 	wg      sync.WaitGroup
+	// afterConflict is a test hook called after an INSERT hits the queued-key constraint and
+	// before the queued payload update. Nil in production.
+	afterConflict func()
 
 	// LockDir holds one lock file per live runner (when set), so a new control process can
 	// tell that a job's previous owner is gone instead of waiting out its lease. The runner's
@@ -176,22 +179,28 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 			if qerr != nil {
 				return qerr
 			}
+			handledAll := true
 			for _, id := range ids {
 				res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
 					WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, owner)
 				if uniqueConflict(uerr) {
-					rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
-						WHERE id = ? AND state = 'running' AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, owner)
+					if _, ferr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
+						WHERE id = ? AND state = 'running' AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, owner); ferr != nil {
+						handledAll = false
+					}
 					continue
 				}
 				if uerr != nil {
+					handledAll = false
 					continue
 				}
 				if n, _ := res.RowsAffected(); n > 0 {
 					recovered += n
 				}
 			}
-			_ = os.Remove(path)
+			if handledAll {
+				_ = os.Remove(path)
+			}
 		} else {
 			_ = f.Close()
 		}
@@ -208,6 +217,10 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 				continue
 			}
 			path := filepath.Join(rn.LockDir, name)
+			var running int
+			if err := rn.r.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE state = 'running' AND runner = ?`, owner).Scan(&running); err != nil || running > 0 {
+				continue
+			}
 			if f, err := os.OpenFile(path, os.O_RDWR, 0); err == nil {
 				if ok, lerr := tryFlock(f); lerr == nil && ok {
 					_ = unlockFlock(f)
@@ -280,27 +293,41 @@ func (rn *Runner) Enqueue(ctx context.Context, kind, key string, payload any, ru
 	if key != "" {
 		keyArg = key
 	}
-	res, err := rn.w.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, state, max_attempts, run_after, created_at)
-		VALUES (?, ?, ?, 'queued', ?, ?, ?)`, kind, keyArg, string(b), k.MaxAttempts, runAfter.UnixMilli(), rn.now().UnixMilli())
-	if err != nil {
-		if uniqueConflict(err) && key != "" {
-			if _, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET payload = ?, max_attempts = ?, run_after = ?
-				WHERE kind = ? AND key = ? AND state = 'queued'`, string(b), k.MaxAttempts, runAfter.UnixMilli(), kind, key); uerr != nil {
-				return 0, uerr
+	for attempt := 0; attempt < 100; attempt++ {
+		res, err := rn.w.ExecContext(ctx, `INSERT INTO jobs (kind, key, payload, state, max_attempts, run_after, created_at)
+			VALUES (?, ?, ?, 'queued', ?, ?, ?)`, kind, keyArg, string(b), k.MaxAttempts, runAfter.UnixMilli(), rn.now().UnixMilli())
+		if err == nil {
+			select {
+			case rn.wake <- struct{}{}:
+			default:
 			}
+			return res.LastInsertId()
+		}
+		if !uniqueConflict(err) || key == "" {
+			return 0, err
+		}
+		if rn.afterConflict != nil {
+			rn.afterConflict()
+		}
+		ures, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET payload = ?, max_attempts = ?, run_after = ?
+			WHERE kind = ? AND key = ? AND state = 'queued'`, string(b), k.MaxAttempts, runAfter.UnixMilli(), kind, key)
+		if uerr != nil {
+			return 0, uerr
+		}
+		if n, _ := ures.RowsAffected(); n > 0 {
 			select {
 			case rn.wake <- struct{}{}:
 			default:
 			}
 			return 0, ErrDuplicate
 		}
-		return 0, err
+		// The queued copy was claimed between the insert conflict and this update; retry the
+		// insert so the latest trigger becomes the single queued follow-up.
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 	}
-	select {
-	case rn.wake <- struct{}{}:
-	default:
-	}
-	return res.LastInsertId()
+	return 0, errors.New("could not enqueue job")
 }
 
 // Active reports whether a job of kind with key is queued or running.
