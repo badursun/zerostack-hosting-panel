@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Web ajansları için hafif, kendi sunucunuzda çalışan statik web sitesi barındırma paneli</strong><br>
-  Yüzlerce statik web sitesini geleneksel bir barındırma yığını olmadan kendi sunucunuzda yayınlayın, yönetin ve sürdürün.<br>
+  Çok sayıda statik web sitesini geleneksel bir barındırma yığını olmadan kendi sunucunuzda yayınlayın, yönetin ve sürdürün.<br>
   <em>Varsayılan olarak statik.</em>
 </p>
 
@@ -35,8 +35,8 @@
 > SMTP üzerinden iletişim formu e-postası; Cloudflare API token'ı ve Turnstile widget kurulumu; Cloudflare R2'ye yedek ve
 > tek site geri yükleme.
 >
-> Henüz denenmeyenler: Resend ile gönderim, Cloudflare origin sertifikası yükleme, Turnstile ziyaretçi doğrulaması ve
-> kararlı sürüm.
+> Henüz denenmeyenler: Resend ile gönderim, Cloudflare origin sertifikası oluşturma ve kurma, Turnstile ziyaretçi
+> doğrulaması ve kararlı sürüm.
 
 ## ZeroStack nedir?
 
@@ -57,7 +57,7 @@ Tablo her ürünün tipik rolünü ve statik web siteleri için ZeroStack'in bun
 | **Netlify** | Siteleri Git'ten derleyip kendi ağında sunan yönetilen bir bulut platformudur; önizlemeler, işlevler ve ilgili servisler sunar. | Kendi sunucunuzda çalışır; ZIP, URL veya Git sürümlerini DNS'ten önce imzalı önizlemeyle yayınlar ve sürüm listesinden geri almaya izin verir. | Yönetilen barındırma ve küresel CDN, sunucusuz işlevler, uç çalışma zamanları ve bulut derleme servisleri. |
 | **Cloudflare Pages** | Cloudflare ağı üzerinde Git derlemeleri, doğrudan yüklemeler ve Pages Functions ile yönetilen statik barındırma. | Caddy veya Traefik arkasında kendi sunucunuzda çalışan statik origin; Cloudflare DNS, önbellek ve Turnstile için isteğe bağlı kalır. | Yönetilen uç barındırma ve işlevler; isteğe bağlı API token'ı dışında Cloudflare hesabı yönetilmez. |
 | **Vercel** | Git dağıtımları, önizleme adresleri, çatı derlemeleri ve sunucusuz ya da uç işlevleriyle yönetilen bir ön uç bulutu. | Kontrol ettiğiniz bir sunucuda düz statik dosyalar; ZIP, URL veya Git'ten atomik sürümler ve imzalı önizleme bağlantısı. | Yönetilen bulut barındırma ve CDN, sunucu taraflı işleme, sunucusuz ve uç çalışma zamanları, çatıya özel araçlar. |
-| **Coolify** | Uygulamaları, veritabanlarını ve konteynerleri Docker ile yayınlayan açık kaynaklı, kendi sunucunuzda çalışan bir platform; genellikle Traefik veya Caddy arkasında. | Statik siteler için odaklı bir panel ve salt okunur statik origin; hâlihazırda kullandığınız ters proxy'yi kullanır. | Uygulama çalışma zamanları, veritabanları, konteyner orkestrasyonu, tek tıkla servisler ve ekip hesapları. |
+| **Coolify** | Uygulamaları, veritabanlarını ve konteynerleri Docker ile yayınlayan açık kaynaklı, kendi sunucunuzda çalışan bir platform; genellikle Traefik arkasında. | Statik siteler için odaklı bir panel ve salt okunur statik origin; hâlihazırda kullandığınız ters proxy'yi kullanır. | Uygulama çalışma zamanları, veritabanları, konteyner orkestrasyonu, tek tıkla servisler ve ekip hesapları. |
 | **Dokploy** | Uygulamaları, veritabanlarını ve servisleri Docker içinde Traefik entegrasyonuyla yayınlayan açık kaynaklı, kendi sunucunuzda çalışan bir platform. | Yayınlama, yönlendirmeler, eski site kodlamaları, formlar, yenilemeler ve yedekler için küçük bir statik barındırma paneli. | Uygulama çalışma zamanları, veritabanları, servis şablonları, ekip hesapları ve bayiler. |
 
 ## Nerelerde kullanılır?
@@ -68,7 +68,7 @@ Tablo her ürünün tipik rolünü ve statik web siteleri için ZeroStack'in bun
 - **Statik yapıya taşınan eski bir ASP veya IIS sitesi** — Sayfaları statik HTML'e aktarıp ZIP olarak yükleyin. Site başına yönlendirmeler eski `.asp` adreslerini çalışır tutar, eski karakter kodlamaları (windows-125x, ISO-8859-x, Shift_JIS, GBK ve diğerleri) doğru harfleri gösterir ve yalnızca büyük/küçük harfte farklı bağlantılar Windows'taki gibi bulunup ele alınır.
 - **Git'ten yayınlanan bir Astro veya Hugo sitesi** — Siteyi CI'da veya yerelde derleyin, üretilen çıktıyı bir Git deposunda, dalda veya klasörde tutun. GitHub veya GitLab hesabını bağlayıp o klasörü seçin; her push statik dosyaları yeni bir sürüm olarak yayınlar, eski sürümler geri alma için saklanır.
 - **PHP'siz bir iletişim formu** — Tek satır betik ve `data-zerostack-form` ekleyin ya da panelin sayfalardaki bozuk formları bulmasına izin verin. Mesajlar denetlenir, hız sınırına tabi tutulur ve isteğe bağlı Cloudflare Turnstile ile SMTP veya Resend üzerinden iletilir; arada üçüncü taraf form servisi yoktur.
-- **Müşteri siteleri için süre hatırlatması** — Her sitenin açılış ve bitiş tarihlerini girin. Panel 30/7/1 günlük hatırlatmaları (istenirse süresi geçtikten sonra bir tane daha) size ve isteğe bağlı olarak site sahibine gönderir; siteyi bir yıl uzatmak tek tıktır.
+- **Müşteri siteleri için süre hatırlatması** — Her sitenin açılış ve bitiş tarihlerini girin. Tarihten 30, 7 ve 1 gün önce hatırlatma, süre dolunca da bir bildirim size gider; site sahibine de sahip bildirimleri açıksa bitiş tarihinden itibaren 7 gün içinde bir bildirim gider. Siteyi bir yıl uzatmak tek tıktır.
 - **Tek sitenin yedekten geri yüklenmesi** — R2 veya S3 uyumlu başka bir bucket bağlayın; günlük yedek yalnızca değişenleri yükler. Bir geri yükleme noktası seçip tek siteyi ya da tüm kurulumu geri getirin; yanlış bir gizli anahtar girilirse geri yükleme hiçbir şey yazmadan durur ve nedenini açıklar.
 
 ## Panele bir bakış

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Lightweight, self-hosted static website hosting panel, built for web agencies</strong><br>
-  Deploy, manage and maintain hundreds of static websites on your own server, without a traditional hosting stack.<br>
+  Deploy, manage and maintain many static websites on your own server, without a traditional hosting stack.<br>
   <em>Static by default.</em>
 </p>
 
@@ -35,8 +35,8 @@
 > edge certificate; contact-form delivery over SMTP; a Cloudflare API token and Turnstile widget set-up; and a backup
 > to Cloudflare R2 with a single-site restore.
 >
-> Not tried yet: Resend delivery, uploading a Cloudflare origin certificate, Turnstile visitor verification, and the
-> stable release.
+> Not tried yet: Resend delivery, creating and installing a Cloudflare origin certificate, Turnstile visitor
+> verification, and the stable release.
 
 ## What is ZeroStack?
 
@@ -57,7 +57,7 @@ The table describes the common role of each product and what ZeroStack does for 
 | **Netlify** | A managed cloud platform that builds sites from Git and serves them on its network, with previews, functions and related services. | Self-hosted on your own server; publishes ZIP, URL or Git releases with a signed preview before DNS and rollbacks from the release list. | Managed hosting and global CDN, serverless functions, edge runtimes and cloud build services. |
 | **Cloudflare Pages** | Managed static hosting on Cloudflare's network with Git builds, direct uploads and Pages Functions. | A self-hosted static origin behind your Caddy or Traefik; Cloudflare remains optional for DNS, cache and Turnstile. | Managed edge hosting and functions; Cloudflare accounts are not managed beyond an optional API token. |
 | **Vercel** | A managed frontend cloud with Git deployments, preview URLs, framework builds and serverless or edge functions. | Plain static files on a server you control, published as atomic releases from a ZIP, URL or Git, with a signed preview link. | Managed cloud hosting and CDN, server-side rendering, serverless and edge runtimes, and framework-specific tooling. |
-| **Coolify** | An open-source, self-hosted platform that deploys applications, databases and containers with Docker, usually behind Traefik or Caddy. | A focused panel and read-only static origin for static sites, using the reverse proxy you already run. | Application runtimes, databases, container orchestration, one-click services and team accounts. |
+| **Coolify** | An open-source, self-hosted platform that deploys applications, databases and containers with Docker, usually behind Traefik. | A focused panel and read-only static origin for static sites, using the reverse proxy you already run. | Application runtimes, databases, container orchestration, one-click services and team accounts. |
 | **Dokploy** | An open-source, self-hosted platform for deploying applications, databases and services in Docker, with Traefik integration. | A small static-hosting panel for publishing, redirects, old-site encodings, forms, renewals and backups. | Application runtimes, databases, service templates, team accounts and resellers. |
 
 ## What people use it for
@@ -68,7 +68,7 @@ The table describes the common role of each product and what ZeroStack does for 
 - **An old ASP or IIS site moved to static** — Export the pages to static HTML and upload them as a ZIP. Per-site redirects keep old `.asp` URLs working, legacy character sets (windows-125x, ISO-8859-x, Shift_JIS, GBK and others) show the right letters, and links that differ only in upper and lower case are found and handled as on Windows.
 - **An Astro or Hugo site deployed from Git** — Build the site in CI or locally and keep the generated output in a Git repository, branch or folder. Connect GitHub or GitLab and choose that folder; every push publishes its static files as a new release, with earlier releases kept for rollback.
 - **A contact form without PHP** — Add one script line and `data-zerostack-form`, or let the panel find broken forms in the pages. Messages are checked, rate-limited and delivered over SMTP or Resend with optional Cloudflare Turnstile; no third-party form service is involved.
-- **Expiry reminders for client sites** — Enter each site's opening and expiry dates. The panel sends 30/7/1-day reminders, and one after expiry if wanted, to you and optionally the site owner; extending a site by a year is one click.
+- **Expiry reminders for client sites** — Enter each site's opening and expiry dates. You get reminders 30, 7 and 1 day before the date, and a notice once it has passed; the site owner also gets a notice if owner notices are on, within 7 days of the end date. Extending a site by a year is one click.
 - **Restoring one site from a backup** — Connect R2 or another S3-compatible bucket, and the daily backup uploads only what changed. Pick a restore point to bring back one site or the whole installation; a wrong secret key stops the restore and explains why before anything is written.
 
 ## A look at the panel
