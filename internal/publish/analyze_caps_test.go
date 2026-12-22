@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func TestScanReferencesIsCappedPerPage(t *testing.T) {
@@ -93,8 +94,12 @@ func TestScanKnownNamesKeepsOnlySiteFiles(t *testing.T) {
 
 func TestClipAnalyzeRefBoundsReportedReference(t *testing.T) {
 	long := strings.Repeat("a", maxAnalyzeRefValue*2)
-	if got := clipAnalyzeRef(long); len(got) != maxAnalyzeRefValue {
+	got := clipAnalyzeRef(long)
+	if len(got) != maxAnalyzeRefValue {
 		t.Fatalf("clipped reference length %d", len(got))
+	}
+	if unsafe.StringData(got) == unsafe.StringData(long) {
+		t.Fatal("clipped reference still shares the full input string")
 	}
 	if got := clipAnalyzeRef("gone.png"); got != "gone.png" {
 		t.Fatalf("short reference changed: %q", got)
