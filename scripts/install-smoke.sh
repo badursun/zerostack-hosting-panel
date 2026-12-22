@@ -2016,8 +2016,6 @@ run_existing_caddy() {
 }
 CADDYFILE
   chmod 644 "$fx/Caddyfile"
-  mkdir -p "$TMP/existing-caddy-runtime/config" "$TMP/existing-caddy-runtime/data"
-  chmod 777 "$TMP/existing-caddy-runtime" "$TMP/existing-caddy-runtime/config" "$TMP/existing-caddy-runtime/data"
   CUR_CADDY_PROJECT="${CUR_PROJECT}-caddy"
   CUR_CADDY_COMPOSE="$fx/compose.yml"
   cat > "$CUR_CADDY_COMPOSE" <<COMPOSEFILE
@@ -2038,8 +2036,8 @@ services:
     volumes:
       - $fx/Caddyfile:/etc/caddy/Caddyfile:ro
       - $CERTS_PROXY_DIR:/certs:ro
-      - $TMP/existing-caddy-runtime/config:/config
-      - $TMP/existing-caddy-runtime/data:/data
+      - caddy_runtime_config:/config
+      - caddy_runtime_data:/data
 networks:
   shared:
     name: $CUR_NETWORK
@@ -2047,6 +2045,9 @@ networks:
   admin:
     name: $CUR_ADMIN_NETWORK
     external: true
+volumes:
+  caddy_runtime_config:
+  caddy_runtime_data:
 COMPOSEFILE
   chmod 644 "$CUR_CADDY_COMPOSE"
   before=$(dir_checksum "$fx")
