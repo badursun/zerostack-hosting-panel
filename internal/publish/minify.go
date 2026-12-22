@@ -153,7 +153,7 @@ func codeNestingTooDeep(src []byte) bool {
 }
 
 const (
-	minifyWorkerMemory  = 384 << 20
+	minifyWorkerMemory  = 128 << 20
 	minifyWorkerTimeout = 30 * time.Second
 	minifyWorkerOutput  = 16 << 20
 )
@@ -195,6 +195,10 @@ func minifyKindArg(kind textKind) (string, error) {
 // minifyCode minifies one file in a child process. No bundling, no target lowering, no name
 // changes at top level. A crash or limit in the child leaves only this file unchanged.
 func minifyCode(kind textKind, src []byte) (out []byte, err error) {
+	return minifyCodeContext(context.Background(), kind, src)
+}
+
+func minifyCodeContext(ctx context.Context, kind textKind, src []byte) (out []byte, err error) {
 	if len(src) > maxMinifyBytes {
 		return nil, errors.New("code is too large")
 	}
@@ -205,7 +209,7 @@ func minifyCode(kind textKind, src []byte) (out []byte, err error) {
 	if codeNestingTooDeep(src) {
 		return nil, errors.New("code is nested too deeply")
 	}
-	return workerproc.Run(context.Background(), workerproc.Request{
+	return workerproc.Run(ctx, workerproc.Request{
 		Mode: "minify", Arg: arg, Timeout: minifyWorkerTimeout,
 		InputLimit: maxMinifyBytes, OutputLimit: minifyWorkerOutput, MemoryBytes: minifyWorkerMemory,
 	}, src)
@@ -266,11 +270,15 @@ func minifyLocal(kind textKind, src []byte) (out []byte, err error) {
 // evaluateMinify returns the smaller copy and the Brotli sizes of source and result, or
 // why the file is left alone. Only files that are smaller after Brotli are minified.
 func evaluateMinify(kind textKind, contentType string, src []byte, quality int) (out []byte, reason string, beforeBr, afterBr int64) {
+	return evaluateMinifyContext(context.Background(), kind, contentType, src, quality)
+}
+
+func evaluateMinifyContext(ctx context.Context, kind textKind, contentType string, src []byte, quality int) (out []byte, reason string, beforeBr, afterBr int64) {
 	// A page in another encoding can be plain ASCII, with letters as &#351;: the minifiers write UTF-8.
 	if charset := textenc.CharsetFromType(contentType); charset != "" && charset != "utf-8" || !utf8.Valid(src) {
 		return nil, MinifyEncoding, 0, 0
 	}
-	out, err := minifyCode(kind, src)
+	out, err := minifyCodeContext(ctx, kind, src)
 	if err != nil {
 		return nil, MinifySyntax, 0, 0
 	}
@@ -373,7 +381,10 @@ func (p *Publisher) PlanMinify(ctx context.Context, site string) (MinifyPlan, er
 		if err != nil {
 			return plan, err
 		}
-		out, reason, beforeBr, afterBr := evaluateMinify(kind, e.Type, src, OptimizeBrotliQuality)
+		out, reason, beforeBr, afterBr := evaluateMinifyContext(ctx, kind, e.Type, src, OptimizeBrotliQuality)
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
 		if reason != "" {
 			file.Reason = reason
 			file.Before, file.After = int64(len(src)), int64(len(src))
@@ -547,7 +558,10 @@ func (p *Publisher) SetMinify(ctx context.Context, site string, generation int64
 			if rerr != nil {
 				return res, rerr
 			}
-			out, reason, beforeBr, afterBr := evaluateMinify(minifyCandidate(path), e.Type, src, OptimizeBrotliQuality)
+			out, reason, beforeBr, afterBr := evaluateMinifyContext(ctx, minifyCandidate(path), e.Type, src, OptimizeBrotliQuality)
+			if err := ctx.Err(); err != nil {
+				return res, err
+			}
 			if reason == "" {
 				file := filepath.Join(tmp, fmt.Sprintf("%d", i))
 				if werr := os.WriteFile(file, out, 0o600); werr != nil {
@@ -673,7 +687,7 @@ func (p *Publisher) minifyChangedEntries(ctx context.Context, site string, files
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				served[i], errs[i] = p.minifyEntry(reader, site, minifyCandidate(paths[i]), files[paths[i]])
+				served[i], errs[i] = p.minifyEntry(ctx, reader, site, minifyCandidate(paths[i]), files[paths[i]])
 			}
 		}()
 	}
@@ -699,12 +713,12 @@ func (p *Publisher) minifyChangedEntries(ctx context.Context, site string, files
 }
 
 // minifyEntry stores the smaller copy of one file; nil when there is none.
-func (p *Publisher) minifyEntry(reader *content.Reader, site string, kind textKind, e *content.Entry) (*content.Serve, error) {
+func (p *Publisher) minifyEntry(ctx context.Context, reader *content.Reader, site string, kind textKind, e *content.Entry) (*content.Serve, error) {
 	src, err := readIndexObject(reader, site, e, maxMinifyBytes+1)
 	if err != nil {
 		return nil, err
 	}
-	out, reason, _, _ := evaluateMinify(kind, e.Type, src, p.BrotliQuality)
+	out, reason, _, _ := evaluateMinifyContext(ctx, kind, e.Type, src, p.BrotliQuality)
 	if reason != "" {
 		return nil, nil
 	}

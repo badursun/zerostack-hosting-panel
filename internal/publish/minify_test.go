@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -563,5 +564,18 @@ func TestMinifyDeepUnarySurvivesWorker(t *testing.T) {
 	out, err = minifyCode(kindJS, []byte("function pad(){ return 1 + 2 }\n"))
 	if err != nil || len(out) == 0 {
 		t.Fatalf("normal code after worker failure: %q %v", out, err)
+	}
+}
+
+func TestMinifyContextCancellationStopsWaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	out, err := minifyCodeContext(ctx, kindJS, []byte("function a(){ return 1 }\n"))
+	if out != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled minify: %q %v", out, err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("cancelled minify returned after %v", d)
 	}
 }

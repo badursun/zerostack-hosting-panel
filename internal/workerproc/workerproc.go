@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -55,8 +56,8 @@ func Main(mode string, inputLimit int, memoryBytes int64, handler Handler) {
 	}
 	if memoryBytes > 0 {
 		debug.SetMaxStack(maxWorkerStack)
-		debug.SetMemoryLimit(memoryBytes * 4 / 5)
 		if !raceBuild {
+			debug.SetMemoryLimit(memoryBytes * 4 / 5)
 			if err := applyMemoryLimit(memoryBytes); err != nil {
 				fmt.Fprintf(os.Stderr, "worker: cannot set memory limit: %v\n", err)
 				os.Exit(2)
@@ -97,8 +98,67 @@ func callHandler(handler Handler, arg string, input []byte) (out []byte, err err
 	return handler(arg, input)
 }
 
-// One child runs at a time across minification and image conversion.
-var slot = make(chan struct{}, 1)
+// Admission controls how many workers of each kind run together and how much worker memory they
+// may reserve in total. Minification stays independent from image conversion; two small
+// minification workers fit beside one image worker within the worker budget.
+const workerMemoryBudget = 896 << 20
+
+type admission struct {
+	mu      sync.Mutex
+	active  map[string]int
+	usedMem int64
+	notify  chan struct{}
+}
+
+var admit = newAdmission()
+
+func newAdmission() *admission {
+	return &admission{active: map[string]int{}, notify: make(chan struct{})}
+}
+
+func maxWorkers(mode string) int {
+	switch mode {
+	case "minify":
+		return 2
+	default:
+		return 1
+	}
+}
+
+func (a *admission) acquire(ctx context.Context, mode string, memory int64) error {
+	if memory < 0 {
+		memory = 0
+	}
+	limit := maxWorkers(mode)
+	for {
+		a.mu.Lock()
+		if a.active[mode] < limit && a.usedMem+memory <= workerMemoryBudget {
+			a.active[mode]++
+			a.usedMem += memory
+			a.mu.Unlock()
+			return nil
+		}
+		ch := a.notify
+		a.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ch:
+		}
+	}
+}
+
+func (a *admission) release(mode string, memory int64) {
+	if memory < 0 {
+		memory = 0
+	}
+	a.mu.Lock()
+	a.active[mode]--
+	a.usedMem -= memory
+	close(a.notify)
+	a.notify = make(chan struct{})
+	a.mu.Unlock()
+}
 
 // Run starts the current binary as a worker with a clean environment and returns its stdout.
 func Run(ctx context.Context, req Request, input []byte) ([]byte, error) {
@@ -108,12 +168,10 @@ func Run(ctx context.Context, req Request, input []byte) ([]byte, error) {
 	if req.Timeout <= 0 {
 		req.Timeout = 30 * time.Second
 	}
-	select {
-	case slot <- struct{}{}:
-		defer func() { <-slot }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if err := admit.acquire(ctx, req.Mode, req.MemoryBytes); err != nil {
+		return nil, err
 	}
+	defer admit.release(req.Mode, req.MemoryBytes)
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrWorkerFailed, err)
@@ -122,7 +180,7 @@ func Run(ctx context.Context, req Request, input []byte) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe)
 	env := []string{envMode + "=" + req.Mode, envArg + "=" + req.Arg}
-	if req.MemoryBytes > 0 {
+	if req.MemoryBytes > 0 && !raceBuild {
 		env = append(env, "GOMEMLIMIT="+strconv.FormatInt(req.MemoryBytes*4/5, 10))
 	}
 	cmd.Env = env

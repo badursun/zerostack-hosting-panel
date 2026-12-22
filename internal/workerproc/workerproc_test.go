@@ -25,6 +25,15 @@ func init() {
 		time.Sleep(5 * time.Second)
 		return []byte("late"), nil
 	})
+	Main("image", 1024, 640<<20, func(arg string, _ []byte) ([]byte, error) {
+		if arg == "slow" {
+			time.Sleep(800 * time.Millisecond)
+		}
+		return []byte("image"), nil
+	})
+	Main("minify", 1024, 128<<20, func(string, []byte) ([]byte, error) {
+		return []byte("minify"), nil
+	})
 	Main("grow", 1024, 128<<20, func(string, []byte) ([]byte, error) {
 		b := make([]byte, 256<<20)
 		for i := 0; i < len(b); i += 4096 {
@@ -86,5 +95,30 @@ func TestWorkerMemoryLimit(t *testing.T) {
 	out, err := Run(context.Background(), req, []byte("!"))
 	if err != nil || string(out) != "ok:!" {
 		t.Fatalf("after limit: %q %v", out, err)
+	}
+}
+
+func TestImageAndMinifySlotsAreIndependent(t *testing.T) {
+	imageReq := Request{Mode: "image", Arg: "slow", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 640 << 20}
+	imageDone := make(chan error, 1)
+	go func() {
+		out, err := Run(context.Background(), imageReq, nil)
+		if err == nil && string(out) != "image" {
+			err = errors.New("unexpected image output")
+		}
+		imageDone <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	minifyReq := Request{Mode: "minify", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
+	start := time.Now()
+	out, err := Run(context.Background(), minifyReq, nil)
+	if err != nil || string(out) != "minify" {
+		t.Fatalf("minify: %q %v", out, err)
+	}
+	if d := time.Since(start); d > 400*time.Millisecond {
+		t.Fatalf("minify waited for image worker: %v", d)
+	}
+	if err := <-imageDone; err != nil {
+		t.Fatalf("image: %v", err)
 	}
 }
