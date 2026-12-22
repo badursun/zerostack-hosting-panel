@@ -50,6 +50,7 @@ type updateJobView struct {
 type updateView struct {
 	Mode            string             `json:"mode"`
 	Version         string             `json:"version"`
+	ImageVersion    string             `json:"image_version,omitempty"`
 	Platform        string             `json:"platform"`
 	Supported       bool               `json:"supported"`
 	Reason          string             `json:"reason"`
@@ -87,11 +88,12 @@ func updateReason(err error) string {
 
 func (s *Server) updateView(ctx context.Context) (updateView, error) {
 	v := updateView{
-		Mode:        s.updateMode(),
-		Version:     s.updateVersion,
-		Platform:    s.updatePlatform,
-		Prereleases: false,
-		Blocked:     []string{},
+		Mode:         s.updateMode(),
+		Version:      s.updateVersion,
+		ImageVersion: s.imageVersion,
+		Platform:     s.updatePlatform,
+		Prereleases:  false,
+		Blocked:      []string{},
 	}
 	v.Supported, v.Reason = s.updateSupport()
 	pre, err := s.prereleases(ctx)
