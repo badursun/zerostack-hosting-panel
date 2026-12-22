@@ -154,7 +154,7 @@ it('says the result is unknown when the server commit outlasts the wait, then re
 
   running = false
   siteFound = true
-  expect(await screen.findByText('Zip is published.', undefined, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('Zip is published.')).toBeInTheDocument()
   expect(screen.queryByText('The site was not created.')).toBeNull()
   expect(lookups[0]).toBe(false)
 })
@@ -167,7 +167,7 @@ it('reports that the site was not created once a late server commit settles with
 
   running = false
   siteFound = false
-  expect(await screen.findByText('The site was not created.', undefined, { timeout: 3000 })).toBeInTheDocument()
+  expect(await screen.findByText('The site was not created.')).toBeInTheDocument()
   expect(screen.queryByText('Zip is published.')).toBeNull()
   expect(lookups).toEqual([false])
 })

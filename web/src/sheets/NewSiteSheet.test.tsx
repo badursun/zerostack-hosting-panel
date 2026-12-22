@@ -230,7 +230,7 @@ it('sends an upload progress id and shows the server file count while a ZIP is p
 
   act(() => xhr.upload.onload?.())
   expect(await screen.findByText('Checking and publishing…')).toBeInTheDocument()
-  await waitFor(() => expect(screen.getByText('2 of 4 files')).toBeInTheDocument(), { timeout: 3000 })
+  await waitFor(() => expect(screen.getByText('2 of 4 files')).toBeInTheDocument())
   expect(progressPaths).toEqual([`/api/progress/${progressId}`])
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
 
@@ -266,7 +266,7 @@ it('waits for a late server commit after cancel and reports the created site', a
   expect(within(confirm).getByRole('button', { name: 'Cancel upload' })).toBeDisabled()
   releaseProgress()
 
-  await waitFor(() => expect(requestOrder).toContain('sites'), { timeout: 2500 })
+  await waitFor(() => expect(requestOrder).toContain('sites'))
   expect(requestOrder.indexOf('progress')).toBeLessThan(requestOrder.indexOf('sites'))
   expect(requestOrder.filter((x) => x === 'progress').length).toBeGreaterThanOrEqual(2)
   await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -330,7 +330,7 @@ async function testDeferredSourceCreate(kind: 'url' | 'git') {
   expect(requestOrder).not.toContain('sites')
   expect(within(confirm).getByRole('button', { name: 'Cancel download' })).toBeDisabled()
   releaseProgress()
-  await waitFor(() => expect(requestOrder).toContain('sites'), { timeout: 2500 })
+  await waitFor(() => expect(requestOrder).toContain('sites'))
   expect(requestOrder.indexOf('progress')).toBeLessThan(requestOrder.indexOf('sites'))
   await waitFor(() => expect(onClose).toHaveBeenCalled())
   expect(await screen.findByText('Zip is published.')).toBeInTheDocument()
