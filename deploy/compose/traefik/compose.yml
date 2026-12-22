@@ -21,7 +21,7 @@ services:
         aliases: [zerostack-control]
       private:
     environment:
-      # Keep the Go heap inside the 512 MiB container limit.
+      # Keep the Go heap inside the 1 GiB container limit; content workers have their own caps.
       GOMEMLIMIT: 450MiB
       ZEROSTACK_PROXY: traefik
       ZEROSTACK_TRAEFIK_DIR: /traefik

@@ -44,7 +44,7 @@ services:
     depends_on:
       caddy: {condition: service_healthy}
     environment:
-      # Keep the Go heap inside the 512 MiB container limit.
+      # Keep the Go heap inside the 1 GiB container limit; content workers have their own caps.
       GOMEMLIMIT: 450MiB
       ZEROSTACK_PROXY: caddy
       ZEROSTACK_CADDY_ADMIN: http://caddy:2019
