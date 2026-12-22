@@ -9,21 +9,30 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 )
 
+// quarantineSite returns the site a quarantinable parsing job belongs to.
+func quarantineSite(kind string, raw []byte) (string, bool) {
+	switch kind {
+	case JobAnalyze, JobOptimize, JobLoadtest, JobImages, JobMinify:
+	default:
+		return "", false
+	}
+	var p perfPayload
+	if err := json.Unmarshal(raw, &p); err != nil || p.SiteID == "" {
+		return "", false
+	}
+	return p.SiteID, true
+}
+
 // crashQuarantine counts unclean exits for a site's parsing job. After two crashes for the
 // same site, kind and content generation it quarantines the job so the scheduler stops
 // retrying it until a new publication or an explicit manual run.
 func (s *Server) crashQuarantine(ctx context.Context, kind string, raw []byte) (bool, error) {
-	var p perfPayload
-	if err := json.Unmarshal(raw, &p); err != nil || p.SiteID == "" {
-		return false, nil
-	}
-	switch kind {
-	case JobAnalyze, JobOptimize, JobLoadtest, JobImages, JobMinify:
-	default:
+	siteID, ok := quarantineSite(kind, raw)
+	if !ok {
 		return false, nil
 	}
 	var gen int64
-	err := s.db.R.QueryRowContext(ctx, `SELECT current_generation FROM sites WHERE id = ? AND deleted_at IS NULL`, p.SiteID).Scan(&gen)
+	err := s.db.R.QueryRowContext(ctx, `SELECT current_generation FROM sites WHERE id = ? AND deleted_at IS NULL`, siteID).Scan(&gen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -37,7 +46,7 @@ func (s *Server) crashQuarantine(ctx context.Context, kind string, raw []byte) (
 	defer func() { _ = tx.Rollback() }()
 	var crashes, storedGen int64
 	var quarantinedAt sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT crashes, generation, quarantined_at FROM job_quarantine WHERE kind = ? AND site_id = ?`, kind, p.SiteID).
+	err = tx.QueryRowContext(ctx, `SELECT crashes, generation, quarantined_at FROM job_quarantine WHERE kind = ? AND site_id = ?`, kind, siteID).
 		Scan(&crashes, &storedGen, &quarantinedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
@@ -61,7 +70,7 @@ func (s *Server) crashQuarantine(ctx context.Context, kind string, raw []byte) (
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(kind, site_id) DO UPDATE SET crashes = excluded.crashes, generation = excluded.generation,
 			quarantined_at = excluded.quarantined_at, updated_at = excluded.updated_at`,
-		kind, p.SiteID, crashes, gen, qArg, now); err != nil {
+		kind, siteID, crashes, gen, qArg, now); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -74,10 +83,10 @@ func (s *Server) crashQuarantine(ctx context.Context, kind string, raw []byte) (
 			action = "site.analyze_quarantined"
 		}
 		if err := s.audit.Record(ctx, audit.Entry{
-			Actor: "system", Action: action, Target: p.SiteID, Result: audit.Failed,
+			Actor: "system", Action: action, Target: siteID, Result: audit.Failed,
 			Details: map[string]any{"kind": kind, "crashes": crashes, "generation": gen},
 		}); err != nil && s.log != nil {
-			s.log.Warn("quarantine audit write failed", "site", p.SiteID, "kind", kind, "error", err)
+			s.log.Warn("quarantine audit write failed", "site", siteID, "kind", kind, "error", err)
 		}
 	}
 	return quarantined, nil
@@ -86,6 +95,18 @@ func (s *Server) crashQuarantine(ctx context.Context, kind string, raw []byte) (
 func (s *Server) clearQuarantine(ctx context.Context, kind, siteID string) error {
 	_, err := s.db.W.ExecContext(ctx, `DELETE FROM job_quarantine WHERE kind = ? AND site_id = ?`, kind, siteID)
 	return err
+}
+
+// clearJobQuarantine resets the crash count after a parsing job succeeds, so occasional
+// unrelated unclean exits over a site's lifetime never add up to a quarantine.
+func (s *Server) clearJobQuarantine(ctx context.Context, kind string, raw []byte) {
+	siteID, ok := quarantineSite(kind, raw)
+	if !ok {
+		return
+	}
+	if err := s.clearQuarantine(ctx, kind, siteID); err != nil && s.log != nil {
+		s.log.Warn("quarantine reset failed", "site", siteID, "kind", kind, "error", err)
+	}
 }
 
 func (s *Server) quarantinedKinds(ctx context.Context, siteID string) (map[string]bool, error) {

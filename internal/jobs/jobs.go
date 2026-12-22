@@ -68,6 +68,9 @@ type Runner struct {
 	// retrying it. A nil hook keeps the normal retry behavior.
 	OnCrash func(ctx context.Context, kind string, payload []byte) (quarantine bool, err error)
 
+	// OnSuccess, when set, is called after a job finishes without error.
+	OnSuccess func(ctx context.Context, kind string, payload []byte)
+
 	// LockDir holds one lock file per live runner (when set), so a new control process can
 	// tell that a job's previous owner is gone instead of waiting out its lease. The runner's
 	// start nonce is stored with each claimed job.
@@ -494,6 +497,9 @@ func (rn *Runner) execute(ctx context.Context, k *Kind, id int64, payload json.R
 	if err == nil {
 		rn.w.ExecContext(bg, `UPDATE jobs SET state = 'done', lease_until = NULL, runner = '', last_error = '', finished_at = ? WHERE id = ? AND runner = ?`,
 			rn.now().UnixMilli(), id, rn.nonce)
+		if rn.OnSuccess != nil {
+			rn.OnSuccess(bg, k.Name, payload)
+		}
 		return
 	}
 	if ctx.Err() != nil {

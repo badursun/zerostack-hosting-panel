@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
 )
 
 func TestAnalyzeCrashQuarantineAndRetry(t *testing.T) {
@@ -82,5 +85,33 @@ func TestAnalyzeQuarantineEndsWithNewContent(t *testing.T) {
 	var jobs int
 	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM jobs WHERE kind = ? AND state = 'queued'`, JobAnalyze).Scan(&jobs); err != nil || jobs != 1 {
 		t.Fatalf("new content did not allow scheduling: %d %v", jobs, err)
+	}
+}
+
+func TestSuccessfulJobResetsCrashCount(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	cookie, csrf := e.login()
+	id := e.createSite(cookie, csrf, "CrashReset", "crashreset.example.com")
+	raw, _ := json.Marshal(perfPayload{SiteID: id})
+	if q, err := e.s.crashQuarantine(ctx, JobAnalyze, raw); err != nil || q {
+		t.Fatalf("first crash: quarantine=%v err=%v", q, err)
+	}
+	e.s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Handler: func(context.Context, json.RawMessage) error { return nil }})
+	if _, err := e.s.jobs.Enqueue(ctx, JobAnalyze, "analyze:"+id, perfPayload{SiteID: id}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.jobs.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM job_quarantine WHERE kind = ? AND site_id = ?`, JobAnalyze, id).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("crash count kept after success: rows=%d err=%v", rows, err)
+	}
+	if q, err := e.s.crashQuarantine(ctx, JobAnalyze, raw); err != nil || q {
+		t.Fatalf("crash after reset: quarantine=%v err=%v", q, err)
+	}
+	if err := e.s.db.R.QueryRow(`SELECT crashes FROM job_quarantine WHERE kind = ? AND site_id = ?`, JobAnalyze, id).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("crash count after success was not reset: crashes=%d err=%v", rows, err)
 	}
 }

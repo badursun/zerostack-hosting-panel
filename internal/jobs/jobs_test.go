@@ -645,3 +645,39 @@ func TestOrphanCrashHookCanQuarantine(t *testing.T) {
 		t.Fatalf("dead owner lock kept: %v", err)
 	}
 }
+
+func TestSuccessHookRunsOnlyWhenJobSucceeds(t *testing.T) {
+	rn, _, _ := newRunner(t)
+	ctx := context.Background()
+	rn.Register(Kind{Name: "analyze", MaxAttempts: 2, Handler: func(context.Context, json.RawMessage) error { return nil }})
+	rn.Register(Kind{Name: "optimize", MaxAttempts: 1, Handler: func(context.Context, json.RawMessage) error { return errors.New("boom") }})
+	var gotKind string
+	var gotPayload []byte
+	rn.OnSuccess = func(_ context.Context, kind string, payload []byte) {
+		gotKind = kind
+		gotPayload = append([]byte(nil), payload...)
+	}
+	id, err := rn.Enqueue(ctx, "analyze", "analyze:s_1", map[string]string{"site_id": "s_1"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := rn.Get(ctx, id); j.State != "done" {
+		t.Fatalf("job state: %+v", j)
+	}
+	if gotKind != "analyze" || !strings.Contains(string(gotPayload), "s_1") {
+		t.Fatalf("success hook: kind=%q payload=%s", gotKind, gotPayload)
+	}
+	gotKind = ""
+	if _, err := rn.Enqueue(ctx, "optimize", "optimize:s_2", map[string]string{"site_id": "s_2"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if gotKind != "" {
+		t.Fatalf("success hook called for failed job: %q", gotKind)
+	}
+}
