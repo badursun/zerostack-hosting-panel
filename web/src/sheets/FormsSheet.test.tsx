@@ -101,12 +101,14 @@ it('keeps a subject written by the owner and saves it unchanged', async () => {
 it('brings Add manually forward when the pages have no form to connect', async () => {
   show()
   expect(await screen.findByText(/No form to connect was found in the pages/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Contact form guide, opens in a new tab' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Add manually/ }))
   const sheet = within(await screen.findByRole('dialog', { name: 'Add manually' }))
   const list = await sheet.findByRole('list')
   expect(within(list).getAllByRole('listitem')).toHaveLength(3)
   expect(sheet.getByText(/data-zerostack-form.*\/_zerostack\/form/)).toBeInTheDocument()
   expect(sheet.getByText(/_zerostack\/form-helper\.js/)).toBeInTheDocument()
+  expect(sheet.getByRole('link', { name: 'Contact form guide, opens in a new tab' })).toBeInTheDocument()
 })
 
 it('keeps Add manually as a quiet row when there is a form to connect', async () => {

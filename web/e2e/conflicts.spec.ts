@@ -59,7 +59,7 @@ test('redirects: a stale tab shows what changed and can add its rule on top', as
   await expect(b.getByLabel('From path')).toHaveValue('/from-b')
 
   const merged = other.waitForResponse((r) => r.url().endsWith(`/api/sites/${id}/redirects`) && r.request().method() === 'PUT')
-  await b.getByRole('button', { name: 'Add mine on top' }).click()
+  await b.getByRole('button', { name: 'Keep my changes' }).click()
   expect((await merged).status()).toBe(200)
   await expect
     .poll(async () => {
@@ -105,7 +105,7 @@ test('domains: a stale tab keeps its typed address and adds it on top', async ({
   await expect(addB.getByText(`first.${domain}`)).toBeVisible()
   await expect(addB.getByLabel('Subdomain')).toHaveValue('second')
   const merged = other.waitForResponse((r) => r.url().endsWith(`/api/sites/${id}`) && r.request().method() === 'PATCH')
-  await addB.getByRole('button', { name: 'Add mine on top' }).click()
+  await addB.getByRole('button', { name: 'Keep my changes' }).click()
   expect((await merged).status()).toBe(200)
   await expect
     .poll(async () => {

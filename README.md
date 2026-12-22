@@ -97,7 +97,7 @@ The first release is still in development. Its scope includes:
 - **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", and 30/7/1-day reminders through SMTP and/or Resend with fallback, for you and, if you want, for the owner of the site; sites are never suspended automatically.
 - **Backups to S3-compatible storage** — Cloudflare R2, MinIO or AWS S3; incremental per-site archives, restore points, per-site restore and a disaster-recovery command.
 - **Two tabs, no lost edits** — Multi-field saves are versioned: when another tab or window changed the same settings or list,
-  the panel shows what changed and keeps what you typed, with *Load the newer version* or *Add mine on top*. An editor draft
+  the panel shows what changed and keeps what you typed, with *Load the newer version* or *Keep my changes*. An editor draft
   survives a session that ends elsewhere.
 - **Previews** — look at a site through a signed link before its DNS points to the server.
 - **Faster pages** — finds broken links and heavy files, converts images to WebP and serves smaller HTML, CSS and JavaScript after showing the plan, and has a load test.

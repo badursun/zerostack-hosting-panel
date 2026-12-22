@@ -45,10 +45,10 @@ export function GitAccounts() {
         {accounts.isError && <ErrorAlert message={errorMessage(t, accounts.error)} />}
         {accounts.data?.length === 0 && <p className="text-muted-foreground text-sm">{t('account.git.empty')}</p>}
         {!!accounts.data?.length && (
-          <ul aria-label={t('account.git.title')} className="divide-y border">
+          <ul aria-label={t('account.git.title')} className="min-w-0 divide-y border">
             {accounts.data.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
-                <BrandIcon name={a.provider} className="size-9" />
+              <li key={a.id} className="flex min-w-0 items-center gap-3 px-3 py-2.5 text-sm">
+                <BrandIcon name={a.provider} className="size-9 shrink-0" />
                 <span className="grid min-w-0 flex-1">
                   <span className="truncate font-medium">{a.login}</span>
                   <span className="text-muted-foreground text-xs break-words">
@@ -99,7 +99,7 @@ function ConnectForm({ onDone }: { onDone: () => void }) {
   })
   return (
     <form
-      className="grid gap-4"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         connect.mutate()
@@ -119,8 +119,8 @@ function ConnectForm({ onDone }: { onDone: () => void }) {
           ]}
         />
       </div>
-      <div className="bg-muted/50 grid gap-2 border p-3 text-sm">
-        <p>{provider === 'github' ? t('account.git.githubSteps') : t('account.git.gitlabSteps')}</p>
+      <div className="bg-muted/50 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border p-3 text-sm">
+        <p className="min-w-0 break-words [overflow-wrap:anywhere]">{provider === 'github' ? t('account.git.githubSteps') : t('account.git.gitlabSteps')}</p>
         <a href={tokenPage[provider]} target="_blank" rel="noopener noreferrer" className="text-primary inline-flex w-fit items-center gap-1 font-medium hover:underline pointer-coarse:min-h-11">
           {t('account.git.createToken')}
           <ExternalLink aria-hidden="true" className="size-3.5" />

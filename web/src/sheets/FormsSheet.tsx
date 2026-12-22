@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@/ui/confirm'
 import { ConflictNotice } from '@/ui/conflict'
 import { EmailTags } from '@/ui/email-tags'
 import { ErrorAlert, Field } from '@/ui/form'
+import { GuideLink } from '@/ui/guide-link'
 import { Notice } from '@/ui/notice'
 import { Select } from '@/ui/select'
 import { useToast } from '@/ui/toast'
@@ -142,6 +143,7 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
             onClick={() => setPart('turnstile')}
           />
           <ToolRow icon={SlidersHorizontal} tint="amber" title={t('forms.settings.title')} description={t('forms.settings.desc')} onClick={() => setPart('settings')} />
+          <GuideLink guide="contact-form" className="ms-1" />
           <ToolRow
             icon={Send}
             tint="blue"

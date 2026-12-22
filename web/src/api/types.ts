@@ -33,7 +33,16 @@ export type Site = {
 
 export type SiteHealthStatus = 'ok' | 'yellow' | 'red' | 'grey'
 export type SiteHealth = { site_id: string; name: string; domain?: string; status: SiteHealthStatus; reason?: string }
-export type SiteHealthSummary = { total: number; fine: number; attention: number; neutral: number; red: number; yellow: number }
+export type SiteHealthSummary = {
+  total: number
+  fine: number
+  attention: number
+  neutral: number
+  paused?: number
+  unchecked?: number
+  red: number
+  yellow: number
+}
 export type SiteHealthResponse = { summary: SiteHealthSummary; sites: SiteHealth[]; checking: boolean; next_cursor?: string }
 
 export type HoldingLogo = { sha256: string; size: number; type: 'image/png' | 'image/jpeg' | 'image/webp' }

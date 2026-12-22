@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -69,8 +69,10 @@ it('shows the week and the hour that is pointed at', async () => {
   // An hour that has not come yet has no number.
   fireEvent.pointerEnter(hours[6 * 24 + 11]!)
   expect(card).toHaveTextContent('5,678')
-  expect(await screen.findByTitle('1 sites need a look')).toBeInTheDocument()
-  expect(screen.getByRole('img', { name: '1 sites need a look' })).toBeInTheDocument()
+  expect(await screen.findByTitle('1 of 4 sites needs attention')).toBeInTheDocument()
+  const sign = screen.getByRole('img', { name: '1 of 4 sites needs attention' })
+  expect(sign).toBeInTheDocument()
+  expect(sign.parentElement).toHaveTextContent(/^1$/)
   // The week is described in words: each day's total and its busiest hour, not a hidden grid.
   const description = document.getElementById(card.getAttribute('aria-describedby')!)
   expect(description).not.toBeNull()
@@ -97,4 +99,20 @@ it('has no numbers before the first site', async () => {
   expect(await screen.findByRole('list', { name: 'Connections' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: /Last 7 days/ })).toBeNull()
   expect(screen.queryByRole('list', { name: 'Busiest sites' })).toBeNull()
+})
+
+it('shows the total site count when none need attention', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ summary: { total: 4, fine: 4, attention: 0, neutral: 0, red: 0, yellow: 0 }, sites: [], checking: false }), { headers: { 'Content-Type': 'application/json' } })),
+  )
+  render(
+    <I18nProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SitesBadge count={4} />
+      </QueryClientProvider>
+    </I18nProvider>,
+  )
+  await waitFor(() => expect(screen.getByText('4')).toBeInTheDocument())
+  expect(screen.queryByRole('img')).toBeNull()
 })

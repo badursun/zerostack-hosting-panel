@@ -97,8 +97,8 @@ ZeroStack bilinçli olarak dar bir kapsama sahiptir. cPanel ve Plesk geniş öze
 - **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden size ve isterseniz site sahibine giden, yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
 - **S3 uyumlu yedek deposuna yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve felaket kurtarma komutu.
 - **İki sekme, kaybolan düzenleme yok** — Çok alanlı kayıtlar sürümlüdür: başka bir sekme veya pencere aynı ayarları ya da
-  listeyi değiştirdiyse panel neyin değiştiğini gösterir ve yazdıklarınızı korur; *Güncelini al* ya da *Benimkini üstüne
-  ekle* seçeneklerini sunar. Düzenleyicideki taslak, oturum başka yerde sona erse de korunur.
+  listeyi değiştirdiyse panel neyin değiştiğini gösterir ve yazdıklarınızı korur; *Güncelini al* ya da *Değişikliklerimi
+  koru* seçeneklerini sunar. Düzenleyicideki taslak, oturum başka yerde sona erse de korunur.
 - **Önizleme** — DNS'i sunucuya yönlenmeden siteye imzalı bir bağlantıyla bakın.
 - **Daha hızlı sayfalar** — kırık bağlantıları ve ağır dosyaları bulur, planı gösterdikten sonra görselleri WebP'ye çevirir, HTML, CSS ve JavaScript'in daha küçük halini sunar, yük testi yapar.
 - **Cloudflare (isteğe bağlı)** — önce/sonra görünümlü DNS kayıtları, origin sertifikaları, önbellek ve koruma.

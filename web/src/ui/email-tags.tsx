@@ -56,8 +56,8 @@ export function EmailTags({ id, label, hint, max, value, onChange, busy }: Props
 
   const meant = value.map((a) => [a, suggestEmail(a)] as const).filter(([, s]) => s && !has(value, s))
   return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>{label}</Label>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+      <Label htmlFor={id} className="min-w-0 break-words">{label}</Label>
       {value.length > 0 && (
         <ul aria-label={label} className="flex flex-wrap gap-1.5">
           {value.map((a) => (
@@ -77,9 +77,10 @@ export function EmailTags({ id, label, hint, max, value, onChange, busy }: Props
         </ul>
       )}
       {value.length < max && (
-        <div className="flex gap-2">
+        <div className="flex min-w-0 gap-2">
           <Input
             id={id}
+            className="min-w-0 flex-1"
             inputMode="email"
             autoComplete="off"
             autoCapitalize="none"
@@ -120,7 +121,7 @@ export function EmailTags({ id, label, hint, max, value, onChange, busy }: Props
           </button>
         </p>
       ))}
-      <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+      <p id={`${id}-hint`} className="text-muted-foreground min-w-0 text-xs break-words">
         {hint}
       </p>
     </div>

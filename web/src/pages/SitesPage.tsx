@@ -18,7 +18,7 @@ import { Select } from '@/ui/select'
 import { HealthLine } from '@/ui/health-strip'
 import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
 
-const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired', 'fine', 'attention', 'neutral'] as const
+const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired', 'fine', 'attention', 'paused', 'unchecked', 'neutral'] as const
 type Filter = (typeof filters)[number]
 type Sort = 'name' | 'expires' | 'created'
 
@@ -61,12 +61,14 @@ export function SitesPage() {
         return false
       if (filter === 'active' || filter === 'suspended' || filter === 'maintenance') return s.state === filter
       if (filter === 'due_soon' || filter === 'expired') return s.renewal === filter
-      if (filter === 'fine' || filter === 'attention' || filter === 'neutral') {
+      if (filter === 'fine' || filter === 'attention' || filter === 'paused' || filter === 'unchecked' || filter === 'neutral') {
         const h = healthMap.get(s.id)
         if (!h) return false
         if (filter === 'fine') return h.status === 'ok'
         if (filter === 'attention') return h.status === 'red' || h.status === 'yellow'
-        return h.status === 'grey'
+        if (filter === 'neutral') return h.status === 'grey'
+        const paused = h.reason === 'suspended' || h.reason === 'maintenance'
+        return h.status === 'grey' && (filter === 'paused' ? paused : !paused)
       }
       return true
     })
@@ -118,7 +120,9 @@ export function SitesPage() {
               { value: 'expired', label: t('sites.filter.expired') },
               { value: 'fine', label: t('sites.filter.fine') },
               { value: 'attention', label: t('sites.filter.attention') },
-              { value: 'neutral', label: t('sites.filter.neutral') },
+              { value: 'paused', label: t('sites.filter.paused') },
+              { value: 'unchecked', label: t('sites.filter.unchecked') },
+              ...(filter === 'neutral' ? [{ value: 'neutral', label: t('sites.filter.neutral') }] : []),
             ]}
           />
           <Select
@@ -163,7 +167,7 @@ export function SitesPage() {
 
         {list.length > 0 && (
           <>
-            <Table className="hidden md:table">
+            <Table className="hidden lg:table">
               <TableHeader className="bg-muted/40">
                 <TableRow>
                   <TableHead className="ps-4">{t('sites.col.name')}</TableHead>
@@ -223,7 +227,7 @@ export function SitesPage() {
                 })}
               </TableBody>
             </Table>
-            <ul className="divide-y md:hidden">
+            <ul className="divide-y lg:hidden">
               {visible.map((s) => {
                 const d = primary(s)
                 return (
@@ -235,16 +239,16 @@ export function SitesPage() {
                     >
                       <SiteAvatar site={s} />
                       <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="truncate font-medium">{s.name}</span>
-                          <StateBadge state={s.state} />
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{s.name}</span>
+                          <span className="text-muted-foreground block truncate text-sm">{d?.display}</span>
                         </span>
-                        <span className="text-muted-foreground truncate text-sm">{d?.display}</span>
-                        <HealthLine health={healthMap.get(s.id)} />
-                        <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <StateBadge state={s.state} />
                           {d && <DomainBadge domain={d} />}
                           <RenewalBadge site={s} />
                         </span>
+                        <HealthLine health={healthMap.get(s.id)} />
                         <span className="text-muted-foreground text-xs">
                           {formatDate(lang, s.opens_on)} – {formatDate(lang, s.expires_on)}
                         </span>

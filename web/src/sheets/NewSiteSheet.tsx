@@ -27,7 +27,7 @@ import { invalidateSites } from './common'
 import { Progress, ReportView, SourcePicker, type SourceKind, type UploadProgressState, uploadProgressView } from './upload'
 
 type CloseOutcome = { created: boolean; name: string }
-type CloseGuard = { current: { busy: boolean; abort: () => Promise<CloseOutcome> } }
+type CloseGuard = { current: { busy: boolean; kind: SourceKind; abort: () => Promise<CloseOutcome> } }
 type CreatedSite = { name: string; domains: { name: string; display?: string }[] }
 type CancelledOutcome = { createdName: string } | 'not_created'
 
@@ -72,8 +72,10 @@ async function recheckCancelledCreate(
 export function NewSiteSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n()
   const [confirmClose, setConfirmClose] = useState(false)
-  const guard = useRef<{ busy: boolean; abort: () => Promise<CloseOutcome> }>({
+  const [closeKind, setCloseKind] = useState<SourceKind>('zip')
+  const guard = useRef<{ busy: boolean; kind: SourceKind; abort: () => Promise<CloseOutcome> }>({
     busy: false,
+    kind: 'zip',
     abort: async () => ({ created: false, name: '' }),
   })
   return (
@@ -82,8 +84,10 @@ export function NewSiteSheet({ open, onClose }: { open: boolean; onClose: () => 
         open={open}
         onOpenChange={(o) => {
           if (o) return
-          if (guard.current.busy) setConfirmClose(true)
-          else onClose()
+          if (guard.current.busy) {
+            setCloseKind(guard.current.kind)
+            setConfirmClose(true)
+          } else onClose()
         }}
         title={t('new.title')}
         size="md"
@@ -94,11 +98,11 @@ export function NewSiteSheet({ open, onClose }: { open: boolean; onClose: () => 
       <ConfirmDialog
         open={confirmClose}
         onOpenChange={setConfirmClose}
-        title={t('new.closeTitle')}
-        confirmLabel={t('new.cancelUpload')}
-        cancelLabel={t('new.keepUploading')}
+        title={t(closeKind === 'zip' ? 'new.closeTitleUpload' : 'new.closeTitleDownload')}
+        confirmLabel={t(closeKind === 'zip' ? 'new.cancelUpload' : 'new.cancelDownload')}
+        cancelLabel={t(closeKind === 'zip' ? 'new.keepUploading' : 'new.keepDownloading')}
         destructive
-        description={<p>{t('new.closeExplain')}</p>}
+        description={<p>{t(closeKind === 'zip' ? 'new.closeExplainUpload' : 'new.closeExplainDownload')}</p>}
         onConfirm={async () => {
           await guard.current.abort()
           onClose()
@@ -199,8 +203,8 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
     return { created: false, name }
   }, [address, name, qc, t, toast])
   useEffect(() => {
-    guardRef.current = { busy, abort: abortCreate }
-  }, [guardRef, busy, abortCreate])
+    guardRef.current = { busy, kind, abort: abortCreate }
+  }, [guardRef, busy, kind, abortCreate])
 
   function submit(e: React.FormEvent) {
     e.preventDefault()

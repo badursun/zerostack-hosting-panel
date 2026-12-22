@@ -99,7 +99,7 @@ function LastRun({ backups: b }: { backups: BackupOverview }) {
         </Button>
       }
     >
-      <div className="grid gap-3">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
         {b.storage_error && <ErrorAlert message={t(`errors.${b.storage_error}` as MessageKey)} />}
         {run.isError && <ErrorAlert message={errorMessage(t, run.error)} />}
         {last ? (
@@ -280,7 +280,7 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
   return (
     <SettingsCard title={t('storage.title')} description={t('storage.hint')}>
       {conflict && (
-        <div className="mb-3">
+        <div className="mb-3 min-w-0">
           <ConflictNotice
             changes={conflict.changes}
             onReload={() => {
@@ -292,8 +292,8 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
         </div>
       )}
       {b.storage ? (
-        <div className="grid gap-3">
-          <div className="grid gap-3 border p-3">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border p-3">
             <Row label={t('storage.endpoint')}>
               <span className="break-all">{b.storage.endpoint}</span>
             </Row>
@@ -301,22 +301,27 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
             <Row label={t('storage.prefix')}>{b.storage.prefix}</Row>
           </div>
           {b.source === 'panel' ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex min-w-0 flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
                 {t('storage.change')}
               </Button>
-              <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setRemoving(true)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive h-auto max-w-full min-h-8 py-1.5 text-start whitespace-normal"
+                onClick={() => setRemoving(true)}
+              >
                 {t('storage.remove')}
               </Button>
             </div>
           ) : (
-            <p className="text-muted-foreground text-xs">{t('errors.backup.storage_env')}</p>
+            <p className="text-muted-foreground min-w-0 text-xs break-words [overflow-wrap:anywhere]">{t('errors.backup.storage_env')}</p>
           )}
-          <p className="text-muted-foreground text-xs">{t('storage.recovery')}</p>
+          <p className="text-muted-foreground min-w-0 text-xs break-words [overflow-wrap:anywhere]">{t('storage.recovery')}</p>
         </div>
       ) : (
-        <div className="grid gap-3">
-          <p className="text-muted-foreground text-sm">{t('storage.none')}</p>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+          <p className="text-muted-foreground min-w-0 text-sm break-words">{t('storage.none')}</p>
           <Button className="w-fit" onClick={() => setEditing(true)}>
             <Plus aria-hidden="true" />
             {t('storage.add')}
@@ -380,7 +385,7 @@ function StorageForm({ storage, version: initialVersion, onClose }: { storage?: 
   }
   return (
     <form
-      className="grid gap-4"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
       onSubmit={(e) => {
         e.preventDefault()
         submit(version)
@@ -404,7 +409,7 @@ function StorageForm({ storage, version: initialVersion, onClose }: { storage?: 
       ) : (
         <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
       )}
-      <p className="bg-muted/50 border p-3 text-sm">{t('storage.r2Steps')}</p>
+      <p className="bg-muted/50 min-w-0 border p-3 text-sm break-words [overflow-wrap:anywhere]">{t('storage.r2Steps')}</p>
       <div className="-mt-2 flex justify-end">
         <GuideLink guide="r2-backups" />
       </div>
@@ -429,12 +434,12 @@ function StorageForm({ storage, version: initialVersion, onClose }: { storage?: 
           <Field id="s3-region" label={t('storage.region')} hint={t('storage.regionHint')} placeholder={'auto'} disabled={save.isPending} value={form.region} onChange={(e) => set({ region: e.target.value })} autoCapitalize="none" spellCheck={false} />
         </div>
       </details>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex min-w-0 flex-wrap gap-2">
         <Button type="submit" disabled={save.isPending} aria-busy={save.isPending || undefined}>
           {save.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
           {save.isPending ? t('storage.testing') : t('storage.connect')}
         </Button>
-        <Button type="button" variant="ghost" disabled={save.isPending} onClick={onClose}>
+        <Button type="button" variant="ghost" className="h-auto max-w-full min-h-8 py-1.5 whitespace-normal" disabled={save.isPending} onClick={onClose}>
           {t('common.cancel')}
         </Button>
       </div>

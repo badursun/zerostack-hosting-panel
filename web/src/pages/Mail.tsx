@@ -188,13 +188,13 @@ function Services({ saved }: { saved: MailSettings }) {
       )}
       {rows.length === 0 && <p className="text-muted-foreground mb-3 text-sm">{t('mail.services.empty')}</p>}
       {rows.length > 0 && (
-        <ol aria-label={t('mail.services')} className="mb-3 grid gap-2">
+        <ol aria-label={t('mail.services')} className="mb-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
           {rows.map((p) => {
             const place = active.indexOf(p)
             const on = place >= 0
             return (
-              <li key={p} aria-label={brand[p]} className={cn('grid gap-3 border p-3', !on && 'bg-muted/40')}>
-                <div className="flex items-start gap-3">
+              <li key={p} aria-label={brand[p]} className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border p-3', !on && 'bg-muted/40')}>
+                <div className="flex min-w-0 items-start gap-3">
                   <span aria-hidden="true" className={cn('flex size-8 shrink-0 items-center justify-center text-sm font-semibold', on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
                     {on ? place + 1 : '–'}
                   </span>
@@ -217,7 +217,7 @@ function Services({ saved }: { saved: MailSettings }) {
                     </Button>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setEditing(p)}>
                     <Pencil aria-hidden="true" />
                     {t('mail.service.edit')}
@@ -339,7 +339,7 @@ function ServiceForm({ service, saved, onClose }: { service: MailProvider; saved
   }
   return (
     <form
-      className="grid gap-5"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
       onSubmit={(e) => {
         e.preventDefault()
         setChecked(true)
@@ -540,7 +540,7 @@ function Reminders({ saved }: { saved: MailSettings }) {
   }
   return (
     <SettingsCard title={t('mail.reminders')} description={t('mail.reminders.hint')}>
-      <div className="grid max-w-xl gap-5">
+      <div className="grid max-w-xl min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
         {conflict && (
           <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
         )}
@@ -619,13 +619,13 @@ function LogSettings({ saved }: { saved: MailSettings }) {
   }
   return (
     <SettingsCard title={t('mail.log')} description={t('mail.log.settingsHint')}>
-      <div className="grid max-w-xl gap-5">
+      <div className="grid max-w-xl min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
         {conflict && (
           <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={save.isPending} />
         )}
         {last.data && (
-          <div className="grid gap-1 border p-3 text-sm">
-            <span className="text-muted-foreground text-xs">{t('mail.log.last', { time: formatDateTime(lang, last.data.started_at) })}</span>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 border p-3 text-sm">
+            <span className="text-muted-foreground min-w-0 text-xs break-words">{t('mail.log.last', { time: formatDateTime(lang, last.data.started_at) })}</span>
             <span className="flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 font-medium break-words">{last.data.subject}</span>
               <MailOutcomeStatus outcome={last.data.outcome} />
