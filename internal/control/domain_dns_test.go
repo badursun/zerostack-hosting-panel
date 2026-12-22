@@ -376,6 +376,7 @@ func TestSlowCloudflareAPIStillUsesPublicDNSResult(t *testing.T) {
 func TestCloudflareDNSFirstSeenTracksMissingModifiedOn(t *testing.T) {
 	base := time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
 	now := base
+	publicMatches := true
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{activeTestZone()},
@@ -390,33 +391,57 @@ func TestCloudflareDNSFirstSeenTracksMissingModifiedOn(t *testing.T) {
 	e.s.cfg.PublicIPs = "192.0.2.10"
 	e.s.checker.PublicIPs = []netip.Addr{netip.MustParseAddr("192.0.2.10")}
 	e.s.checker.LookupIP = func(context.Context, string) ([]netip.Addr, error) {
+		if publicMatches {
+			return []netip.Addr{netip.MustParseAddr(testCloudflareEdgeIP)}, nil
+		}
 		return nil, &net.DNSError{Err: "no such host", Name: "a.example.com", IsNotFound: true}
 	}
 	cookie, csrf := e.login()
 	connectDNSAccount(t, e, cookie, csrf, "tok-valid")
 	siteID := e.createSite(cookie, csrf, "First Seen", "a.example.com")
+	// Public DNS matches the proxied Cloudflare record: no propagation window is stored.
 	got := checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
-	if got.DNSState != "propagating" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != base.UnixMilli() {
-		t.Fatalf("first check: %+v", got)
+	if got.DNSState != "proxied" || got.DNSPropagatingSince != nil {
+		t.Fatalf("matching public DNS: %+v", got)
 	}
+	// The public answer starts differing later; the window starts now, not when the record
+	// was first seen.
 	now = base.Add(2 * time.Hour)
+	publicMatches = false
 	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
-	if got.DNSState != "propagating_stale" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != base.UnixMilli() {
-		t.Fatalf("after two hours: %+v", got)
+	if got.DNSState != "propagating" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != now.UnixMilli() {
+		t.Fatalf("diverged: %+v", got)
 	}
-	// A wrong record clears the first-seen mark; fixing it starts a new propagation window.
+	now = base.Add(3*time.Hour + time.Minute)
+	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
+	if got.DNSState != "propagating_stale" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != base.Add(2*time.Hour).UnixMilli() {
+		t.Fatalf("still different after an hour: %+v", got)
+	}
+	// Matching again clears the window; a later divergence gets a new start time.
+	publicMatches = true
+	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
+	if got.DNSState != "proxied" || got.DNSPropagatingSince != nil {
+		t.Fatalf("matched again: %+v", got)
+	}
+	now = base.Add(4 * time.Hour)
+	publicMatches = false
+	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
+	if got.DNSState != "propagating" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != now.UnixMilli() {
+		t.Fatalf("second divergence: %+v", got)
+	}
+	// A wrong Cloudflare record clears the window; fixing it starts a new one.
 	fake.mu.Lock()
 	fake.accounts["tok-valid"].records["z1"][0].Content = "198.51.100.7"
 	fake.mu.Unlock()
-	now = base.Add(3 * time.Hour)
+	now = base.Add(5 * time.Hour)
 	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
 	if got.DNSState != "mismatch" || got.DNSPropagatingSince != nil {
-		t.Fatalf("wrong record: %+v", got)
+		t.Fatalf("wrong Cloudflare record: %+v", got)
 	}
 	fake.mu.Lock()
 	fake.accounts["tok-valid"].records["z1"][0].Content = "192.0.2.10"
 	fake.mu.Unlock()
-	now = base.Add(4 * time.Hour)
+	now = base.Add(6 * time.Hour)
 	got = checkSiteDomains(t, e, cookie, csrf, siteID)["a.example.com"]
 	if got.DNSState != "propagating" || got.DNSPropagatingSince == nil || *got.DNSPropagatingSince != now.UnixMilli() {
 		t.Fatalf("after fix: %+v", got)

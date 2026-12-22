@@ -235,15 +235,23 @@ func (s *Server) observe(ctx context.Context, r proxy.Route, domains []string, a
 		if truth, ok := truths[d]; ok {
 			propagatingSince = 0
 			if truth.Known && truth.Correct && truth.UpdatedAt.IsZero() {
-				var since int64
-				if err := s.db.R.QueryRowContext(ctx, `SELECT dns_propagating_since FROM site_domains WHERE domain = ? AND site_id = ?`, d, r.Site).Scan(&since); err != nil {
-					since = 0
+				expected := proxy.DNSOK
+				if truth.Proxied {
+					expected = proxy.DNSProxied
 				}
-				if since <= 0 {
-					since = now.UnixMilli()
+				if st.DNS != expected {
+					// The public answer started differing from the correct Cloudflare record:
+					// remember when that started until public DNS matches again.
+					var since int64
+					if err := s.db.R.QueryRowContext(ctx, `SELECT dns_propagating_since FROM site_domains WHERE domain = ? AND site_id = ?`, d, r.Site).Scan(&since); err != nil {
+						since = 0
+					}
+					if since <= 0 {
+						since = now.UnixMilli()
+					}
+					truth.UpdatedAt = time.UnixMilli(since)
+					propagatingSince = since
 				}
-				truth.UpdatedAt = time.UnixMilli(since)
-				propagatingSince = since
 			}
 			applyCFDNSTruth(&st, truth, now)
 		}
