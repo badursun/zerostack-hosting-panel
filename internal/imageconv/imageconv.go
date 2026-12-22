@@ -54,6 +54,7 @@ const (
 )
 
 func init() {
+	workerproc.Configure("image", 1)
 	workerproc.Main("image", MaxBytes, imageWorkerMemory, func(_ string, data []byte) ([]byte, error) {
 		out, skip := convertLocal(data)
 		return encodeWorkerReply(out, skip), nil

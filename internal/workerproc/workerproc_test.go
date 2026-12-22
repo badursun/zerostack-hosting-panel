@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -26,8 +27,22 @@ func init() {
 		return []byte("late"), nil
 	})
 	Main("image", 1024, 640<<20, func(arg string, _ []byte) ([]byte, error) {
-		if arg == "slow" {
-			time.Sleep(800 * time.Millisecond)
+		if rest, ok := strings.CutPrefix(arg, "hold:"); ok {
+			parts := strings.SplitN(rest, ":", 2)
+			if len(parts) != 2 {
+				return nil, errors.New("bad hold arg")
+			}
+			if err := os.WriteFile(parts[0], []byte("started"), 0o600); err != nil {
+				return nil, err
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := os.Stat(parts[1]); err == nil {
+					return []byte("image"), nil
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			return nil, errors.New("not released")
 		}
 		return []byte("image"), nil
 	})
@@ -99,7 +114,10 @@ func TestWorkerMemoryLimit(t *testing.T) {
 }
 
 func TestImageAndMinifySlotsAreIndependent(t *testing.T) {
-	imageReq := Request{Mode: "image", Arg: "slow", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 640 << 20}
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	release := filepath.Join(dir, "release")
+	imageReq := Request{Mode: "image", Arg: "hold:" + started + ":" + release, Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 640 << 20}
 	imageDone := make(chan error, 1)
 	go func() {
 		out, err := Run(context.Background(), imageReq, nil)
@@ -108,15 +126,23 @@ func TestImageAndMinifySlotsAreIndependent(t *testing.T) {
 		}
 		imageDone <- err
 	}()
-	time.Sleep(100 * time.Millisecond)
-	minifyReq := Request{Mode: "minify", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
-	start := time.Now()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("image worker did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	minifyReq := Request{Mode: "minify", Timeout: 2 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
 	out, err := Run(context.Background(), minifyReq, nil)
 	if err != nil || string(out) != "minify" {
-		t.Fatalf("minify: %q %v", out, err)
+		t.Fatalf("minify while image held: %q %v", out, err)
 	}
-	if d := time.Since(start); d > 400*time.Millisecond {
-		t.Fatalf("minify waited for image worker: %v", d)
+	if err := os.WriteFile(release, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := <-imageDone; err != nil {
 		t.Fatalf("image: %v", err)

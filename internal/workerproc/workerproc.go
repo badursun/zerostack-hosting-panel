@@ -116,13 +116,34 @@ func newAdmission() *admission {
 	return &admission{active: map[string]int{}, notify: make(chan struct{})}
 }
 
-func maxWorkers(mode string) int {
-	switch mode {
-	case "minify":
-		return 2
-	default:
-		return 1
+var (
+	modeMu     sync.Mutex
+	modeLimits = map[string]int{}
+)
+
+// Configure sets how many workers of one job kind may run together. The worker memory requested
+// in Request.MemoryBytes is also charged against the shared worker memory budget. Modes that do
+// not call Configure run one at a time.
+func Configure(mode string, maxConcurrent int) {
+	if maxConcurrent < 1 {
+		maxConcurrent = 1
 	}
+	modeMu.Lock()
+	modeLimits[mode] = maxConcurrent
+	modeMu.Unlock()
+}
+
+func maxWorkers(mode string) int {
+	modeMu.Lock()
+	if n := modeLimits[mode]; n > 0 {
+		modeMu.Unlock()
+		return n
+	}
+	modeMu.Unlock()
+	if mode == "minify" {
+		return 2
+	}
+	return 1
 }
 
 func (a *admission) acquire(ctx context.Context, mode string, memory int64) error {

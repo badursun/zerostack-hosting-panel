@@ -159,6 +159,7 @@ const (
 )
 
 func init() {
+	workerproc.Configure("minify", 2)
 	workerproc.Main("minify", maxMinifyBytes, minifyWorkerMemory, func(arg string, src []byte) ([]byte, error) {
 		kind, err := minifyKind(arg)
 		if err != nil {
