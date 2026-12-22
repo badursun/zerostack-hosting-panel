@@ -1,7 +1,9 @@
 /** What a token for the panel needs. `group` and `level` are the words of Cloudflare's own form, in
  * whatever language the panel is. `link` is what its prefilled form understands; it has no word for
- * the others, which are added by hand. Checked against Cloudflare's API documentation (2026-12-19):
- * Turnstile is an account-level permission (Turnstile Edit/Write); the widget API accepts it. */
+ * the others, which are added by hand. Checked against Cloudflare's API documentation (2026-12-22):
+ * Turnstile is an account-level permission (Turnstile Edit/Write); the widget API accepts it.
+ * Cloudflare's user-token template URL accepts only user permission short keys and silently drops
+ * unmatched entries, so Account permissions such as Turnstile are never in `link`. */
 export const TOKEN_PERMISSIONS = [
   { name: 'zone_read', group: 'Zone', level: 'Read', link: { key: 'zone', type: 'read' } },
   { name: 'ssl_read', group: 'Zone Settings', level: 'Read', link: { key: 'zone_settings', type: 'read' } },
@@ -23,8 +25,10 @@ export function permissionScope(p: TokenPermission): 'zone' | 'account' {
 /** Where tokens are listed and edited. */
 export const TOKENS_URL = 'https://dash.cloudflare.com/profile/api-tokens'
 
-/** Opens Cloudflare's form for a new token with the permissions chosen already that it knows
- * (developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template). */
+/** Opens Cloudflare's form for a new token with the Zone permissions it can pre-fill by short key
+ * (developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template). Account
+ * permissions such as Turnstile cannot be addressed this way and are added through the guide's
+ * “Add more” → “Account” step. */
 export function tokenLink(): string {
   const keys = TOKEN_PERMISSIONS.flatMap((p) => ('link' in p ? [p.link] : []))
   const query = { permissionGroupKeys: JSON.stringify(keys), accountId: '*', zoneId: 'all', name: 'ZeroStack' }

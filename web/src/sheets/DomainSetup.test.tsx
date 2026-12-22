@@ -167,11 +167,69 @@ it('never shows the green DNS updated note beside a red DNS cross', async () => 
   expect(dns).toHaveAttribute('data-kind', 'bad')
 })
 
-it('keeps the green DNS updated note while the domain is propagating', async () => {
+it('does not show the green DNS updated note beside a yellow propagating state', async () => {
   const site = siteWith('propagating', Date.now() - 30_000)
   stubDomainFetch(site)
   renderSetup(site, true)
+  expect(await screen.findByRole('button', { name: /^DNS: DNS is propagating/ })).toHaveAttribute('data-kind', 'warn')
+  expect(screen.queryByText(/DNS was updated at Cloudflare\./)).toBeNull()
+})
+
+it('shows the green DNS updated note once the domain is connected', async () => {
+  const site = siteWith('ok', Date.now())
+  stubDomainFetch(site)
+  renderSetup(site, true)
   expect(await screen.findByText(/DNS was updated at Cloudflare\./)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^DNS: DNS is propagating/ })).toBeNull()
   expect(screen.queryByRole('button', { name: 'DNS: The domain has no DNS records yet.' })).toBeNull()
-  expect(screen.getByRole('button', { name: /^DNS: DNS is propagating/ })).toHaveAttribute('data-kind', 'warn')
+})
+
+function proxiedSite(patch: Partial<Site['domains'][number]>): Site {
+  return {
+    ...siteWith('proxied', 20),
+    domains: [
+      {
+        ...siteWith('proxied', 20, 'applied').domains[0]!,
+        tls_state: 'ready',
+        tls_edge_state: 'ready',
+        tls_edge_zone: 'example.com.tr',
+        ...patch,
+      },
+    ],
+  }
+}
+
+function mockProxied(site: Site) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string, init?: RequestInit) => {
+      const path = String(input)
+      const method = init?.method ?? 'GET'
+      if (path === '/api/system') return Promise.resolve(json({ version: 'test', proxy: 'none', public_ips: ['203.0.113.10'], panel_host: 'panel.example.com', preview_host: '', domain_checks: false, max_upload: 0 }))
+      if (path === '/api/cloudflare/accounts') return Promise.resolve(json({ accounts: [] }))
+      if (path === '/api/sites/s_1/cloudflare') return Promise.resolve(json({ configured: false, domains: [] }))
+      if (path === '/api/sites/s_1/domains/check' && method === 'POST') return Promise.resolve(json({ site }))
+      if (path === '/api/sites/s_1' && method === 'GET') return Promise.resolve(json({ site }))
+      return Promise.resolve(json({}))
+    }),
+  )
+}
+
+it('shows a proxied domain as ready through Cloudflare and notes when the origin certificate is not strict-ready', async () => {
+  const site = proxiedSite({ tls_origin_state: 'mismatch', tls_expires_at: 1_900_000_000_000, tls_issuer: 'Cloudflare, Inc.' })
+  mockProxied(site)
+  renderSetup(site)
+  expect(await screen.findByText('Ready through Cloudflare.')).toBeInTheDocument()
+  expect(screen.getByText(/It works with Cloudflare SSL mode Full\. Full \(strict\) needs an origin certificate; do not use Flexible\./)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Request again' })).toBeNull()
+})
+
+it('shows a clear Cloudflare edge error with the one-level rule for a deep subdomain', async () => {
+  const site = proxiedSite({ tls_state: 'error', tls_edge_state: 'error', tls_edge_error: 'handshake', tls_edge_deep: true, tls_edge_zone: 'example.com.tr' })
+  mockProxied(site)
+  renderSetup(site, true)
+  expect(await screen.findByText(/Cloudflare refused the TLS handshake for alpha\.example\.com\./)).toBeInTheDocument()
+  expect(screen.getByText(/Cloudflare's free certificate covers one level below example\.com\.tr only/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Request again' })).toBeNull()
+  expect(screen.queryByText(/DNS was updated at Cloudflare\./)).toBeNull()
 })

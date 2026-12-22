@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Check, CircleHelp, ExternalLink, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { CloudflarePermissionStatus } from '@/api/types'
@@ -31,14 +32,77 @@ function PermissionLine({ permission, children, aside }: { permission: TokenPerm
   )
 }
 
-function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
+export const TOKEN_GUIDE_STORAGE_KEY = 'zerostack.cloudflare-token-checklist.v1'
+const GUIDE_KEY = TOKEN_GUIDE_STORAGE_KEY
+const GUIDE_STEPS = ['open', 'zone', 'account', 'scope', 'finish'] as const
+type GuideStepId = (typeof GUIDE_STEPS)[number]
+type GuideDone = Record<GuideStepId, boolean>
+
+const emptyDone = (): GuideDone => ({ open: false, zone: false, account: false, scope: false, finish: false })
+
+function readGuideDone(): GuideDone {
+  const done = emptyDone()
+  try {
+    const raw = JSON.parse(localStorage.getItem(GUIDE_KEY) ?? 'null') as unknown
+    if (raw && typeof raw === 'object') {
+      for (const id of GUIDE_STEPS) if ((raw as Record<string, unknown>)[id] === true) done[id] = true
+    }
+  } catch {
+    /* storage is unavailable or corrupt: the checklist starts unchecked */
+  }
+  return done
+}
+
+function writeGuideDone(done: GuideDone) {
+  try {
+    localStorage.setItem(GUIDE_KEY, JSON.stringify(done))
+  } catch {
+    /* storage is unavailable: the checklist still works for this visit */
+  }
+}
+
+/** The token creation checklist belongs to this browser installation, not to the server. */
+export function clearTokenGuideProgress() {
+  try {
+    localStorage.removeItem(GUIDE_KEY)
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+function Step({
+  n,
+  title,
+  checked,
+  onChange,
+  children,
+}: {
+  n: number
+  title: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  children?: React.ReactNode
+}) {
+  const { t } = useI18n()
   return (
     <li className="flex gap-3">
       <span aria-hidden="true" className="bg-muted flex size-6 shrink-0 items-center justify-center text-xs font-medium">
         {n}
       </span>
       <div className="grid min-w-0 flex-1 gap-2">
-        <p className="leading-6 font-medium">{title}</p>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <p className="min-w-0 leading-6 font-medium">{title}</p>
+          <label className="text-muted-foreground pointer-coarse:min-h-11 inline-flex shrink-0 items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              className="accent-primary size-4"
+              checked={checked}
+              aria-label={t('cloudflare.guide.doneStep', { title })}
+              onChange={(e) => onChange(e.target.checked)}
+            />
+            {t('cloudflare.guide.done')}
+          </label>
+        </div>
         {children}
       </div>
     </li>
@@ -48,13 +112,20 @@ function Step({ n, title, children }: { n: number; title: string; children?: Rea
 /** How to make the token at Cloudflare, step by step, in the order of Cloudflare's own form. */
 export function TokenGuide() {
   const { t } = useI18n()
+  const [done, setDone] = useState<GuideDone>(readGuideDone)
+  const mark = (id: GuideStepId, checked: boolean) =>
+    setDone((prev) => {
+      const next = { ...prev, [id]: checked }
+      writeGuideDone(next)
+      return next
+    })
   const filled = TOKEN_PERMISSIONS.filter((p) => 'link' in p)
   const byHand = TOKEN_PERMISSIONS.filter((p) => !('link' in p))
   const byHandZone = byHand.filter((p) => permissionScope(p) === 'zone')
   const byHandAccount = byHand.filter((p) => permissionScope(p) === 'account')
   return (
     <ol aria-label={t('cloudflare.guide.title')} className="grid gap-5 text-sm">
-      <Step n={1} title={t('cloudflare.guide.open')}>
+      <Step n={1} title={t('cloudflare.guide.open')} checked={done.open} onChange={(v) => mark('open', v)}>
         <p className="text-muted-foreground text-xs">{t('cloudflare.guide.openHint')}</p>
         <Button asChild variant="outline" size="sm" className="w-fit max-sm:w-full">
           <a href={tokenLink()} target="_blank" rel="noopener noreferrer">
@@ -68,28 +139,28 @@ export function TokenGuide() {
           ))}
         </ul>
       </Step>
-      <Step n={2} title={t('cloudflare.guide.add')}>
+      <Step n={2} title={t('cloudflare.guide.add')} checked={done.zone} onChange={(v) => mark('zone', v)}>
         <p className="text-muted-foreground text-xs">{t('cloudflare.guide.addHint')}</p>
         <ul className="divide-y border px-3">
           {byHandZone.map((p) => (
             <PermissionLine key={p.name} permission={p} />
           ))}
         </ul>
+      </Step>
+      <Step n={3} title={t('cloudflare.guide.account')} checked={done.account} onChange={(v) => mark('account', v)}>
+        <p className="text-muted-foreground text-xs">{t('cloudflare.guide.accountHint')}</p>
         {byHandAccount.length > 0 && (
-          <>
-            <p className="text-muted-foreground text-xs">{t('cloudflare.guide.accountHint')}</p>
-            <ul className="divide-y border px-3">
-              {byHandAccount.map((p) => (
-                <PermissionLine key={p.name} permission={p} />
-              ))}
-            </ul>
-          </>
+          <ul className="divide-y border px-3">
+            {byHandAccount.map((p) => (
+              <PermissionLine key={p.name} permission={p} />
+            ))}
+          </ul>
         )}
       </Step>
-      <Step n={3} title={t('cloudflare.guide.zones')}>
+      <Step n={4} title={t('cloudflare.guide.zones')} checked={done.scope} onChange={(v) => mark('scope', v)}>
         <p className="text-muted-foreground text-xs">{t('cloudflare.guide.zonesHint')}</p>
       </Step>
-      <Step n={4} title={t('cloudflare.guide.finish')} />
+      <Step n={5} title={t('cloudflare.guide.finish')} checked={done.finish} onChange={(v) => mark('finish', v)} />
     </ol>
   )
 }

@@ -110,6 +110,8 @@ func (s *Server) restartCertificate(ctx context.Context, id, domain string) erro
 	switch st := s.checkDomainState(ctx, domain, id, ownCert(routes[at])); {
 	case st.DNS == proxy.DNSMissing || st.DNS == proxy.DNSMismatch || st.DNS == proxy.DNSError:
 		return &publish.Error{Code: "domain.dns_first"}
+	case st.Edge == proxy.EdgeStateError:
+		return &publish.Error{Code: "domain.cloudflare_edge", Params: map[string]any{"reason": st.EdgeReason}}
 	case st.TLS == proxy.TLSReady:
 		return &publish.Error{Code: "domain.certificate_valid"}
 	}

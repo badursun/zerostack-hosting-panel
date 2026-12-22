@@ -20,43 +20,59 @@ features; you can add them to the token later without creating a new token.
 
 ## Steps
 
-1. Open *Settings > Cloudflare* and select *Add account*. The *Add Cloudflare account* sheet opens.
-2. Under *How to create the token*, select *Open the token form*. Your browser opens Cloudflare's token form with the
-   permission lines below already filled in.
-   - If you open the form yourself instead: in Cloudflare select the profile icon at the top right, then **Settings** →
-     **User settings** → **API credentials** → **API tokens** → **Create token** → **Start from scratch**. Choose **Start
-     with a Zone policy** for the zone permissions. Turnstile belongs to an **Account policy**: choose **Start with an
-     Account policy** or add an Account policy for it.
-3. The **Zone policy** needs these required permissions:
-
-   | Permission | What the panel uses it for |
-   |---|---|
-   | *Zone* → *Read* | *Finds your domains* |
-   | *Zone Settings* → *Read* | *Shows the SSL mode* |
-   | *DNS* → *Edit* | *Shows and corrects DNS records* |
-   | *Cache Purge* → *Purge* | *Clears the cache* |
-
-   Optional lines, only if you want the related feature:
+1. Open *Settings > Cloudflare* in the panel and select *Add account*. The *Add Cloudflare account* sheet opens.
+2. Under *How to create the token*, select *Open the token form*. Cloudflare's token form opens with these Zone
+   permissions already filled in:
 
    | Permission | Policy | What the panel uses it for |
    |---|---|---|
-   | *SSL and Certificates* → *Edit* | Zone | *Creates the server certificate* |
-   | *Config Rules* → *Edit* | Zone | *Turns on Under attack mode for this site* |
-   | *Bot Management* → *Edit* | Zone | *Turns bot protection on or off for the domain* |
-   | *Turnstile* → *Edit* | Account | *Sets up Cloudflare Turnstile for contact forms* |
+   | *Zone* → *Read* | Zone | *Finds your domains* |
+   | *Zone Settings* → *Read* | Zone | *Shows the SSL mode* |
+   | *DNS* → *Edit* | Zone | *Shows and corrects DNS records* |
+   | *Cache Purge* → *Purge* | Zone | *Clears the cache* |
+   | *SSL and Certificates* → *Edit* | Zone, optional | *Creates the server certificate* |
 
-   The *Open the token form* button fills in the four required lines and the optional *SSL and Certificates* line. Add
-   *Config Rules* and *Bot Management* to the Zone policy by hand if you want those features. Add *Turnstile* to an
-   **Account policy** with your account selected; it is not in the Zone policy.
-4. Under the Zone policy choose the domains: **All zones**, or only the domains the panel will look after. For Turnstile,
-   choose your account on the Account policy.
-5. Give the token a name if you are creating it yourself, for example `ZeroStack`. You can set an expiry under **Token
+   The form fills Zone permissions only. It does not fill Account permissions such as Turnstile; add them in step 4.
+
+   - If you open the form yourself instead: in Cloudflare select the profile icon at the top right, then **Settings** →
+     **User settings** → **API credentials** → **API tokens** → **Create token** → **Start from scratch**, and choose
+     **Start with a Zone policy**. Turnstile is an Account permission: add an Account policy with **Add more** as in
+     step 4.
+3. Add optional Zone permissions by hand. In the **Zone policy**, add only the lines you need:
+
+   | Permission | Policy | What the panel uses it for |
+   |---|---|---|
+   | *Config Rules* → *Edit* | Zone, optional | *Turns on Under attack mode for this site* |
+   | *Bot Management* → *Edit* | Zone, optional | *Turns bot protection on or off for the domain* |
+
+   *SSL and Certificates → Edit* is already filled in by the link; add it too if you opened the form yourself.
+4. Add an Account policy for Turnstile. In **Policies**, choose **Add more** → **Account** → **Turnstile** → **Edit**.
+   Turnstile is account-level, so it cannot go in the Zone policy. Cloudflare's token template URL pre-fills only user
+   permission keys and cannot pre-fill Account policies
+   ([Cloudflare's token template documentation](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/)).
+
+   | Permission | Policy | What the panel uses it for |
+   |---|---|---|
+   | *Turnstile* → *Edit* | Account, optional | *Sets up Cloudflare Turnstile for contact forms* |
+5. Choose the zone scope, and the account scope if you added the Account policy. The token form link opens with
+   **All accounts** and **All zones** preselected; change them:
+   - Under the **Zone policy**, set **Zone Resources** to **Include** and choose only the zones the panel manages.
+   - If you added the **Account policy** in step 4, set **Account Resources** to **Include** and choose only this
+     account.
+
+   Do not leave **All zones**, or **All accounts** when the Account policy is present, especially on an account shared
+   with other people.
+6. Give the token a name if you are creating it yourself, for example `ZeroStack`. You can set an expiry under **Token
    expiration** if you want; if a token has an expiry, the panel warns during its last 14 days and shows *Token expired*
    once it has passed. Then select **Continue to summary**, check the permissions, select **Create token** and copy the
    token at once. Cloudflare shows the token only once.
-6. Back in the panel paste the token into *API token*. A complete pasted token connects immediately and opens *Permission
+7. Back in the panel paste the token into *API token*. A complete pasted token connects immediately and opens *Permission
    check*. If you type the token by hand, fill *Label (optional)* with a name to recognise the account (for example
    `Production`) and select *Verify and connect*. The token is stored encrypted and never shown again.
+
+The panel's token creation steps have an *I did this* box on each step. They are only a reminder: the token field
+works without ticking them, and the boxes are remembered in this browser for this installation (never sent to the
+server) until a token connects.
 
 ## How to know it is connected
 
@@ -86,8 +102,8 @@ features; you can add them to the token later without creating a new token.
   save the token and select *Check again* in the panel. The token value does not change; *Edit the token* opens
   Cloudflare's API tokens page, where you can open the token again if you need to edit it.
 - *Connected. {count} optional permissions are missing* — The token works for the required features. Add the optional
-  line you need (for example *Turnstile → Edit* under an Account policy for forms, or *SSL and Certificates → Edit* for
-  server certificates), save the token and select *Check again*.
+  line you need (for example *Turnstile → Edit* under an Account policy via **Add more** → **Account** for forms, or
+  *SSL and Certificates → Edit* for server certificates), save the token and select *Check again*.
 - *Cloudflare refused the token. Check that it is a valid API token.* or *The Cloudflare token is inactive ({status}).* —
   The token was copied incompletely, is wrong, was revoked or is inactive. Create a new token in Cloudflare, copy it
   completely and add it in the panel. To replace an existing account, remove the old one from *Settings > Cloudflare* and

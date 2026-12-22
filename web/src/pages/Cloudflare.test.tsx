@@ -6,6 +6,7 @@ import { resetLayerStack } from '@/components/sheets/layer-stack'
 import { I18nProvider } from '@/i18n/provider'
 import { ToastProvider } from '@/ui/toast'
 import { tokenLink } from '@/lib/cloudflare-token'
+import { TOKEN_GUIDE_STORAGE_KEY } from './CloudflareToken'
 import { Cloudflare } from './Cloudflare'
 
 let accounts: {
@@ -28,6 +29,7 @@ const checkOf = (changed: Record<string, string>) => ({
 
 beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
+  localStorage.removeItem(TOKEN_GUIDE_STORAGE_KEY)
   resetLayerStack()
   calls = []
   postError = null
@@ -77,7 +79,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 function renderCloudflare() {
-  render(
+  return render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ToastProvider>
@@ -210,7 +212,14 @@ it('guides to the token, connects when it is pasted and then checks its permissi
   expect(guide).toHaveTextContent('Config Rules → Edit')
   expect(guide).toHaveTextContent('Bot Management → Edit')
   expect(guide).toHaveTextContent('Turnstile → Edit')
-  expect(s.getByText('Turnstile is not in the Zone policy. Add an Account policy, choose your account and set:')).toBeInTheDocument()
+  expect(
+    s.getByText('In Policies, choose “Add more” → “Account” → “Turnstile” → “Edit”. Turnstile is account-level, so it is not in the Zone policy:'),
+  ).toBeInTheDocument()
+  expect(
+    s.getByText(
+      'The token link opens with “All accounts” and “All zones” selected. Set Zone Resources → “Include” and only the zones the panel manages. If you added the Account policy, set Account Resources → “Include” and only this account. On a shared account, never leave “All zones” — or “All accounts” if the Account policy is present.',
+    ),
+  ).toBeInTheDocument()
 
   fireEvent.paste(s.getByLabelText('API token'), { clipboardData: { getData: () => ' tok-pasted\n' } })
   expect(await s.findByText('2 permissions are missing')).toBeInTheDocument()
@@ -226,6 +235,34 @@ it('guides to the token, connects when it is pasted and then checks its permissi
   fireEvent.click(s.getByRole('button', { name: 'Check again' }))
   expect(await s.findByText('The token has what it needs.')).toBeInTheDocument()
   expect(s.getByText('Reading works, editing untested')).toBeInTheDocument()
+})
+
+it('remembers the optional token checklist boxes through a reload and clears them after connecting', async () => {
+  const view = renderCloudflare()
+  fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
+  let s = within(await screen.findByRole('dialog', { name: 'Add Cloudflare account' }))
+  const boxes = s.getAllByRole('checkbox')
+  expect(boxes).toHaveLength(5)
+  expect(boxes.every((box) => !(box as HTMLInputElement).checked)).toBe(true)
+  // The checklist is only a helper: the token field works before every box is ticked.
+  expect(s.getByLabelText('API token')).toBeEnabled()
+  expect(s.getByRole('button', { name: 'Verify and connect' })).toBeEnabled()
+  const open = s.getByRole('checkbox', { name: 'I did this: Open Cloudflare’s token form' })
+  fireEvent.click(open)
+  expect(open).toBeChecked()
+  expect(s.getByRole('checkbox', { name: 'I did this: Add an Account policy for Turnstile' })).not.toBeChecked()
+
+  // A page reload (or another visit to the sheet) keeps the boxes in this browser.
+  view.unmount()
+  renderCloudflare()
+  fireEvent.click(await screen.findByRole('button', { name: 'Add account' }))
+  s = within(await screen.findByRole('dialog', { name: 'Add Cloudflare account' }))
+  expect(s.getByRole('checkbox', { name: 'I did this: Open Cloudflare’s token form' })).toBeChecked()
+  expect(s.getByRole('checkbox', { name: 'I did this: Add an Account policy for Turnstile' })).not.toBeChecked()
+
+  fireEvent.paste(s.getByLabelText('API token'), { clipboardData: { getData: () => 'tok-valid' } })
+  await waitFor(() => expect(calls.some((c) => c.key === 'POST /api/cloudflare/accounts')).toBe(true))
+  expect(localStorage.getItem(TOKEN_GUIDE_STORAGE_KEY)).toBeNull()
 })
 
 it('checks a connected account: optional, unclear and without domains', async () => {

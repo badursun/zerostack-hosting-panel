@@ -41,6 +41,7 @@ const (
 	healthReasonMaintenance         = "maintenance"
 	healthReasonNotChecked          = "not_checked"
 	healthReasonCheckFailed         = "check_failed"
+	healthReasonCloudflareEdge      = "cloudflare_edge"
 	healthReasonDNSPropagating      = "dns_propagating"
 	healthDailyDayKey               = "health.daily_day"
 	healthCertWarning               = 14 * 24 * time.Hour
@@ -74,6 +75,7 @@ type healthDomain struct {
 	ProxyState string
 	DNSState   string
 	TLSState   string
+	EdgeState  string
 	LastError  string
 	TLSExpires *int64
 	CheckedAt  *int64
@@ -134,7 +136,7 @@ func (s *Server) computeHealth(ctx context.Context, now time.Time, siteID string
 	}
 
 	domainsBySite := map[string][]healthDomain{}
-	drows, err := s.db.R.QueryContext(ctx, `SELECT site_id, domain, is_primary, proxy_state, dns_state, tls_state, tls_expires_at, last_error, checked_at FROM site_domains ORDER BY site_id, is_primary DESC, domain`)
+	drows, err := s.db.R.QueryContext(ctx, `SELECT site_id, domain, is_primary, proxy_state, dns_state, tls_state, tls_edge_state, tls_expires_at, last_error, checked_at FROM site_domains ORDER BY site_id, is_primary DESC, domain`)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +145,7 @@ func (s *Server) computeHealth(ctx context.Context, now time.Time, siteID string
 		var d healthDomain
 		var primary int
 		var expires, checked sql.NullInt64
-		if err := drows.Scan(&siteIDRow, &d.Domain, &primary, &d.ProxyState, &d.DNSState, &d.TLSState, &expires, &d.LastError, &checked); err != nil {
+		if err := drows.Scan(&siteIDRow, &d.Domain, &primary, &d.ProxyState, &d.DNSState, &d.TLSState, &d.EdgeState, &expires, &d.LastError, &checked); err != nil {
 			drows.Close()
 			return nil, err
 		}
@@ -268,10 +270,13 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 		if d.DNSState == "propagating" {
 			addYellow(1, healthReasonDNSPropagating)
 		}
+		if d.DNSState == "proxied" && d.EdgeState == "error" {
+			addRed(1, healthReasonCloudflareEdge)
+		}
 		lastErr := strings.TrimSpace(d.LastError)
 		if d.ProxyState == "error" || d.DNSState == "mismatch" || d.DNSState == "nxdomain" ||
 			(d.TLSState == "ready" && lastErr != "") || strings.HasPrefix(lastErr, "proxy does not forward") {
-			addRed(1, healthReasonDomainUnreachable)
+			addRed(2, healthReasonDomainUnreachable)
 		}
 		switch d.TLSState {
 		case "error":

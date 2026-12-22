@@ -21,43 +21,57 @@ token oluşturmadan bunları sonra da token'a ekleyebilirsiniz.
 
 ## Adımlar
 
-1. *Ayarlar > Cloudflare* sayfasını açın ve *Hesap ekle* düğmesini seçin. *Cloudflare hesabı ekle* sayfası açılır.
-2. *Token nasıl oluşturulur* bölümündeki *Token formunu aç* düğmesini seçin. Tarayıcınız Cloudflare'in token formunu
-   aşağıdaki izin satırları hazır doldurulmuş olarak açar.
-   - Formu kendiniz açacaksanız: Cloudflare'de sağ üstteki profil simgesini seçin, sonra **Settings** → **User settings** →
-     **API credentials** → **API tokens** → **Create token** → **Start from scratch**. Zone izinleri için **Start with a
-     Zone policy** seçin. Turnstile bir **Account policy** iznidir: onun için **Start with an Account policy** seçin ya da
-     bir Account policy ekleyin.
-3. **Zone policy** şu zorunlu izinleri ister:
-
-   | İzin | Panelin bununla yaptığı iş |
-   |---|---|
-   | *Zone* → *Read* | *Alan adlarınızı bulur* |
-   | *Zone Settings* → *Read* | *SSL modunu gösterir* |
-   | *DNS* → *Edit* | *DNS kayıtlarını gösterir ve düzeltir* |
-   | *Cache Purge* → *Purge* | *Önbelleği temizler* |
-
-   İsteğe bağlı satırlar, yalnızca ilgili özelliği istiyorsanız:
+1. Panelde *Ayarlar > Cloudflare* sayfasını açın ve *Hesap ekle* düğmesini seçin. *Cloudflare hesabı ekle* sayfası açılır.
+2. *Token nasıl oluşturulur* bölümündeki *Token formunu aç* düğmesini seçin. Cloudflare’in token formu aşağıdaki Zone
+   izinleri hazır doldurulmuş olarak açılır:
 
    | İzin | Policy | Panelin bununla yaptığı iş |
    |---|---|---|
-   | *SSL and Certificates* → *Edit* | Zone | *SSL sertifikası oluşturur* |
-   | *Config Rules* → *Edit* | Zone | *Bu site için “Sitem atak altında” modunu açar* |
-   | *Bot Management* → *Edit* | Zone | *Alan adı için bot korumasını açar veya kapatır* |
-   | *Turnstile* → *Edit* | Account | *İletişim formları için Cloudflare Turnstile kurar* |
+   | *Zone* → *Read* | Zone | *Alan adlarınızı bulur* |
+   | *Zone Settings* → *Read* | Zone | *SSL modunu gösterir* |
+   | *DNS* → *Edit* | Zone | *DNS kayıtlarını gösterir ve düzeltir* |
+   | *Cache Purge* → *Purge* | Zone | *Önbelleği temizler* |
+   | *SSL and Certificates* → *Edit* | Zone, isteğe bağlı | *SSL sertifikası oluşturur* |
 
-   *Token formunu aç* düğmesi dört zorunlu satırı ve isteğe bağlı *SSL and Certificates* satırını doldurur. Bu iki özelliği
-   istiyorsanız *Config Rules* ve *Bot Management* satırlarını Zone policy'ye elle ekleyin. *Turnstile* satırını hesabınızı
-   seçtiğiniz bir **Account policy**'ye ekleyin; Zone policy'de bulunmaz.
-4. Zone policy’de alan adlarınızı seçin: **All zones** ya da yalnızca panelin ilgileneceği alan adları. Turnstile için
-   Account policy'de hesabınızı seçin.
-5. Formu kendiniz oluşturuyorsanız token'a bir ad verin, örnek `ZeroStack`. İsterseniz **Token expiration** altında bir son
-   kullanma süresi belirleyebilirsiniz; token'ın süresi varsa panel son 14 gününde uyarır ve süresi geçince *Token süresi
-   doldu* gösterir. Sonra **Continue to summary** düğmesini seçin, izinleri kontrol edin, **Create token** deyip token'ı hemen
-   kopyalayın. Cloudflare token'ı yalnızca bir kez gösterir.
-6. Panele dönüp token'ı *API token'ı* alanına yapıştırın. Tam token yapıştırılınca hemen bağlanır ve *İzin kontrolü* açılır.
-   Token'ı elle yazıyorsanız *Etiket (isteğe bağlı)* alanına hesabı tanıyacak bir ad yazın (örnek `Üretim`) ve *Doğrula ve
+   Form yalnızca Zone izinlerini doldurur. Turnstile gibi Account izinlerini doldurmaz; bunları 4. adımda ekleyin.
+
+   - Formu kendiniz açacaksanız: Cloudflare’de sağ üstteki profil simgesini seçin, sonra **Settings** → **User settings** →
+     **API credentials** → **API tokens** → **Create token** → **Start from scratch** ve **Start with a Zone policy**
+     seçin. Turnstile bir Account iznidir: 4. adımdaki gibi **Add more** ile bir Account policy ekleyin.
+3. İsteğe bağlı Zone izinlerini elle ekleyin. **Zone policy**’de yalnızca ihtiyacınız olan satırları ekleyin:
+
+   | İzin | Policy | Panelin bununla yaptığı iş |
+   |---|---|---|
+   | *Config Rules* → *Edit* | Zone, isteğe bağlı | *Bu site için “Sitem atak altında” modunu açar* |
+   | *Bot Management* → *Edit* | Zone, isteğe bağlı | *Alan adı için bot korumasını açar veya kapatır* |
+
+   *SSL and Certificates → Edit* bağlantıyla zaten hazır gelir; formu kendiniz açtıysanız onu da ekleyin.
+4. Turnstile için bir Account policy ekleyin. **Policies** bölümünde **Add more** → **Account** → **Turnstile** → **Edit**
+   seçin. Turnstile hesap düzeyindedir, bu yüzden Zone policy’de yer alamaz. Cloudflare’in token şablonu URL’si yalnızca
+   kullanıcı izin anahtarlarını doldurabilir, Account policy’leri dolduramaz
+   ([Cloudflare’ın token şablonu belgesi](https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/)).
+
+   | İzin | Policy | Panelin bununla yaptığı iş |
+   |---|---|---|
+   | *Turnstile* → *Edit* | Account, isteğe bağlı | *İletişim formları için Cloudflare Turnstile kurar* |
+5. Zone kapsamını, bir de Account policy eklediyseniz hesap kapsamını seçin. Token formu bağlantısı **All accounts** ve
+   **All zones** seçili olarak açılır; değiştirin:
+   - **Zone policy** altında **Zone Resources** → **Include** ve yalnızca panelin yönettiği alan adları.
+   - 4. adımda **Account policy** eklediyseniz **Account Resources** → **Include** ve yalnızca bu hesap.
+
+   **All zones** seçili kalmasın; Account policy varsa **All accounts** da seçili kalmasın. Özellikle başka kişilerle ortak
+   kullanılan bir hesapta.
+6. Formu kendiniz oluşturuyorsanız token’a bir ad verin, örnek `ZeroStack`. İsterseniz **Token expiration** altında bir son
+   kullanma süresi belirleyebilirsiniz; token’ın süresi varsa panel son 14 gününde uyarır ve süresi geçince *Token süresi
+   doldu* gösterir. Sonra **Continue to summary** düğmesini seçin, izinleri kontrol edin, **Create token** deyip token’ı
+   hemen kopyalayın. Cloudflare token’ı yalnızca bir kez gösterir.
+7. Panele dönüp token’ı *API token’ı* alanına yapıştırın. Tam token yapıştırılınca hemen bağlanır ve *İzin kontrolü* açılır.
+   Token’ı elle yazıyorsanız *Etiket (isteğe bağlı)* alanına hesabı tanıyacak bir ad yazın (örnek `Üretim`) ve *Doğrula ve
    bağla* düğmesini seçin. Token şifreli saklanır ve bir daha gösterilmez.
+
+Panelin token oluşturma adımlarında birer *Yaptım* kutusu vardır. Bunlar yalnızca hatırlatıcıdır: kutuları işaretlemeden
+de token girilebilir ve kutular bu tarayıcıda bu kurulum için saklanır (sunucuya gönderilmez); bir token bağlanınca
+temizlenir.
 
 ## Bağlandığını nasıl anlarsın
 

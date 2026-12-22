@@ -71,5 +71,6 @@
   "health.reason.suspended": "Askıda",
   "health.reason.maintenance": "Bakımda",
   "health.reason.not_checked": "Henüz kontrol edilmedi",
-  "health.reason.check_failed": "DNS kontrol edilemedi"
+  "health.reason.check_failed": "DNS kontrol edilemedi",
+  "health.reason.cloudflare_edge": "Cloudflare SSL sorunu"
 }

@@ -62,6 +62,10 @@ type Server struct {
 	proxyMu   sync.Mutex                     // serializes proxy changes
 	storageMu sync.Mutex                     // serializes backup storage configuration changes
 	retries   retryGate
+	// zoneCache is the per-connected-account Cloudflare zone list cache used by proxied
+	// domain checks (see zone_cache.go).
+	zoneCacheMu sync.Mutex
+	zoneCache   map[string]cfZoneCacheEntry
 	// proxySettle is how long Traefik needs to notice a removed route file.
 	proxySettle  time.Duration
 	checker      *proxy.Checker
@@ -298,6 +302,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		d.Close()
 		return nil, err
 	}
+	s.checker.ZoneFor = s.zoneForHost
 	s.pub.PreviewHost, s.pub.PanelOrigin = cfg.PreviewHost, s.panelBase()
 	if cfg.DevMode {
 		s.pub.PanelOrigin += ":*"
