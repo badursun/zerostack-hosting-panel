@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func resendProvider(t *testing.T, url string) *ResendProvider {
@@ -87,20 +86,23 @@ func TestResendClassification(t *testing.T) {
 	}
 }
 
-func TestResendTimeoutAfterRequestWriteIsUnknown(t *testing.T) {
+func TestResendCancelledAfterRequestWriteIsUnknown(t *testing.T) {
 	var hits atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		// Read the request but answer too late: the request was written, the response is lost.
+		// Read the request, then stop the client before answering: the request was
+		// written, the response is lost.
 		_, _ = io.Copy(io.Discard, r.Body)
+		cancel()
 		<-release
 	}))
 	defer srv.Close()
 	defer close(release)
 	p := resendProvider(t, srv.URL)
-	p.Timeout = 200 * time.Millisecond
-	res, _ := p.Send(context.Background(), testMessage(), "k")
+	res, _ := p.Send(ctx, testMessage(), "k")
 	if res.Outcome != Unknown || !strings.Contains(res.Error, "no response after request was sent") {
 		t.Fatalf("got %+v", res)
 	}

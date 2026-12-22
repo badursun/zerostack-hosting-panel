@@ -326,18 +326,20 @@ func TestUnavailableServiceAnswers503(t *testing.T) {
 	}
 }
 
-func TestWaitingEvictsQuarantineWhenNoSentExists(t *testing.T) {
+func TestWaitingEvictsMultiMessageQuarantineWhenNoSentExists(t *testing.T) {
 	f := newFx(t)
 	old := f.now.AddDate(0, 0, -3).UnixMilli()
-	for i := 0; i < MaxMessagesPerSite-1; i++ {
+	for i := 0; i < MaxMessagesPerSite-2; i++ {
 		if _, err := f.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, fields_enc, size, ip_hash) VALUES (?, ?, 'waiting', x'00', 1, 'ip')`,
 			testSite, old+int64(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, reason, fields_enc, size, ip_hash) VALUES (?, ?, 'quarantine', 'links', x'00', 1, 'ip')`,
-		testSite, old); err != nil {
-		t.Fatal(err)
+	for i := 0; i < 2; i++ {
+		if _, err := f.store.W.Exec(`INSERT INTO form_messages (site_id, received_at, state, reason, fields_enc, size, ip_hash) VALUES (?, ?, 'quarantine', 'links', x'00', 1, 'spammer')`,
+			testSite, old+int64(i)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tok := f.token(testSite)
 	f.advance(3 * time.Second)
@@ -348,7 +350,7 @@ func TestWaitingEvictsQuarantineWhenNoSentExists(t *testing.T) {
 	var qCount, realCount int
 	_ = f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE state = 'quarantine'`).Scan(&qCount)
 	_ = f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE state != 'quarantine'`).Scan(&realCount)
-	if qCount != 0 || realCount != MaxMessagesPerSite {
+	if qCount != 1 || realCount != MaxMessagesPerSite-1 {
 		t.Fatalf("eviction: quarantine=%d real=%d", qCount, realCount)
 	}
 }

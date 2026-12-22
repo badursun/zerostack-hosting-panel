@@ -785,9 +785,9 @@ func TestStorageBoundsTrimOldestSentThenQuarantine(t *testing.T) {
 	if rec.Code != 503 || errCodeOf(rec) != "form.unavailable" {
 		t.Fatalf("full storage: %d %s", rec.Code, rec.Body.String())
 	}
-	// A quarantine message cannot push the real one out: it is dropped, response stays sent.
+	// A quarantine message cannot push the real one out: it is refused visibly instead.
 	rec = f.do(http.MethodPost, "/_zerostack/form", formBody("message", "suspicious"), func(r *http.Request) { r.RemoteAddr = "203.0.113.56:1" })
-	if rec.Code != 200 || decodeStatus(t, rec) != "sent" {
+	if rec.Code != http.StatusServiceUnavailable || errCodeOf(rec) != "form.unavailable" {
 		t.Fatalf("quarantine when full: %d %s", rec.Code, rec.Body.String())
 	}
 	msgs := f.messages()
