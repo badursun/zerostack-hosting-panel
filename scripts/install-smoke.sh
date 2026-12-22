@@ -1257,6 +1257,17 @@ try:
     assert installer.zone_for_host("localhost") == ""
 finally:
     installer.dns_has_zone_record = orig_dns
+
+# NS or SOA alone identifies the zone, as in the Go package's table.
+orig_record = installer.dns_zone_record
+try:
+    installer.dns_zone_record = lambda name, qtype: name == "ns.example.com" and qtype == 2
+    assert installer.dns_has_zone_record("ns.example.com") is True
+    installer.dns_zone_record = lambda name, qtype: name == "soa.example.com" and qtype == 6
+    assert installer.dns_has_zone_record("soa.example.com") is True
+    assert installer.dns_has_zone_record("none.example.com") is False
+finally:
+    installer.dns_zone_record = orig_record
 PYTHON
   ) || die "preview host zone rule"
   ok "preview host defaults one level below the DNS zone (zone apex, subdomain, missing zone, explicit untouched)"

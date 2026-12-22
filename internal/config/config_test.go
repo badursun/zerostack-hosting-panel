@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const testKey = "ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE="
+
 func env(m map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
 }
@@ -184,6 +186,7 @@ func TestPreviewHostDefaultsFromDNSZone(t *testing.T) {
 		"panel.example.com.tr": "example.com.tr",
 		"panel.example.com":    "example.com",
 		"example.com":          "example.com",
+		"a.b.example.com":      "example.com",
 	}
 	previewZoneFinder = func(_ context.Context, host string) (string, error) {
 		if zone, ok := zones[host]; ok {
@@ -195,9 +198,10 @@ func TestPreviewHostDefaultsFromDNSZone(t *testing.T) {
 		{"panel.example.com.tr", "panel-preview.example.com.tr"},
 		{"panel.example.com", "panel-preview.example.com"},
 		{"example.com", "p.example.com"},
+		{"a.b.example.com", "p.a.b.example.com"},
 		{"panel.unknown.invalid", "p.panel.unknown.invalid"},
 	} {
-		cfg, err := Load(ModeOrigin, env(map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": tc.panel}), "")
+		cfg, err := Load(ModeControl, env(map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": tc.panel, "ZEROSTACK_SECRET_KEY": testKey}), "")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.panel, err)
 		}
@@ -206,14 +210,33 @@ func TestPreviewHostDefaultsFromDNSZone(t *testing.T) {
 		}
 	}
 	// An explicit host is never rewritten by the zone rule.
-	cfg, err := Load(ModeOrigin, env(map[string]string{
+	cfg, err := Load(ModeControl, env(map[string]string{
 		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "panel.example.com.tr",
-		"ZEROSTACK_PREVIEW_HOST": "preview.custom.example.com",
+		"ZEROSTACK_SECRET_KEY": testKey, "ZEROSTACK_PREVIEW_HOST": "preview.custom.example.com",
 	}), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.PreviewHost != "preview.custom.example.com" {
 		t.Errorf("explicit preview changed: %q", cfg.PreviewHost)
+	}
+}
+
+func TestOriginDoesNotResolveDefaultPreviewHost(t *testing.T) {
+	calls := 0
+	orig := previewZoneFinder
+	previewZoneFinder = func(context.Context, string) (string, error) {
+		calls++
+		return "example.com", nil
+	}
+	defer func() { previewZoneFinder = orig }()
+	cfg, err := Load(ModeOrigin, env(map[string]string{
+		"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "panel.example.com",
+	}), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PreviewHost != "" || calls != 0 {
+		t.Fatalf("origin resolved preview host %q after %d DNS lookups; it uses the published manifest", cfg.PreviewHost, calls)
 	}
 }
