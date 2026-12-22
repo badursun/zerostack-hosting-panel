@@ -3,6 +3,7 @@ package publish
 import (
 	"bytes"
 	"context"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -19,7 +20,7 @@ const (
 	maxImageMatchesPerFile = 2000
 	maxImageMatchesPerScan = 10000
 	maxImageTargetsPerRef  = 64
-	maxImageDirChecks      = 100_000
+	maxImageDirChecks      = 2_000_000
 )
 
 var (
@@ -242,28 +243,101 @@ func endsWithSrcsetEq(b []byte) bool {
 	return true
 }
 
-func appendRef(ctx context.Context, out []imageRef, text []byte, start, end, offset int, dirs []string, exists func(string) bool, dirBudget *int) []imageRef {
-	name := string(text[start:end])
-	var targets []string
-	for i, dir := range dirs {
-		if i%64 == 0 {
-			if ctx.Err() != nil {
-				return out
-			}
+type preparedImageName struct {
+	ref      string
+	abstract bool
+	ok       bool
+}
+
+// prepareImageName performs the per-name part of resolveReference once, before trying page
+// directories for a script reference.
+func prepareImageName(name string) preparedImageName {
+	ref := strings.TrimSpace(name)
+	if ref == "" || strings.HasPrefix(ref, "#") {
+		return preparedImageName{}
+	}
+	lower := strings.ToLower(ref)
+	if strings.HasPrefix(lower, "//") || strings.HasPrefix(lower, "data:") || strings.HasPrefix(lower, "mailto:") ||
+		strings.HasPrefix(lower, "tel:") || strings.HasPrefix(lower, "javascript:") {
+		return preparedImageName{}
+	}
+	if strings.Contains(ref, ":") {
+		return preparedImageName{}
+	}
+	if i := strings.IndexAny(ref, "?#"); i >= 0 {
+		ref = ref[:i]
+	}
+	if ref == "" {
+		return preparedImageName{}
+	}
+	if dec, err := url.PathUnescape(ref); err == nil {
+		ref = dec
+	}
+	if strings.Contains(ref, "\\") || strings.ContainsRune(ref, 0) {
+		return preparedImageName{}
+	}
+	return preparedImageName{ref: ref, abstract: strings.HasPrefix(ref, "/"), ok: true}
+}
+
+func (n preparedImageName) resolve(dir string) (string, bool) {
+	var full string
+	if n.abstract {
+		full = path.Clean(n.ref)
+	} else {
+		full = path.Clean(path.Join(dir, n.ref))
+	}
+	if !strings.HasPrefix(full, "/") || strings.Contains(full, "..") {
+		return "", false
+	}
+	if full == "/" || strings.HasSuffix(n.ref, "/") {
+		if !strings.HasSuffix(full, "/") {
+			full += "/"
 		}
+		full += "index.html"
+	}
+	return full, true
+}
+
+func appendRef(ctx context.Context, out []imageRef, text []byte, start, end, offset int, dirs []string, exists func(string) bool, dirBudget *int) []imageRef {
+	if len(dirs) == 0 {
+		return out
+	}
+	prepared := prepareImageName(string(text[start:end]))
+	if !prepared.ok {
+		return out
+	}
+	var targets []string
+	check := func(dir string) bool {
 		if *dirBudget <= 0 {
-			return out
+			return false
 		}
 		*dirBudget--
-		if target, ok := resolveReference(path.Join(dir, "x"), name); ok && !slices.Contains(targets, target) {
-			if exists != nil && !exists(target) {
-				continue
-			}
-			if len(targets) == maxImageTargetsPerRef {
-				// A name that means too many files is left as written.
+		target, ok := prepared.resolve(dir)
+		if !ok || slices.Contains(targets, target) {
+			return true
+		}
+		if exists != nil && !exists(target) {
+			return true
+		}
+		if len(targets) == maxImageTargetsPerRef {
+			// A name that means too many files is left as written.
+			return false
+		}
+		targets = append(targets, target)
+		return true
+	}
+	if prepared.abstract {
+		if ctx.Err() != nil || !check("") {
+			return out
+		}
+	} else {
+		for i, dir := range dirs {
+			if i%64 == 0 && ctx.Err() != nil {
 				return out
 			}
-			targets = append(targets, target)
+			if !check(dir) {
+				return out
+			}
 		}
 	}
 	if len(targets) == 0 {
