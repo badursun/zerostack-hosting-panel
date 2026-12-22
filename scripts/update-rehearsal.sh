@@ -13,7 +13,9 @@
 #   3. vC fails its health gate: launcher takes it back twice, restores the pre-update database
 #      snapshot (a setting written through the vC panel is gone), vC is blocked and origin
 #      never switches to it.
-#   4. admin rollback from vB to the embedded vA works with control and origin stopped.
+#   4. admin rollback refuses while control is running; from vB back to the embedded vA works
+#      with control and origin stopped, both keeping and restoring the database, and offers
+#      the rolled-back release again without unblocking a failed release.
 #
 # The test key exists only in the temporary directory and is never written into the source
 # tree or committed. Only the zs-rehearsal project's own containers, volumes and network and
@@ -280,7 +282,7 @@ build_binary() { # build_binary <version> <overlay> <output>
 publish_release() { # publish_release <version> <overlay>
   local version=$1 overlay=$2
   local stage="$TMP/stage-$version"
-  mkdir -p "$stage"
+  mkdir -p "$stage" "$TMP/release/channel-stable"
   local bin="$stage/zerostack_$version"
   build_binary "$version" "$overlay" "$bin"
   python3 - "$version" "$bin" "$ARCH" "$RELEASE_PORT" "$RELEASE_HOST" "$ROOT" "$stage" <<'PY'
@@ -309,10 +311,10 @@ PY
   cp "$bin" "$TMP/release/zerostack_$version"
   chmod 644 "$TMP/release/zerostack_$version"
   # Signature before description: a reader sees either the old pair or the new one.
-  cp "$stage/release.json.sig" "$TMP/release/release.json.sig.tmp"
-  mv "$TMP/release/release.json.sig.tmp" "$TMP/release/release.json.sig"
-  cp "$stage/release.json" "$TMP/release/release.json.tmp"
-  mv "$TMP/release/release.json.tmp" "$TMP/release/release.json"
+  cp "$stage/release.json.sig" "$TMP/release/channel-stable/release.json.sig.tmp"
+  mv "$TMP/release/channel-stable/release.json.sig.tmp" "$TMP/release/channel-stable/release.json.sig"
+  cp "$stage/release.json" "$TMP/release/channel-stable/release.json.tmp"
+  mv "$TMP/release/channel-stable/release.json.tmp" "$TMP/release/channel-stable/release.json"
 }
 
 write_compose() {
@@ -766,6 +768,35 @@ origin_restarts_after=$(restart_count origin)
 [ "$origin_restarts_after" = "$origin_restarts_before" ] || die "origin container restarted during vC trial"
 ok "origin stayed on $VERSION_B throughout the vC trial"
 
+# The release channel offers the healthy vB again. The running panel is vB, so the check is
+# up to date; after the rollback to vA the same cached release must be offered again.
+publish_release "$VERSION_B" "$TMP/overlay-vB.json"
+code=$(check_update)
+[ "$code" = 200 ] || die "update check before rollback returned HTTP $code: $(cat "$CUR_DIR/update.json" 2>/dev/null || true)"
+have=$(json_get "$CUR_DIR/update.json" release.version)
+[ "$have" = "$VERSION_B" ] || die "update check before rollback fetched '$have', want $VERSION_B: $(cat "$CUR_DIR/update.json")"
+ok "update check fetched $VERSION_B from the channel"
+
+# Wrong order: admin rollback while control is running must be refused without touching data.
+log "checking admin rollback refuses while control is running"
+if out=$(dc run --rm --no-deps -T control admin rollback 2>&1); then
+  printf '%s\n' "$out" >&2
+  die "admin rollback ran while control was running"
+fi
+printf '%s\n' "$out" | sed 's/^/   /'
+case "$out" in
+  *"control is running"*) ;;
+  *) die "unexpected refusal while control is running: $out" ;;
+esac
+case "$out" in
+  *"docker compose stop control origin"*) ;;
+  *) die "refusal does not show the stop -> rollback -> up order: $out" ;;
+esac
+wait_healthy control 60
+wait_version control "$VERSION_B" 30
+[ "$(update_field rollback.available)" = true ] || die "refused rollback changed the release state"
+ok "admin rollback refused while control was running; state unchanged"
+
 # admin rollback with the panel stopped: vB back to the embedded vA, database kept.
 log "stopping control and origin and running zerostack admin rollback"
 dc stop control origin >/dev/null
@@ -783,6 +814,10 @@ case "$out" in
   *"embedded binary"*) ;;
   *) die "admin rollback did not fall back to the embedded binary: $out" ;;
 esac
+case "$out" in
+  *"docker compose stop control origin"*"docker compose run --rm --no-deps control admin rollback"*"docker compose up -d"*) ;;
+  *) die "admin rollback output does not show the stop -> rollback -> up order: $out" ;;
+esac
 dc up -d >/dev/null 2>&1 || die "compose up after admin rollback failed"
 wait_healthy caddy 120
 wait_healthy control 180
@@ -790,10 +825,54 @@ wait_healthy origin 180
 wait_version control "$VERSION_A" 60
 wait_version origin "$VERSION_A" 60
 wait_until "site after admin rollback" 40 site_ok
-blocked_has "$VERSION_B" || die "$VERSION_B is not blocked after admin rollback"
+if blocked_has "$VERSION_B"; then
+  die "$VERSION_B is still blocked after the administrator rolled it back: $(cat "$CUR_DIR/update-view.json" 2>/dev/null || true)"
+fi
 blocked_has "$VERSION_C" || die "$VERSION_C is not blocked after admin rollback"
 rb_avail=$(update_field rollback.available)
 [ "$rb_avail" = false ] || die "rollback still offered after rollback: $(cat "$CUR_DIR/update-view.json" 2>/dev/null || true)"
-ok "admin rollback returned to $VERSION_A with the panel stopped; database data kept"
+avail=$(update_field available)
+rel=$(update_field release.version)
+[ "$avail" = true ] && [ "$rel" = "$VERSION_B" ] || die "same release not offered after admin rollback: available=$avail release=$rel $(cat "$CUR_DIR/update-view.json" 2>/dev/null || true)"
+ok "admin rollback returned to $VERSION_A with the panel stopped; $VERSION_B is offered again and $VERSION_C stays blocked"
 
-log "update rehearsal passed ($VERSION_A -> $VERSION_B under load, failed $VERSION_C taken back, restart, admin rollback)"
+# Update to vB again and roll back with --restore-database: the restored pre-update database
+# must not turn the successful update into an interrupted failure, and vB is offered again.
+log "updating to $VERSION_B again, then rolling back with --restore-database"
+check_expect_available "$VERSION_B"
+code=$(apply_update "$VERSION_B")
+[ "$code" = 202 ] || die "second apply $VERSION_B returned HTTP $code: $(cat "$CUR_DIR/apply.json" 2>/dev/null || true)"
+wait_version control "$VERSION_B" 120
+wait_version origin "$VERSION_B" 60
+wait_until "site after second update" 40 site_ok
+dc stop control origin >/dev/null
+out=""
+if ! out=$(dc run --rm --no-deps -T control admin rollback --restore-database 2>&1); then
+  printf '%s\n' "$out" >&2
+  die "admin rollback --restore-database failed"
+fi
+printf '%s\n' "$out" | sed 's/^/   /'
+case "$out" in
+  *"rolled back from $VERSION_B"*"database restored from"*) ;;
+  *) die "unexpected --restore-database rollback output: $out" ;;
+esac
+dc up -d >/dev/null 2>&1 || die "compose up after --restore-database rollback failed"
+wait_healthy caddy 120
+wait_healthy control 180
+wait_healthy origin 180
+wait_version control "$VERSION_A" 60
+wait_version origin "$VERSION_A" 60
+wait_until "site after --restore-database rollback" 40 site_ok
+if blocked_has "$VERSION_B"; then
+  die "$VERSION_B is blocked after --restore-database rollback: $(cat "$CUR_DIR/update-view.json" 2>/dev/null || true)"
+fi
+blocked_has "$VERSION_C" || die "$VERSION_C was lost from blocked after --restore-database rollback"
+avail=$(update_field available)
+rel=$(update_field release.version)
+[ "$avail" = true ] && [ "$rel" = "$VERSION_B" ] || die "same release not offered after --restore-database rollback: available=$avail release=$rel $(cat "$CUR_DIR/update-view.json" 2>/dev/null || true)"
+job_state=$(update_field job.state)
+job_error=$(update_field job.error)
+[ "$job_state" = done ] && [ -z "$job_error" ] || die "restored update job is not done: state=$job_state error=$job_error"
+ok "admin rollback --restore-database returned to $VERSION_A; update not marked failed, $VERSION_B offered again"
+
+log "update rehearsal passed ($VERSION_A -> $VERSION_B under load, failed $VERSION_C taken back, restart, admin rollback kept/restored DB, rollback refused while running)"

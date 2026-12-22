@@ -193,8 +193,8 @@ build_image() {
   local arch
   arch=$(docker image inspect -f '{{.Architecture}}' "$IMAGE")
   [ "$arch" = amd64 ] || [ "$arch" = arm64 ] || die "unexpected image architecture $arch"
-  mkdir -p "$RELEASE_DIR"
-  python3 - "$RELEASE_DIR/release.json" "$arch" <<'PY'
+  mkdir -p "$RELEASE_DIR/channel-stable"
+  python3 - "$RELEASE_DIR/channel-stable/release.json" "$arch" <<'PY'
 import json, sys, time
 path, arch = sys.argv[1], sys.argv[2]
 release = {
@@ -214,8 +214,8 @@ release = {
 }
 json.dump(release, open(path, "w"))
 PY
-  ZEROSTACK_RELEASE_KEY=$(cat "$TMP/release.key") "$TMP/releasesign" sign "$RELEASE_DIR/release.json"
-  chmod 644 "$RELEASE_DIR/release.json" "$RELEASE_DIR/release.json.sig"
+  ZEROSTACK_RELEASE_KEY=$(cat "$TMP/release.key") "$TMP/releasesign" sign "$RELEASE_DIR/channel-stable/release.json"
+  chmod 644 "$RELEASE_DIR/channel-stable/release.json" "$RELEASE_DIR/channel-stable/release.json.sig"
 }
 
 # --- main -------------------------------------------------------------------------------
@@ -288,7 +288,7 @@ minio_ready() {
   curl -fsS --max-time 2 "http://127.0.0.1:$MINIO_PORT/minio/health/live" >/dev/null 2>&1
 }
 update_fake_ok() {
-  curl -fsS --max-time 2 "http://127.0.0.1:$UPDATE_PORT/release.json" >/dev/null 2>&1
+  curl -fsS --max-time 2 "http://127.0.0.1:$UPDATE_PORT/channel-stable/release.json" >/dev/null 2>&1
 }
 docker run -d --name "$UPDATE_CONTAINER" --network "$PROJECT_NET" --network-alias updatefake \
   -p "127.0.0.1::8080" -v "$RELEASE_DIR:/srv:ro" \

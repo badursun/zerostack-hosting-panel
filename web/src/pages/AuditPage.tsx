@@ -25,6 +25,7 @@ const detailLabels: Record<string, MessageKey> = {
   reason: 'audit.detail.reason',
   count: 'audit.detail.count',
   snapshot: 'audit.detail.snapshot',
+  database_restored: 'audit.detail.database_restored',
   metadata: 'audit.detail.metadata',
   files: 'audit.detail.files',
   skipped: 'audit.detail.skipped',

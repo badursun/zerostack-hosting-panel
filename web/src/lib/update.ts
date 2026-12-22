@@ -54,3 +54,55 @@ export function updateSupportText(t: Translate, reason: string): string {
   return updateCodeText(t, reason || 'update.unsupported')
 }
 
+
+type ReleaseVersion = { major: number; minor: number; patch: number; rc: number | null }
+
+function parseReleaseVersion(value: string): ReleaseVersion | null {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/.exec(value.trim())
+  if (!m) return null
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), rc: m[4] === undefined ? null : Number(m[4]) }
+}
+
+function compareReleaseVersions(a: ReleaseVersion, b: ReleaseVersion): number {
+  if (a.major !== b.major) return a.major - b.major
+  if (a.minor !== b.minor) return a.minor - b.minor
+  if (a.patch !== b.patch) return a.patch - b.patch
+  if (a.rc === null && b.rc === null) return 0
+  if (a.rc === null) return 1
+  if (b.rc === null) return -1
+  return a.rc - b.rc
+}
+
+/**
+ * The parts of the signed release notes that apply to an installation: only sections of
+ * versions newer than the installed one up to the offered release. Notes without version
+ * sections (older releases and plain rehearsal text) are shown as they are.
+ */
+export function changelogFor(changelog: string, from: string, to: string): string {
+  const sections: { version: ReleaseVersion; lines: string[] }[] = []
+  let current: { version: ReleaseVersion; lines: string[] } | null = null
+  for (const line of changelog.split(/\r?\n/)) {
+    const heading = /^## \[([^\]]+)\](.*)$/.exec(line)
+    if (heading) {
+      const label = heading[1]!.trim()
+      const version = label === 'Unreleased' ? parseReleaseVersion(to) : parseReleaseVersion(label)
+      if (!version) return changelog.trim()
+      current = {
+        version,
+        lines: [label === 'Unreleased' ? line.replace(/^## \[[^\]]+\]/, `## [${to.replace(/^v/, '')}]`) : line],
+      }
+      sections.push(current)
+    } else if (current) {
+      current.lines.push(line)
+    }
+  }
+  if (sections.length === 0) return changelog.trim()
+  const fromVersion = parseReleaseVersion(from)
+  const toVersion = parseReleaseVersion(to)
+  if (!fromVersion || !toVersion) return changelog.trim()
+  return sections
+    .filter((s) => compareReleaseVersions(s.version, fromVersion) > 0 && compareReleaseVersions(s.version, toVersion) <= 0)
+    .map((s) => s.lines.join('\n').trim())
+    .filter(Boolean)
+    .join('\n\n')
+}

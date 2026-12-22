@@ -88,10 +88,10 @@ host or the preview host, and forward the real client address (`X-Forwarded-For`
 - Origin switches to a healthy release in place, without restarting the unit. It keeps
   serving the old version when control is stopped or when a trial fails.
 - Manual rollback with the panel down: stop both services first, run the rollback as the
-  `zerostack` user (so it can write the data directory), then start them again. The services
-  come back on the binary installed in the package/image when the previous release was that
-  binary; if the previous release was an installed release under `releases/`, the launcher
-  picks it up.
+  `zerostack` user (so it can write the data directory), then start them again. The command
+  refuses while control is running. The services come back on the binary installed in the
+  package/image when the previous release was that binary; if the previous release was an
+  installed release under `releases/`, the launcher picks it up.
   ```sh
   sudo systemctl stop zerostack-control.service zerostack-origin.service
   sudo -u zerostack /usr/local/bin/zerostack admin rollback --config /etc/zerostack/zerostack.env

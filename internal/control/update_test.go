@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,10 +61,15 @@ func (k testKey) release(version, assetURL string, data []byte, opt func(*update
 	return raw, update.Sign(raw, k.priv)
 }
 
+type updateChannel struct {
+	release []byte
+	sig     []byte
+}
+
 type updateServer struct {
 	srv        *httptest.Server
-	release    []byte
-	sig        []byte
+	stable     updateChannel
+	prerelease updateChannel
 	asset      []byte
 	status     int
 	hits       atomic.Int64
@@ -74,17 +80,40 @@ type updateServer struct {
 func newUpdateServer(t *testing.T) *updateServer {
 	t.Helper()
 	u := &updateServer{}
+	write := func(w http.ResponseWriter, c updateChannel, name string) {
+		if len(c.release) == 0 {
+			http.NotFound(w, &http.Request{URL: &url.URL{Path: name}})
+			return
+		}
+		if name == "release.json" {
+			_, _ = w.Write(c.release)
+			return
+		}
+		if len(c.sig) == 0 {
+			http.NotFound(w, &http.Request{URL: &url.URL{Path: name}})
+			return
+		}
+		_, _ = w.Write(c.sig)
+	}
 	u.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u.hits.Add(1)
 		if u.status != 0 {
 			http.Error(w, "down", u.status)
 			return
 		}
+		for channel, c := range map[string]updateChannel{
+			updateChannelStable: u.stable, updateChannelPrerelease: u.prerelease,
+		} {
+			switch r.URL.Path {
+			case "/" + channel + "/release.json":
+				write(w, c, "release.json")
+				return
+			case "/" + channel + "/release.json.sig":
+				write(w, c, "release.json.sig")
+				return
+			}
+		}
 		switch r.URL.Path {
-		case "/release.json":
-			_, _ = w.Write(u.release)
-		case "/release.json.sig":
-			_, _ = w.Write(u.sig)
 		case "/asset":
 			if u.assetBytes != nil {
 				_, _ = w.Write(u.assetBytes)
@@ -100,10 +129,23 @@ func newUpdateServer(t *testing.T) *updateServer {
 	return u
 }
 
-func (u *updateServer) set(k testKey, version string, data []byte, opt func(*update.Release)) {
+func (u *updateServer) setChannel(channel string, k testKey, version string, data []byte, opt func(*update.Release)) {
 	u.asset = data
 	u.assetBytes = nil
-	u.release, u.sig = k.release(version, u.assetURL, data, opt)
+	raw, sig := k.release(version, u.assetURL, data, opt)
+	if channel == updateChannelPrerelease {
+		u.prerelease = updateChannel{release: raw, sig: sig}
+	} else {
+		u.stable = updateChannel{release: raw, sig: sig}
+	}
+}
+
+func (u *updateServer) set(k testKey, version string, data []byte, opt func(*update.Release)) {
+	u.setChannel(updateChannelStable, k, version, data, opt)
+}
+
+func (u *updateServer) setPre(k testKey, version string, data []byte, opt func(*update.Release)) {
+	u.setChannel(updateChannelPrerelease, k, version, data, opt)
 }
 
 func newUpdateEnv(t *testing.T, u *updateServer, keys update.Keys) *env {
@@ -167,13 +209,13 @@ func TestUpdateCheckVerifiesAndCaches(t *testing.T) {
 	}
 }
 
-func TestUpdateCheckRejectsTamperedOrWrongKey(t *testing.T) {
+func TestUpdateCheckSignatureMismatchIsTransient(t *testing.T) {
 	k := newTestKey(t)
 	other := newTestKey(t)
 	for name, setup := range map[string]func(*updateServer){
 		"tampered release": func(u *updateServer) {
 			u.set(k, "v0.2.0", []byte("bin"), nil)
-			u.release = append([]byte(" "), u.release...)
+			u.stable.release = append([]byte(" "), u.stable.release...)
 		},
 		"wrong key": func(u *updateServer) {
 			u.set(other, "v0.2.0", []byte("bin"), nil)
@@ -188,11 +230,11 @@ func TestUpdateCheckRejectsTamperedOrWrongKey(t *testing.T) {
 			e := newUpdateEnv(t, u, k.keys)
 			cookie, csrf := e.login()
 			rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
-			wantCode := "update.signature_invalid"
+			wantCode, wantStatus := "update.channel_updating", http.StatusServiceUnavailable
 			if name == "invalid release" {
-				wantCode = "update.invalid_release"
+				wantCode, wantStatus = "update.invalid_release", http.StatusUnprocessableEntity
 			}
-			if rec.Code != http.StatusUnprocessableEntity || errCode(t, rec) != wantCode {
+			if rec.Code != wantStatus || errCode(t, rec) != wantCode {
 				t.Fatalf("check: %d %s", rec.Code, rec.Body.String())
 			}
 			v := decodeBody(t, e.getJSON(cookie, "/api/update"))
@@ -243,14 +285,15 @@ func TestUpdateCheckSemanticReasonsAndPrereleases(t *testing.T) {
 
 	t.Run("prerelease setting", func(t *testing.T) {
 		u := newUpdateServer(t)
-		u.set(k, "v0.2.0-rc.1", []byte("bin"), nil)
+		u.set(k, "v0.1.0", []byte("stable bin"), nil)
+		u.setPre(k, "v0.2.0-rc.1", []byte("rc bin"), nil)
 		e := newUpdateEnv(t, u, k.keys)
 		cookie, csrf := e.login()
 		if rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`); rec.Code != 200 {
-			t.Fatalf("check: %d %s", rec.Code, rec.Body.String())
+			t.Fatalf("check stable: %d %s", rec.Code, rec.Body.String())
 		}
 		v := decodeBody(t, e.getJSON(cookie, "/api/update"))
-		if v["available"] != false || v["available_reason"] != "update.prerelease" || v["prereleases"] != false {
+		if v["available"] != false || v["available_reason"] != "update.not_newer" || v["prereleases"] != false {
 			t.Fatalf("default view: %v", v)
 		}
 		rec := e.putJSON(cookie, csrf, "/api/update/settings", `{"prereleases":true}`)
@@ -258,7 +301,15 @@ func TestUpdateCheckSemanticReasonsAndPrereleases(t *testing.T) {
 			t.Fatalf("settings: %d %s", rec.Code, rec.Body.String())
 		}
 		v = decodeBody(t, rec)
-		if v["available"] != true || v["prereleases"] != true {
+		if v["prereleases"] != true || v["checked_at"] != float64(0) || v["available"] != false {
+			t.Fatalf("settings switch must clear the other channel's cache: %v", v)
+		}
+		rec = e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+		if rec.Code != 200 {
+			t.Fatalf("check prerelease: %d %s", rec.Code, rec.Body.String())
+		}
+		v = decodeBody(t, rec)
+		if v["available"] != true || v["prereleases"] != true || (v["release"].(map[string]any))["version"] != "v0.2.0-rc.1" {
 			t.Fatalf("after enabling prereleases: %v", v)
 		}
 		var audited int
@@ -903,5 +954,177 @@ func TestStaleUpdateJobIsFailedOnStart(t *testing.T) {
 	}
 	if state != "failed" || lastErr != "update.interrupted" {
 		t.Fatalf("job: %s %q", state, lastErr)
+	}
+}
+
+func TestUpdateCheckNoReleaseIsNotAFetchFailure(t *testing.T) {
+	u := newUpdateServer(t)
+	k := newTestKey(t)
+	e := newUpdateEnv(t, u, k.keys)
+	cookie, csrf := e.login()
+	rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+	if rec.Code != http.StatusNotFound || errCode(t, rec) != "update.no_release" {
+		t.Fatalf("check with no release: %d %s", rec.Code, rec.Body.String())
+	}
+	v := decodeBody(t, e.getJSON(cookie, "/api/update"))
+	if v["check_error"] != "update.no_release" || v["available"] != false {
+		t.Fatalf("view with no release: %v", v)
+	}
+	if u.hits.Load() != 1 {
+		// Only release.json was requested; no signature request follows a 404.
+		t.Fatalf("requests with no release: %d", u.hits.Load())
+	}
+}
+
+func TestUpdateCheckMissingSignatureIsInvalidRelease(t *testing.T) {
+	u := newUpdateServer(t)
+	k := newTestKey(t)
+	u.set(k, "v0.2.0", []byte("bin"), nil)
+	u.stable.sig = nil
+	e := newUpdateEnv(t, u, k.keys)
+	cookie, csrf := e.login()
+	rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+	if rec.Code != http.StatusUnprocessableEntity || errCode(t, rec) != "update.invalid_release" {
+		t.Fatalf("missing signature: %d %s", rec.Code, rec.Body.String())
+	}
+	v := decodeBody(t, e.getJSON(cookie, "/api/update"))
+	if v["check_error"] != "update.invalid_release" || v["available"] != false {
+		t.Fatalf("view with missing signature: %v", v)
+	}
+}
+
+func TestUpdateCheckSwitchesChannelsAndClearsCache(t *testing.T) {
+	u := newUpdateServer(t)
+	k := newTestKey(t)
+	u.set(k, "v0.2.0", []byte("stable bin"), nil)
+	u.setPre(k, "v0.3.0-rc.1", []byte("rc bin"), nil)
+	e := newUpdateEnv(t, u, k.keys)
+	cookie, csrf := e.login()
+
+	checkVersion := func(want string) updateView {
+		t.Helper()
+		rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+		if rec.Code != 200 {
+			t.Fatalf("check: %d %s", rec.Code, rec.Body.String())
+		}
+		v, err := updateViewFrom(t, rec)
+		if err != nil || v.Release.Version != want || !v.Available {
+			t.Fatalf("checked release: %+v err=%v, want %s", v, err, want)
+		}
+		return v
+	}
+
+	checkVersion("v0.2.0")
+	rec := e.putJSON(cookie, csrf, "/api/update/settings", `{"prereleases":true}`)
+	if rec.Code != 200 {
+		t.Fatalf("enable: %d %s", rec.Code, rec.Body.String())
+	}
+	v := decodeBody(t, rec)
+	if v["prereleases"] != true || v["checked_at"] != float64(0) || v["available"] != false {
+		t.Fatalf("stale stable result kept after enabling pre-releases: %v", v)
+	}
+	checkVersion("v0.3.0-rc.1")
+
+	rec = e.putJSON(cookie, csrf, "/api/update/settings", `{"prereleases":false}`)
+	if rec.Code != 200 {
+		t.Fatalf("disable: %d %s", rec.Code, rec.Body.String())
+	}
+	v = decodeBody(t, rec)
+	if v["prereleases"] != false || v["checked_at"] != float64(0) || v["available"] != false {
+		t.Fatalf("stale pre-release result kept after disabling: %v", v)
+	}
+	checkVersion("v0.2.0")
+}
+
+func TestUpdateChannelRejectsOlderSignedRelease(t *testing.T) {
+	u := newUpdateServer(t)
+	k := newTestKey(t)
+	u.set(k, "v0.2.0", []byte("stable bin"), nil)
+	e := newUpdateEnv(t, u, k.keys)
+	e.s.updateVersion = "v0.3.0"
+	cookie, csrf := e.login()
+	rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+	if rec.Code != 200 {
+		t.Fatalf("check: %d %s", rec.Code, rec.Body.String())
+	}
+	v, err := updateViewFrom(t, rec)
+	if err != nil || v.Available || v.AvailableReason != "update.not_newer" || v.Release.Version != "v0.2.0" {
+		t.Fatalf("replayed older release: %+v err=%v", v, err)
+	}
+}
+
+func updateViewFrom(t *testing.T, rec *httptest.ResponseRecorder) (updateView, error) {
+	t.Helper()
+	var v updateView
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		return v, err
+	}
+	return v, nil
+}
+
+func TestUpdateCheckSignatureMismatchRetriesOnNextCheck(t *testing.T) {
+	u := newUpdateServer(t)
+	k := newTestKey(t)
+	u.set(k, "v0.2.0", []byte("new binary"), nil)
+	good := u.stable
+	// The workflow writes the signature before the description: simulate that window with
+	// the old description and the new signature.
+	u.set(k, "v0.1.5", []byte("old binary"), nil)
+	u.stable.sig = good.sig
+	e := newUpdateEnv(t, u, k.keys)
+	cookie, csrf := e.login()
+	rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+	if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "update.channel_updating" {
+		t.Fatalf("mismatched channel pair: %d %s", rec.Code, rec.Body.String())
+	}
+	v := decodeBody(t, e.getJSON(cookie, "/api/update"))
+	if v["check_error"] != "update.channel_updating" || v["available"] != false {
+		t.Fatalf("view during channel update: %v", v)
+	}
+	// The next check retries and accepts the completed pair; no manual cache clearing needed.
+	u.stable = good
+	rec = e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+	if rec.Code != 200 {
+		t.Fatalf("check after channel update: %d %s", rec.Code, rec.Body.String())
+	}
+	v = decodeBody(t, rec)
+	if v["check_error"] != "" || v["available"] != true || (v["release"].(map[string]any))["version"] != "v0.2.0" {
+		t.Fatalf("view after channel update: %v", v)
+	}
+}
+
+func TestUpdateChannelURLAlreadyEndingInChannelIsNotDoubled(t *testing.T) {
+	for _, tc := range []struct {
+		name, channel string
+		prerelease    bool
+		setup         func(*updateServer, testKey)
+	}{
+		{"stable", updateChannelStable, false, func(u *updateServer, k testKey) { u.set(k, "v0.2.0", []byte("bin"), nil) }},
+		{"prerelease", updateChannelPrerelease, true, func(u *updateServer, k testKey) { u.setPre(k, "v0.2.0-rc.1", []byte("bin"), nil) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := newUpdateServer(t)
+			k := newTestKey(t)
+			tc.setup(u, k)
+			e := newUpdateEnv(t, u, k.keys)
+			if err := e.s.setPrereleases(context.Background(), tc.prerelease); err != nil {
+				t.Fatal(err)
+			}
+			e.s.cfg.UpdateURL = u.srv.URL + "/" + tc.channel
+			cookie, csrf := e.login()
+			for i := 0; i < 2; i++ {
+				rec := e.postJSON(cookie, csrf, "/api/update/check", `{}`)
+				if rec.Code != 200 {
+					t.Fatalf("check %d: %d %s", i+1, rec.Code, rec.Body.String())
+				}
+				v := decodeBody(t, rec)
+				if v["available"] != true || (v["release"].(map[string]any))["version"] == "" {
+					t.Fatalf("check %d view: %v", i+1, v)
+				}
+			}
+			if got := strings.Count(e.logs.String(), "ZEROSTACK_UPDATE_URL already names an update channel"); got != 1 {
+				t.Fatalf("legacy channel URL warnings: %d in %s", got, e.logs.String())
+			}
+		})
 	}
 }

@@ -145,7 +145,7 @@ On a Linux server with Docker:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash -s -- --version 0.1.0-rc.2
+  | sudo bash -s -- --version 0.1.0-rc.3
 ```
 
 The installer downloads the compose files and image from the chosen GitHub release, checks every file against that release's `SHA256SUMS` and pulls the image by the digest in `IMAGE_DIGEST`. Optional independent check: `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel` for the binary and `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'` for the image.

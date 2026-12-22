@@ -68,6 +68,7 @@
   "health.reason.broken_links": "Broken links in the last analysis",
   "health.reason.quarantine_filling": "Form quarantine is filling",
   "health.reason.backup_old": "Backup is older than 2 days",
+  "health.reason.no_backup": "No backup yet — Back up now in Settings > Backups",
   "health.reason.suspended": "Suspended",
   "health.reason.maintenance": "Maintenance",
   "health.reason.not_checked": "Not checked yet",

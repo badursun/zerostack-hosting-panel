@@ -74,7 +74,7 @@ Sign off your commits (`git commit -s`, Developer Certificate of Origin).
 ## Releases (maintainers)
 
 1. Merge `develop` → `main` via a release PR that moves *Unreleased* to the new version in
-   `CHANGELOG.md`.
+   `CHANGELOG.md` (release candidates get their own version heading too, such as `[0.1.0-rc.3]`).
 2. Tag the merge commit `vX.Y.Z` on `main`; the release workflow builds, signs and publishes.
 3. Hotfixes: `hotfix/*` → `main`, tag, then merge `main` back into `develop`.
 

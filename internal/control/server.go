@@ -93,6 +93,7 @@ type Server struct {
 
 	// In-app updates (P9). The fields are settable in tests.
 	updateMu          sync.Mutex // serializes checks and update applies
+	updateLegacyOnce  sync.Once  // logs a configured channel URL that would otherwise be doubled
 	updateKeys        update.Keys
 	updateKeyErr      error
 	updateVersion     string
@@ -221,6 +222,22 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	} else if len(removed) > 0 && log != nil {
 		log.Info("removed stale temporary files", "count", len(removed))
 	}
+	// Hold the temp directory shared for this process's whole life before opening the database:
+	// admin rollback takes it exclusively and refuses to touch a database control still uses.
+	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return nil, fmt.Errorf("prepare temporary directory: %w", err)
+	}
+	tempLock, err := fslock.LockShared(tmpDir)
+	if err != nil {
+		return nil, fmt.Errorf("lock temporary directory: %w", err)
+	}
+	keepTempLock := false
+	defer func() {
+		if !keepTempLock {
+			_ = tempLock.Close()
+		}
+	}()
 	d, err := db.Open(ctx, DBPath(cfg.DataDir))
 	if err != nil {
 		return nil, err
@@ -234,7 +251,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, fmt.Errorf("reset update jobs: %w", err)
 	}
 	s := &Server{
-		cfg: cfg, log: log, db: d, proxies: proxies,
+		cfg: cfg, log: log, db: d, proxies: proxies, tempLock: tempLock,
 		auth:    auth.NewStore(d.W, d.R, secrets.Derive(key, "csrf"), cfg.SessionIdle, cfg.SessionMax),
 		limiter: auth.NewLimiter(),
 		audit:   audit.New(d.W, d.R),
@@ -348,18 +365,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			"(valid 30 minutes; valid until %s), or run `zerostack admin create`", expires.Format("15:04 UTC")),
 			"setup_code", s.setup.Value(), "setup_expires", expires.Format(time.RFC3339))
 	}
-	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
-	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-		if log != nil {
-			log.Warn("temporary directory cannot be prepared", "path", tmpDir, "error", err)
-		}
-	} else if lock, err := fslock.LockShared(tmpDir); err != nil {
-		if log != nil {
-			log.Warn("temporary directory lock unavailable", "path", tmpDir, "error", err)
-		}
-	} else {
-		s.tempLock = lock
-	}
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
 	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
@@ -375,6 +380,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.formsRoutes()...)
 	s.routes = append(s.routes, s.healthRoutes()...)
 	s.routes = append(s.routes, s.dashboardRoutes()...)
+	keepTempLock = true
 	return s, nil
 }
 

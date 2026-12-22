@@ -88,6 +88,37 @@ it('shows version, last check and a signed release with safe notes; opens the pl
   expect(within(sheet).getByRole('button', { name: 'Continue' })).toBeInTheDocument()
 })
 
+it('shows only the versions after the installed one from a multi-section changelog', async () => {
+  info = updateInfo({
+    version: 'v0.1.0-rc.1',
+    available: true,
+    available_reason: '',
+    release: updateRelease({
+      version: 'v0.1.0-rc.3',
+      changelog: [
+        '## [0.1.0-rc.3]',
+        '',
+        '### Fixed',
+        '- Latest fix',
+        '',
+        '## [0.1.0-rc.2]',
+        '',
+        '### Added',
+        '- Earlier feature',
+        '',
+        '## [0.1.0-rc.1]',
+        '',
+        '### Added',
+        '- Installed feature',
+      ].join('\n'),
+    }),
+  })
+  renderPage()
+  expect(await screen.findByText('Latest fix')).toBeInTheDocument()
+  expect(screen.getByText('Earlier feature')).toBeInTheDocument()
+  expect(screen.queryByText('Installed feature')).toBeNull()
+})
+
 it('checks now and saves the pre-release setting with feedback', async () => {
   info = updateInfo({ checked_at: 0, available: false, available_reason: '' })
   checkResult = updateInfo({ available: true, available_reason: '' })
@@ -134,6 +165,25 @@ it('shows a failed check and no update', async () => {
   renderPage()
   expect(await screen.findByText('The update description is not signed by a trusted key.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})
+
+it('shows a transient message while an update channel is being replaced', async () => {
+  info = updateInfo({ available: false, available_reason: '', check_error: 'update.channel_updating' })
+  renderPage()
+  expect(
+    await screen.findByText('The update channel is being updated. Try again shortly.'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})
+
+it('explains when the selected update channel has no published release yet', async () => {
+  info = updateInfo({ available: false, available_reason: '', check_error: 'update.no_release' })
+  renderPage()
+  expect(
+    await screen.findByText('No release has been published on this update channel yet.'),
+  ).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
 })
 
