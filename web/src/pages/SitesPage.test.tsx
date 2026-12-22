@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -17,7 +17,20 @@ const sites: Site[] = Array.from({ length: 21 }, (_, i) => {
     renewal: 'ok',
     days_left: 365,
     generation: 1,
-    domains: [{ name: `s${n}.example.com`, display: `s${n}.example.com`, primary: true, redirect: false, proxy_state: 'applied', tls_state: 'ready', dns_state: 'ok' }],
+    // Site 01 sits behind Cloudflare's proxy: the visitor's edge certificate is valid while the
+    // origin has no matching certificate (SSL mode Full), which is ready, not pending.
+    domains: [
+      {
+        name: `s${n}.example.com`,
+        display: `s${n}.example.com`,
+        primary: true,
+        redirect: false,
+        proxy_state: 'applied',
+        tls_state: 'ready',
+        dns_state: i === 0 ? 'proxied' : 'ok',
+        ...(i === 0 ? { tls_edge_state: 'ready', tls_origin_state: 'mismatch' } : {}),
+      },
+    ],
     created_at: i,
     updated_at: i,
   }
@@ -75,4 +88,16 @@ it('filters by a health sign from the address and shows the short reason', async
   expect(screen.queryAllByText('Site 01')).toHaveLength(0)
   expect(screen.queryAllByText('Site 21')).toHaveLength(0)
   expect(screen.queryByRole('navigation', { name: 'Pages' })).toBeNull()
+})
+
+it('shows a proxied domain with a valid edge certificate and origin mismatch as ready and fine', async () => {
+  localStorage.setItem('zerostack.language', 'tr')
+  show('/sites')
+  const row = (await screen.findAllByRole('row')).find((r) => r.textContent?.includes('Site 01'))
+  expect(row).toBeTruthy()
+  const badge = within(row!).getByText('Cloudflare üzerinden hazır')
+  expect(badge.className).toContain('--status-ok')
+  expect(within(row!).getByText('İyi')).toBeInTheDocument()
+  expect(screen.queryByText('SSL hazırlanıyor')).toBeNull()
+  expect(screen.queryByText('SSL sertifikası eksik')).toBeNull()
 })
