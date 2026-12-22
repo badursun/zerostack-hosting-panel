@@ -38,7 +38,8 @@ func TestDescribe(t *testing.T) {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Changelog != "### Fixed\n- This" || r.SchemaVersion != db.SchemaVersion() || len(r.Assets) != 2 {
+	wantLog := "## [0.2.0] - 2027-01-01\n\n### Fixed\n- This\n\n## [0.1.0]\n\n- Old"
+	if r.Changelog != wantLog || r.SchemaVersion != db.SchemaVersion() || len(r.Assets) != 2 {
 		t.Fatalf("%+v", r)
 	}
 	a, err := r.For("v0.1.0", "linux/arm64", false)
@@ -67,8 +68,20 @@ func TestDescribe(t *testing.T) {
 	if err := describe("v0.3.0", url, dir, log, time.Now()); err == nil {
 		t.Fatal("a version without a changelog section was described")
 	}
-	if got, err := changes(log, "v0.3.0-rc.1"); err != nil || got != "### Added\n- Next" {
+	wantRC := "## [0.3.0-rc.1]\n\n### Added\n- Next\n\n## [0.2.0] - 2027-01-01\n\n### Fixed\n- This\n\n## [0.1.0]\n\n- Old"
+	if got, err := changes(log, "v0.3.0-rc.1"); err != nil || got != wantRC {
 		t.Fatalf("release candidate: %q %v", got, err)
+	}
+	// Only sections newer than the oldest direct-update version are kept for the update panel.
+	wantSince := "## [0.2.0] - 2027-01-01\n\n### Fixed\n- This"
+	if got, err := changesSince(log, "v0.2.0", "v0.1.0"); err != nil || got != wantSince {
+		t.Fatalf("sections after minimum: %q %v", got, err)
+	}
+	// Release candidates without their own section use Unreleased under the target version.
+	rcLog := "# Changelog\n\n## [Unreleased]\n\n### Fixed\n- New\n\n## [0.1.0-rc.2]\n\n### Added\n- Earlier\n\n## [0.1.0-rc.1]\n\n### Added\n- First\n"
+	wantRC2 := "## [0.1.0-rc.3]\n\n### Fixed\n- New\n\n## [0.1.0-rc.2]\n\n### Added\n- Earlier"
+	if got, err := changesSince(rcLog, "v0.1.0-rc.3", "v0.1.0-rc.1"); err != nil || got != wantRC2 {
+		t.Fatalf("rc after minimum: %q %v", got, err)
 	}
 	if err := describe("v0.2.0", url, t.TempDir(), log, time.Now()); err == nil {
 		t.Fatal("described a release without binaries")

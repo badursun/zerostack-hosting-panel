@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/backup"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 )
 
@@ -502,5 +503,48 @@ func TestHealthProxiedEdgeReadyOriginMismatchIsFine(t *testing.T) {
 	}
 	if len(body.Sites) != 1 || body.Sites[0].Status != healthOK || body.Sites[0].Reason != "" {
 		t.Fatalf("sites: %+v", body.Sites)
+	}
+}
+
+func TestHealthBackupReasons(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	nowMs := now.UnixMilli()
+	cases := []struct {
+		name       string
+		storageAge time.Duration
+		backupAge  time.Duration // negative: no successful backup
+		wantStatus string
+		wantReason string
+	}{
+		{"storage just connected", time.Hour, -1, healthOK, ""},
+		{"storage connected for 48 hours without a backup", healthBackupMaxAge + time.Second, -1, healthYellow, healthReasonNoBackup},
+		{"old backup", 10 * 24 * time.Hour, healthBackupMaxAge + time.Second, healthYellow, healthReasonBackupOld},
+		{"recent backup", 10 * 24 * time.Hour, healthBackupMaxAge - time.Hour, healthOK, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.s.healthNow = func() time.Time { return now }
+			e.s.backups.Store(&backup.Manager{})
+			insertHealthSite(t, e, "s_backup", "Backup", "active")
+			setDomainHealth(t, e, "s_backup", "applied", "ok", "ready", nowMs+60*24*3600*1000, nowMs, "")
+			since := nowMs - tc.storageAge.Milliseconds()
+			if _, err := e.s.db.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)`, storageSetting, `{}`, since); err != nil {
+				t.Fatal(err)
+			}
+			if tc.backupAge >= 0 {
+				finished := nowMs - tc.backupAge.Milliseconds()
+				if _, err := e.s.db.W.Exec(`INSERT INTO backup_runs (trigger, state, started_at, finished_at) VALUES ('schedule', 'done', ?, ?)`, finished, finished); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rows, err := e.s.computeHealth(context.Background(), now, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].Status != tc.wantStatus || rows[0].Reason != tc.wantReason {
+				t.Fatalf("health = %+v, want %s/%s", rows, tc.wantStatus, tc.wantReason)
+			}
+		})
 	}
 }

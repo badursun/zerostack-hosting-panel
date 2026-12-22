@@ -3,7 +3,7 @@ import en from '@/locales/en.json'
 import { ApiError } from '@/api/client'
 import { createTranslator, type Catalog } from '@/i18n/i18n'
 import { updateInfo, updateRelease } from '@/test/update-fixtures'
-import { updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from './update'
+import { changelogFor, updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from './update'
 
 const t = createTranslator('en', en as Catalog)
 
@@ -46,4 +46,33 @@ it('explains support and unavailable reasons with their details', () => {
   expect(updateUnavailableText(t, updateInfo({ check_error: 'update.signature_invalid' }))).toBe(
     'The update description is not signed by a trusted key.',
   )
+})
+
+it('shows only changelog sections newer than the installed version', () => {
+  const log = [
+    '## [0.1.0-rc.4]',
+    '',
+    '### Fixed',
+    '- Fourth',
+    '',
+    '## [0.1.0-rc.3]',
+    '',
+    '### Fixed',
+    '- Third',
+    '',
+    '## [0.1.0-rc.2] - 2026-12-22',
+    '',
+    '### Added',
+    '- Second',
+  ].join('\n')
+  expect(changelogFor(log, 'v0.1.0-rc.2', 'v0.1.0-rc.4')).toBe(
+    ['## [0.1.0-rc.4]', '', '### Fixed', '- Fourth', '', '## [0.1.0-rc.3]', '', '### Fixed', '- Third'].join('\n'),
+  )
+  expect(changelogFor(log, 'v0.1.0-rc.3', 'v0.1.0-rc.4')).toContain('Fourth')
+  expect(changelogFor(log, 'v0.1.0-rc.3', 'v0.1.0-rc.4')).not.toContain('Third')
+  // A section for a version newer than the offered release is not shown either.
+  expect(changelogFor(log, 'v0.1.0-rc.1', 'v0.1.0-rc.3')).not.toContain('Fourth')
+  // Plain notes and notes without version headings stay intact.
+  expect(changelogFor('## Release notes\n\nFixed things.', 'v0.1.0', 'v0.2.0')).toBe('## Release notes\n\nFixed things.')
+  expect(changelogFor('## [Unreleased]\n\n- Unversioned', 'v0.1.0', 'v0.2.0')).toBe('## [0.2.0]\n\n- Unversioned')
 })
