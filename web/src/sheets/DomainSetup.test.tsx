@@ -175,6 +175,16 @@ it('does not show the green DNS updated note beside a yellow propagating state',
   expect(screen.queryByText(/DNS was updated at Cloudflare\./)).toBeNull()
 })
 
+it('uses the panel first-seen time when Cloudflare has no modified time', async () => {
+  const fiveMinAgo = Date.now() - 5 * 60_000
+  const site = siteWith('propagating', Date.now())
+  site.domains[0]!.dns_propagating_since = fiveMinAgo
+  stubDomainFetch(site)
+  renderSetup(site)
+  const dns = await screen.findByRole('button', { name: /^DNS: DNS is propagating: Cloudflare has the correct records and public DNS is still catching up \(5m\)\./ })
+  expect(dns).toHaveAttribute('data-kind', 'warn')
+})
+
 it('changes the propagating message after an hour of stale public DNS', async () => {
   const site = siteWith('propagating_stale', Date.now() - 2 * 60 * 60_000)
   stubDomainFetch(site)
