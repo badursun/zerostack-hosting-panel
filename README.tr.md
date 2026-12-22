@@ -145,7 +145,7 @@ Docker kurulu bir Linux sunucusunda:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash -s -- --version 0.1.0-rc.2
+  | sudo bash -s -- --version 0.1.0-rc.3
 ```
 
 Kurucu compose dosyalarını ve imajı seçilen GitHub sürümünden indirir, her dosyayı o sürümün `SHA256SUMS` dosyasıyla doğrular ve imajı `IMAGE_DIGEST` içindeki digest ile çeker. İsteğe bağlı bağımsız kontrol: ikili için `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel`, imaj için `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'`.

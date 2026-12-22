@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-rc.3] - 2026-12-22
+
 ### Fixed
 
 - **Backup health before the first backup** — a newly connected backup storage no longer reports *Backup is older than 2 days* before any backup has run. The storage gets 48 hours for its first backup; after that the reason is *No backup yet*, with the daily backup time and *Back up now* under *Settings > Backups*.
