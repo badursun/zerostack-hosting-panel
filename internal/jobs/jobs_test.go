@@ -156,8 +156,23 @@ func TestOrphanedJobRecoveredImmediatelyWhenOwnerIsGone(t *testing.T) {
 		now.Add(10*time.Minute).UnixMilli(), old, id); err != nil {
 		t.Fatal(err)
 	}
-	// The old process died: its lock file is no longer held. The next start recovers the
-	// lease immediately instead of waiting ten minutes.
+	// The old process died: its lock file is no longer held. Recovery requeues it with the
+	// normal retry backoff instead of waiting the lease out or crashing in a tight loop.
+	if err := rn.recoverOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	var runAfter int64
+	if err := d.R.QueryRow(`SELECT state, run_after FROM jobs WHERE id = ?`, id).Scan(&state, &runAfter); err != nil {
+		t.Fatal(err)
+	}
+	if state != "queued" || runAfter != now.Add(backoff(1)).UnixMilli() {
+		t.Fatalf("recovered job before backoff: state=%s run_after=%d", state, runAfter)
+	}
+	if _, err := os.Stat(oldLock); !os.IsNotExist(err) {
+		t.Fatalf("dead owner lock file was kept: %v", err)
+	}
+	*now = now.Add(backoff(1))
 	if err := rn.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +182,55 @@ func TestOrphanedJobRecoveredImmediatelyWhenOwnerIsGone(t *testing.T) {
 	if j, _ := rn.Get(ctx, id); j.State != "done" || j.Attempts != 2 {
 		t.Fatalf("recovered job: %+v", j)
 	}
-	if _, err := os.Stat(oldLock); !os.IsNotExist(err) {
+	t.Cleanup(func() { _ = rn.Close() })
+}
+
+func TestExhaustedOrphanAndQueuedJobFailWithoutRunning(t *testing.T) {
+	rn, d, now := newRunner(t)
+	rn.LockDir = t.TempDir()
+	ctx := context.Background()
+	const old = "0123456789abcdef0123456789abcdef"
+	lockPath := filepath.Join(rn.LockDir, ".jobs-"+old+".lock")
+	if err := os.WriteFile(lockPath, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var runs atomic.Int32
+	rn.Register(Kind{Name: "once", MaxAttempts: 2, Lease: time.Minute, Handler: func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		return nil
+	}})
+	orphan, err := rn.Enqueue(ctx, "once", "", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`UPDATE jobs SET state = 'running', attempts = 2, max_attempts = 2, lease_until = ?, runner = ? WHERE id = ?`,
+		now.Add(time.Minute).UnixMilli(), old, orphan); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.recoverOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := rn.Get(ctx, orphan); j.State != "failed" || j.Attempts != 2 || !strings.Contains(j.LastError, "max attempts") {
+		t.Fatalf("exhausted orphan: %+v", j)
+	}
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
 		t.Fatalf("dead owner lock file was kept: %v", err)
+	}
+	queued, err := rn.Enqueue(ctx, "once", "exhausted", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`UPDATE jobs SET attempts = 2, max_attempts = 2 WHERE id = ?`, queued); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := rn.Get(ctx, queued); j.State != "failed" || j.Attempts != 2 || !strings.Contains(j.LastError, "max attempts") {
+		t.Fatalf("exhausted queued job: %+v", j)
+	}
+	if runs.Load() != 0 {
+		t.Fatalf("exhausted jobs ran %d times", runs.Load())
 	}
 	t.Cleanup(func() { _ = rn.Close() })
 }
@@ -215,8 +277,16 @@ func TestLiveOwnerJobIsNotReclaimedOrRunTwice(t *testing.T) {
 	if j, _ := rn.Get(ctx, id); j.State != "running" || j.Attempts != 1 {
 		t.Fatalf("live job changed: %+v", j)
 	}
-	// Once the old process is gone (its lock released), the next recovery takes the job once.
+	// Once the old process is gone (its lock released), recovery requeues it with the
+	// retry backoff instead of restarting it in a tight loop.
 	releaseOld()
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 0 {
+		t.Fatal("recovered job ignored the retry backoff")
+	}
+	*now = now.Add(backoff(1))
 	if err := rn.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -36,9 +36,20 @@ func RecordUpdateRollback(ctx context.Context, path, fromVersion, toVersion stri
 		WHERE kind = 'update' AND state IN ('queued', 'running')`, now); err != nil {
 		return fmt.Errorf("finish update job: %w", err)
 	}
-	details, err := json.Marshal(map[string]any{
+	if restoredDatabase {
+		// Sessions stored in the pre-update snapshot must not become valid again.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
+			return fmt.Errorf("end sessions: %w", err)
+		}
+	}
+	detail := map[string]any{
 		"from": fromVersion, "to": toVersion, "database_restored": restoredDatabase,
-	})
+	}
+	if restoredDatabase {
+		detail["password"] = "reverted to the one in the restored database"
+		detail["sessions"] = "ended"
+	}
+	details, err := json.Marshal(detail)
 	if err != nil {
 		return err
 	}
@@ -47,4 +58,23 @@ func RecordUpdateRollback(ctx context.Context, path, fromVersion, toVersion stri
 		return fmt.Errorf("audit update rollback: %w", err)
 	}
 	return tx.Commit()
+}
+
+// ClearSessions ends every session in the database at path without applying migrations. It
+// is used after restoring a database snapshot so sessions from before the update cannot be
+// replayed.
+func ClearSessions(ctx context.Context, path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	s, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	s.SetMaxOpenConns(1)
+	if _, err := s.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
+		return fmt.Errorf("end sessions: %w", err)
+	}
+	return nil
 }

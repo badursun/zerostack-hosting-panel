@@ -175,17 +175,32 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 		if lerr == nil && ok {
 			_ = unlockFlock(f)
 			_ = f.Close()
-			ids, qerr := rn.runningIDs(ctx, owner)
+			ids, qerr := rn.runningJobs(ctx, owner)
 			if qerr != nil {
 				return qerr
 			}
 			handledAll := true
-			for _, id := range ids {
+			now := rn.now().UnixMilli()
+			for _, job := range ids {
+				if job.attempts >= job.maxAttempts {
+					res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '',
+						last_error = CASE WHEN last_error = '' THEN ? ELSE last_error END, finished_at = ?
+						WHERE id = ? AND state = 'running' AND runner = ?`, "max attempts reached", now, job.id, owner)
+					if uerr != nil {
+						handledAll = false
+						continue
+					}
+					if n, _ := res.RowsAffected(); n > 0 {
+						recovered += n
+					}
+					continue
+				}
+				runAfter := rn.now().Add(backoff(max(job.attempts, 1))).UnixMilli()
 				res, uerr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'queued', lease_until = NULL, runner = '', run_after = ?
-					WHERE id = ? AND state = 'running' AND runner = ?`, rn.now().UnixMilli(), id, owner)
+					WHERE id = ? AND state = 'running' AND runner = ?`, runAfter, job.id, owner)
 				if uniqueConflict(uerr) {
 					if _, ferr := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '', last_error = ?, finished_at = ?
-						WHERE id = ? AND state = 'running' AND runner = ?`, "superseded by a queued job", rn.now().UnixMilli(), id, owner); ferr != nil {
+						WHERE id = ? AND state = 'running' AND runner = ?`, "superseded by a queued job", now, job.id, owner); ferr != nil {
 						handledAll = false
 					}
 					continue
@@ -236,19 +251,24 @@ func (rn *Runner) recoverOrphans(ctx context.Context) error {
 	return nil
 }
 
-func (rn *Runner) runningIDs(ctx context.Context, owner string) ([]int64, error) {
-	rows, err := rn.r.QueryContext(ctx, `SELECT id FROM jobs WHERE state = 'running' AND runner = ? ORDER BY id`, owner)
+type runningJob struct {
+	id                    int64
+	attempts, maxAttempts int
+}
+
+func (rn *Runner) runningJobs(ctx context.Context, owner string) ([]runningJob, error) {
+	rows, err := rn.r.QueryContext(ctx, `SELECT id, attempts, max_attempts FROM jobs WHERE state = 'running' AND runner = ? ORDER BY id`, owner)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []int64
+	var out []runningJob
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var job runningJob
+		if err := rows.Scan(&job.id, &job.attempts, &job.maxAttempts); err != nil {
 			return nil, err
 		}
-		out = append(out, id)
+		out = append(out, job)
 	}
 	return out, rows.Err()
 }
@@ -374,6 +394,12 @@ func (rn *Runner) claim(ctx context.Context) (*Kind, int64, json.RawMessage, err
 	rn.mu.Lock()
 	defer rn.mu.Unlock()
 	now := rn.now().UnixMilli()
+	if _, err := rn.w.ExecContext(ctx, `UPDATE jobs SET state = 'failed', lease_until = NULL, runner = '',
+		last_error = CASE WHEN last_error = '' THEN ? ELSE last_error END, finished_at = ?
+		WHERE attempts >= max_attempts AND (state = 'queued' OR (state = 'running' AND lease_until IS NOT NULL AND lease_until < ?))`,
+		"max attempts reached", now, now); err != nil {
+		return nil, 0, nil, err
+	}
 	for name, k := range rn.kinds {
 		if rn.running[name] >= k.Concurrency {
 			continue
@@ -383,7 +409,7 @@ func (rn *Runner) claim(ctx context.Context) (*Kind, int64, json.RawMessage, err
 		err := rn.w.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', attempts = attempts + 1, lease_until = ?, runner = ?
 			WHERE id = (
 				SELECT q.id FROM jobs q
-				WHERE q.kind = ? AND q.run_after <= ?
+				WHERE q.kind = ? AND q.run_after <= ? AND q.attempts < q.max_attempts
 					AND (q.state = 'queued' OR (q.state = 'running' AND q.lease_until < ?))
 					AND (q.key IS NULL OR NOT EXISTS (
 						SELECT 1 FROM jobs running

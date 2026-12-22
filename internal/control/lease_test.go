@@ -42,6 +42,14 @@ func TestControlLeaseFreshStaleAndOwnership(t *testing.T) {
 	if err != nil || active {
 		t.Fatalf("lease at stale limit: active=%v err=%v", active, err)
 	}
+	// A clock moved backwards must not keep a future-dated heartbeat alive forever.
+	if err := e.s.writeControlLease(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	if active, _, err := CheckControlLease(ctx, dbPath, fixed.Add(-time.Minute)); err != nil || active {
+		t.Fatalf("future lease treated as active: active=%v err=%v", active, err)
+	}
+	e.s.now = func() time.Time { return fixed }
 	// Another owner's token cannot clear this lease.
 	if err := e.s.clearControlLease(ctx, "other-owner"); err != nil {
 		t.Fatal(err)

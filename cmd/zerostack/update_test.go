@@ -186,6 +186,11 @@ func checkRollbackAudit(t *testing.T, dir, from, to string, restored bool) {
 	if got["from"] != from || got["to"] != to || got["database_restored"] != restored {
 		t.Fatalf("rollback audit details: %v", got)
 	}
+	if restored {
+		if got["password"] != "reverted to the one in the restored database" || got["sessions"] != "ended" {
+			t.Fatalf("rollback audit password/session details: %v", got)
+		}
+	}
 }
 
 func runAdminRollback(t *testing.T, args ...string) (int, string, string) {
@@ -285,6 +290,10 @@ func TestAdminRollback(t *testing.T) {
 			VALUES ('update', 'apply', '{"version":"v0.2.0","from":"v0.1.0"}', 'running', 1, 1, 0, 1)`); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := d.W.Exec(`INSERT INTO sessions (id_hash, created_at, last_seen_at, expires_at, ip, user_agent)
+			VALUES (x'0102', 1, 1, 9999999999999, '192.0.2.1', 'test')`); err != nil {
+			t.Fatal(err)
+		}
 		snapshot := launcher.SnapshotName("v0.1.0", "v0.2.0")
 		if err := d.Snapshot(ctx, filepath.Join(dir, "control", snapshot)); err != nil {
 			d.Close()
@@ -316,7 +325,8 @@ func TestAdminRollback(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("with flag: %d %s", code, errOut)
 		}
-		if !strings.Contains(out, "database restored") {
+		if !strings.Contains(out, "database restored") ||
+			!strings.Contains(out, "password reverted to the one in the restored database; all sessions ended") {
 			t.Fatalf("output: %s", out)
 		}
 		if got := settingValue(t, dir, "marker"); got != "before" {
@@ -340,6 +350,13 @@ func TestAdminRollback(t *testing.T) {
 		}
 		if jobState != "done" || jobErr != "" {
 			t.Fatalf("restored update job: state=%q error=%q", jobState, jobErr)
+		}
+		var sessions int
+		if err := d.R.QueryRow(`SELECT count(*) FROM sessions`).Scan(&sessions); err != nil {
+			t.Fatal(err)
+		}
+		if sessions != 0 {
+			t.Fatalf("sessions survived database restore: %d", sessions)
 		}
 		checkRollbackAudit(t, dir, "v0.2.0", "v0.1.0", true)
 	})

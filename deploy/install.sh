@@ -47,7 +47,7 @@ if ! command -v python3 >/dev/null 2>&1; then
   } >&2
   exit 1
 fi
-exec python3 - "$@" <<'ZEROSTACK_PY'
+exec python3 -I - "$@" <<'ZEROSTACK_PY'
 import errno
 import grp
 import hashlib
@@ -837,8 +837,8 @@ def user_networks(c):
     return [n for n in nets.keys() if n not in ("bridge", "host", "none")]
 
 
-def choose_network(c, o, role):
-    nets = user_networks(c)
+def choose_network(c, o, role, exclude=()):
+    nets = [n for n in user_networks(c) if n not in exclude]
     if o.network:
         if o.network not in nets:
             raise Fail(f'network "{o.network}" is not connected to the {role} container "{container_name(c)}" '
@@ -1649,7 +1649,8 @@ def caddy_pick_server(servers, c, o):
 def detect_caddy(c, o):
     name = container_name(c)
     image = (c.get("Config") or {}).get("Image") or "?"
-    network = choose_network(c, o, "Caddy")
+    admin_network = f"{o.project}-caddy-admin"
+    network = choose_network(c, o, "Caddy", exclude=(admin_network,))
     subnets = network_subnets(network)
     findings = [f'Existing web server: Docker container "{name}" (image {image}) holds port {o.https_port if published_container_ports(c, o.https_port) else o.http_port}']
     findings.append(f"Shared network: {network} (subnet {', '.join(subnets)})")
@@ -1657,47 +1658,63 @@ def detect_caddy(c, o):
     blockers = []
     candidates = caddy_candidates(c, network)
     caddyfile = config_location(c, "/etc/caddy/Caddyfile")
-    admin_url = None
-    servers = None
+    # Any answer on the shared network means the admin API is reachable by every container
+    # there, regardless of what works on the private admin network.
+    exposed = ""
     for cand in candidates:
-        base = f"http://{cand}:2019"
-        code, body = caddy_request(image, network, base + "/config/apps/http/servers/")
+        code, _ = caddy_request(image, network, f"http://{cand}:2019/config/")
+        if code is not None:
+            exposed = cand
+            break
+    admin_url = "http://caddy-admin:2019"
+    servers = None
+    internal_problem = ""
+    if docker("network", "inspect", admin_network).returncode == 0:
+        code, body = caddy_request(image, admin_network, admin_url + "/config/apps/http/servers/")
         if code == 200 and body:
             try:
                 parsed = json.loads(body)
             except json.JSONDecodeError:
                 parsed = None
             if isinstance(parsed, dict):
-                admin_url = base
                 servers = parsed
-                break
-    if admin_url is None:
-        origin_name = "caddy" if "caddy" in candidates else name
-        blockers.append(
-            f"Caddy's admin API is not reachable from network \"{network}\" at {candidates[0]}:2019\n"
-            f"(tried: {', '.join(candidates)}).\n"
-            f"In {caddyfile}, add or extend the global options block:\n"
-            "    {\n"
-            "        admin 0.0.0.0:2019 {\n"
-            f"            origins {origin_name}:2019\n"
-            "        }\n"
-            "    }\n"
-            "Caddy must be restarted for a changed admin address or origins to take effect; then run\n"
-            "the installer again.")
+        if servers is None:
+            internal_problem = (f"Caddy's admin API is not reachable on the internal admin network \"{admin_network}\" at {admin_url}.")
+    else:
+        internal_problem = f"The dedicated internal admin network \"{admin_network}\" does not exist."
+    if exposed or servers is None:
+        lines = []
+        if exposed:
+            lines.append(f"Caddy's admin API is reachable from the shared network \"{network}\" (via {exposed}:2019); it must listen only on the internal admin network.")
+        if internal_problem:
+            lines.append(internal_problem)
+        lines += [
+            "Isolate Caddy's admin API on a dedicated internal network (run once):",
+            f"    docker network create --internal {admin_network}   # if it does not exist yet",
+            f"    docker network connect --alias caddy-admin {admin_network} {name}   # if not connected yet",
+            f"In {caddyfile}, replace the admin address with:",
+            "    {",
+            "        admin caddy-admin:2019 {",
+            "            origins caddy-admin:2019",
+            "        }",
+            "    }",
+            "Caddy must be restarted for the changed admin address to take effect; then run the installer again.",
+        ]
+        blockers.append("\n".join(lines))
         return {
             "mode": "caddy", "container": c, "container_name": name, "network": network,
-            "trusted_proxies": name, "findings": findings, "blockers": blockers,
-            "admin_url": None, "server": None, "probe_addr": None, "chown_dir": None,
+            "admin_network": admin_network, "trusted_proxies": name, "findings": findings,
+            "blockers": blockers, "admin_url": None, "server": None, "probe_addr": None, "chown_dir": None,
         }
-    host = admin_url.split("//", 1)[1].rsplit(":", 1)[0]
-    findings.append(f"Caddy admin API: {admin_url} (reachable on network {network})")
+    findings.append(f"Caddy admin network: {admin_network} (internal, separate from {network})")
+    findings.append(f"Caddy admin API: {admin_url} (only on network {admin_network})")
     try:
         server = caddy_pick_server(servers, c, o)
         findings.append(f"Caddy HTTP server: {server}")
     except Fail as e:
         blockers.append(str(e))
         server = ""
-    routes_code, routes_body = caddy_request(image, network, f"{admin_url}/config/apps/http/servers/{server}/routes") if server else (None, None)
+    routes_code, routes_body = caddy_request(image, admin_network, f"{admin_url}/config/apps/http/servers/{server}/routes") if server else (None, None)
     routes = []
     if routes_code == 200 and routes_body:
         try:
@@ -1705,12 +1722,13 @@ def detect_caddy(c, o):
         except json.JSONDecodeError:
             pass
     target_ports = published_container_ports(c, o.https_port) or ["443"]
-    probe_addr = f"{host}:{target_ports[0]}"
+    probe_addr = f"{name}:{target_ports[0]}"
     return {
         "mode": "caddy",
         "container": c,
         "container_name": name,
         "network": network,
+        "admin_network": admin_network,
         "trusted_proxies": name,
         "findings": findings,
         "blockers": blockers,
@@ -1721,7 +1739,6 @@ def detect_caddy(c, o):
         "chown_dir": None,
         "caddyfile": caddyfile,
     }
-
 
 # --- environment detection and plan -------------------------------------------------------
 
@@ -2133,17 +2150,19 @@ def write_traefik_panel_route(d, o):
     if os.path.exists(path):
         raise Fail(f"{path} already exists; ZeroStack will not overwrite it. Nothing was installed.")
     data = traefik_panel_route(d, o).encode()
-    tmp = path + ".tmp"
+    tmp = ""
     try:
-        with open(tmp, "wb") as f:
+        fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path) or ".")
+        with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.chmod(tmp, 0o644)
         os.replace(tmp, path)
     except OSError as e:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         raise Fail(f"could not write {path}: {e}")
 
 
@@ -2155,7 +2174,7 @@ def caddy_add_panel_route(d, o):
         "terminal": True,
     }
     image = (d["container"].get("Config") or {}).get("Image") or ""
-    network = d["network"]
+    network = d["admin_network"]
     base = f"{d['admin_url']}/config/apps/http/servers/{quote(d['server'], safe='')}"
     body = json.dumps(route)
     code, resp = caddy_request(image, network, base + "/routes/0", "PUT", body)
@@ -2169,7 +2188,7 @@ def caddy_remove_panel_route(d):
     if not d.get("admin_url"):
         return
     image = (d["container"].get("Config") or {}).get("Image") or ""
-    caddy_request(image, d["network"], f"{d['admin_url']}/id/{PANEL_ROUTE_ID}", "DELETE")
+    caddy_request(image, d["admin_network"], f"{d['admin_url']}/id/{PANEL_ROUTE_ID}", "DELETE")
 
 
 def parse_setup_details(text, now=None):
@@ -2358,6 +2377,7 @@ def install(o, d, preview):
         elif d["mode"] == "caddy":
             env_lines += [
                 f"ZEROSTACK_PROXY_NETWORK={d['network']}",
+                f"ZEROSTACK_CADDY_ADMIN_NETWORK={d['admin_network']}",
                 f"ZEROSTACK_CADDY_ADMIN={d['admin_url']}",
                 f"ZEROSTACK_CADDY_SERVER={d['server']}",
                 f"ZEROSTACK_PROBE_ADDR={d['probe_addr']}",

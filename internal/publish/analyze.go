@@ -109,12 +109,14 @@ type ASPLinkProblem struct {
 }
 
 const (
-	maxAnalysisList  = 100
-	maxAnalyzeText   = 2 << 20 // scan at most this much of one HTML/CSS file
-	maxAnalyzeImage  = 8 << 20 // header readers for images
-	largeFileBytes   = 1 << 20
-	largeImageBytes  = 300 << 10
-	oversizedImagePx = 2560
+	maxAnalysisList       = 100
+	maxAnalyzeRefsPerPage = 1000
+	maxAnalyzeRefsSite    = 5000
+	maxAnalyzeText        = 2 << 20 // scan at most this much of one HTML/CSS file
+	maxAnalyzeImage       = 8 << 20 // header readers for images
+	largeFileBytes        = 1 << 20
+	largeImageBytes       = 300 << 10
+	oversizedImagePx      = 2560
 )
 
 var (
@@ -206,6 +208,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	seenForm := map[string]bool{}
 	seenURL := map[string]bool{}
 	seenASP := map[string]bool{}
+	refsScanned := 0
 	for _, pth := range paths {
 		if err := ctx.Err(); err != nil {
 			return Analysis{}, err
@@ -286,6 +289,10 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			a.MissingCharset = appendStringCapped(a.MissingCharset, pth)
 		}
 		for _, ref := range scanReferences(text, isHTML, isCSS) {
+			if refsScanned >= maxAnalyzeRefsSite {
+				break
+			}
+			refsScanned++
 			raw := strings.TrimSpace(ref)
 			if raw == "" || strings.HasPrefix(raw, "#") {
 				continue
@@ -418,29 +425,43 @@ func (p *Publisher) readImageDims(reader *content.Reader, site string, e *conten
 
 // scanReferences extracts resource references from HTML attributes, srcset and CSS url()s.
 func scanReferences(text []byte, isHTML, isCSS bool) []string {
-	var out []string
+	out := make([]string, 0, 32)
+	add := func(v string) {
+		if len(out) < maxAnalyzeRefsPerPage {
+			out = append(out, v)
+		}
+	}
 	if isHTML {
-		for _, m := range htmlAttrRe.FindAllSubmatch(text, -1) {
-			v := firstNonNil(m[1], m[2], m[3])
-			out = append(out, string(v))
+		if left := maxAnalyzeRefsPerPage - len(out); left > 0 {
+			for _, m := range htmlAttrRe.FindAllSubmatch(text, left) {
+				add(string(firstNonNil(m[1], m[2], m[3])))
+			}
 		}
-		for _, m := range formActionRe.FindAllSubmatch(text, -1) {
-			v := firstNonNil(m[1], m[2], m[3])
-			out = append(out, string(v))
+		if left := maxAnalyzeRefsPerPage - len(out); left > 0 {
+			for _, m := range formActionRe.FindAllSubmatch(text, left) {
+				add(string(firstNonNil(m[1], m[2], m[3])))
+			}
 		}
-		for _, m := range srcsetRe.FindAllSubmatch(text, -1) {
-			v := string(firstNonNil(m[1], m[2]))
-			for _, part := range strings.Split(v, ",") {
-				fields := strings.Fields(part)
-				if len(fields) > 0 {
-					out = append(out, fields[0])
+		if left := maxAnalyzeRefsPerPage - len(out); left > 0 {
+			for _, m := range srcsetRe.FindAllSubmatch(text, left) {
+				v := string(firstNonNil(m[1], m[2]))
+				for _, part := range strings.Split(v, ",") {
+					if len(out) >= maxAnalyzeRefsPerPage {
+						break
+					}
+					fields := strings.Fields(part)
+					if len(fields) > 0 {
+						add(fields[0])
+					}
 				}
 			}
 		}
 	}
 	if isHTML || isCSS {
-		for _, m := range cssURLRe.FindAllSubmatch(text, -1) {
-			out = append(out, string(m[1]))
+		if left := maxAnalyzeRefsPerPage - len(out); left > 0 {
+			for _, m := range cssURLRe.FindAllSubmatch(text, left) {
+				add(string(m[1]))
+			}
 		}
 	}
 	return out

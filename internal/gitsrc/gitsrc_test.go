@@ -3,6 +3,7 @@ package gitsrc
 import (
 	"archive/zip"
 	"context"
+	"crypto/rand"
 	"errors"
 	"net"
 	"net/http"
@@ -92,6 +93,20 @@ func TestZipTree(t *testing.T) {
 	}
 	if err := ZipTree(dir, "missing", dst, 1<<20); codeOf(err) != "source.subdir_invalid" {
 		t.Fatalf("missing subdir: %v", err)
+	}
+	// A symlink in a parent component of the subdir must not escape the repository.
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(outside, "site"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "site", "secret.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "parent-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ZipTree(dir, "parent-link/site", dst, 1<<20); codeOf(err) != "source.git_symlink" {
+		t.Fatalf("symlinked parent component: %v", err)
 	}
 	os.Remove(filepath.Join(dir, "public", "link.html"))
 	if err := ZipTree(dir, "", dst, 5); codeOf(err) != "source.too_large" {
@@ -221,5 +236,64 @@ func TestSSHCloneDialsCheckedIP(t *testing.T) {
 	}
 	if lookups.Load() != 1 {
 		t.Fatalf("host resolved %d times, want exactly 1", lookups.Load())
+	}
+}
+
+func TestCloneWithLimitRejectsLargeTreeAndTransfer(t *testing.T) {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	run := func(dir string, args ...string) {
+		cmd := exec.Command(gitBin, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	os.MkdirAll(filepath.Join(work, "site"), 0o755)
+	os.WriteFile(filepath.Join(work, "site", "index.html"), []byte("<h1>x</h1>"), 0o644)
+	// Compressible large tree: small transfer, large checkout.
+	if err := os.WriteFile(filepath.Join(work, "site", "big.txt"), make([]byte, 256<<10), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(work, "init", "-q", "-b", "main")
+	run(work, "add", ".")
+	run(work, "commit", "-q", "-m", "first")
+	run(root, "clone", "-q", "--bare", work, "repo.git")
+
+	srv := httptest.NewTLSServer(&cgi.Handler{Path: gitBin, Args: []string{"http-backend"},
+		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
+	defer srv.Close()
+	defer UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
+	ctx := context.Background()
+	src := Source{Repo: srv.URL + "/repo.git", Branch: "main", Subdir: "site"}
+
+	dir := filepath.Join(t.TempDir(), "tree")
+	if _, err := CloneWithLimit(ctx, src, dir, nil, "", nil, 64<<10); codeOf(err) != "source.too_large" {
+		t.Fatalf("large tree clone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "site", "big.txt")); !os.IsNotExist(err) {
+		t.Fatalf("large tree was checked out: %v", err)
+	}
+
+	// Incompressible blob whose packfile exceeds the transfer budget.
+	random := make([]byte, 64<<10)
+	if _, err := rand.Read(random); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "site", "big.txt"), random, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(work, "add", ".")
+	run(work, "commit", "-q", "-m", "random")
+	run(work, "push", "-q", filepath.Join(root, "repo.git"), "main")
+
+	dir = filepath.Join(t.TempDir(), "transfer")
+	if _, err := CloneWithLimit(ctx, src, dir, nil, "", nil, 8<<10); codeOf(err) != "source.too_large" {
+		t.Fatalf("large transfer clone: %v", err)
 	}
 }

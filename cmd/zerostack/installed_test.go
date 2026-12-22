@@ -175,7 +175,8 @@ func TestAdminRollbackRefusesFreshLease(t *testing.T) {
 		Snapshot: "pre-update-v0.1.0-to-v0.2.0.db",
 	})
 	code, _, errOut := runAdminRollback(t, "--restore-database")
-	if code != 1 || !strings.Contains(errOut, "control is running") || !strings.Contains(errOut, "activity lease") {
+	if code != 1 || !strings.Contains(errOut, "control is running") || !strings.Contains(errOut, "activity lease") ||
+		!strings.Contains(errOut, "retry within") || !strings.Contains(errOut, "seconds") {
 		t.Fatalf("fresh lease: %d %s", code, errOut)
 	}
 	if st, _ := launcher.Load(dir); st.Healthy == nil || st.Healthy.Version != "v0.2.0" {
@@ -224,7 +225,9 @@ func TestRestoreRefusesFreshLeaseAndRunningControlLock(t *testing.T) {
 	t.Setenv("ZEROSTACK_PANEL_HOST", "panel.example.com")
 	t.Setenv("ZEROSTACK_SECRET_KEY", secrets.GenerateKey())
 	var out, errOut bytes.Buffer
-	if code := run([]string{"restore", "--list"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "control is running") || !strings.Contains(errOut.String(), "activity lease") {
+	if code := run([]string{"restore", "--list"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "control is running") ||
+		!strings.Contains(errOut.String(), "activity lease") || !strings.Contains(errOut.String(), "retry within") ||
+		!strings.Contains(errOut.String(), "seconds") {
 		t.Fatalf("restore with fresh lease: code=%d err=%q", code, errOut.String())
 	}
 	// Clear the lease and hold the directory shared like a running control: restore must still refuse.

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Hardening** — background jobs respect attempt limits and back off after a crash; analysis scans a bounded number of references; Git sources enforce transfer/tree limits and reject symlinked subpaths; webhooks and deploys ignore deleted sites; database rollback revokes all sessions and reports that the password reverted to the snapshot; activity leases treat future timestamps as stale and report the retry time; the Caddy admin API is isolated on an internal network; the installer ignores Python modules in its working directory and writes with safe temporary files; compose services set `GOMEMLIMIT`.
+
 ## [0.1.0-rc.3] - 2026-12-22
 
 ### Fixed
