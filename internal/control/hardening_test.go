@@ -202,3 +202,37 @@ func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
 		t.Fatalf("rejected logins released the disk reserve: stat=%v targetCalls=%d", err, targetCalls)
 	}
 }
+
+func TestAnonymousDenialOverflowUsesNeutralTargetAndAddress(t *testing.T) {
+	e := newEnv(t)
+	now := e.s.nowTime()
+	for i := 0; i < auditAnonRowCap+25; i++ {
+		if err := e.s.recordThrottledAudit(context.Background(), audit.Entry{At: now, Actor: "webhook",
+			IP: fmt.Sprintf("203.0.113.%d", i%250+1), Action: "site.git_webhook", Target: fmt.Sprintf("s_%d", i), Result: audit.Denied}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'site.git_webhook' AND target = '' AND ip = '*'`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("overflow rows with neutral target and address = %d, want 1", rows)
+	}
+	for _, target := range []string{fmt.Sprintf("s_%d", auditAnonRowCap), fmt.Sprintf("s_%d", auditAnonRowCap+10)} {
+		var n int
+		if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'site.git_webhook' AND target = ?`, target).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Fatalf("overflow event %s was attached to a target row", target)
+		}
+	}
+	var firstOverflowIP int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'site.git_webhook' AND ip = ?`, fmt.Sprintf("203.0.113.%d", auditAnonRowCap%250+1)).Scan(&firstOverflowIP); err != nil {
+		t.Fatal(err)
+	}
+	if firstOverflowIP != 0 {
+		t.Fatalf("first overflow address was attached to %d rows", firstOverflowIP)
+	}
+}

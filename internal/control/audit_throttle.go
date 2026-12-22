@@ -59,6 +59,7 @@ func (s *Server) recordThrottledAudit(ctx context.Context, e audit.Entry, anon b
 		}
 	}
 	en := s.auditThrottled[key]
+	overflow := false
 	if en == nil && anon {
 		active := 0
 		for _, other := range s.auditThrottled {
@@ -69,12 +70,18 @@ func (s *Server) recordThrottledAudit(ctx context.Context, e audit.Entry, anon b
 		if active >= auditAnonRowCap {
 			key = e.Action + "\x00" + e.Result + "\x00*\x00overflow"
 			en = s.auditThrottled[key]
+			overflow = true
 		}
 	}
 	if en == nil {
 		details := cloneAuditDetails(e.Details)
 		details["count"] = 1
 		row := e
+		if overflow {
+			// The overflow row stands for many targets and addresses; keep its filter
+			// fields neutral instead of attaching the first event's values to all of them.
+			row.Target, row.IP = "", "*"
+		}
 		row.Details = details
 		id, err := s.audit.RecordID(ctx, row)
 		if err != nil {
