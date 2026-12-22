@@ -2332,7 +2332,7 @@ def install(o, d, preview):
                     raise Fail("could not create the secret key")
 
         env_lines = [
-            "# Keep an offline copy of this file: without the secret key, stored passwords and backups cannot be read.",
+            "# Keep an offline copy of this file: without the secret key, stored secrets and the database backup cannot be read.",
             f"ZEROSTACK_SECRET_KEY={key}",
             f"ZEROSTACK_PANEL_HOST={o.domain}",
             "# Public addresses of this machine, separated by commas; used to tell whether a site's DNS points here.",
@@ -2439,7 +2439,7 @@ def install(o, d, preview):
             say("  }")
             say("The sites' routes come back by themselves.")
         say("")
-        say(f"Keep a copy of {dir_path}/.env in a safe place: backups cannot be read without its secret key.")
+        say(f"Keep a copy of {dir_path}/.env in a safe place: stored secrets and the database backup cannot be read without its secret key.")
     except BaseException:
         for step in reversed(undo):
             try:

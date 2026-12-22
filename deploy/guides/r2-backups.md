@@ -11,9 +11,14 @@ S3-compatible storage it can use; the same *Storage* form also accepts other S3-
   **Secret Access Key**. The secret is shown only once when the token is created.
 - Your Cloudflare account ID for the storage address.
 - The panel page *Settings > Backups*.
-- A safe place outside this server for the storage details and `ZEROSTACK_SECRET_KEY`. As the panel warns: *Keep these
-  storage details and ZEROSTACK_SECRET_KEY in a safe place outside this server: after losing the server, the backups
-  cannot be read without them.*
+- A safe place outside this server for the storage details and `ZEROSTACK_SECRET_KEY`. As the panel warns: *Site
+  files and the site list are stored unencrypted in backups (the site list includes the site owners' e-mail
+  addresses). Secrets (passwords and keys in settings) and the database backup are encrypted; they cannot be read
+  without ZEROSTACK_SECRET_KEY. Keep the bucket to yourself.*
+
+**What is encrypted in the bucket.** Site files and the site list are stored unencrypted in backups; the site list
+includes the site owners' e-mail addresses. Secrets (passwords and keys in settings) and the database backup are
+encrypted; they cannot be read without `ZEROSTACK_SECRET_KEY`. Keep the bucket to yourself.
 
 ## Steps
 
@@ -67,8 +72,8 @@ S3-compatible storage it can use; the same *Storage* form also accepts other S3-
   *Failed* or *Interrupted*), and *Restore points* lists the points that can be restored once the first backup has run.
 - If the storage was set in the installation's environment file instead of the panel, the card shows *The storage is set
   in the installation's environment file and cannot be changed here.* and the panel only shows them.
-- The storage details and `ZEROSTACK_SECRET_KEY` are needed to read the backups on another server; keep them safe outside
-  this server.
+- The storage details and `ZEROSTACK_SECRET_KEY` are needed to read encrypted secrets and the database backup on another
+  server; keep them safe outside this server.
 
 ## Common errors and fixes
 

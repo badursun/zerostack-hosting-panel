@@ -775,7 +775,7 @@
   "storage.change": "Change",
   "storage.remove": "Disconnect storage",
   "storage.removeExplain": "Backups stop. What is already in the bucket stays there.",
-  "storage.recovery": "Keep these storage details and ZEROSTACK_SECRET_KEY in a safe place outside this server: after losing the server, the backups cannot be read without them.",
+  "storage.recovery": "Site files and the site list are stored unencrypted in backups (the site list includes the site owners' e-mail addresses). Secrets (passwords and keys in settings) and the database backup are encrypted; they cannot be read without ZEROSTACK_SECRET_KEY. Keep the bucket to yourself.",
   "restore.title": "Restore from backup",
   "restore.open": "Open",
   "restore.deleted": "Deleted site",

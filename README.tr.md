@@ -158,7 +158,7 @@ Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletme
 
 ### ZeroStack üretim için hazır mı?
 
-Hayır — ZeroStack henüz üretim kullanımına hazır değildir. `v0.1.0` öncesi sürüm adayı aşamasındadır: sürüm adayı yayımlandı ve gerçek bir sunucuda deneniyor; ancak kararlı `v0.1.0` sürümü henüz yayımlanmadı. Ekran görüntüleri ve özellik listesi mevcut derlemeyi ve v0.1 kapsamını anlatır. Gelişmeleri takip etmek için depoyu yıldızlayın veya izleyin.
+Hayır — ZeroStack henüz üretim kullanımına hazır değildir. `v0.1.0` öncesi sürüm adayı aşamasındadır: sürüm adayı yayımlandı ve gerçek bir sunucuda deneniyor; ancak kararlı `v0.1.0` sürümü henüz yayımlanmadı. Ekran görüntüleri ve özellik listesi mevcut derlemeyi ve v0.1 kapsamını anlatır. Gelişmeleri takip etmek için depoyu yıldızlayın veya izleyin. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayımlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek.
 
 ### Statik sitede iletişim formu çalışır mı?
 

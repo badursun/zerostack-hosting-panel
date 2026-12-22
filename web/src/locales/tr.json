@@ -775,7 +775,7 @@
   "storage.change": "Değiştir",
   "storage.remove": "Yedek deposu bağlantısını kes",
   "storage.removeExplain": "Yedekleme durur. Bucket'taki yedekler yerinde kalır.",
-  "storage.recovery": "Bu yedek deposu bilgilerini ve ZEROSTACK_SECRET_KEY değerini sunucu dışında güvenli bir yerde saklayın: sunucu kaybolursa yedekler bunlar olmadan okunamaz.",
+  "storage.recovery": "Site dosyaları ve site listesi yedekte şifresiz durur; site listesinde site sahiplerinin e-posta adresleri de bulunur. Gizli bilgiler (ayarlardaki parolalar ve anahtarlar) ile veritabanı yedeği şifrelidir; bunlar ZEROSTACK_SECRET_KEY olmadan okunamaz. Kovayı yalnız size ait tutun.",
   "restore.title": "Yedekten geri yükle",
   "restore.open": "Aç",
   "restore.deleted": "Silinmiş site",
