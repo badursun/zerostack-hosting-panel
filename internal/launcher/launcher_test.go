@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
 )
 
@@ -79,6 +81,27 @@ func (f fx) read(name string) string {
 	return string(b)
 }
 
+func (f fx) snapshotDB(name, marker string, session bool) {
+	f.t.Helper()
+	path := filepath.Join(f.dir, "control", name)
+	d, err := db.Open(context.Background(), path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`INSERT INTO settings (key, value, updated_at) VALUES ('marker', ?, 1)`, marker); err != nil {
+		d.Close()
+		f.t.Fatal(err)
+	}
+	if session {
+		if _, err := d.W.Exec(`INSERT INTO sessions (id_hash, created_at, last_seen_at, expires_at, ip, user_agent)
+			VALUES (x'0102', 1, 1, 9999999999999, '192.0.2.1', 'test')`); err != nil {
+			d.Close()
+			f.t.Fatal(err)
+		}
+	}
+	d.Close()
+}
+
 func TestStaysWithThisBinary(t *testing.T) {
 	f := newFx(t)
 	good := f.install("v0.2.0")
@@ -131,7 +154,7 @@ func TestFailedTrialIsTakenBack(t *testing.T) {
 	f.write(Database, "changed by v0.3.0")
 	f.write(Database+"-wal", "log of v0.3.0")
 	f.write(Database+"-shm", "x")
-	f.write(snapshot, "as it was")
+	f.snapshotDB(snapshot, "as it was", true)
 	f.save(State{Healthy: &old, Trial: &Trial{Installed: next, Snapshot: snapshot}})
 
 	for i := 1; i <= MaxAttempts; i++ {
@@ -153,8 +176,14 @@ func TestFailedTrialIsTakenBack(t *testing.T) {
 	if d.Version != "v0.2.0" || d.TakenBack != "v0.3.0" {
 		t.Fatalf("after the trial: %+v", d)
 	}
-	if f.read(Database) != "as it was" || f.read(Database+"-wal") != "(none)" || f.read(Database+"-shm") != "(none)" {
-		t.Fatalf("database: %q, log %q", f.read(Database), f.read(Database+"-wal"))
+	restored, err := db.Open(context.Background(), filepath.Join(f.dir, "control", Database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker, _, err := db.ReadSetting(context.Background(), filepath.Join(f.dir, "control", Database), "marker")
+	restored.Close()
+	if err != nil || marker != "as it was" || f.read(Database+"-wal") != "(none)" || f.read(Database+"-shm") != "(none)" {
+		t.Fatalf("database marker %q err=%v, log %q", marker, err, f.read(Database+"-wal"))
 	}
 	if s := f.state(); s.Trial != nil || !slices.Equal(s.Blocked, []string{"v0.3.0"}) || s.Healthy.Version != "v0.2.0" {
 		t.Fatalf("state: %+v", s)
@@ -186,15 +215,22 @@ func TestInterruptedTakeBackIsRepeated(t *testing.T) {
 	next := f.install("v0.3.0")
 	snapshot := SnapshotName("v0.1.0", "v0.3.0")
 	trial := State{Trial: &Trial{Installed: next, Attempts: MaxAttempts, Snapshot: snapshot}}
-	f.write(snapshot, "as it was")
+	f.snapshotDB(snapshot, "as it was", false)
 	f.write(Database, "half way")
 	f.save(trial)
-	if d := f.control("v0.1.0"); d.TakenBack == "" || f.read(Database) != "as it was" {
-		t.Fatalf("%+v", d)
+	marker := func() string {
+		v, _, err := db.ReadSetting(context.Background(), filepath.Join(f.dir, "control", Database), "marker")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if d := f.control("v0.1.0"); d.TakenBack == "" || marker() != "as it was" {
+		t.Fatalf("%+v marker=%q", d, marker())
 	}
 	f.save(trial) // as if it had stopped before the state was written
-	if d := f.control("v0.1.0"); d.TakenBack == "" || f.read(Database) != "as it was" || f.read(snapshot) != "as it was" {
-		t.Fatalf("again: %+v", d)
+	if d := f.control("v0.1.0"); d.TakenBack == "" || marker() != "as it was" {
+		t.Fatalf("again: %+v marker=%q", d, marker())
 	}
 }
 
@@ -246,5 +282,43 @@ func TestSelectAdminUsesNewestHealthyReleaseAndIgnoresTrial(t *testing.T) {
 	f.save(State{Healthy: &damaged, Trial: &Trial{Installed: trial, Attempts: 1}})
 	if d := SelectAdmin(f.dir, "v0.1.0", ""); d.Exec != "" {
 		t.Fatalf("damaged installed release selected: %+v", d)
+	}
+}
+
+func TestFailedTrialRestoreClearsSessions(t *testing.T) {
+	f := newFx(t)
+	old, next := f.install("v0.2.0"), f.install("v0.3.0")
+	ctx := context.Background()
+	path := filepath.Join(f.dir, "control", Database)
+	d, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`INSERT INTO sessions (id_hash, created_at, last_seen_at, expires_at, ip, user_agent)
+		VALUES (x'0102', 1, 1, 9999999999999, '192.0.2.1', 'test')`); err != nil {
+		d.Close()
+		t.Fatal(err)
+	}
+	snapshot := SnapshotName("v0.2.0", "v0.3.0")
+	if err := d.Snapshot(ctx, filepath.Join(f.dir, "control", snapshot)); err != nil {
+		d.Close()
+		t.Fatal(err)
+	}
+	d.Close()
+	f.save(State{Healthy: &old, Trial: &Trial{Installed: next, Attempts: MaxAttempts, Snapshot: snapshot}})
+	if d := f.control("v0.1.0"); d.TakenBack != "v0.3.0" {
+		t.Fatalf("take back: %+v", d)
+	}
+	restored, err := db.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	var sessions int
+	if err := restored.R.QueryRow(`SELECT count(*) FROM sessions`).Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if sessions != 0 {
+		t.Fatalf("sessions survived automatic restore: %d", sessions)
 	}
 }

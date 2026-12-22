@@ -20,7 +20,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -223,6 +222,15 @@ type Result struct {
 // knownHostKey, when set, must match the server's SSH host key. An account's token, when
 // given, is used for HTTPS and only on that account's host.
 func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHostKey string, acct *Account) (Result, error) {
+	return clone(ctx, src, dir, privPEM, knownHostKey, acct, 0)
+}
+
+// CloneWithLimit is Clone bounded to maxBytes for the transfer and the checked-out tree.
+func CloneWithLimit(ctx context.Context, src Source, dir string, privPEM []byte, knownHostKey string, acct *Account, maxBytes int64) (Result, error) {
+	return clone(ctx, src, dir, privPEM, knownHostKey, acct, maxBytes)
+}
+
+func clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHostKey string, acct *Account, maxBytes int64) (Result, error) {
 	p, err := src.Validate()
 	if err != nil {
 		return Result{}, err
@@ -240,7 +248,7 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	var res Result
 	opts := &git.CloneOptions{
 		URL: cloneURL, ReferenceName: plumbing.NewBranchReferenceName(src.Branch),
-		SingleBranch: true, Depth: 1, NoCheckout: false, Tags: git.NoTags,
+		SingleBranch: true, Depth: 1, NoCheckout: true, Tags: git.NoTags,
 	}
 	if acct != nil {
 		if !acct.Owns(p.URL) {
@@ -277,10 +285,16 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	if maxBytes > 0 {
+		ctx = context.WithValue(ctx, cloneBudgetKey{}, &cloneBudget{remaining: maxBytes})
+	}
 	repo, err := git.PlainCloneContext(ctx, dir, false, opts)
 	if err != nil {
 		if diskfull.IsFull(err) {
 			return Result{}, err
+		}
+		if errors.Is(err, ErrTooLarge) || strings.Contains(err.Error(), ErrTooLarge.Code) {
+			return Result{}, ErrTooLarge
 		}
 		var he *Error
 		switch {
@@ -306,6 +320,25 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	if err != nil {
 		return Result{}, ErrClone
 	}
+	commit, err := repo.CommitObject(head.Hash())
+	if err != nil {
+		return Result{}, ErrClone
+	}
+	tree, err := commit.Tree()
+	if err != nil {
+		return Result{}, ErrClone
+	}
+	files := tree.Files()
+	if err := validateTree(files, maxBytes); err != nil {
+		return Result{}, err
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		return Result{}, ErrClone
+	}
+	if err := wt.Checkout(&git.CheckoutOptions{Hash: head.Hash(), Force: true}); err != nil {
+		return Result{}, ErrClone
+	}
 	res.Commit = head.Hash().String()
 	return res, nil
 }
@@ -313,25 +346,56 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 // ZipTree packs dir/subdir (without .git) into a ZIP at dst, refusing symbolic links and
 // stopping at maxBytes of content.
 func ZipTree(dir, subdir, dst string, maxBytes int64) error {
-	root := filepath.Join(dir, filepath.FromSlash(path.Clean("/"+subdir)))
-	if st, err := os.Lstat(root); err != nil || !st.IsDir() {
+	repo, err := os.OpenRoot(dir)
+	if err != nil {
 		return ErrSubdir
 	}
+	defer repo.Close()
+	sub := strings.TrimPrefix(path.Clean("/"+subdir), "/")
+	if sub == "" {
+		sub = "."
+	}
+	if sub != "." {
+		cur := ""
+		for _, part := range strings.Split(sub, "/") {
+			if part == "" {
+				continue
+			}
+			cur = path.Join(cur, part)
+			st, lerr := repo.Lstat(cur)
+			if lerr != nil {
+				return ErrSubdir
+			}
+			if st.Mode()&fs.ModeSymlink != 0 {
+				return ErrSymlink
+			}
+			if !st.IsDir() {
+				return ErrSubdir
+			}
+		}
+	}
+	root, err := repo.OpenRoot(sub)
+	if err != nil {
+		return ErrSubdir
+	}
+	defer root.Close()
 	out, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
 	zw := zip.NewWriter(out)
 	var total int64
-	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	walkErr := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(root, p)
-		rel = filepath.ToSlash(rel)
+		if p == "." {
+			return nil
+		}
+		rel := p
 		if d.IsDir() {
 			if d.Name() == ".git" {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
 			return nil
 		}
@@ -352,7 +416,7 @@ func ZipTree(dir, subdir, dst string, maxBytes int64) error {
 		if err != nil {
 			return err
 		}
-		f, err := os.Open(p)
+		f, err := root.FS().Open(p)
 		if err != nil {
 			return err
 		}

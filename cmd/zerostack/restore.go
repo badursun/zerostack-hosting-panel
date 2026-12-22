@@ -58,10 +58,13 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	if code, done := useInstalledRelease(cfg, append([]string{"restore"}, args...), stderr); done {
 		return code
 	}
-	if active, last, err := control.CheckControlLease(context.Background(), control.DBPath(cfg.DataDir), time.Now()); err != nil {
+	now := time.Now()
+	if active, last, err := control.CheckControlLease(context.Background(), control.DBPath(cfg.DataDir), now); err != nil {
 		return fail(fmt.Errorf("read control activity lease: %w", err))
 	} else if active {
-		return fail(fmt.Errorf("control is running (activity lease updated %s); stop control and origin first", last.UTC().Format(time.RFC3339)))
+		wait := int((control.ControlLeaseRemaining(last, now) + time.Second - 1) / time.Second)
+		return fail(fmt.Errorf("control is running (activity lease updated %s); if control just stopped, retry within %d seconds; stop control and origin first",
+			last.UTC().Format(time.RFC3339), wait))
 	}
 	if !fslock.Supported {
 		return fail(fmt.Errorf("this platform cannot lock the data directory; stop control and origin and verify they are not running"))

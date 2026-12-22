@@ -517,6 +517,8 @@ export type PerformanceAnalysis = {
   mixed_content: { from: string; url: string }[]
   absolute_links: { from: string; url: string; host: string; self: boolean }[]
   asp_links: { from: string; target: string; path: string }[]
+  references_scanned?: number
+  reference_scan_limited?: boolean
 }
 
 export type PerformanceOptimization = {
@@ -660,6 +662,8 @@ export type SitePerformance = {
   pending: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
   /** The last run gave up: an older result is not its answer. */
   failed?: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
+  /** Jobs waiting for new content or a manual retry after repeated crashes. */
+  quarantined?: { analyze?: boolean; optimize?: boolean; loadtest?: boolean; images?: boolean; minify?: boolean }
 }
 
 export type UpdateRelease = {

@@ -49,6 +49,8 @@ type Analysis struct {
 	Kinds                 []FileKind            `json:"kinds"`
 	HeaviestPages         []PageWeight          `json:"heaviest_pages"`
 	Unnamed               []AssetRef            `json:"unnamed_files"`
+	ReferencesScanned     int                   `json:"references_scanned"`
+	ReferenceScanLimited  bool                  `json:"reference_scan_limited,omitempty"`
 }
 
 type CompressibleIssue struct {
@@ -109,12 +111,14 @@ type ASPLinkProblem struct {
 }
 
 const (
-	maxAnalysisList  = 100
-	maxAnalyzeText   = 2 << 20 // scan at most this much of one HTML/CSS file
-	maxAnalyzeImage  = 8 << 20 // header readers for images
-	largeFileBytes   = 1 << 20
-	largeImageBytes  = 300 << 10
-	oversizedImagePx = 2560
+	maxAnalysisList       = 100
+	maxAnalyzeRefsPerPage = 1000
+	maxAnalyzeRefsSite    = 500000
+	maxAnalyzeText        = 2 << 20 // scan at most this much of one HTML/CSS file
+	maxAnalyzeImage       = 8 << 20 // header readers for images
+	largeFileBytes        = 1 << 20
+	largeImageBytes       = 300 << 10
+	oversizedImagePx      = 2560
 )
 
 var (
@@ -206,6 +210,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 	seenForm := map[string]bool{}
 	seenURL := map[string]bool{}
 	seenASP := map[string]bool{}
+	refsScanned := 0
 	for _, pth := range paths {
 		if err := ctx.Err(); err != nil {
 			return Analysis{}, err
@@ -285,7 +290,23 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		if isHTML && !metaCharset.Match(text) {
 			a.MissingCharset = appendStringCapped(a.MissingCharset, pth)
 		}
-		for _, ref := range scanReferences(text, isHTML, isCSS) {
+		if refsScanned >= maxAnalyzeRefsSite {
+			a.ReferenceScanLimited = true
+		}
+		var refs []string
+		if refsScanned < maxAnalyzeRefsSite {
+			var truncated bool
+			refs, truncated = scanReferences(text, isHTML, isCSS)
+			if truncated {
+				a.ReferenceScanLimited = true
+			}
+		}
+		for _, ref := range refs {
+			if refsScanned >= maxAnalyzeRefsSite {
+				a.ReferenceScanLimited = true
+				break
+			}
+			refsScanned++
 			raw := strings.TrimSpace(ref)
 			if raw == "" || strings.HasPrefix(raw, "#") {
 				continue
@@ -354,6 +375,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 			}
 		}
 	}
+	a.ReferencesScanned = refsScanned
 	a.SavingsBytes = a.SourceBytes - a.TransferBytes
 	a.Kinds, a.HeaviestPages = files.kindList(), files.heaviest(ix.Files)
 	a.Unnamed = files.unnamed(ix.Files)
@@ -417,35 +439,57 @@ func (p *Publisher) readImageDims(reader *content.Reader, site string, e *conten
 }
 
 // scanReferences extracts resource references from HTML attributes, srcset and CSS url()s.
-func scanReferences(text []byte, isHTML, isCSS bool) []string {
-	var out []string
+func scanReferences(text []byte, isHTML, isCSS bool) ([]string, bool) {
+	out := make([]string, 0, 32)
+	limited := false
+	add := func(v string) {
+		if len(out) >= maxAnalyzeRefsPerPage {
+			limited = true
+			return
+		}
+		out = append(out, v)
+	}
+	scan := func(re *regexp.Regexp, pick func([][]byte) string) {
+		remaining := maxAnalyzeRefsPerPage - len(out)
+		if remaining <= 0 {
+			return
+		}
+		for _, m := range re.FindAllSubmatch(text, remaining+1) {
+			if len(out) >= maxAnalyzeRefsPerPage {
+				limited = true
+				return
+			}
+			add(pick(m))
+		}
+	}
 	if isHTML {
-		for _, m := range htmlAttrRe.FindAllSubmatch(text, -1) {
-			v := firstNonNil(m[1], m[2], m[3])
-			out = append(out, string(v))
-		}
-		for _, m := range formActionRe.FindAllSubmatch(text, -1) {
-			v := firstNonNil(m[1], m[2], m[3])
-			out = append(out, string(v))
-		}
-		for _, m := range srcsetRe.FindAllSubmatch(text, -1) {
-			v := string(firstNonNil(m[1], m[2]))
-			for _, part := range strings.Split(v, ",") {
-				fields := strings.Fields(part)
-				if len(fields) > 0 {
-					out = append(out, fields[0])
+		scan(htmlAttrRe, func(m [][]byte) string { return string(firstNonNil(m[1], m[2], m[3])) })
+		scan(formActionRe, func(m [][]byte) string { return string(firstNonNil(m[1], m[2], m[3])) })
+		if remaining := maxAnalyzeRefsPerPage - len(out); remaining > 0 {
+			for _, m := range srcsetRe.FindAllSubmatch(text, remaining+1) {
+				if len(out) >= maxAnalyzeRefsPerPage {
+					limited = true
+					break
+				}
+				v := string(firstNonNil(m[1], m[2]))
+				for _, part := range strings.Split(v, ",") {
+					if len(out) >= maxAnalyzeRefsPerPage {
+						limited = true
+						break
+					}
+					fields := strings.Fields(part)
+					if len(fields) > 0 {
+						add(fields[0])
+					}
 				}
 			}
 		}
 	}
 	if isHTML || isCSS {
-		for _, m := range cssURLRe.FindAllSubmatch(text, -1) {
-			out = append(out, string(m[1]))
-		}
+		scan(cssURLRe, func(m [][]byte) string { return string(m[1]) })
 	}
-	return out
+	return out, limited || len(out) >= maxAnalyzeRefsPerPage
 }
-
 func firstNonNil(b ...[]byte) []byte {
 	for _, x := range b {
 		if len(x) > 0 {

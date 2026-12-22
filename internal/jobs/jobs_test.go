@@ -156,8 +156,23 @@ func TestOrphanedJobRecoveredImmediatelyWhenOwnerIsGone(t *testing.T) {
 		now.Add(10*time.Minute).UnixMilli(), old, id); err != nil {
 		t.Fatal(err)
 	}
-	// The old process died: its lock file is no longer held. The next start recovers the
-	// lease immediately instead of waiting ten minutes.
+	// The old process died: its lock file is no longer held. Recovery requeues it with the
+	// normal retry backoff instead of waiting the lease out or crashing in a tight loop.
+	if err := rn.recoverOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	var runAfter int64
+	if err := d.R.QueryRow(`SELECT state, run_after FROM jobs WHERE id = ?`, id).Scan(&state, &runAfter); err != nil {
+		t.Fatal(err)
+	}
+	if state != "queued" || runAfter != now.Add(backoff(1)).UnixMilli() {
+		t.Fatalf("recovered job before backoff: state=%s run_after=%d", state, runAfter)
+	}
+	if _, err := os.Stat(oldLock); !os.IsNotExist(err) {
+		t.Fatalf("dead owner lock file was kept: %v", err)
+	}
+	*now = now.Add(backoff(1))
 	if err := rn.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +182,55 @@ func TestOrphanedJobRecoveredImmediatelyWhenOwnerIsGone(t *testing.T) {
 	if j, _ := rn.Get(ctx, id); j.State != "done" || j.Attempts != 2 {
 		t.Fatalf("recovered job: %+v", j)
 	}
-	if _, err := os.Stat(oldLock); !os.IsNotExist(err) {
+	t.Cleanup(func() { _ = rn.Close() })
+}
+
+func TestExhaustedOrphanAndQueuedJobFailWithoutRunning(t *testing.T) {
+	rn, d, now := newRunner(t)
+	rn.LockDir = t.TempDir()
+	ctx := context.Background()
+	const old = "0123456789abcdef0123456789abcdef"
+	lockPath := filepath.Join(rn.LockDir, ".jobs-"+old+".lock")
+	if err := os.WriteFile(lockPath, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var runs atomic.Int32
+	rn.Register(Kind{Name: "once", MaxAttempts: 2, Lease: time.Minute, Handler: func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		return nil
+	}})
+	orphan, err := rn.Enqueue(ctx, "once", "", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`UPDATE jobs SET state = 'running', attempts = 2, max_attempts = 2, lease_until = ?, runner = ? WHERE id = ?`,
+		now.Add(time.Minute).UnixMilli(), old, orphan); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.recoverOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := rn.Get(ctx, orphan); j.State != "failed" || j.Attempts != 2 || !strings.Contains(j.LastError, "max attempts") {
+		t.Fatalf("exhausted orphan: %+v", j)
+	}
+	if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
 		t.Fatalf("dead owner lock file was kept: %v", err)
+	}
+	queued, err := rn.Enqueue(ctx, "once", "exhausted", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`UPDATE jobs SET attempts = 2, max_attempts = 2 WHERE id = ?`, queued); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := rn.Get(ctx, queued); j.State != "failed" || j.Attempts != 2 || !strings.Contains(j.LastError, "max attempts") {
+		t.Fatalf("exhausted queued job: %+v", j)
+	}
+	if runs.Load() != 0 {
+		t.Fatalf("exhausted jobs ran %d times", runs.Load())
 	}
 	t.Cleanup(func() { _ = rn.Close() })
 }
@@ -215,8 +277,16 @@ func TestLiveOwnerJobIsNotReclaimedOrRunTwice(t *testing.T) {
 	if j, _ := rn.Get(ctx, id); j.State != "running" || j.Attempts != 1 {
 		t.Fatalf("live job changed: %+v", j)
 	}
-	// Once the old process is gone (its lock released), the next recovery takes the job once.
+	// Once the old process is gone (its lock released), recovery requeues it with the
+	// retry backoff instead of restarting it in a tight loop.
 	releaseOld()
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 0 {
+		t.Fatal("recovered job ignored the retry backoff")
+	}
+	*now = now.Add(backoff(1))
 	if err := rn.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -491,5 +561,123 @@ func TestClaimQueryUsesKeyStateIndex(t *testing.T) {
 	t.Logf("query plan:\n%s", joined)
 	if !strings.Contains(joined, "jobs_key_state") {
 		t.Fatalf("claim query plan does not use jobs_key_state:\n%s", joined)
+	}
+}
+
+func TestGracefulShutdownDoesNotConsumeAttempt(t *testing.T) {
+	rn, d, now := newRunner(t)
+	ctx := context.Background()
+	started := make(chan struct{})
+	rn.Register(Kind{Name: "one", MaxAttempts: 1, Handler: func(jctx context.Context, _ json.RawMessage) error {
+		close(started)
+		<-jctx.Done()
+		return jctx.Err()
+	}})
+	rn.Poll = 5 * time.Millisecond
+	id, err := rn.Enqueue(ctx, "one", "", nil, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { rn.Run(runCtx); close(done) }()
+	<-started
+	cancel()
+	<-done
+	if j, _ := rn.Get(ctx, id); j.State != "queued" || j.Attempts != 0 {
+		t.Fatalf("job after graceful shutdown: %+v", j)
+	}
+	var runs atomic.Int32
+	rn.Register(Kind{Name: "one", MaxAttempts: 1, Handler: func(context.Context, json.RawMessage) error {
+		runs.Add(1)
+		return nil
+	}})
+	if err := d.W.QueryRow(`SELECT 1`).Scan(new(int)); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Second)
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() != 1 {
+		t.Fatalf("single-attempt job ran %d times after restart, want 1", runs.Load())
+	}
+	if j, _ := rn.Get(ctx, id); j.State != "done" || j.Attempts != 1 {
+		t.Fatalf("job after restart: %+v", j)
+	}
+}
+
+func TestOrphanCrashHookCanQuarantine(t *testing.T) {
+	rn, d, now := newRunner(t)
+	rn.LockDir = t.TempDir()
+	ctx := context.Background()
+	const old = "0123456789abcdef0123456789abcdef"
+	if err := os.WriteFile(filepath.Join(rn.LockDir, ".jobs-"+old+".lock"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rn.Register(Kind{Name: "analyze", MaxAttempts: 2, Handler: func(context.Context, json.RawMessage) error { return nil }})
+	id, err := rn.Enqueue(ctx, "analyze", "analyze:s_1", map[string]string{"site_id": "s_1"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.W.Exec(`UPDATE jobs SET state = 'running', attempts = 1, lease_until = ?, runner = ? WHERE id = ?`,
+		now.Add(time.Minute).UnixMilli(), old, id); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	rn.OnCrash = func(_ context.Context, kind string, payload []byte) (bool, error) {
+		calls.Add(1)
+		if kind != "analyze" || !strings.Contains(string(payload), "s_1") {
+			t.Fatalf("crash hook: %s %s", kind, payload)
+		}
+		return true, nil
+	}
+	if err := rn.recoverOrphans(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("crash hook calls: %d", calls.Load())
+	}
+	if j, _ := rn.Get(ctx, id); j.State != "failed" || j.LastError != "job.quarantined" || j.Attempts != 1 {
+		t.Fatalf("quarantined job: %+v", j)
+	}
+	if _, err := os.Stat(filepath.Join(rn.LockDir, ".jobs-"+old+".lock")); !os.IsNotExist(err) {
+		t.Fatalf("dead owner lock kept: %v", err)
+	}
+}
+
+func TestSuccessHookRunsOnlyWhenJobSucceeds(t *testing.T) {
+	rn, _, _ := newRunner(t)
+	ctx := context.Background()
+	rn.Register(Kind{Name: "analyze", MaxAttempts: 2, Handler: func(context.Context, json.RawMessage) error { return nil }})
+	rn.Register(Kind{Name: "optimize", MaxAttempts: 1, Handler: func(context.Context, json.RawMessage) error { return errors.New("boom") }})
+	var gotKind string
+	var gotPayload []byte
+	rn.OnSuccess = func(_ context.Context, kind string, payload []byte) {
+		gotKind = kind
+		gotPayload = append([]byte(nil), payload...)
+	}
+	id, err := rn.Enqueue(ctx, "analyze", "analyze:s_1", map[string]string{"site_id": "s_1"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := rn.Get(ctx, id); j.State != "done" {
+		t.Fatalf("job state: %+v", j)
+	}
+	if gotKind != "analyze" || !strings.Contains(string(gotPayload), "s_1") {
+		t.Fatalf("success hook: kind=%q payload=%s", gotKind, gotPayload)
+	}
+	gotKind = ""
+	if _, err := rn.Enqueue(ctx, "optimize", "optimize:s_2", map[string]string{"site_id": "s_2"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rn.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if gotKind != "" {
+		t.Fatalf("success hook called for failed job: %q", gotKind)
 	}
 }

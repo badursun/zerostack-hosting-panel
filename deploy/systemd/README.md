@@ -53,7 +53,7 @@ ZEROSTACK_PROXY=none
 ```
 
 If `ZEROSTACK_PROXY=caddy`, point `ZEROSTACK_CADDY_ADMIN` at Caddy's admin address on
-localhost or a private network. If `ZEROSTACK_PROXY=traefik`, put
+localhost or a dedicated internal network (not the shared site network). If `ZEROSTACK_PROXY=traefik`, put
 `ZEROSTACK_TRAEFIK_DIR` inside `/var/lib/zerostack` (e.g. `/var/lib/zerostack/traefik`) or
 add a drop-in with `ReadWritePaths=/path/to/dir`:
 

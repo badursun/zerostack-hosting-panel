@@ -29,7 +29,22 @@ func CheckControlLease(ctx context.Context, dbPath string, now time.Time) (activ
 		return false, time.Time{}, err
 	}
 	last = time.UnixMilli(updatedAt)
-	return now.Sub(last) < ControlLeaseStaleAfter, last, nil
+	age := now.Sub(last)
+	// A heartbeat in the future means the clock moved backwards; treat it as stale instead
+	// of keeping the lock alive indefinitely.
+	if age < 0 || age >= ControlLeaseStaleAfter {
+		return false, last, nil
+	}
+	return true, last, nil
+}
+
+// ControlLeaseRemaining is how long until the lease of last is stale at now.
+func ControlLeaseRemaining(last, now time.Time) time.Duration {
+	d := ControlLeaseStaleAfter - now.Sub(last)
+	if d < 0 {
+		return 0
+	}
+	return d
 }
 
 func newControlLeaseToken() string {

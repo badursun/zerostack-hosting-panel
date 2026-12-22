@@ -1,5 +1,5 @@
-# ZeroStack behind an existing Caddy. Caddy must share the "proxy" network and expose its
-# Admin API on that network only (see README.md in this folder).
+# ZeroStack behind an existing Caddy. Caddy shares the "proxy" network for sites and exposes
+# its Admin API only on the dedicated internal network ZEROSTACK_CADDY_ADMIN_NETWORK (see README.md).
 name: zerostack
 
 x-zerostack: &zerostack
@@ -20,9 +20,12 @@ services:
       proxy:
         aliases: [zerostack-control]
       private:
+      caddy_admin:
     environment:
+      # Keep the Go heap inside the 512 MiB container limit.
+      GOMEMLIMIT: 450MiB
       ZEROSTACK_PROXY: caddy
-      ZEROSTACK_CADDY_ADMIN: ${ZEROSTACK_CADDY_ADMIN:-http://caddy:2019}
+      ZEROSTACK_CADDY_ADMIN: ${ZEROSTACK_CADDY_ADMIN:-http://caddy-admin:2019}
       ZEROSTACK_CADDY_SERVER: ${ZEROSTACK_CADDY_SERVER:-srv0}
       ZEROSTACK_ORIGIN_UPSTREAM: http://zerostack-origin:8081
       ZEROSTACK_ORIGIN_ADMIN_URL: http://origin-admin:8091
@@ -51,6 +54,7 @@ services:
       private:
         aliases: [origin-admin]
     environment:
+      GOMEMLIMIT: 900MiB
       # The counters of origin. The name is only known in the private network, so origin listens there and not
       # in the network that it shares with the web server and others.
       ZEROSTACK_ORIGIN_ADMIN_ADDR: origin-admin:8091
@@ -80,3 +84,6 @@ networks:
     external: true
   private:
     internal: true
+  caddy_admin:
+    name: ${ZEROSTACK_CADDY_ADMIN_NETWORK:-zerostack-caddy-admin}
+    external: true

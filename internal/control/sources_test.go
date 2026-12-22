@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/fetch"
@@ -285,5 +286,52 @@ func TestGitAccountAndCreateFromPrivateRepo(t *testing.T) {
 	e.do(req{method: "DELETE", path: "/api/sites/" + out.Site.ID + "/source", cookie: cookie, csrf: csrf, origin: origin, body: withVersion("{}", "version", e.sourceVersion(t, cookie, out.Site.ID))})
 	if rec := e.do(del); rec.Code != 200 {
 		t.Fatalf("remove account: %s", rec.Body.String())
+	}
+}
+
+func TestWebhookAndDeployRefuseDeletedSite(t *testing.T) {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	id := e.createSite(cookie, csrf, "Deleted", "deleted.example.com")
+	root := bareRepo(t, gitBin)
+	var hits atomic.Int32
+	cgiHandler := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		cgiHandler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	defer gitsrc.UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
+
+	put := withVersion(`{"repo":"`+srv.URL+`/repo.git","branch":"main","subdir":"public","auto_deploy":true}`, "version", e.sourceVersion(t, cookie, id))
+	if rec := e.do(req{method: "PUT", path: "/api/sites/" + id + "/source", cookie: cookie, csrf: csrf, origin: origin, body: put}); rec.Code != 200 {
+		t.Fatalf("source: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := e.do(req{method: "POST", path: "/api/sites/" + id + "/source/webhook", cookie: cookie, csrf: csrf, origin: origin, body: "{}"})
+	var hook struct{ Secret string }
+	json.Unmarshal(rec.Body.Bytes(), &hook)
+	if len(hook.Secret) < 32 {
+		t.Fatalf("secret: %s", rec.Body.String())
+	}
+	if rec := e.do(req{method: "POST", path: "/api/sites/" + id + "/state", cookie: cookie, csrf: csrf, origin: origin, body: `{"state":"suspended"}`}); rec.Code != 200 {
+		t.Fatalf("suspend: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "DELETE", path: "/api/sites/" + id, cookie: cookie, csrf: csrf, origin: origin, body: `{"confirm":"Deleted"}`}); rec.Code != 200 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	before := hits.Load()
+	push := `{"ref":"refs/heads/main"}`
+	if rec := e.do(req{method: "POST", path: "/hooks/git/" + id, body: push, headers: map[string]string{"X-Gitlab-Token": hook.Secret}}); rec.Code != http.StatusNotFound {
+		t.Fatalf("webhook for deleted site: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "POST", path: "/api/sites/" + id + "/source/deploy", cookie: cookie, csrf: csrf, origin: origin, body: `{"confirm":"replace-all"}`}); rec.Code != http.StatusNotFound {
+		t.Fatalf("deploy for deleted site: %d %s", rec.Code, rec.Body.String())
+	}
+	if hits.Load() != before {
+		t.Fatalf("deleted site started %d Git requests", hits.Load()-before)
 	}
 }
