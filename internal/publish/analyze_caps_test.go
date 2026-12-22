@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -133,5 +134,38 @@ func TestAnalyzeSkipsFileThatFailsParsing(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("other files were not analyzed: missing=%+v", a.MissingReferences)
+	}
+}
+
+func TestAnalyzeClipsLongAbsoluteLinkResult(t *testing.T) {
+	f := newFx(t)
+	var pad strings.Builder
+	for x, k := uint32(1)*2654435761, 0; k < 5000; k++ {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		fmt.Fprintf(&pad, "%08x ", x)
+	}
+	page := "<!doctype html><!--" + pad.String() + "--><a href=http://h" + strings.Repeat("a", 1<<20-100) + "/>"
+	site, _, err := f.p.Create(context.Background(), CreateInput{
+		Name: "LongHost", Domain: "longhost.example.com", ExpiresOn: "2030-01-01",
+		ZipPath: f.zip(map[string]string{"index.html": page}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.p.Analyze(context.Background(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.AbsoluteLinks) != 1 || len(a.AbsoluteLinks[0].Host) > maxAnalyzeRefValue || len(a.AbsoluteLinks[0].URL) > maxAnalyzeRefValue {
+		t.Fatalf("absolute link was not clipped: %+v", a.AbsoluteLinks)
+	}
+	out, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) > 1<<20 {
+		t.Fatalf("analysis result grew with the link: %d bytes", len(out))
 	}
 }

@@ -293,7 +293,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 					u, perr := url.Parse(raw)
 					if perr == nil && u.Host != "" {
 						host := strings.ToLower(u.Hostname())
-						a.AbsoluteLinks = appendCapped(a.AbsoluteLinks, AbsoluteLinkProblem{From: pth, URL: clipAnalyzeRef(raw), Host: host, Self: isSelfHost(host, domains)})
+						a.AbsoluteLinks = appendCapped(a.AbsoluteLinks, AbsoluteLinkProblem{From: pth, URL: clipAnalyzeRef(raw), Host: clipAnalyzeRef(host), Self: isSelfHost(host, domains)})
 					}
 					if strings.HasPrefix(low, "http://") {
 						key := analyzeSeenKey(pth, raw)
@@ -467,7 +467,7 @@ func clipAnalyzeRef(s string) string {
 	if len(s) <= maxAnalyzeRefValue {
 		return s
 	}
-	return s[:maxAnalyzeRefValue]
+	return strings.Clone(s[:maxAnalyzeRefValue])
 }
 
 func analyzeSeenKey(from, raw string) [32]byte {
