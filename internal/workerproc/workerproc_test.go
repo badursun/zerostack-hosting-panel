@@ -22,6 +22,9 @@ func init() {
 	Main("fail", 1024, 128<<20, func(string, []byte) ([]byte, error) {
 		return nil, errors.New("bad input")
 	})
+	Main("panic", 1024, 128<<20, func(string, []byte) ([]byte, error) {
+		panic("boom")
+	})
 	Main("big", 1024, 128<<20, func(string, []byte) ([]byte, error) {
 		return bytes.Repeat([]byte("x"), 2000), nil
 	})
@@ -158,5 +161,17 @@ func TestWorkerExitCodeIsReported(t *testing.T) {
 	var exitErr *WorkerExitError
 	if !errors.As(err, &exitErr) || exitErr.Code != 1 || !errors.Is(err, ErrWorkerFailed) {
 		t.Fatalf("exit error: %v (%+v)", err, exitErr)
+	}
+}
+
+func TestWorkerPanicUsesCrashExitCode(t *testing.T) {
+	req := Request{Mode: "panic", Timeout: 5 * time.Second, OutputLimit: 100, MemoryBytes: 128 << 20}
+	_, err := Run(context.Background(), req, nil)
+	var exitErr *WorkerExitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 3 || !errors.Is(err, ErrWorkerFailed) {
+		t.Fatalf("panic exit error: %v (%+v)", err, exitErr)
+	}
+	if !strings.Contains(exitErr.Stderr, "panic") {
+		t.Fatalf("panic stderr: %q", exitErr.Stderr)
 	}
 }
