@@ -203,12 +203,13 @@ func (d *Store) insertMessage(ctx context.Context, m *Message, fieldsEnc []byte)
 				if qCount+1 <= MaxQuarantinePerSite && qBytes+int64(m.Size) <= MaxQuarantineBytesPerSite {
 					break
 				}
-				removed, err := deleteOneOldest(ctx, tx, "quarantine", `site_id = ?`, m.SiteID)
+				removed, err := evictQuarantine(ctx, tx, m.SiteID, false, m.Reason == "no_token")
 				if err != nil {
 					return err
 				}
 				if !removed {
-					return ErrStorageFull
+					dropped = true
+					return nil
 				}
 			}
 			for {
@@ -227,11 +228,7 @@ func (d *Store) insertMessage(ctx context.Context, m *Message, fieldsEnc []byte)
 				}
 				var removed bool
 				var err error
-				if siteOver {
-					removed, err = deleteOneOldest(ctx, tx, "quarantine", `site_id = ?`, m.SiteID)
-				} else {
-					removed, err = deleteOneOldest(ctx, tx, "quarantine", `1 = 1`)
-				}
+				removed, err = evictQuarantine(ctx, tx, m.SiteID, !siteOver, m.Reason == "no_token")
 				if err != nil {
 					return err
 				}
@@ -260,12 +257,12 @@ func (d *Store) insertMessage(ctx context.Context, m *Message, fieldsEnc []byte)
 				if siteOver {
 					removed, err = deleteOneOldest(ctx, tx, "sent", `site_id = ?`, m.SiteID)
 					if err == nil && !removed {
-						removed, err = deleteOneOldest(ctx, tx, "quarantine", `site_id = ?`, m.SiteID)
+						removed, err = evictQuarantine(ctx, tx, m.SiteID, false, false)
 					}
 				} else {
 					removed, err = deleteOneOldest(ctx, tx, "sent", `1 = 1`)
 					if err == nil && !removed {
-						removed, err = deleteOneOldest(ctx, tx, "quarantine", `1 = 1`)
+						removed, err = evictQuarantine(ctx, tx, m.SiteID, true, false)
 					}
 				}
 				if err != nil {
@@ -296,6 +293,39 @@ func deleteOneOldest(ctx context.Context, tx *sql.Tx, state, where string, args 
 	res, err := tx.ExecContext(ctx, `DELETE FROM form_messages WHERE id =
 		(SELECT id FROM form_messages WHERE state = ? AND `+where+` ORDER BY received_at, id LIMIT 1)`,
 		append([]any{state}, args...)...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// evictQuarantine removes one quarantined message to make room. It first picks the address
+// with the most quarantined rows in scope (ties go to the most recently active address) so
+// a few senders cannot push out everybody else's messages. Protected site-limit records are
+// skipped for no-token traffic, which untrusted pages can create without a token.
+func evictQuarantine(ctx context.Context, tx *sql.Tx, site string, global, protectSiteLimit bool) (bool, error) {
+	where := `state = 'quarantine'`
+	args := []any{}
+	if !global {
+		where += ` AND site_id = ?`
+		args = append(args, site)
+	}
+	if protectSiteLimit {
+		where += ` AND reason <> 'site_limit'`
+	}
+	var ip string
+	err := tx.QueryRowContext(ctx, `SELECT ip_hash FROM form_messages WHERE `+where+`
+		GROUP BY ip_hash ORDER BY count(*) DESC, max(id) DESC LIMIT 1`, args...).Scan(&ip)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM form_messages WHERE id =
+		(SELECT id FROM form_messages WHERE `+where+` AND ip_hash = ? ORDER BY received_at, id LIMIT 1)`,
+		append(args, ip)...)
 	if err != nil {
 		return false, err
 	}

@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -493,10 +494,13 @@ func (s *Service) lookupSite(ctx context.Context, hostport string) (SiteInfo, bo
 }
 
 func (s *Service) encryptFields(site string, fields []Field) ([]byte, int, error) {
-	raw, err := json.Marshal(fields)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(fields); err != nil {
 		return nil, 0, err
 	}
+	raw := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	aead, err := chacha20poly1305.NewX(s.fieldsKey)
 	if err != nil {
 		return nil, 0, err
