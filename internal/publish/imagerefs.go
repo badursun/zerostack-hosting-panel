@@ -2,6 +2,7 @@ package publish
 
 import (
 	"bytes"
+	"context"
 	"path"
 	"regexp"
 	"slices"
@@ -18,6 +19,7 @@ const (
 	maxImageMatchesPerFile = 2000
 	maxImageMatchesPerScan = 10000
 	maxImageTargetsPerRef  = 64
+	maxImageDirChecks      = 100_000
 )
 
 var (
@@ -56,13 +58,14 @@ type imageRef struct {
 // site's pages, against which a browser resolves the names in a script.
 func findImageRefs(file string, text []byte, pageDirs []string) []imageRef {
 	budget := maxImageMatchesPerFile
-	return findImageRefsBounded(file, text, pageDirs, nil, &budget)
+	dirBudget := maxImageDirChecks
+	return findImageRefsBounded(context.Background(), file, text, pageDirs, nil, &budget, &dirBudget)
 }
 
 // findImageRefsBounded finds names in a file, filtering targets with exists when it is not nil.
 // budget is the number of name matches that may still be examined in the whole scan.
-func findImageRefsBounded(file string, text []byte, pageDirs []string, exists func(string) bool, budget *int) []imageRef {
-	if *budget <= 0 {
+func findImageRefsBounded(ctx context.Context, file string, text []byte, pageDirs []string, exists func(string) bool, budget, dirBudget *int) []imageRef {
+	if *budget <= 0 || *dirBudget <= 0 || ctx.Err() != nil {
 		return nil
 	}
 	limit := min(*budget, maxImageMatchesPerFile)
@@ -71,9 +74,9 @@ func findImageRefsBounded(file string, text []byte, pageDirs []string, exists fu
 	dir := []string{path.Dir(file)}
 	switch textKindOf(file) {
 	case kindCSS:
-		return quotedRefsBudget(text, 0, dir, exists, &limit, &used)
+		return quotedRefsBudget(ctx, text, 0, dir, exists, &limit, &used, dirBudget)
 	case kindJS:
-		return quotedRefsBudget(text, 0, pageDirs, exists, &limit, &used)
+		return quotedRefsBudget(ctx, text, 0, pageDirs, exists, &limit, &used, dirBudget)
 	case kindHTML:
 	default:
 		return nil
@@ -83,7 +86,7 @@ func findImageRefsBounded(file string, text []byte, pageDirs []string, exists fu
 	}
 	var out []imageRef
 	forEachHTMLPart(text, func(start, end int) bool {
-		if limit <= 0 {
+		if limit <= 0 || *dirBudget <= 0 || ctx.Err() != nil {
 			return false
 		}
 		part := text[start:end]
@@ -95,9 +98,9 @@ func findImageRefsBounded(file string, text []byte, pageDirs []string, exists fu
 		if isLinkIconTag(open) {
 			return true
 		}
-		out = append(out, tagRefsBudget(open, start, dir, exists, &limit, &used)...)
+		out = append(out, tagRefsBudget(ctx, open, start, dir, exists, &limit, &used, dirBudget)...)
 		if len(open) < len(part) && limit > 0 {
-			out = append(out, quotedRefsBudget(part[len(open):], start+len(open), dir, exists, &limit, &used)...)
+			out = append(out, quotedRefsBudget(ctx, part[len(open):], start+len(open), dir, exists, &limit, &used, dirBudget)...)
 		}
 		return true
 	})
@@ -160,37 +163,37 @@ func hasBaseHref(text []byte) bool {
 	return false
 }
 
-func tagRefsBudget(tag []byte, offset int, dirs []string, exists func(string) bool, limit, used *int) []imageRef {
+func tagRefsBudget(ctx context.Context, tag []byte, offset int, dirs []string, exists func(string) bool, limit, used, dirBudget *int) []imageRef {
 	var out []imageRef
 	if tag == nil {
 		return nil
 	}
 	imageNameRe.ForEach(tag, func(start, end int) bool {
-		if *limit <= 0 {
+		if *limit <= 0 || *dirBudget <= 0 || ctx.Err() != nil {
 			return false
 		}
 		*limit--
 		*used++
 		if start > 0 && end < len(tag) && isAddress(tag, start, end) {
-			out = appendRef(out, tag, start, end, offset, dirs, exists)
+			out = appendRef(ctx, out, tag, start, end, offset, dirs, exists, dirBudget)
 		}
-		return *limit > 0
+		return *limit > 0 && *dirBudget > 0
 	})
 	return out
 }
 
-func quotedRefsBudget(text []byte, offset int, dirs []string, exists func(string) bool, limit, used *int) []imageRef {
+func quotedRefsBudget(ctx context.Context, text []byte, offset int, dirs []string, exists func(string) bool, limit, used, dirBudget *int) []imageRef {
 	var out []imageRef
 	imageNameRe.ForEach(text, func(start, end int) bool {
-		if *limit <= 0 {
+		if *limit <= 0 || *dirBudget <= 0 || ctx.Err() != nil {
 			return false
 		}
 		*limit--
 		*used++
 		if start > 0 && end < len(text) && bytes.ContainsRune(opens, rune(text[start-1])) && bytes.ContainsRune(closes, rune(text[end])) {
-			out = appendRef(out, text, start, end, offset, dirs, exists)
+			out = appendRef(ctx, out, text, start, end, offset, dirs, exists, dirBudget)
 		}
-		return *limit > 0
+		return *limit > 0 && *dirBudget > 0
 	})
 	return out
 }
@@ -239,10 +242,19 @@ func endsWithSrcsetEq(b []byte) bool {
 	return true
 }
 
-func appendRef(out []imageRef, text []byte, start, end, offset int, dirs []string, exists func(string) bool) []imageRef {
+func appendRef(ctx context.Context, out []imageRef, text []byte, start, end, offset int, dirs []string, exists func(string) bool, dirBudget *int) []imageRef {
 	name := string(text[start:end])
 	var targets []string
-	for _, dir := range dirs {
+	for i, dir := range dirs {
+		if i%64 == 0 {
+			if ctx.Err() != nil {
+				return out
+			}
+		}
+		if *dirBudget <= 0 {
+			return out
+		}
+		*dirBudget--
 		if target, ok := resolveReference(path.Join(dir, "x"), name); ok && !slices.Contains(targets, target) {
 			if exists != nil && !exists(target) {
 				continue

@@ -29,6 +29,7 @@ const (
 	maxFormsPerPlan    = 1000
 	maxFieldsPerForm   = 200
 	maxFieldsCollected = 10000
+	maxFormTagBytes    = 64 << 10
 )
 
 // What a form does now.
@@ -154,7 +155,7 @@ func findForms(pth string, text []byte, exists func(string) bool) []formAt {
 			return false
 		}
 		tag := text[start:end]
-		if !tagNameFold(tag, "form") {
+		if !tagNameFold(tag, "form") || len(tag) > maxFormTagBytes {
 			return true
 		}
 		line += bytes.Count(text[lineAt:start], []byte("\n"))

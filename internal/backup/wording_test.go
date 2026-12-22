@@ -17,25 +17,29 @@ func TestBackupEncryptionScopeIsDocumented(t *testing.T) {
 		want []string
 	}{
 		{"deploy/OPERATIONS.md", []string{
+			"Keep these storage details and ZEROSTACK_SECRET_KEY in a safe place outside this server",
 			"Site files and the site list are stored unencrypted in backups",
 			"site owners' e-mail addresses",
-			"database backup are\nencrypted",
+			"database backup are encrypted",
 			"ZEROSTACK_SECRET_KEY",
 			"Keep the bucket to yourself",
 		}},
 		{"deploy/guides/r2-backups.md", []string{
+			"Keep these storage details and ZEROSTACK_SECRET_KEY in a safe place outside this server",
 			"Site files and the site list are stored unencrypted in backups",
 			"database backup are encrypted",
 			"Keep the bucket to yourself",
 		}},
 		{"deploy/guides/r2-backups.tr.md", []string{
+			"Bu yedek deposu bilgilerini ve ZEROSTACK_SECRET_KEY değerini sunucu dışında güvenli bir yerde saklayın",
 			"Site dosyaları ve site listesi yedekte şifresiz durur",
 			"e-posta adresleri",
 			"veritabanı yedeği şifrelidir",
 			"ZEROSTACK_SECRET_KEY",
-			"Kovayı yalnız size ait tutun",
+			"Bucket'ı yalnız size ait tutun",
 		}},
 		{"web/src/locales/en.json", []string{
+			"Keep these storage details and ZEROSTACK_SECRET_KEY in a safe place outside this server",
 			"Site files and the site list are stored unencrypted in backups",
 			"site list includes the site owners' e-mail addresses",
 			"database backup are encrypted",
@@ -43,11 +47,12 @@ func TestBackupEncryptionScopeIsDocumented(t *testing.T) {
 			"Keep the bucket to yourself",
 		}},
 		{"web/src/locales/tr.json", []string{
+			"Bu yedek deposu bilgilerini ve ZEROSTACK_SECRET_KEY değerini sunucu dışında güvenli bir yerde saklayın",
 			"Site dosyaları ve site listesi yedekte şifresiz durur",
 			"e-posta adresleri",
 			"veritabanı yedeği şifrelidir",
 			"ZEROSTACK_SECRET_KEY",
-			"Kovayı yalnız size ait tutun",
+			"Bucket'ı yalnız size ait tutun",
 		}},
 		{"SECURITY.md", []string{
 			"publish only site content and Git repositories prepared by people you trust",
@@ -67,7 +72,9 @@ func TestBackupEncryptionScopeIsDocumented(t *testing.T) {
 			t.Fatalf("%s: %v", tc.path, err)
 		}
 		flat := strings.Join(strings.Fields(string(b)), " ")
+		flat = strings.ReplaceAll(flat, "`", "")
 		for _, want := range tc.want {
+			want = strings.ReplaceAll(want, "`", "")
 			if !strings.Contains(flat, strings.Join(strings.Fields(want), " ")) {
 				t.Errorf("%s does not say %q", tc.path, want)
 			}

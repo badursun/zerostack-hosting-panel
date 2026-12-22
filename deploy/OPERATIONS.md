@@ -97,9 +97,10 @@ commands against a running control.
 Connect the storage in Settings > Backups (Cloudflare R2, Amazon S3, MinIO and others). A backup is made every
 night; the newest three restore points are kept. Single sites are restored in the panel.
 
-**What is encrypted in the bucket.** Site files and the site list are stored unencrypted in backups; the site list
-includes the site owners' e-mail addresses. Secrets (passwords and keys in settings) and the database backup are
-encrypted; they cannot be read without `ZEROSTACK_SECRET_KEY`. Keep the bucket to yourself.
+**What is encrypted in the bucket.** Keep these storage details and `ZEROSTACK_SECRET_KEY` in a safe place outside
+this server. Site files and the site list are stored unencrypted in backups (the site list includes the site owners'
+e-mail addresses). Secrets (passwords and keys in settings) and the database backup are encrypted; they cannot be
+read without `ZEROSTACK_SECRET_KEY`. Keep the bucket to yourself.
 
 **Messages from contact forms are not in the backups.** They are personal and are deleted after the time set for the
 site, which a copy elsewhere would undo. Those already sent are in the mailbox of the receiver; those still waiting or

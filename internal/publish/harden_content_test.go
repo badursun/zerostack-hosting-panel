@@ -20,6 +20,15 @@ func TestFindFormsCapsMalformedPage(t *testing.T) {
 	}
 }
 
+func TestFindFormsSkipsOversizedFormTag(t *testing.T) {
+	big := "<form " + strings.Repeat("a=1 ", (maxFormTagBytes+1024)/4) + "></form>"
+	normal := "<form><input name=a></form>"
+	forms := findForms("/index.html", []byte(big+normal), func(string) bool { return false })
+	if len(forms) != 1 || forms[0].Before != "<form>" {
+		t.Fatalf("forms = %+v", forms)
+	}
+}
+
 func TestPlanFormsCapsForms(t *testing.T) {
 	f := newFx(t)
 	files := map[string]string{"index.html": "<html><body>hi</body></html>"}
@@ -51,7 +60,8 @@ func TestHTMLScannersHandleUnclosedConstructs(t *testing.T) {
 func TestFindImageRefsStopsAtBudget(t *testing.T) {
 	src := []byte(strings.Repeat(`"a.png`, 3000))
 	budget := 50
-	refs := findImageRefsBounded("/app.js", src, []string{"/"}, nil, &budget)
+	dirBudget := 1_000_000
+	refs := findImageRefsBounded(context.Background(), "/app.js", src, []string{"/"}, nil, &budget, &dirBudget)
 	if budget != 0 || len(refs) != 50 {
 		t.Fatalf("budget %d, refs %d; want 0 and 50", budget, len(refs))
 	}
@@ -59,15 +69,39 @@ func TestFindImageRefsStopsAtBudget(t *testing.T) {
 	for i := range dirs {
 		dirs[i] = fmt.Sprintf("/d%d", i)
 	}
-	budget = maxImageMatchesPerScan
-	refs = findImageRefsBounded("/app.js", src, dirs, func(string) bool { return false }, &budget)
+	budget, dirBudget = maxImageMatchesPerScan, 1_000_000
+	refs = findImageRefsBounded(context.Background(), "/app.js", src, dirs, func(string) bool { return false }, &budget, &dirBudget)
 	if len(refs) != 0 || budget != maxImageMatchesPerScan-maxImageMatchesPerFile {
 		t.Fatalf("missing targets: budget %d, refs %d", budget, len(refs))
 	}
-	budget = maxImageMatchesPerScan
-	refs = findImageRefsBounded("/app.js", src, dirs, func(string) bool { return true }, &budget)
+	budget, dirBudget = maxImageMatchesPerScan, 1_000_000
+	refs = findImageRefsBounded(context.Background(), "/app.js", src, dirs, func(string) bool { return true }, &budget, &dirBudget)
 	if len(refs) != 0 {
 		t.Fatalf("a name meaning %d files was kept", len(dirs))
+	}
+}
+
+func TestFindImageRefsCapsDirectoryWorkAndChecksCancellation(t *testing.T) {
+	src := []byte(strings.Repeat(`"a.png`, 3000))
+	dirs := make([]string, 200)
+	for i := range dirs {
+		dirs[i] = fmt.Sprintf("/d%d", i)
+	}
+	budget, dirBudget := maxImageMatchesPerScan, 500
+	refs := findImageRefsBounded(context.Background(), "/app.js", src, dirs, func(string) bool { return false }, &budget, &dirBudget)
+	if len(refs) != 0 || dirBudget != 0 || budget == maxImageMatchesPerScan-maxImageMatchesPerFile {
+		t.Fatalf("directory budget: dirs %d, matches %d, refs %d", dirBudget, budget, len(refs))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	checks := 0
+	budget, dirBudget = maxImageMatchesPerScan, 1_000_000
+	refs = findImageRefsBounded(ctx, "/app.js", src, dirs, func(string) bool {
+		checks++
+		cancel()
+		return false
+	}, &budget, &dirBudget)
+	if len(refs) != 0 || checks == 0 || checks > 100 {
+		t.Fatalf("cancellation: checks %d, refs %d", checks, len(refs))
 	}
 }
 

@@ -12,13 +12,15 @@ S3 uyumlu yedek depolarından biridir; aynı *Yedek deposu* formu başka S3 uyum
 - Yedek deposu adresi için Cloudflare hesap kimliğiniz.
 - Panelde *Ayarlar > Yedekler* sayfası.
 - Yedek deposu bilgilerini ve `ZEROSTACK_SECRET_KEY` değerini bu sunucunun dışında güvenli bir yerde saklayacağınız bir yer.
-  Panelin uyarısı şöyle: *Site dosyaları ve site listesi yedekte şifresiz durur; site listesinde site sahiplerinin e-posta
-  adresleri de bulunur. Gizli bilgiler (ayarlardaki parolalar ve anahtarlar) ile veritabanı yedeği şifrelidir; bunlar
-  ZEROSTACK_SECRET_KEY olmadan okunamaz. Kovayı yalnız size ait tutun.*
+  Panelin uyarısı şöyle: *Bu yedek deposu bilgilerini ve ZEROSTACK_SECRET_KEY değerini sunucu dışında güvenli bir yerde
+  saklayın. Site dosyaları ve site listesi yedekte şifresiz durur; site listesinde site sahiplerinin e-posta adresleri de
+  bulunur. Gizli bilgiler (ayarlardaki parolalar ve anahtarlar) ile veritabanı yedeği şifrelidir; bunlar
+  ZEROSTACK_SECRET_KEY olmadan okunamaz. Bucket'ı yalnız size ait tutun.*
 
-**Bucket'ta neler şifreli.** Site dosyaları ve site listesi yedekte şifresiz durur; site listesinde site sahiplerinin
-e-posta adresleri de bulunur. Gizli bilgiler (ayarlardaki parolalar ve anahtarlar) ile veritabanı yedeği şifrelidir;
-bunlar `ZEROSTACK_SECRET_KEY` olmadan okunamaz. Kovayı yalnız size ait tutun.
+**Bucket'ta neler şifreli.** Bu yedek deposu bilgilerini ve `ZEROSTACK_SECRET_KEY` değerini sunucu dışında güvenli bir
+yerde saklayın. Site dosyaları ve site listesi yedekte şifresiz durur; site listesinde site sahiplerinin e-posta
+adresleri de bulunur. Gizli bilgiler (ayarlardaki parolalar ve anahtarlar) ile veritabanı yedeği şifrelidir; bunlar
+`ZEROSTACK_SECRET_KEY` olmadan okunamaz. Bucket'ı yalnız size ait tutun.
 
 ## Adımlar
 
