@@ -94,7 +94,7 @@ export function DomainState({
   const propagating = d.dns_state === 'propagating' || d.dns_state === 'propagating_stale'
   const propagatingStale = d.dns_state === 'propagating_stale'
   const cfDomain = cloudflare?.domains?.find((row) => row.domain.toLowerCase() === d.name.toLowerCase())
-  const since = cfDomain?.record_updated_at ?? d.checked_at
+  const since = cfDomain?.record_updated_at ?? d.dns_propagating_since ?? d.checked_at
   const proxied = d.dns_state === 'proxied'
   const edgeReady = proxied && d.tls_edge_state === 'ready'
   const edgeError = proxied && d.tls_edge_state === 'error'

@@ -29,6 +29,9 @@ type Domain struct {
 	DNS      string `json:"dns_state"`
 	// DNSDetail lists the addresses the domain resolves to.
 	DNSDetail string `json:"dns_detail,omitempty"`
+	// DNSPropagatingSince is when the active Cloudflare-correct record was first seen when
+	// Cloudflare did not report a modified time (Unix milliseconds).
+	DNSPropagatingSince *int64 `json:"dns_propagating_since,omitempty"`
 	// TLSExpires (Unix milliseconds) and TLSIssuer describe the certificate last seen.
 	TLSExpires *int64 `json:"tls_expires_at,omitempty"`
 	TLSIssuer  string `json:"tls_issuer,omitempty"`
@@ -370,7 +373,7 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 		return out, nil
 	}
 	drows, err := p.db.R.QueryContext(ctx, `SELECT domain, site_id, is_primary, redirect, proxy_state, tls_state, dns_state, dns_detail,
-		tls_expires_at, tls_issuer, tls_edge_state, tls_edge_error, tls_edge_deep, tls_edge_zone, tls_origin_state,
+		dns_propagating_since, tls_expires_at, tls_issuer, tls_edge_state, tls_edge_error, tls_edge_deep, tls_edge_zone, tls_origin_state,
 		checked_at, last_error FROM site_domains ORDER BY is_primary DESC, domain`)
 	if err != nil {
 		return nil, err
@@ -380,12 +383,16 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 		var d Domain
 		var site string
 		var edgeDeep int
+		var propagatingSince int64
 		if err := drows.Scan(&d.Name, &site, &d.Primary, &d.Redirect, &d.Proxy, &d.TLS, &d.DNS, &d.DNSDetail,
-			&d.TLSExpires, &d.TLSIssuer, &d.TLSEdge, &d.TLSEdgeError, &edgeDeep, &d.TLSEdgeZone, &d.TLSOrigin,
+			&propagatingSince, &d.TLSExpires, &d.TLSIssuer, &d.TLSEdge, &d.TLSEdgeError, &edgeDeep, &d.TLSEdgeZone, &d.TLSOrigin,
 			&d.CheckedAt, &d.Error); err != nil {
 			return nil, err
 		}
 		d.TLSEdgeDeep = edgeDeep != 0
+		if propagatingSince > 0 {
+			d.DNSPropagatingSince = &propagatingSince
+		}
 		if i, ok := idx[site]; ok {
 			d.Display = sites.DisplayDomain(d.Name)
 			out[i].Domains = append(out[i].Domains, d)
