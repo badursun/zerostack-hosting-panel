@@ -35,6 +35,11 @@ const (
 	updateJobKind      = "update"
 	updateCheckJobKind = "update.check"
 
+	// The fixed release locations for each update channel. A channel only holds the signed
+	// description; an older signed release replayed there is refused by update.Release.For.
+	updateChannelStable     = "channel-stable"
+	updateChannelPrerelease = "channel-prerelease"
+
 	// updateDiskMargin leaves room for logs and temporary files beside the binary and snapshot.
 	updateDiskMargin = 64 << 20
 	// updateCheckTimeout bounds one release check (two small GET requests).
@@ -75,6 +80,32 @@ func (s *Server) updateBaseURL() string {
 		u = config.DefaultUpdateURL
 	}
 	return strings.TrimRight(u, "/")
+}
+
+func updateChannelName(prereleases bool) string {
+	if prereleases {
+		return updateChannelPrerelease
+	}
+	return updateChannelStable
+}
+
+func (s *Server) updateChannelBaseURL(prereleases bool) string {
+	base := s.updateBaseURL()
+	// rc.2 and older installations could be pointed straight at a channel folder with
+	// ZEROSTACK_UPDATE_URL. Accept that value without appending the channel a second time,
+	// and warn once so the operator can return it to the releases/download root.
+	for _, channel := range []string{updateChannelStable, updateChannelPrerelease} {
+		if strings.HasSuffix(base, "/"+channel) {
+			s.updateLegacyOnce.Do(func() {
+				if s.log != nil {
+					s.log.Warn("ZEROSTACK_UPDATE_URL already names an update channel; using it without appending another channel. Set it to the releases/download root or remove it.",
+						"url", base)
+				}
+			})
+			return base
+		}
+	}
+	return base + "/" + updateChannelName(prereleases)
 }
 
 // updateSupport reports whether this build can check and apply updates at all.
@@ -146,6 +177,7 @@ func (s *Server) saveUpdateCheck(ctx context.Context, r updateCheckRow) error {
 var (
 	errUpdateURL      = errors.New("update URL not allowed")
 	errUpdateTooLarge = errors.New("update response too large")
+	errUpdateNotFound = errors.New("update release not found")
 )
 
 // updateFetcher is the only HTTP client used by updates: https only, an allow-list of hosts
@@ -250,6 +282,9 @@ func (f *updateFetcher) getBytes(ctx context.Context, rawURL string, limit int64
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return nil, errUpdateNotFound
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("update server answered %d", res.StatusCode)
 	}
@@ -310,39 +345,49 @@ func (f *updateFetcher) Download(ctx context.Context, rawURL, dst string) (strin
 	return filepath.Base(u.Path), nil
 }
 
-// performUpdateCheck fetches release.json and its signature, verifies the signature and stores
-// the signed description (or the error code) in the database.
+// performUpdateCheck fetches release.json and its signature from the selected update channel,
+// verifies the signature and stores the signed description (or the error code) in the database.
 func (s *Server) performUpdateCheck(ctx context.Context) (updateCheckRow, error) {
 	row := updateCheckRow{CheckedAt: s.nowMillis()}
 	code := ""
+	pre, err := s.prereleases(ctx)
+	if err != nil {
+		return row, err
+	}
 	fetcher, err := s.newUpdateFetcher()
 	if err != nil {
 		code = "update.fetch_failed"
 	} else {
-		base := s.updateBaseURL()
+		base := s.updateChannelBaseURL(pre)
 		raw, err := fetcher.getBytes(ctx, base+"/release.json", update.MaxDescription)
-		if err != nil {
-			if errors.Is(err, errUpdateTooLarge) {
-				code = "update.invalid_release"
-			} else {
-				code = "update.fetch_failed"
-			}
-		} else {
+		switch {
+		case errors.Is(err, errUpdateNotFound):
+			code = "update.no_release"
+		case errors.Is(err, errUpdateTooLarge):
+			code = "update.invalid_release"
+		case err != nil:
+			code = "update.fetch_failed"
+		default:
 			sig, err := fetcher.getBytes(ctx, base+"/release.json.sig", 4096)
-			if err != nil {
-				if errors.Is(err, errUpdateTooLarge) {
-					code = "update.invalid_release"
+			switch {
+			case errors.Is(err, errUpdateNotFound), errors.Is(err, errUpdateTooLarge):
+				code = "update.invalid_release"
+			case err != nil:
+				code = "update.fetch_failed"
+			default:
+				if _, err := update.Open(raw, sig, s.updateKeys); err != nil {
+					if errors.Is(err, update.ErrSignature) {
+						// The release workflow replaces the signature before the description, so
+						// a mismatch can be the short channel-update window. Keep it transient:
+						// the next check reads both files again instead of caching a permanent
+						// invalid-release error.
+						code = "update.channel_updating"
+					} else {
+						code = "update.invalid_release"
+					}
 				} else {
-					code = "update.fetch_failed"
+					row.Raw, row.Sig = raw, sig
 				}
-			} else if _, err := update.Open(raw, sig, s.updateKeys); err != nil {
-				if errors.Is(err, update.ErrSignature) {
-					code = "update.signature_invalid"
-				} else {
-					code = "update.invalid_release"
-				}
-			} else {
-				row.Raw, row.Sig = raw, sig
 			}
 		}
 	}
@@ -354,6 +399,13 @@ func (s *Server) performUpdateCheck(ctx context.Context) (updateCheckRow, error)
 		return row, updateErr(code)
 	}
 	return row, nil
+}
+
+// clearUpdateCheck drops the cached result so a channel switch never shows or applies a result
+// fetched from the other channel.
+func (s *Server) clearUpdateCheck(ctx context.Context) error {
+	_, err := s.db.W.ExecContext(ctx, `DELETE FROM update_check WHERE id = 1`)
+	return err
 }
 
 func (s *Server) updateCheckJob(ctx context.Context, _ json.RawMessage) error {

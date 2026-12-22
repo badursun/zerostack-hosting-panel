@@ -246,7 +246,7 @@ PY
 publish_release() { # publish_release <version> <overlay>
   local version=$1 overlay=$2
   local stage="$TMP/stage-$version"
-  mkdir -p "$stage"
+  mkdir -p "$stage" "$TMP/release/channel-stable"
   local bin="$stage/zerostack_$version"
   build_binary "$version" "$overlay" "$bin"
   python3 - "$version" "$bin" "$ARCH" "$RELEASE_PORT" "$ROOT" "$stage" <<'PY'
@@ -274,10 +274,10 @@ PY
   ZEROSTACK_RELEASE_KEY=$(cat "$TMP/release.key") "$TMP/releasesign" sign "$stage/release.json"
   cp "$bin" "$TMP/release/zerostack_$version"
   chmod 644 "$TMP/release/zerostack_$version"
-  cp "$stage/release.json.sig" "$TMP/release/release.json.sig.tmp"
-  mv "$TMP/release/release.json.sig.tmp" "$TMP/release/release.json.sig"
-  cp "$stage/release.json" "$TMP/release/release.json.tmp"
-  mv "$TMP/release/release.json.tmp" "$TMP/release/release.json"
+  cp "$stage/release.json.sig" "$TMP/release/channel-stable/release.json.sig.tmp"
+  mv "$TMP/release/channel-stable/release.json.sig.tmp" "$TMP/release/channel-stable/release.json.sig"
+  cp "$stage/release.json" "$TMP/release/channel-stable/release.json.tmp"
+  mv "$TMP/release/channel-stable/release.json.tmp" "$TMP/release/channel-stable/release.json"
 }
 
 start_container() {
@@ -662,7 +662,12 @@ request POST /api/update/apply -H 'Content-Type: application/json' \
 [ "$CODE" = 409 ] && [ "$(json_get "$RESP" error.code)" = update.blocked ] || die "apply of blocked $VERSION_C: $CODE $RESP"
 ok "origin stayed on $VERSION_B; $VERSION_C refused"
 
-# Manual rollback from the README, with the services stopped.
+# Manual rollback from the README, with the services stopped. The channel offers the healthy
+# vB again so the panel offers it after the rollback to vA (the running panel is still vB).
+publish_release "$VERSION_B" "$TMP/overlay-vB.json"
+request POST /api/update/check -H 'Content-Type: application/json' -d '{}' || die "update check before rollback failed"
+[ "$CODE" = 200 ] || die "update check before rollback returned HTTP $CODE: $RESP"
+[ "$(json_get "$RESP" release.version)" = "$VERSION_B" ] || die "update check before rollback fetched $(json_get "$RESP" release.version), want $VERSION_B"
 log "stopping services and running the README admin rollback command"
 cexec systemctl stop zerostack-control.service zerostack-origin.service
 out=""
@@ -685,10 +690,13 @@ wait_until "origin active" 30 cexec systemctl is-active --quiet zerostack-origin
 wait_version control "$VERSION_A" 60
 wait_version origin "$VERSION_A" 60
 wait_until "site after admin rollback" 40 site_ok
-blocked_has "$VERSION_B" || die "$VERSION_B is not blocked after admin rollback"
+if blocked_has "$VERSION_B"; then
+  die "$VERSION_B is blocked after the administrator rolled it back"
+fi
 blocked_has "$VERSION_C" || die "$VERSION_C is not blocked after admin rollback"
 request GET /api/update || die "update view after rollback failed"
 [ "$(json_get "$RESP" rollback.available)" = false ] || die "rollback still offered after admin rollback"
-ok "admin rollback returned to $VERSION_A with the services stopped; data kept"
+[ "$(json_get "$RESP" available)" = true ] && [ "$(json_get "$RESP" release.version)" = "$VERSION_B" ] || die "rolled-back release is not offered again: $RESP"
+ok "admin rollback returned to $VERSION_A with the services stopped; $VERSION_B is offered again"
 
 log "systemd rehearsal passed ($VERSION_A -> $VERSION_B under load, failed $VERSION_C taken back, admin rollback)"

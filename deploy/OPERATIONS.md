@@ -57,7 +57,7 @@ docker compose pull && docker compose up -d
 
 `ZEROSTACK_UPDATE_MODE=off` makes no requests for updates at all.
 
-**Back to the version before**, also when the panel does not start:
+**Back to the version before**, also when the panel does not start. Run the commands in this order:
 
 ```sh
 docker compose stop control origin
@@ -65,8 +65,11 @@ docker compose run --rm --no-deps control admin rollback
 docker compose up -d
 ```
 
-This undoes an update made from the panel. When the new version changed the structure of the database, the
-command says so and needs `--restore-database`, which loses what was changed since the update.
+`docker compose up -d` alone does not restart a container that is already running, and `admin rollback` refuses
+while control is still running, so stop control and origin first. This undoes an update made from the panel and
+records the rollback in the audit log; the rolled-back version is offered again, while a version blocked by a
+failed trial stays blocked. When the new version changed the structure of the database, the command says so and
+needs `--restore-database`, which loses what was changed since the update.
 
 ## Backups
 

@@ -175,6 +175,10 @@ func statusForUpdateError(code string) int {
 	case "update.disabled", "update.image_mode", "update.unsupported", "update.no_key",
 		"update.busy", "update.conflict", "update.disk_space", "update.blocked", "update.not_available":
 		return http.StatusConflict
+	case "update.no_release":
+		return http.StatusNotFound
+	case "update.channel_updating":
+		return http.StatusServiceUnavailable
 	case "update.fetch_failed":
 		return http.StatusBadGateway
 	case "update.signature_invalid", "update.invalid_release":
@@ -243,7 +247,18 @@ func (s *Server) putUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "update.invalid_setting", nil)
 		return
 	}
-	if err := s.setPrereleases(r.Context(), *in.Prereleases); err != nil {
+	// Serialize with a running check: after a channel change it must neither finish with the
+	// old channel's result nor leave it cached for the new setting.
+	s.updateMu.Lock()
+	previous, err := s.prereleases(r.Context())
+	if err == nil {
+		err = s.setPrereleases(r.Context(), *in.Prereleases)
+	}
+	if err == nil && previous != *in.Prereleases {
+		err = s.clearUpdateCheck(r.Context())
+	}
+	s.updateMu.Unlock()
+	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}

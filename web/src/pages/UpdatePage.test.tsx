@@ -168,6 +168,25 @@ it('shows a failed check and no update', async () => {
   expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
 })
 
+it('shows a transient message while an update channel is being replaced', async () => {
+  info = updateInfo({ available: false, available_reason: '', check_error: 'update.channel_updating' })
+  renderPage()
+  expect(
+    await screen.findByText('The update channel is being updated. Try again shortly.'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})
+
+it('explains when the selected update channel has no published release yet', async () => {
+  info = updateInfo({ available: false, available_reason: '', check_error: 'update.no_release' })
+  renderPage()
+  expect(
+    await screen.findByText('No release has been published on this update channel yet.'),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})
+
 it('shows why a release is not offered and the last failed job', async () => {
   info = updateInfo({
     available: false,

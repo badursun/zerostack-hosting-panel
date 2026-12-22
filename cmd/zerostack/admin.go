@@ -18,6 +18,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/fslock"
 	"github.com/badursun/zerostack-hosting-panel/internal/launcher"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
@@ -139,10 +140,12 @@ func readPassword(stdin *os.File, stderr io.Writer, fromStdin bool) (string, err
 	return string(a), nil
 }
 
-// adminRollback undoes the last installed update without needing the panel: it blocks the
-// release that was installed, switches the healthy release back (or to the embedded binary
-// when the previous release was the image) and, when the new version advanced the database
-// schema (or explicitly asked for), restores the pre-update snapshot.
+// adminRollback undoes the last installed update without needing the panel: it switches the
+// healthy release back (or to the embedded binary when the previous release was the image),
+// records the administrator's rollback (so the release is not mistaken for a failed trial and
+// can be offered again) and, when the new version advanced the database schema (or explicitly
+// asked for), restores the pre-update snapshot. It refuses while control holds the data
+// directory.
 func adminRollback(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("admin rollback", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -160,6 +163,24 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "zerostack admin rollback: "+format+"\n", a...)
 		return 1
 	}
+	// control holds this directory shared for its whole life (before it opens the database).
+	// Taking it exclusively proves no control process is using the database; refuse before
+	// touching any state or database file otherwise.
+	if !fslock.Supported {
+		return fail("this platform cannot lock the data directory; stop control and origin and verify they are not running before rolling back")
+	}
+	lockDir := filepath.Join(cfg.DataDir, "control", "tmp")
+	if err := os.MkdirAll(lockDir, 0o700); err != nil {
+		return fail("prepare data directory lock: %v", err)
+	}
+	lock, ok, err := fslock.TryExclusivePath(lockDir)
+	if err != nil {
+		return fail("lock data directory: %v", err)
+	}
+	if !ok {
+		return fail("control is running; stop control and origin first, then run admin rollback while they are stopped:\n%s", rollbackSteps)
+	}
+	defer lock.Close()
 	st, err := launcher.Load(cfg.DataDir)
 	if err != nil {
 		return fail("%v", err)
@@ -203,12 +224,22 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 		if err := launcher.RestoreDatabase(cfg.DataDir, rec.Snapshot); err != nil {
 			return fail("restore database: %v", err)
 		}
+		if err := db.RecordUpdateRollback(ctx, dbPath, rec.ToVersion, rec.FromVersion, true); err != nil {
+			return fail("record rollback outcome: %v", err)
+		}
 	}
 	next := st
 	next.Trial = nil
-	if !containsString(next.Blocked, st.Healthy.Version) {
-		next.Blocked = append(next.Blocked, st.Healthy.Version)
+	// An administrator's rollback is not a failed install: the rolled-back release is not
+	// blocked, so the panel can offer the same signed release again. Versions blocked by a
+	// real failed trial are kept untouched.
+	blocked := next.Blocked[:0]
+	for _, v := range next.Blocked {
+		if v != st.Healthy.Version {
+			blocked = append(blocked, v)
+		}
 	}
+	next.Blocked = blocked
 	next.Healthy = nil
 	if rec.FromInstalled != nil {
 		asset := update.Asset{SHA256: rec.FromInstalled.SHA256, Size: rec.FromInstalled.Size}
@@ -226,6 +257,9 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 		if err := db.DeleteSetting(ctx, dbPath, launcher.RollbackSettingKey); err != nil {
 			return fail("remove rollback record: %v", err)
 		}
+		if err := db.RecordUpdateRollback(ctx, dbPath, rec.ToVersion, rec.FromVersion, false); err != nil {
+			return fail("record rollback outcome: %v", err)
+		}
 	}
 	fmt.Fprintf(stdout, "rolled back from %s", st.Healthy.Version)
 	if next.Healthy != nil {
@@ -239,9 +273,15 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 	} else {
 		fmt.Fprintln(stdout, "database kept (schema compatible)")
 	}
-	fmt.Fprintln(stdout, "restart control and origin to use it")
+	fmt.Fprintln(stdout, "use this order (control and origin stopped for the rollback):")
+	fmt.Fprintln(stdout, rollbackSteps)
 	return 0
 }
+
+// rollbackSteps is the exact order shown in deploy/OPERATIONS.md and by the rollback command.
+const rollbackSteps = "  docker compose stop control origin\n" +
+	"  docker compose run --rm --no-deps control admin rollback\n" +
+	"  docker compose up -d"
 
 func containsString(list []string, s string) bool {
 	for _, v := range list {
