@@ -276,6 +276,19 @@ origin_file_is() { # origin_file_is <host> <path> <status> <content-type>
   [ "$code" = "$3" ] && [ "$ct" = "$4" ]
 }
 
+forms_token_ok() {
+  local code
+  code=$(site_http "$SITE_A" "/_zerostack/form/token" "$TMP/token.hdr" "$TMP/token.body")
+  [ "$code" = 200 ] || return 1
+  python3 - "$TMP/token.body" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+token = data.get("token")
+if not isinstance(token, str) or not token:
+    raise SystemExit(1)
+PY
+}
+
 make_fixtures() {
   mkdir -p "$FIXTURES"
   python3 - "$FIXTURES" "$SITE_MARKER" <<'PY'
@@ -884,10 +897,11 @@ setup_admin
 log "creating the sites and their settings through the panel"
 SITE_A_ID=$(create_site "Kafe" "$SITE_A" "2025-01-01" "2030-12-31" "owner@example.com" 1 "$FIXTURES/kafe.zip" "$TMP/site-a.json")
 [ -n "$SITE_A_ID" ] || die "site A has no id"
+wait_until "site A served through the old proxy" 90 site_serves "$SITE_A" "/" "$SITE_MARKER"
 SITE_B_ID=$(create_site "Bakım" "$SITE_B" "2024-06-01" "2029-05-31" "bakim@example.com" 1 "$FIXTURES/bakim.zip" "$TMP/site-b.json")
 [ -n "$SITE_B_ID" ] || die "site B has no id"
-wait_until "site A served through the old proxy" 90 site_serves "$SITE_A" "/" "$SITE_MARKER"
-ok "sites created; site A served through the old proxy"
+wait_until "site B served through the old proxy" 90 site_serves "$SITE_B" "/" "bakim-recovery-marker"
+ok "sites created; both served through the old proxy"
 
 api_ok_versioned "site A second domain" PATCH "/api/sites/$SITE_A_ID" \
   "/api/sites/$SITE_A_ID" site.details_version details_version \
@@ -941,6 +955,8 @@ api_ok_versioned "site A forms settings and Turnstile key" PUT "/api/sites/$SITE
   "/api/sites/$SITE_A_ID/forms" version version \
   "{\"enabled\":true,\"settings\":{\"recipients\":[\"form@example.com\"],\"subject\":\"Kafe formu {site}\",\"thanks_path\":\"/tesekkurler\",\"retention_days\":90,\"mails_per_hour\":7,\"turnstile_site_key\":\"$TURNSTILE_SITE_KEY\"},\"turnstile_secret\":\"$TURNSTILE_SECRET\"}" \
   "$TMP/forms-put.json" 200
+wait_until "site A forms token through the old proxy" 60 forms_token_ok
+ok "forms route is live through the old proxy"
 api_ok "form test message" POST "/api/sites/$SITE_A_ID/forms/test" '{}' "$TMP/forms-test.json" 200
 api_ok "form messages after test message" GET "/api/sites/$SITE_A_ID/forms/messages" "" "$TMP/messages-before.json" 200
 python3 - "$TMP/messages-before.json" <<'PY'
@@ -1134,11 +1150,14 @@ copy_caddy_ca "$CA_CERT"
 wait_until "restored panel HTTPS /api/health" 90 panel_healthy
 ok "restored control and origin are healthy behind Caddy"
 
-login_admin
+# The restored routes are applied by the startup reconcile; wait until all of them are
+# live through Caddy before any panel API request can overlap that config reload.
 wait_until "restored site A through the new proxy" 120 site_serves "$SITE_A" "/" "$SITE_MARKER"
 wait_until "restored site A second domain through the new proxy" 120 site_serves "$SITE_A2" "/" "$SITE_MARKER"
 wait_until "restored site B maintenance page through the new proxy" 120 maintenance_ok
 ok "the restored sites are served through the new proxy"
+
+login_admin
 
 log "capturing and comparing the restored installation"
 capture_state "$TMP/after"
