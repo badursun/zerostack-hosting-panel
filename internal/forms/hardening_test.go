@@ -3,6 +3,7 @@ package forms
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -68,5 +69,60 @@ func TestQuarantineEvictionProtectsSiteLimitFromNoToken(t *testing.T) {
 	}
 	if kept != 1 {
 		t.Fatalf("site_limit message lost under no-token flood: %d", kept)
+	}
+}
+
+func TestQuarantineFullOfDifferentSendersRefusesInsteadOfDropping(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	now := f.now.UnixMilli()
+	for i := 0; i < MaxQuarantinePerSite; i++ {
+		m := Message{SiteID: testSite, ReceivedAt: now + int64(i), State: StateQuarantine, Reason: "no_token", Size: 20, IPHash: fmt.Sprintf("sender-%d", i)}
+		if _, err := f.store.insertMessage(ctx, &m, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var before int
+	if err := f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE site_id = ?`, testSite).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.do(http.MethodPost, "/_zerostack/form", "message=real+visitor", func(r *http.Request) {
+		r.RemoteAddr = "192.0.2.10:1"
+	})
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "form.unavailable") {
+		t.Fatalf("visitor when quarantine is full of single senders: %d %s", rec.Code, rec.Body.String())
+	}
+	var after int
+	if err := f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE site_id = ?`, testSite).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("quarantine rows changed from %d to %d while refusing", before, after)
+	}
+}
+
+func TestQuarantineFullOfSiteLimitRefusesNoTokenVisitorVisibly(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	now := f.now.UnixMilli()
+	for i := 0; i < MaxQuarantinePerSite; i++ {
+		m := Message{SiteID: testSite, ReceivedAt: now + int64(i), State: StateQuarantine, Reason: "site_limit", Size: 20, IPHash: fmt.Sprintf("holder-%d", i)}
+		if _, err := f.store.insertMessage(ctx, &m, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := f.do(http.MethodPost, "/_zerostack/form", "message=no+javascript", func(r *http.Request) {
+		r.RemoteAddr = "192.0.2.10:1"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	})
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "form.unavailable") {
+		t.Fatalf("no-token visitor when site-limit records fill quarantine: %d %s", rec.Code, rec.Body.String())
+	}
+	var stored int
+	if err := f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE reason = 'no_token'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 0 {
+		t.Fatalf("no-token visitor message was stored silently: %d", stored)
 	}
 }
