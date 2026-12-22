@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -253,5 +255,30 @@ func TestAuthoritativeLookupRejectsNonPublicNameserverAddresses(t *testing.T) {
 	got, err := lookup.LookupIP(context.Background(), "panel.example.com")
 	if err != nil || len(got) != 1 || got[0].String() != "192.0.2.10" || fallbacks != 1 {
 		t.Fatalf("LookupIP = %v, %v, fallbacks=%d", got, err, fallbacks)
+	}
+}
+
+func TestAuthoritativeLookupRespectsHostsFile(t *testing.T) {
+	hosts := filepath.Join(t.TempDir(), "hosts")
+	if err := os.WriteFile(hosts, []byte("203.0.113.10 cert.example.com # local override\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	zones := 0
+	lookup := &authoritativeLookup{
+		base: func(_ context.Context, host string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
+		},
+		hostsFile: hosts,
+		zoneFn: func(context.Context, string) (string, error) {
+			zones++
+			return "example.com", nil
+		},
+	}
+	got, err := lookup.LookupIP(context.Background(), "cert.example.com")
+	if err != nil || len(got) != 1 || got[0].String() != "203.0.113.10" {
+		t.Fatalf("LookupIP = %v, %v", got, err)
+	}
+	if zones != 0 {
+		t.Fatalf("authoritative lookup ran despite /etc/hosts entry (%d zone lookups)", zones)
 	}
 }

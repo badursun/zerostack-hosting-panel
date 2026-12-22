@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ type authoritativeLookup struct {
 	nsFn      func(ctx context.Context, zone string) ([]string, error)
 	hostIPsFn func(ctx context.Context, host string) ([]netip.Addr, error)
 	allowNS   func(netip.Addr) bool
+	hostsFile string
 }
 
 // AuthoritativeLookup wraps base with direct authoritative DNS queries using the system resolver.
@@ -67,6 +69,15 @@ func AuthoritativeLookupWithResolver(base func(context.Context, string) ([]netip
 // LookupIP answers host from its authoritative nameservers when possible and otherwise calls
 // base.
 func (l *authoritativeLookup) LookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
+	// /etc/hosts is an explicit local override, not a resolver cache; use it through the
+	// configured resolver before asking public authoritative servers.
+	hostsPath := l.hostsFile
+	if hostsPath == "" {
+		hostsPath = "/etc/hosts"
+	}
+	if l.base != nil && inHostsFile(hostsPath, host) {
+		return l.base(ctx, host)
+	}
 	budget := l.budget
 	if budget <= 0 {
 		budget = authoritativeBudget
@@ -312,4 +323,30 @@ func (l *authoritativeLookup) queryOne(ctx context.Context, server netip.Addr, h
 		}
 	}
 	return out, nil
+}
+
+func inHostsFile(path, host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if i := strings.IndexByte(line, '#'); i >= 0 {
+			line = line[:i]
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		for _, name := range fields[1:] {
+			if strings.ToLower(strings.TrimSuffix(name, ".")) == host {
+				return true
+			}
+		}
+	}
+	return false
 }
