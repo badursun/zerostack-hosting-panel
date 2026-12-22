@@ -7,7 +7,7 @@ import { keys, updateApi, useUpdateInfo } from '@/api/hooks'
 import { putQueryData } from '@/api/cache'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { UPDATE_IMAGE_COMMAND, updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from '@/lib/update'
+import { UPDATE_IMAGE_COMMAND, changelogFor, updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from '@/lib/update'
 import { UpdateSheet } from '@/sheets/UpdateSheet'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert, Row } from '@/ui/form'
@@ -70,6 +70,7 @@ export function UpdatePage() {
   }
 
   const data = info.data
+  const changelog = changelogFor(data.release.changelog, data.version, data.release.version)
   const unavailableKind =
     data.available_reason === 'update.not_newer'
       ? 'ok'
@@ -155,10 +156,10 @@ export function UpdatePage() {
                   onClick={() => setSelected({ from: data.version, to: data.release.version })}
                 />
               ) : null}
-              {data.release.changelog.trim() && (
+              {changelog && (
                 <div className="grid gap-2">
                   <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('update.changelog')}</h4>
-                  <Markdown source={data.release.changelog} />
+                  <Markdown source={changelog} />
                 </div>
               )}
             </section>

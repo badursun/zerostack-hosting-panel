@@ -37,6 +37,7 @@ const (
 	healthReasonBrokenLinks         = "broken_links"
 	healthReasonQuarantineFilling   = "quarantine_filling"
 	healthReasonBackupOld           = "backup_old"
+	healthReasonNoBackup            = "no_backup"
 	healthReasonSuspended           = "suspended"
 	healthReasonMaintenance         = "maintenance"
 	healthReasonNotChecked          = "not_checked"
@@ -93,6 +94,7 @@ type healthFact struct {
 	FormsFailed  int64
 	FormsFilling bool
 	BackupOld    bool
+	NoBackup     bool
 }
 
 func (s *Server) healthClock() time.Time {
@@ -202,7 +204,15 @@ func (s *Server) computeHealth(ctx context.Context, now time.Time, siteID string
 		return nil, berr
 	}
 	backupConfigured := s.backups.Load() != nil
-	backupOld := (backupConfigured || lastBackup > 0) && (lastBackup == 0 || nowMs-lastBackup > healthBackupMaxAgeMs)
+	backupOld := lastBackup > 0 && nowMs-lastBackup > healthBackupMaxAgeMs
+	noBackup := false
+	if backupConfigured && lastBackup == 0 {
+		since, serr := s.backupStorageConnectedAt(ctx)
+		if serr != nil {
+			return nil, serr
+		}
+		noBackup = since > 0 && nowMs-since > healthBackupMaxAgeMs
+	}
 
 	out := make([]siteHealth, 0, len(sites))
 	for _, sr := range sites {
@@ -220,7 +230,7 @@ func (s *Server) computeHealth(ctx context.Context, now time.Time, siteID string
 		f := healthFact{
 			SiteID: sr.id, Name: sr.name, Domain: primary,
 			State: publish.EffectiveState(sr.state, sr.maintenance, sr.until, nowMs), Domains: domains,
-			BrokenLinks: brokenBySite[sr.id], BackupOld: backupOld,
+			BrokenLinks: brokenBySite[sr.id], BackupOld: backupOld, NoBackup: noBackup,
 		}
 		if fm, ok := formsBySite[sr.id]; ok {
 			f.FormsFailed, f.FormsFilling = fm.Failed, fm.Filling
@@ -229,6 +239,26 @@ func (s *Server) computeHealth(ctx context.Context, now time.Time, siteID string
 		out = append(out, siteHealth{SiteID: sr.id, Name: sr.name, Domain: primary, Status: status, Reason: reason})
 	}
 	return out, nil
+}
+
+// backupStorageConnectedAt is when the current backup storage was connected. Panel-managed
+// storage records it on its settings row. For environment-configured storage there is no
+// connection event, so the installation's age is the closest honest bound.
+func (s *Server) backupStorageConnectedAt(ctx context.Context) (int64, error) {
+	if s.cfg.Backups() {
+		var at int64
+		err := s.db.R.QueryRowContext(ctx, `SELECT created_at FROM admin WHERE id = 1`).Scan(&at)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		return at, err
+	}
+	var at int64
+	err := s.db.R.QueryRowContext(ctx, `SELECT updated_at FROM settings WHERE key = ?`, storageSetting).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return at, err
 }
 
 // evaluateSiteHealth picks the worst stored problem: red before yellow before fine, while
@@ -318,6 +348,9 @@ func evaluateSiteHealth(f healthFact, nowMs int64) (string, string) {
 	}
 	if f.BackupOld {
 		addYellow(4, healthReasonBackupOld)
+	}
+	if f.NoBackup {
+		addYellow(4, healthReasonNoBackup)
 	}
 	if redRank != 0 {
 		return healthRed, redReason

@@ -117,30 +117,100 @@ func hashFile(path string) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), n, err
 }
 
-// changes is the section of a version. Release candidates describe what is not released yet.
-func changes(changelog, version string) (string, error) {
-	title := strings.TrimPrefix(version, "v")
-	if semver.Prerelease(version) != "" {
-		title = "Unreleased"
+// A changelog section is one `## [...]` section of CHANGELOG.md, with its heading kept
+// verbatim so the panel can show the versions it keeps.
+type changelogSection struct {
+	label   string
+	heading string
+	lines   []string
+	body    string
+}
+
+func parseChangelog(changelog string) []changelogSection {
+	var sections []changelogSection
+	for _, raw := range strings.Split(strings.ReplaceAll(changelog, "\r\n", "\n"), "\n") {
+		if rest, ok := strings.CutPrefix(raw, "## ["); ok {
+			if name, _, closed := strings.Cut(rest, "]"); closed {
+				sections = append(sections, changelogSection{label: strings.TrimSpace(name), heading: raw})
+				continue
+			}
+		}
+		if len(sections) > 0 {
+			sections[len(sections)-1].lines = append(sections[len(sections)-1].lines, raw)
+		}
 	}
-	var out []string
-	found := false
-	for line := range strings.Lines(changelog) {
-		if rest, ok := strings.CutPrefix(line, "## ["); ok {
-			if found {
+	for i := range sections {
+		sections[i].body = strings.TrimSpace(strings.Join(sections[i].lines, "\n"))
+	}
+	return sections
+}
+
+func sectionVersion(label string) string {
+	v := strings.TrimSpace(label)
+	if update.ValidVersion(v) {
+		return v
+	}
+	if update.ValidVersion("v" + v) {
+		return "v" + v
+	}
+	return ""
+}
+
+// changes is the section of a version plus the sections after minUpdatableFrom that the
+// update panel may need when skipping releases. Release candidates describe what is not
+// released yet.
+func changes(changelog, version string) (string, error) {
+	return changesSince(changelog, version, minUpdatableFrom)
+}
+
+func changesSince(changelog, version, minimum string) (string, error) {
+	title := strings.TrimPrefix(version, "v")
+	if !update.ValidVersion(version) {
+		return "", fmt.Errorf("invalid version %q", version)
+	}
+	sections := parseChangelog(changelog)
+	target := -1
+	targetHeading := ""
+	for i, sec := range sections {
+		if sectionVersion(sec.label) == version {
+			target = i
+			targetHeading = sec.heading
+			break
+		}
+	}
+	if target == -1 && semver.Prerelease(version) != "" {
+		for i, sec := range sections {
+			if sec.label == "Unreleased" {
+				target = i
+				targetHeading = "## [" + title + "]"
 				break
 			}
-			name, _, _ := strings.Cut(rest, "]")
-			found = name == title
-			continue
-		}
-		if found {
-			out = append(out, strings.TrimRight(line, "\r\n"))
 		}
 	}
-	text := strings.TrimSpace(strings.Join(out, "\n"))
-	if text == "" {
+	if target == -1 || sections[target].body == "" {
 		return "", fmt.Errorf("the changelog has no section [%s] with contents", title)
 	}
-	return text, nil
+	floor := sectionVersion(strings.TrimSpace(minimum))
+	keep := map[int]string{target: targetHeading}
+	for i, sec := range sections {
+		if i == target || sec.label == "Unreleased" {
+			continue
+		}
+		secVersion := sectionVersion(sec.label)
+		if secVersion == "" {
+			continue
+		}
+		if floor == "" || (semver.Compare(secVersion, floor) > 0 && semver.Compare(secVersion, version) <= 0) {
+			keep[i] = sec.heading
+		}
+	}
+	var out []string
+	for i, sec := range sections {
+		heading, ok := keep[i]
+		if !ok || sec.body == "" {
+			continue
+		}
+		out = append(out, heading+"\n\n"+sec.body)
+	}
+	return strings.Join(out, "\n\n"), nil
 }

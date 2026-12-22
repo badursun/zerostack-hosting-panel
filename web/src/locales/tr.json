@@ -2210,6 +2210,7 @@
   "health.reason.broken_links": "Son analizde kırık bağlantılar var",
   "health.reason.quarantine_filling": "Form karantinası doluyor",
   "health.reason.backup_old": "Yedek 2 günden eski",
+  "health.reason.no_backup": "Henüz yedek yok — Ayarlar > Yedekler bölümünde Şimdi yedekle’yi seçin",
   "health.reason.suspended": "Askıda",
   "health.reason.maintenance": "Bakımda",
   "health.reason.not_checked": "Henüz kontrol edilmedi",
