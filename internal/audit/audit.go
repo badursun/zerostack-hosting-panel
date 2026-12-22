@@ -46,6 +46,13 @@ func New(w, r *sql.DB) *Log { return &Log{w: w, r: r} }
 // Record stores an entry. Failures to audit are returned so callers can log them; they never
 // silently pass.
 func (l *Log) Record(ctx context.Context, e Entry) error {
+	_, err := l.RecordID(ctx, e)
+	return err
+}
+
+// RecordID is Record and returns the stored row id, for callers that may aggregate later
+// events into the same record.
+func (l *Log) RecordID(ctx context.Context, e Entry) (int64, error) {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
@@ -54,11 +61,30 @@ func (l *Log) Record(ctx context.Context, e Entry) error {
 	}
 	d, err := json.Marshal(e.Details)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	_, err = l.w.ExecContext(context.WithoutCancel(ctx), `INSERT INTO audit_log (at, actor, ip, action, action_group, target, result, details)
+	res, err := l.w.ExecContext(context.WithoutCancel(ctx), `INSERT INTO audit_log (at, actor, ip, action, action_group, target, result, details)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.At.UnixMilli(), e.Actor, e.IP, e.Action, ActionGroup(e.Action), e.Target, e.Result, string(d))
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// UpdateAggregated updates the time, result and details of an existing record without
+// changing its actor, address or action. It is used for rate-limited denial records whose
+// repeated events are counted in one row.
+func (l *Log) UpdateAggregated(ctx context.Context, id int64, at time.Time, result string, details map[string]any) error {
+	if details == nil {
+		details = map[string]any{}
+	}
+	d, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	_, err = l.w.ExecContext(context.WithoutCancel(ctx), `UPDATE audit_log SET at = ?, result = ?, details = ? WHERE id = ?`,
+		at.UnixMilli(), result, string(d), id)
 	return err
 }
 

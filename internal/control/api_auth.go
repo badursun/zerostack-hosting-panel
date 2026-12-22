@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
@@ -38,7 +37,14 @@ func (s *Server) record(r *http.Request, action, target, result string, details 
 	if sessionID(r) == "" && action != "auth.logout" {
 		actor = "anonymous"
 	}
-	if err := s.audit.Record(r.Context(), audit.Entry{Actor: actor, IP: s.clientIP(r), Action: action, Target: target, Result: result, Details: details}); err != nil {
+	e := audit.Entry{At: s.nowTime(), Actor: actor, IP: s.clientIP(r), Action: action, Target: target, Result: result, Details: details}
+	if actor == "anonymous" && (result == audit.Failed || result == audit.Denied) {
+		if err := s.recordThrottledAudit(r.Context(), e, true); err != nil {
+			s.log.Error("audit write failed", "action", action, "error", err)
+		}
+		return
+	}
+	if err := s.audit.Record(r.Context(), e); err != nil {
 		s.log.Error("audit write failed", "action", action, "error", err)
 	}
 }
@@ -76,27 +82,29 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username s
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
-	if ok, wait := s.limiter.Allow(ip); !ok {
-		secs := int(wait.Round(time.Second).Seconds())
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		s.record(r, "auth.login", "", audit.Denied, map[string]any{"reason": "rate_limited"})
-		writeError(w, http.StatusTooManyRequests, "auth.rate_limited", map[string]any{"retry_after": secs})
-		return
-	}
 	var c credentials
 	if !readJSON(w, r, &c) {
+		return
+	}
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	if !ok {
+		writeRateLimited(w, wait)
+		s.record(r, "auth.login", "", audit.Denied, map[string]any{"reason": "rate_limited"})
 		return
 	}
 	if err := s.auth.Authenticate(r.Context(), c.Username, c.Password); err != nil {
 		if !errors.Is(err, auth.ErrBadCredentials) {
 			s.log.Error("authentication error", "error", err)
 		}
-		s.limiter.Failure(ip)
+		attempt.Fail()
 		s.record(r, "auth.login", "", audit.Failed, nil)
 		writeError(w, http.StatusUnauthorized, "auth.invalid_credentials", nil)
 		return
 	}
-	s.limiter.Success(ip)
+	attempt.Succeed()
+	s.syncLimiterPassword(r.Context())
+	done := s.recoverySpace()
+	defer done()
 	s.record(r, "auth.login", "", audit.OK, nil)
 	s.startSession(w, r, c.Username)
 }
@@ -139,16 +147,23 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if ok, _ := s.limiter.Allow(ip); !ok || !s.setup.Consume(req.Token) {
-		s.limiter.Failure(ip)
+	attempt, _, ok := s.beginAuthAttempt(r.Context(), ip)
+	if !ok || !s.setup.Consume(req.Token) {
+		if attempt != nil {
+			attempt.Fail()
+		}
 		s.record(r, "auth.setup", "", audit.Denied, nil)
 		writeError(w, http.StatusForbidden, "setup.invalid_token", nil)
 		return
 	}
+	done := s.recoverySpace()
+	defer done()
 	if err := s.auth.CreateAdmin(r.Context(), req.Username, req.Password); err != nil {
+		attempt.Cancel()
 		s.writeAdminCreateError(w, r, err)
 		return
 	}
+	attempt.Succeed()
 	if req.Language != "" {
 		if _, err := s.db.W.ExecContext(r.Context(), `INSERT INTO settings (key, value, updated_at) VALUES ('public_pages_language', ?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, req.Language, time.Now().UnixMilli()); err != nil {
@@ -188,17 +203,21 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if ok, _ := s.limiter.Allow(ip); !ok {
-		writeError(w, http.StatusTooManyRequests, "auth.rate_limited", nil)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	if !ok {
+		writeRateLimited(w, wait)
 		return
 	}
 	if s.auth.Authenticate(r.Context(), a.Username, req.Current) != nil {
-		s.limiter.Failure(ip)
+		attempt.Fail()
 		s.record(r, "auth.password_change", "", audit.Failed, nil)
 		// Not 401: 401 means "no session or it ended" to the panel client, which signs out.
 		writeError(w, http.StatusUnprocessableEntity, "auth.invalid_current_password", nil)
 		return
 	}
+	attempt.Succeed()
+	done := s.recoverySpace()
+	defer done()
 	if err := s.auth.SetPassword(r.Context(), req.New); err != nil {
 		if errors.Is(err, auth.ErrWeakPassword) {
 			writeError(w, http.StatusUnprocessableEntity, "auth.weak_password", map[string]any{"min": auth.MinPasswordLength, "max": auth.MaxPasswordLength})
@@ -207,6 +226,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.writeInternal(w, r, err)
 		return
 	}
+	s.syncLimiterPassword(r.Context())
 	s.record(r, "auth.password_change", "", audit.OK, nil)
 	s.startSession(w, r, a.Username) // every old session, including this one, has ended
 }

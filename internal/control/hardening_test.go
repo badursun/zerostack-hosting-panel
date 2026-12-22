@@ -1,0 +1,181 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/audit"
+	"github.com/badursun/zerostack-hosting-panel/internal/auth"
+)
+
+func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
+	e := newEnv(t)
+	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
+		t.Fatal(err)
+	}
+	const n = 100
+	var ok401, limited atomic.Int64
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "198.51.100.7:1000",
+				body: fmt.Sprintf(`{"username":"admin","password":"wrong password %d"}`, i)})
+			switch rec.Code {
+			case 401:
+				ok401.Add(1)
+			case 429:
+				limited.Add(1)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if ok401.Load() > 5 || ok401.Load()+limited.Load() != n {
+		t.Fatalf("parallel attempts: %d checked, %d refused, want at most 5 checks", ok401.Load(), limited.Load())
+	}
+}
+
+func TestForeignFailuresDoNotLockOutAdministrator(t *testing.T) {
+	e := newEnv(t)
+	if _, _ = e.login(); false {
+	}
+	for i := 0; i < 100; i++ {
+		rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: fmt.Sprintf("198.51.%d.7:1", i+1),
+			body: `{"username":"x","password":"wrong"}`})
+		if rec.Code != 401 {
+			t.Fatalf("foreign failure %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "203.0.113.50:1",
+		body: `{"username":"admin","password":"` + password + `"}`})
+	if rec.Code != 200 {
+		t.Fatalf("administrator after 100 foreign failures: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPasswordResetFromShellClearsLockout(t *testing.T) {
+	e := newEnv(t)
+	if _, _ = e.login(); false {
+	}
+	if _, err := e.s.db.W.Exec(`UPDATE admin SET password_changed_at = ? WHERE id = 1`, time.Now().Add(-time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "203.0.113.50:1",
+			body: `{"username":"admin","password":"wrong password 123"}`})
+		if rec.Code != 401 {
+			t.Fatalf("wrong attempt %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "203.0.113.50:1",
+		body: `{"username":"admin","password":"` + password + `"}`}); rec.Code != 429 {
+		t.Fatalf("locked address was not refused: %d %s", rec.Code, rec.Body.String())
+	}
+	// The shell reset-password command uses a separate store, like a separate process.
+	cli := auth.NewStore(e.s.db.W, e.s.db.R, nil, time.Hour, time.Hour)
+	cli.Params = e.s.auth.Params
+	if err := cli.SetPassword(context.Background(), "another long password"); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "203.0.113.50:1",
+		body: `{"username":"admin","password":"another long password"}`})
+	if rec.Code != 200 {
+		t.Fatalf("login after password reset: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
+	e := newEnv(t)
+	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 300; i++ {
+		rec := e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "198.51.100.9:1",
+			body: `{"username":"admin","password":"wrong password 123"}`})
+		if rec.Code != 401 && rec.Code != 429 {
+			t.Fatalf("attempt %d: %d %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	var rows int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND ip = '198.51.100.0/24'`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("rejected logins from one address wrote %d audit rows, want 1", rows)
+	}
+	var details string
+	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'auth.login' AND ip = '198.51.100.0/24'`).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	var d map[string]any
+	if err := json.Unmarshal([]byte(details), &d); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := d["count"].(float64); n < 2 {
+		t.Fatalf("aggregated audit count = %v, details %s", d["count"], details)
+	}
+}
+
+func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
+	e := newEnv(t)
+	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
+		t.Fatal(err)
+	}
+	e.s.limiter.GlobalDelay = 0
+	for i := 0; i < 130; i++ {
+		e.do(req{method: "POST", path: "/api/session", origin: origin, remote: fmt.Sprintf("198.51.%d.7:1", i+1),
+			body: `{"username":"admin","password":"wrong password 123"}`})
+	}
+	var rows int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND result IN ('failed', 'denied')`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows > auditAnonRowCap+2 {
+		t.Fatalf("anonymous denial rows = %d, cap is %d (+ overflow)", rows, auditAnonRowCap)
+	}
+}
+
+func TestWebhookDenialsShareOneAuditRow(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 50; i++ {
+		if err := e.s.recordThrottledAudit(context.Background(), audit.Entry{At: e.s.nowTime(), Actor: "webhook",
+			IP: "203.0.113.9", Action: "site.git_webhook", Target: "s_x", Result: audit.Denied}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'site.git_webhook' AND ip = '203.0.113.9'`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("webhook denials wrote %d rows, want 1", rows)
+	}
+}
+
+func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
+	e := newEnv(t)
+	if err := e.s.auth.CreateAdmin(context.Background(), "admin", password); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "reserve")
+	if err := os.WriteFile(path, make([]byte, 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &spaceReserve{path: path, target: func() int64 { return 4096 }, available: func(string) (int64, error) { return 0, nil }}
+	e.s.reserve = r
+	for i := 0; i < 20; i++ {
+		e.do(req{method: "POST", path: "/api/session", origin: origin, remote: "198.51.100.9:1",
+			body: `{"username":"admin","password":"wrong password 123"}`})
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("rejected logins released the disk reserve: %v", err)
+	}
+}
