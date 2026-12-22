@@ -30,10 +30,13 @@
 > üretim kullanımına hazır değildir; ilk kararlı sürüm `v0.1.0` olacaktır ve buradaki ekran görüntüleri mevcut derlemeyi
 > gösterir.
 >
-> Şimdiye kadar gerçek servislerle denenenler: SMTP üzerinden iletişim formu e-postası, Cloudflare API token'ı ve Turnstile
-> widget kurulumu, Cloudflare R2'ye yedek ve tek site geri yükleme. Resend ile gönderim, Cloudflare DNS ve sertifika
-> değişiklikleri, Turnstile ziyaretçi doğrulaması ve kapatma henüz denenmedi. Gerçek sunucuya kurulum ve yayımlanmış sürüm
-> hattı bu sürüm adayıyla deneniyor.
+> Gerçek bir sunucuda şimdiye kadar denenenler: Traefik arkasında kurulum; panelden imzalı güncelleme (rc.1 → rc.2 ve
+> rc.1 → rc.3, ön sürüm kanalı dahil); Cloudflare DNS'e proxy'li A kaydı yazma; Cloudflare kenar sertifikası kontrolü;
+> SMTP üzerinden iletişim formu e-postası; Cloudflare API token'ı ve Turnstile widget kurulumu; Cloudflare R2'ye yedek ve
+> tek site geri yükleme.
+>
+> Henüz denenmeyenler: Resend ile gönderim, Cloudflare origin sertifikası yükleme, Turnstile ziyaretçi doğrulaması ve
+> kararlı sürüm.
 
 ## ZeroStack nedir?
 

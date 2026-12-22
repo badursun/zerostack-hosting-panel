@@ -30,10 +30,13 @@
 > real server. It is not ready for production use yet; the first stable release will be `v0.1.0`, and the screenshots
 > here show the current build.
 >
-> Tried against real services so far: contact-form delivery over SMTP, a Cloudflare API token and Turnstile widget
-> set-up, and a backup to Cloudflare R2 with a single-site restore. Delivery through Resend, Cloudflare DNS and
-> certificate changes, and Turnstile visitor checks and switch-off have not been tried yet. Real-server installation and
-> the published release pipeline are being tried with this release candidate.
+> Tried on a real server so far: installation behind Traefik; signed updates from the panel (rc.1 → rc.2 and
+> rc.1 → rc.3, including the pre-release channel); writing a proxied A record in Cloudflare DNS; checking a Cloudflare
+> edge certificate; contact-form delivery over SMTP; a Cloudflare API token and Turnstile widget set-up; and a backup
+> to Cloudflare R2 with a single-site restore.
+>
+> Not tried yet: Resend delivery, uploading a Cloudflare origin certificate, Turnstile visitor verification, and the
+> stable release.
 
 ## What is ZeroStack?
 
