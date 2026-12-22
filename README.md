@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml"><img alt="CI status on develop" src="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
-  <img alt="Project status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-orange.svg">
+  <img alt="Project status: release candidate" src="https://img.shields.io/badge/status-release--candidate-orange.svg">
 </p>
 
 <p align="center"><strong>English</strong> · <a href="README.tr.md">Türkçe</a></p>
@@ -23,12 +23,14 @@
 <p align="center"><sub>The ZeroStack panel — Overview with the side menu (sample data).</sub></p>
 
 > [!IMPORTANT]
-> ZeroStack is under active development and not ready for production use yet. The first release will be `v0.1.0`; the screenshots here show the current development build.
+> ZeroStack is a release candidate ahead of `v0.1.0`: the `v0.1.0` release candidate is published and being tried on a
+> real server. It is not ready for production use yet; the first stable release will be `v0.1.0`, and the screenshots
+> here show the current build.
 >
-> Real services tried so far: contact-form delivery over SMTP, a Cloudflare API token and Turnstile widget set-up, and a
-> backup to Cloudflare R2 with a single-site restore. Delivery through Resend, Cloudflare DNS and certificate changes,
-> Turnstile visitor checks and switch-off, installation on a real server and the published release pipeline have not
-> been tried yet.
+> Tried against real services so far: contact-form delivery over SMTP, a Cloudflare API token and Turnstile widget
+> set-up, and a backup to Cloudflare R2 with a single-site restore. Delivery through Resend, Cloudflare DNS and
+> certificate changes, and Turnstile visitor checks and switch-off have not been tried yet. Real-server installation and
+> the published release pipeline are being tried with this release candidate.
 
 ## What is ZeroStack?
 
@@ -85,7 +87,7 @@ ZeroStack is deliberately narrow. cPanel and Plesk are mature general-purpose ho
 
 ## What is in the v0.1 scope
 
-The first release is still in development. Its scope includes:
+The first stable release will be `v0.1.0`; its scope includes:
 
 - **Publish from a ZIP, URL or Git** — by hand or on every push; validated archives (Zip Slip, zip bombs, unsafe files), staged atomic releases, a browser file manager and code editor.
 - **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
@@ -137,14 +139,13 @@ The first release is still in development. Its scope includes:
 
 ## Install
 
-> Available with the first release, `v0.1.0`. The command below downloads the latest published release, so it cannot work
-> until `v0.1.0` is released; there is nothing to download yet.
+The installer takes only the latest stable release by default; the first stable release will be `v0.1.0`. Until then, install the current release candidate by naming its version:
 
 On a Linux server with Docker:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash
+  | sudo bash -s -- --version 0.1.0-rc.2
 ```
 
 The installer downloads the compose files and image from the chosen GitHub release, checks every file against that release's `SHA256SUMS` and pulls the image by the digest in `IMAGE_DIGEST`. Optional independent check: `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel` for the binary and `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'` for the image.
@@ -157,7 +158,7 @@ Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deplo
 
 ### Is ZeroStack ready for production?
 
-No. ZeroStack is pre-alpha and under active development, and `v0.1.0` has not been released. The screenshots and feature list describe the current development build and planned v0.1 scope. Star or watch the repository to follow progress.
+No — ZeroStack is not ready for production use yet. It is a release candidate ahead of `v0.1.0`: the release candidate is published and being tried on a real server, but the stable `v0.1.0` release has not been published yet. The screenshots and feature list describe the current build and v0.1 scope. Star or watch the repository to follow progress.
 
 ### Do contact forms work on a static site?
 
