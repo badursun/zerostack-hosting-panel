@@ -4,7 +4,7 @@
 
 ZeroStack reads `ZEROSTACK_*` variables from the process environment and an optional env file (`--config FILE`); values in the process environment take precedence. Required entries depend on the mode (`control`, `origin`, `admin`). A variable marked secret also accepts `<NAME>_FILE=/path/to/file` in place of the value.
 
-The supplied Compose files and the systemd control unit limit control (including its content workers) to 1 GiB of memory. The image worker is capped at 640 MiB and each minification worker at 256 MiB; the shared worker admission budget is 896 MiB (one minification worker can run beside an image conversion, two when no image conversion is active). On Linux the worker memory limit uses RLIMIT_DATA; on other systems the worker keeps its stack, GOMEMLIMIT and time limits.
+The supplied Compose files and the systemd control unit limit control (including its content workers) to 1 GiB of memory. The image worker is capped at 640 MiB, each minification worker at 256 MiB and the analysis worker at 256 MiB; all share a worker admission budget of 896 MiB (one minification worker fits beside an image conversion, two when no image conversion runs; one analysis worker and one image worker fill the budget exactly, so minification waits). On Linux the worker memory limit uses RLIMIT_DATA; on other systems the worker keeps its stack, GOMEMLIMIT and time limits.
 
 | Variable | Default | Required | Description |
 | --- | --- | --- | --- |
