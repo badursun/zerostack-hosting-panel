@@ -69,14 +69,14 @@ func accRequireDocker(t *testing.T) {
 	}
 }
 
-func accFreePort(t *testing.T) int {
+func accListen(t *testing.T, address string) (net.Listener, int) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln, ln.Addr().(*net.TCPAddr).Port
 }
 
 func accDocker(t *testing.T, args ...string) string {
@@ -87,6 +87,19 @@ func accDocker(t *testing.T, args ...string) string {
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func accDockerPort(t *testing.T, container, port string) int {
+	t.Helper()
+	_, portText, err := net.SplitHostPort(accDocker(t, "port", container, port))
+	if err != nil {
+		t.Fatalf("docker port %s %s: %v", container, port, err)
+	}
+	n, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatalf("docker port %s %s: %v", container, port, err)
+	}
+	return n
 }
 
 func accEventually(t *testing.T, what string, timeout time.Duration, fn func() bool) {
@@ -349,8 +362,8 @@ func accOpenSlow(addr, host string) (net.Conn, error) {
 // slow client connections waiting while the forms listener already let them go.
 func accSlowBodyPhase(t *testing.T, kind, addr string, adminPort, apiPort int, dynDir string, originPort int) {
 	t.Helper()
-	formsPort := accFreePort(t)
-	controlPort := accFreePort(t)
+	controlLn, controlPort := accListen(t, "0.0.0.0:0")
+	formsLn, formsPort := accListen(t, "0.0.0.0:0")
 	panelHost := "panel-slow-" + kind + ".example.com"
 	siteHost := "slow-" + kind + "-" + strconv.FormatInt(time.Now().UnixNano()%100000000, 36) + ".example.com"
 	e := newEnvWith(t, func(c *config.Config) {
@@ -371,6 +384,8 @@ func accSlowBodyPhase(t *testing.T, kind, addr string, adminPort, apiPort int, d
 		c.TrustedProxies = accTrustedProxies(kind)
 		c.UpdateMode = "off"
 	})
+	e.s.controlListener = controlLn
+	e.s.formsListener = formsLn
 	ctx := context.Background()
 	zipPath := filepath.Join(t.TempDir(), "site.zip")
 	zf, err := os.Create(zipPath)
@@ -457,12 +472,10 @@ func accProxyAcceptance(t *testing.T, kind string) {
 	previewHost := "preview-" + suffix + ".example.com"
 	panelHost := "panel-" + suffix + ".example.com"
 
-	controlPort := accFreePort(t)
-	formsPort := accFreePort(t)
+	controlLn, controlPort := accListen(t, "0.0.0.0:0")
+	formsLn, formsPort := accListen(t, "0.0.0.0:0")
 	originPort := accOriginStub(t)
-	httpsPort := accFreePort(t)
-	adminPort := accFreePort(t)
-	apiPort := accFreePort(t)
+	var httpsPort, adminPort, apiPort int
 
 	// Panel route in the proxy: the panel host is not managed by ZeroStack's site routes.
 	containerName := "zs-forms-accept-" + kind + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -477,7 +490,7 @@ func accProxyAcceptance(t *testing.T, kind string) {
 	if kind == "caddy" {
 		dir := t.TempDir()
 		cfg := map[string]any{
-			"admin": map[string]any{"listen": "0.0.0.0:2019", "origins": []string{fmt.Sprintf("127.0.0.1:%d", adminPort)}},
+			"admin": map[string]any{"listen": "0.0.0.0:2019", "origins": []string{"127.0.0.1"}},
 			"apps": map[string]any{
 				"http": map[string]any{"servers": map[string]any{"srv0": map[string]any{
 					"listen": []string{":443"},
@@ -500,7 +513,7 @@ func accProxyAcceptance(t *testing.T, kind string) {
 			t.Fatal(err)
 		}
 		containerArgs = append(containerArgs,
-			"-p", fmt.Sprintf("127.0.0.1:%d:2019", adminPort), "-p", fmt.Sprintf("127.0.0.1:%d:443", httpsPort),
+			"-p", "127.0.0.1::2019", "-p", "127.0.0.1::443",
 			"-v", dir+":/cfg:ro", "caddy:2.10", "caddy", "run", "--config", "/cfg/config.json")
 	} else {
 		dynDir = t.TempDir()
@@ -509,13 +522,19 @@ func accProxyAcceptance(t *testing.T, kind string) {
 			t.Fatal(err)
 		}
 		containerArgs = append(containerArgs,
-			"-p", fmt.Sprintf("127.0.0.1:%d:8080", apiPort), "-p", fmt.Sprintf("127.0.0.1:%d:443", httpsPort),
+			"-p", "127.0.0.1::8080", "-p", "127.0.0.1::443",
 			"-v", dynDir+":/dyn", "traefik:v3.6",
 			"--providers.file.directory=/dyn", "--providers.file.watch=true",
 			"--entrypoints.websecure.address=:443", "--api.insecure=true", "--log.level=ERROR")
 	}
 	accDocker(t, containerArgs...)
 	t.Cleanup(func() { exec.Command("docker", "rm", "-f", containerName).Run() })
+	httpsPort = accDockerPort(t, containerName, "443")
+	if kind == "caddy" {
+		adminPort = accDockerPort(t, containerName, "2019")
+	} else {
+		apiPort = accDockerPort(t, containerName, "8080")
+	}
 
 	// Wait for the proxy's control API before control starts applying routes.
 	if kind == "caddy" {
@@ -557,6 +576,8 @@ func accProxyAcceptance(t *testing.T, kind string) {
 		c.TrustedProxies = accTrustedProxies(kind)
 		c.UpdateMode = "off"
 	})
+	e.s.controlListener = controlLn
+	e.s.formsListener = formsLn
 	ctx := context.Background()
 
 	zipPath := filepath.Join(t.TempDir(), "site.zip")

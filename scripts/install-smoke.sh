@@ -125,14 +125,18 @@ require_tool() {
   command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"
 }
 
-free_port() {
-  python3 - <<'PY'
-import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
-PY
+compose_port() { # compose_port <service> <container port>
+  local mapping
+  mapping=$(dc port "$1" "$2" 2>/dev/null | head -n 1 || true)
+  [ -n "$mapping" ] || die "docker compose did not publish $1:$2"
+  printf '%s\n' "${mapping##*:}"
+}
+
+refresh_proxy_ports() {
+  HTTP_PORT=$(docker port "$CUR_PROXY_CONTAINER" 80 2>/dev/null | head -n 1 | sed 's/.*://' || true)
+  HTTPS_PORT=$(docker port "$CUR_PROXY_CONTAINER" 443 2>/dev/null | head -n 1 | sed 's/.*://' || true)
+  ADMIN_PORT=$(docker port "$CUR_PROXY_CONTAINER" 2019 2>/dev/null | head -n 1 | sed 's/.*://' || true)
+  [ -n "$HTTPS_PORT" ] || die "proxy container $CUR_PROXY_CONTAINER did not publish HTTPS"
 }
 
 local_address() { # an address of this machine other than 127.0.0.1, for a listener that is not on loopback
@@ -150,20 +154,22 @@ print("" if ip.startswith("127.") else ip)
 PY
 }
 
-start_non_accepting_listener() { # start_non_accepting_listener <address> <port>
-  local address=$1 port=$2 ready="$TMP/listener.ready"
+start_non_accepting_listener() { # start_non_accepting_listener <address>; sets HTTPS_PORT
+  local address=$1 ready="$TMP/listener.ready"
   rm -f "$ready"
-  python3 - "$address" "$port" "$ready" >/dev/null 2>&1 <<'PY' &
+  python3 - "$address" "$ready" >/dev/null 2>&1 <<'PY' &
 import socket, sys, time
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind((sys.argv[1], int(sys.argv[2])))
+s.bind((sys.argv[1], 0))
 s.listen(0)
-open(sys.argv[3], "w").close()
+with open(sys.argv[2], "w") as f:
+    f.write(str(s.getsockname()[1]))
 time.sleep(300)
 PY
   CUR_LISTENER_PID=$!
-  wait_until "non-accepting listener on $address:$port" 10 test -f "$ready"
+  wait_until "non-accepting listener on $address" 10 test -s "$ready"
+  HTTPS_PORT=$(cat "$ready")
   rm -f "$ready"
 }
 
@@ -580,7 +586,7 @@ start_proxy() { # start_proxy <caddy|traefik>
       cat > "$CUR_DIR/Caddyfile" <<CADDYFILE
 {
 	admin 0.0.0.0:2019 {
-		origins caddy:2019 127.0.0.1:$ADMIN_PORT
+		origins caddy:2019 127.0.0.1
 	}
 }
 https://$PANEL_HOST {
@@ -590,9 +596,10 @@ https://$PANEL_HOST {
 CADDYFILE
       chmod 644 "$CUR_DIR/Caddyfile"
       docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias caddy \
-        -p "127.0.0.1:$HTTPS_PORT:443" -p "127.0.0.1:$ADMIN_PORT:2019" \
+        -p "127.0.0.1::443" -p "127.0.0.1::2019" \
         -v "$CUR_DIR/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CERTS_PROXY_DIR:/certs:ro" \
         caddy:2.10 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+      refresh_proxy_ports
       wait_until "caddy admin API" 30 caddy_admin_ready
       ;;
     traefik)
@@ -622,10 +629,11 @@ tls:
 CERTSFILE
       chmod 644 "$dyn/panel.yml" "$dyn/certs.yml"
       docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
-        -p "127.0.0.1:$HTTPS_PORT:443" \
+        -p "127.0.0.1::443" \
         -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
         traefik:v3.6 --providers.file.directory=/dyn --providers.file.watch=true \
         --entrypoints.websecure.address=:443 --log.level=ERROR >/dev/null
+      refresh_proxy_ports
       ;;
     *) die "unknown proxy $proxy" ;;
   esac
@@ -694,11 +702,6 @@ run_example() { # run_example <caddy|traefik>
   CUR_DIR="$TMP/$proxy"
   mkdir -p "$CUR_DIR"
   chmod 755 "$CUR_DIR"
-  HTTPS_PORT=$(free_port)
-  ADMIN_PORT=$(free_port)
-  if [ "$ADMIN_PORT" = "$HTTPS_PORT" ]; then ADMIN_PORT=$(free_port); fi
-
-  log "[$proxy] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
   cp "$ROOT/deploy/compose/$proxy/compose.yml" "$CUR_DIR/compose.yml"
   CUR_NETWORK="${CUR_PROJECT}-net"
   docker network create "$CUR_NETWORK" >/dev/null
@@ -707,6 +710,7 @@ run_example() { # run_example <caddy|traefik>
 
   write_env_and_override "$proxy"
   start_proxy "$proxy"
+  log "[$proxy] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
 
   if ! dc up -d >"$CUR_DIR/up.log" 2>&1; then
     cat "$CUR_DIR/up.log" >&2
@@ -776,9 +780,9 @@ run_installer() {
   local proxy=standalone http_port code before out
   CUR_PROJECT="zs-smoke-$proxy-$$-$RANDOM"
   CUR_DIR="$TMP/$proxy"
-  HTTPS_PORT=$(free_port)
-  http_port=$(free_port)
-  log "[$proxy] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
+  HTTPS_PORT=0
+  http_port=0
+  log "[$proxy] project=$CUR_PROJECT"
   installer_env() { # <path_prefix> <fail_mode> <race_port> <race_container> <installer args...>
     local prefix=$1 fail=$2 race=$3 race_container=$4
     shift 4
@@ -790,22 +794,36 @@ run_installer() {
 
   # What it must refuse, without leaving anything behind.
   if installer --domain "not a domain" --yes >"$TMP/refused.log" 2>&1 || [ -e "$CUR_DIR" ]; then die "[$proxy] accepted a wrong domain"; fi
-  python3 -m http.server "$HTTPS_PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+  local busy_port_file="$TMP/busy-http.port"
+  rm -f "$busy_port_file"
+  python3 - "$busy_port_file" >/dev/null 2>&1 <<'PY' &
+import http.server, sys
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(sys.argv[1], "w") as f:
+    f.write(str(httpd.server_address[1]))
+httpd.serve_forever()
+PY
   local busy=$!
-  port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$HTTPS_PORT") 2>/dev/null; }
-  wait_until "a busy port" 10 port_open
+  wait_until "a busy HTTP port" 10 test -s "$busy_port_file"
+  HTTPS_PORT=$(cat "$busy_port_file")
   if installer --domain "$PANEL_HOST" --yes >"$TMP/refused.log" 2>&1 || [ -e "$CUR_DIR" ]; then kill "$busy"; die "[$proxy] accepted a port in use"; fi
   kill "$busy"
   wait "$busy" 2>/dev/null || true
   grep -q "is in use" "$TMP/refused.log" || die "[$proxy] did not say why: $(cat "$TMP/refused.log")"
   ok "[$proxy] refuses a wrong domain and a port in use"
 
-  python3 - "$HTTPS_PORT" <<'PY'
+  rm -f "$TMP/timewait.port"
+  python3 - "$TMP/timewait.port" <<'PY'
 import socket, sys, time
-port = int(sys.argv[1])
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", port))
+s.bind(("127.0.0.1", 0))
+port = s.getsockname()[1]
+with open(sys.argv[1], "w") as f:
+    f.write(str(port))
 s.listen(1)
 c = socket.create_connection(("127.0.0.1", port))
 a, _ = s.accept()
@@ -820,6 +838,7 @@ c.close()
 s.close()
 time.sleep(0.1)
 PY
+  HTTPS_PORT=$(cat "$TMP/timewait.port")
   if ! installer --domain "$PANEL_HOST" --check >"$TMP/check-timewait.log" 2>&1; then
     cat "$TMP/check-timewait.log" >&2
     die "[$proxy] --check refused a port that only has TIME_WAIT left"
@@ -830,7 +849,7 @@ PY
   local listener_ip first_key
   listener_ip=$(local_address)
   [ -n "$listener_ip" ] || die "[$proxy] no address other than 127.0.0.1 is available for the non-accepting listener test"
-  start_non_accepting_listener "$listener_ip" "$HTTPS_PORT"
+  start_non_accepting_listener "$listener_ip"
   if installer --domain "$PANEL_HOST" --yes >"$TMP/refused.log" 2>&1 || [ -e "$CUR_DIR" ]; then
     die "[$proxy] accepted a port held by a listener on $listener_ip:$HTTPS_PORT that accepts no connections"
   fi
@@ -862,16 +881,22 @@ if [ "${1:-}" = "compose" ] && [ -n "${ZS_SMOKE_FAIL_COMPOSE:-}" ]; then
       exit 1
     fi
     if [ "$ZS_SMOKE_FAIL_COMPOSE" = "race" ]; then
-      # Another container publishes the HTTPS port between the check and compose up.
-      "$REAL_DOCKER" run -d --name "${ZS_SMOKE_RACE_CONTAINER:?}" -p "127.0.0.1:${ZS_SMOKE_RACE_PORT:?}:80" nginx:alpine >/dev/null 2>&1 || true
-      python3 - "$REAL_DOCKER" "$ZS_SMOKE_RACE_CONTAINER" <<'PY'
+      # Another container takes a Docker-assigned HTTPS port between the check and compose up;
+      # shell environment overrides .env, so compose tries to publish the same port and fails.
+      "$REAL_DOCKER" run -d --name "${ZS_SMOKE_RACE_CONTAINER:?}" -p "127.0.0.1::80" nginx:alpine >/dev/null 2>&1 || true
+      python3 - "$REAL_DOCKER" "$ZS_SMOKE_RACE_CONTAINER" "${ZS_SMOKE_RACE_PORT:?}" <<'PY'
 import subprocess, sys, time
 for _ in range(100):
     if subprocess.run([sys.argv[1], "inspect", "-f", "{{.State.Running}}", sys.argv[2]], capture_output=True, text=True).stdout.strip() == "true":
-        raise SystemExit(0)
+        break
     time.sleep(0.1)
-raise SystemExit(1)
+else:
+    raise SystemExit(1)
+port = subprocess.run([sys.argv[1], "port", sys.argv[2], "80"], check=True, capture_output=True, text=True).stdout.strip().rsplit(":", 1)[1]
+with open(sys.argv[3], "w") as f:
+    f.write(port)
 PY
+      export ZEROSTACK_HTTPS_PORT="$(cat "${ZS_SMOKE_RACE_PORT:?}")"
     fi
   fi
 fi
@@ -879,6 +904,8 @@ exec "$REAL_DOCKER" "$@"
 WRAPPER
   chmod 755 "$TMP/fakebin/docker"
   RACE_CONTAINER="${CUR_PROJECT}-race"
+  HTTPS_PORT=0
+  http_port=0
 
   if installer_env "$TMP/fakebin" unhealthy "" "$RACE_CONTAINER" --domain "$PANEL_HOST" --yes >"$TMP/failed-unhealthy.log" 2>&1; then
     cat "$TMP/failed-unhealthy.log" >&2
@@ -895,17 +922,20 @@ WRAPPER
   [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$CUR_PROJECT")" ] || die "[$proxy] a failed installation left containers"
   ok "[$proxy] a health failure is named, its error is masked and the attempt can continue"
 
-  if installer_env "$TMP/fakebin" race "$HTTPS_PORT" "$RACE_CONTAINER" --domain "$PANEL_HOST" --yes >"$TMP/failed-start.log" 2>&1; then
+  local race_file="$TMP/race.port" race_port
+  rm -f "$race_file"
+  if installer_env "$TMP/fakebin" race "$race_file" "$RACE_CONTAINER" --domain "$PANEL_HOST" --yes >"$TMP/failed-start.log" 2>&1; then
     cat "$TMP/failed-start.log" >&2
     die "[$proxy] installer returned success when compose could not bind the port"
   fi
+  race_port=$(cat "$race_file")
   docker rm -f "$RACE_CONTAINER" >/dev/null 2>&1 || true
   RACE_CONTAINER=""
   sleep 0.3
   grep -q "could not start the containers" "$TMP/failed-start.log" || die "[$proxy] a compose start failure was not named: $(cat "$TMP/failed-start.log")"
   grep -q "same command again" "$TMP/failed-start.log" || die "[$proxy] a compose failure did not say how to continue: $(cat "$TMP/failed-start.log")"
   grep -Eq "address already in use|ports are not available|failed to bind|port is already allocated" "$TMP/failed-start.log" || die "[$proxy] the real compose error was not shown: $(cat "$TMP/failed-start.log")"
-  grep -q "$HTTPS_PORT" "$TMP/failed-start.log" || die "[$proxy] the conflicting port number was masked out of the compose error: $(cat "$TMP/failed-start.log")"
+  grep -q "$race_port" "$TMP/failed-start.log" || die "[$proxy] the conflicting port number was masked out of the compose error: $(cat "$TMP/failed-start.log")"
   [ -f "$CUR_DIR/.zerostack-install-incomplete" ] || die "[$proxy] a compose failure lost its continuation marker"
   [ "$(sed -n 's/^ZEROSTACK_SECRET_KEY=//p' "$CUR_DIR/.env" | head -n 1)" = "$first_key" ] || die "[$proxy] a failed compose run changed the secret key"
   [ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$CUR_PROJECT")" ] || die "[$proxy] a compose failure left containers"
@@ -917,6 +947,9 @@ WRAPPER
   [ ! -e "$CUR_DIR/.zerostack-install-incomplete" ] || die "[$proxy] the finished installation kept its continuation marker"
   [ "$(sed -n 's/^ZEROSTACK_SECRET_KEY=//p' "$CUR_DIR/.env" | head -n 1)" = "$first_key" ] || die "[$proxy] continuing the installation changed the secret key"
   grep -q "Continuing the unfinished installation" "$out" || die "[$proxy] the continuing run did not say it was continuing: $(cat "$out")"
+  HTTPS_PORT=$(compose_port caddy 443)
+  HTTP_PORT=$(compose_port caddy 80)
+  log "[$proxy] installed; Caddy published 127.0.0.1:$HTTPS_PORT (HTTPS)"
   ok "[$proxy] the same command continues a failed start without a new key"
   echo "services: {}" >"$CUR_DIR/override.yml"
   [ "$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$CUR_DIR/.env")" = 0o600 ] || die "[$proxy] .env is readable by others"
@@ -955,6 +988,8 @@ WRAPPER
   before=$(started_at caddy)
   dc restart caddy >/dev/null 2>&1
   wait_restarted_healthy caddy "$before" 60
+  HTTPS_PORT=$(compose_port caddy 443)
+  HTTP_PORT=$(compose_port caddy 80)
   wait_until "site HTTPS after a Caddy restart" 30 site_serves
   ok "[$proxy] routes survive a restart of the web server"
 
@@ -962,7 +997,7 @@ WRAPPER
   [ -f "$CUR_DIR/.env" ] || die "[$proxy] a second run touched the installation"
   # Another folder, project, address and port do not make room for a second one, running or stopped.
   second() { # second <what>
-    if COMPOSE_PROJECT_NAME="$CUR_PROJECT-second" ZEROSTACK_IMAGE="$IMAGE" ZEROSTACK_HTTP_PORT="$(free_port)" ZEROSTACK_HTTPS_PORT="$(free_port)" \
+    if COMPOSE_PROJECT_NAME="$CUR_PROJECT-second" ZEROSTACK_IMAGE="$IMAGE" ZEROSTACK_HTTP_PORT=0 ZEROSTACK_HTTPS_PORT=0 \
       bash -s -- --source "$ROOT" --dir "$TMP/second" --ip 203.0.113.10 --domain second.example.com --yes <"$ROOT/deploy/install.sh" >"$TMP/refused.log" 2>&1; then
       die "[$proxy] installed a second ZeroStack next to $1"
     fi
@@ -1012,15 +1047,15 @@ PY
 setup_existing_project() { # setup_existing_project <name>
   CUR_PROJECT="zs-smoke-$1-$$-$RANDOM"
   CUR_DIR="$TMP/$1-install"
-  HTTPS_PORT=$(free_port)
-  HTTP_PORT=$(free_port)
-  if [ "$HTTP_PORT" = "$HTTPS_PORT" ]; then HTTP_PORT=$(free_port); fi
+  HTTPS_PORT=""
+  HTTP_PORT=""
+  ADMIN_PORT=""
   CUR_NETWORK="${CUR_PROJECT}-net"
   docker network create "$CUR_NETWORK" >/dev/null
   SUBNET=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$CUR_NETWORK" 2>/dev/null || true)
   [ -n "$SUBNET" ] || SUBNET="0.0.0.0/0"
   CUR_PROXY_CONTAINER="${CUR_PROJECT}-proxy"
-  log "[$1] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
+  log "[$1] project=$CUR_PROJECT"
 }
 
 run_existing_installer() { # extra flags...; uses CUR_PROJECT/CUR_DIR/HTTP_PORT/HTTPS_PORT
@@ -1569,10 +1604,11 @@ CERTSFILE
 start_existing_traefik_proxy() { # start_existing_traefik_proxy <fixture dir>
   local dir=$1
   docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
-    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" \
+    -p "127.0.0.1::80" -p "127.0.0.1::443" \
     -v "$dir/traefik.yml:/etc/traefik/traefik.yml:ro" \
     -v "$dir/dynamic:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
     traefik:v3.6 --configfile=/etc/traefik/traefik.yml --log.level=ERROR >/dev/null
+  refresh_proxy_ports
   wait_until "existing traefik running" 30 container_running "$CUR_PROXY_CONTAINER"
 }
 
@@ -1760,10 +1796,11 @@ tls:
 CERTSFILE
   chmod 644 "$dyn/certs.yml"
   docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
-    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" \
+    -p "127.0.0.1::80" -p "127.0.0.1::443" \
     -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
     traefik:v3.6 --providers.file.directory=/dyn --providers.file.watch=true \
     --entrypoints.websecure.address=:443 --log.level=ERROR >/dev/null
+  refresh_proxy_ports
   wait_until "existing traefik (flags) HTTPS" 45 proxy_https_ready
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")
   before=$(dir_checksum "$dyn")
@@ -1785,8 +1822,9 @@ run_existing_traefik_missing_config() {
   chmod 755 "$fx"
   chmod 777 "$dyn"
   docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
-    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -v "$dyn:/dyn" \
+    -p "127.0.0.1::80" -p "127.0.0.1::443" -v "$dyn:/dyn" \
     traefik:v3.6 --log.level=ERROR >/dev/null
+  refresh_proxy_ports
   wait_until "existing traefik (no static file) running" 30 container_running "$CUR_PROXY_CONTAINER"
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")
   list_before=$(docker_list)
@@ -1809,9 +1847,10 @@ run_existing_traefik_workingdir() {
   write_existing_traefik_config "$fx" directory
   chmod 777 "$dyn"
   docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
-    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -w / \
+    -p "127.0.0.1::80" -p "127.0.0.1::443" -w / \
     -v "$fx/traefik.yml:/traefik.yml:ro" -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
     traefik:v3.6 --log.level=ERROR >/dev/null
+  refresh_proxy_ports
   wait_until "existing traefik (working directory) HTTPS" 45 proxy_https_ready
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")
   before=$(dir_checksum "$dyn")
@@ -1834,11 +1873,12 @@ run_existing_traefik_env() {
   write_existing_traefik_config "$fx" directory
   chmod 777 "$dyn"
   docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias traefik \
-    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" \
+    -p "127.0.0.1::80" -p "127.0.0.1::443" \
     -e TRAEFIK_LOG_LEVEL=ERROR -e TRAEFIK_PROVIDERS_FILE_DIRECTORY=/dyn -e TRAEFIK_PROVIDERS_FILE_WATCH=true \
     -e TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443 \
     -v "$dyn:/dyn" -v "$CERTS_PROXY_DIR:/certs:ro" \
     traefik:v3.6 >/dev/null
+  refresh_proxy_ports
   wait_until "existing traefik (env) HTTPS" 45 proxy_https_ready
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")
   before=$(dir_checksum "$dyn")
@@ -1888,12 +1928,10 @@ run_existing_caddy() {
   local fx="$TMP/existing-caddy-fixture" before out started list_before routes_before routes_after existing_before routes_now
   mkdir -p "$fx"
   chmod 755 "$fx"
-  ADMIN_PORT=$(free_port)
-  if [ "$ADMIN_PORT" = "$HTTPS_PORT" ] || [ "$ADMIN_PORT" = "$HTTP_PORT" ]; then ADMIN_PORT=$(free_port); fi
   cat > "$fx/Caddyfile" <<CADDYFILE
 {
 	admin 0.0.0.0:2019 {
-		origins caddy:2019 127.0.0.1:$ADMIN_PORT
+		origins caddy:2019 127.0.0.1
 	}
 }
 :443 {
@@ -1904,9 +1942,10 @@ CADDYFILE
   chmod 644 "$fx/Caddyfile"
   before=$(dir_checksum "$fx")
   docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias caddy \
-    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" -p "127.0.0.1:$ADMIN_PORT:2019" \
+    -p "127.0.0.1::80" -p "127.0.0.1::443" -p "127.0.0.1::2019" \
     -v "$fx/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CERTS_PROXY_DIR:/certs:ro" \
     caddy:2.10 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --resume >/dev/null
+  refresh_proxy_ports
   wait_until "existing caddy admin API" 30 caddy_admin_ready
   wait_until "existing caddy HTTPS" 45 proxy_https_ready
   existing_before=$(other_host_response)
@@ -2001,7 +2040,8 @@ run_existing_nginx() {
   setup_existing_project existing-nginx
   CUR_PROXY_CONTAINER="${CUR_PROJECT}-nginx"
   docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" \
-    -p "127.0.0.1:$HTTP_PORT:80" -p "127.0.0.1:$HTTPS_PORT:443" nginx:alpine >/dev/null
+    -p "127.0.0.1::80" -p "127.0.0.1::443" nginx:alpine >/dev/null
+  refresh_proxy_ports
   wait_until "existing nginx running" 60 container_running "$CUR_PROXY_CONTAINER"
   local started out
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")

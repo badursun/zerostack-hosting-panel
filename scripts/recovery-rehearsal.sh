@@ -63,7 +63,6 @@ START_EPOCH=$(date +%s)
 
 CUR_DIR=""
 HTTPS_PORT=""
-HTTP_PORT=""
 MINIO_PORT=""
 CSRF=""
 OLD_SECRET=""
@@ -92,6 +91,20 @@ die() {
 dc() {
   docker compose -p "$PROJECT" -f "$CUR_DIR/compose.yml" \
     --project-directory "$CUR_DIR" --env-file "$CUR_DIR/.env" "$@"
+}
+
+compose_port() { # compose_port <service> <container port>
+  local mapping
+  mapping=$(dc port "$1" "$2" 2>/dev/null | head -n 1 || true)
+  [ -n "$mapping" ] || die "docker compose did not publish $1:$2"
+  printf '%s\n' "${mapping##*:}"
+}
+
+published_port() { # published_port <container> <container port>
+  local mapping
+  mapping=$(docker port "$1" "$2" 2>/dev/null | head -n 1 || true)
+  [ -n "$mapping" ] || die "docker did not publish $1:$2"
+  printf '%s\n' "${mapping##*:}"
 }
 
 cleanup() {
@@ -126,16 +139,6 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
 require_tool() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
-
-free_port() {
-  python3 - <<'PY'
-import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
-PY
-}
 
 wait_until() { # wait_until <description> <seconds> <command...>
   local desc=$1 limit=$2
@@ -843,12 +846,6 @@ for tool in docker openssl curl python3 bash; do require_tool "$tool"; done
 docker info >/dev/null 2>&1 || die "docker is not available"
 docker compose version >/dev/null 2>&1 || die "docker compose is not available"
 
-HTTP_PORT=$(free_port)
-HTTPS_PORT=$(free_port)
-[ "$HTTP_PORT" != "$HTTPS_PORT" ] || die "port allocation clash"
-MINIO_PORT=$(free_port)
-[ "$MINIO_PORT" != "$HTTP_PORT" ] && [ "$MINIO_PORT" != "$HTTPS_PORT" ] || die "port allocation clash"
-
 if [ "$BUILD_IMAGE" = 1 ]; then
   log "building local image $IMAGE (never pushed)"
   if ! docker build -t "$IMAGE" \
@@ -867,16 +864,17 @@ log "starting MinIO container $MINIO_CONTAINER on the documentation test ports"
 docker network create "$MINIO_NETWORK" >/dev/null
 docker volume create "$MINIO_VOLUME" >/dev/null
 docker run -d --name "$MINIO_CONTAINER" --user root --network "$MINIO_NETWORK" --network-alias minio \
-  -p "127.0.0.1:$MINIO_PORT:9000" \
+  -p "127.0.0.1::9000" \
   -e "MINIO_ROOT_USER=$S3_ACCESS" -e "MINIO_ROOT_PASSWORD=$S3_SECRET" -e "MINIO_SITE_REGION=$S3_REGION" \
   -v "$MINIO_VOLUME:/data" "$MINIO_IMAGE" server /data --address :9000 --console-address :9001 >/dev/null
+MINIO_PORT=$(published_port "$MINIO_CONTAINER" 9000)
 wait_until "MinIO health" 40 minio_ready
 create_s3_bucket >/dev/null
 ok "MinIO is running and bucket $BUCKET exists"
 
 log "installing the old installation with deploy/install.sh (project $PROJECT)"
 if ! env COMPOSE_PROJECT_NAME="$PROJECT" ZEROSTACK_IMAGE="$IMAGE" \
-  ZEROSTACK_HTTP_PORT="$HTTP_PORT" ZEROSTACK_HTTPS_PORT="$HTTPS_PORT" \
+  ZEROSTACK_HTTP_PORT=0 ZEROSTACK_HTTPS_PORT=0 \
   ZEROSTACK_CADDY_OPTION=local_certs \
   bash -s -- --source "$ROOT" --dir "$OLD_DIR" --ip 203.0.113.10 --domain "$PANEL_HOST" --preview-host off --yes \
   <"$ROOT/deploy/install.sh" >"$OLD_INSTALL_LOG" 2>&1; then
@@ -884,6 +882,7 @@ if ! env COMPOSE_PROJECT_NAME="$PROJECT" ZEROSTACK_IMAGE="$IMAGE" \
   die "deploy/install.sh failed on the old installation"
 fi
 CUR_DIR="$OLD_DIR"
+HTTPS_PORT=$(compose_port caddy 443)
 wait_healthy control 180
 wait_healthy origin 180
 wait_healthy caddy 120
@@ -1077,8 +1076,8 @@ ZEROSTACK_PUBLIC_IPS=203.0.113.10
 ZEROSTACK_SECRET_KEY=$OLD_SECRET
 ZEROSTACK_IMAGE=$IMAGE
 ZEROSTACK_PREVIEW_HOST=off
-ZEROSTACK_HTTP_PORT=$HTTP_PORT
-ZEROSTACK_HTTPS_PORT=$HTTPS_PORT
+ZEROSTACK_HTTP_PORT=0
+ZEROSTACK_HTTPS_PORT=0
 ZEROSTACK_CADDY_OPTION=local_certs
 ZEROSTACK_S3_ENDPOINT=http://minio:9000
 ZEROSTACK_S3_BUCKET=$BUCKET
@@ -1143,6 +1142,7 @@ grep -q "2 of 2 sites restored" "$TMP/restore.log" || die "restore did not repor
 ok "restore --snapshot latest restored both sites"
 if ! run_guide "$TMP/up.log" up -d; then cat "$TMP/up.log" >&2; die "docker compose up -d failed"; fi
 CUR_DIR="$NEW_DIR"
+HTTPS_PORT=$(compose_port caddy 443)
 wait_healthy control 180
 wait_healthy origin 180
 wait_healthy caddy 120

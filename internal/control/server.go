@@ -111,6 +111,10 @@ type Server struct {
 	tempLock           *os.File // shared lock on control/tmp while this process runs
 	progress           uploadProgressStore
 	webhookSlots       chan struct{} // bounds simultaneous unauthenticated webhook processing
+	// Test seams: when set, Run serves on these open listeners instead of binding
+	// ControlAddr / FormsAddr, so tests never pick and release a port.
+	controlListener net.Listener
+	formsListener   net.Listener
 }
 
 type route struct {
@@ -568,12 +572,33 @@ func (s *Server) Run(ctx context.Context) error {
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	errc := make(chan error, 1)
-	go func() {
-		s.log.Info("control listening", "addr", s.cfg.ControlAddr, "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
-		errc <- srv.ListenAndServe()
-	}()
+	controlLn := s.controlListener
+	if controlLn == nil {
+		ln, err := net.Listen("tcp", s.cfg.ControlAddr)
+		if err != nil {
+			errc <- err
+		} else {
+			controlLn = ln
+		}
+	}
+	if controlLn != nil {
+		s.log.Info("control listening", "addr", controlLn.Addr().String(), "panel_host", s.cfg.PanelHost, "ui_embedded", webui.Embedded)
+		go func() { errc <- srv.Serve(controlLn) }()
+	}
 	var formsSrv *http.Server
-	if s.cfg.FormsAddr != "" {
+	formsLn := s.formsListener
+	if formsLn == nil && s.cfg.FormsAddr != "" {
+		ln, err := net.Listen("tcp", s.cfg.FormsAddr)
+		if err != nil {
+			// A busy port must not keep the panel from starting; forms answer 503 instead
+			// of the panel being unreachable.
+			s.log.Error("forms listener failed; forms unavailable", "addr", s.cfg.FormsAddr, "error", err)
+			s.forms.SetUnavailable(err)
+		} else {
+			formsLn = ln
+		}
+	}
+	if formsLn != nil {
 		formsSrv = &http.Server{
 			Addr:              s.cfg.FormsAddr,
 			Handler:           s.forms.Handler(),
@@ -586,11 +611,9 @@ func (s *Server) Run(ctx context.Context) error {
 			BaseContext:       func(net.Listener) context.Context { return ctx },
 		}
 		go func() {
-			s.log.Info("forms listening", "addr", s.cfg.FormsAddr)
-			if err := formsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				// A busy port must not keep the panel from starting; forms answer 503 instead
-				// of the panel being unreachable.
-				s.log.Error("forms listener failed; forms unavailable", "addr", s.cfg.FormsAddr, "error", err)
+			s.log.Info("forms listening", "addr", formsLn.Addr().String())
+			if err := formsSrv.Serve(formsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				s.log.Error("forms listener failed; forms unavailable", "addr", formsLn.Addr().String(), "error", err)
 				s.forms.SetUnavailable(err)
 			}
 		}()

@@ -4,7 +4,7 @@
 # Builds a local vA image (never pushed) with a throwaway signing key embedded only in a
 # temporary build context, builds vB and vC binaries for the same platform (also signed with
 # the throwaway key), serves them from a local HTTPS release server, and runs control+origin
-# with docker compose under the project name zs-rehearsal.
+# with docker compose under a per-run zs-rehearsal-* project name.
 #
 # It checks:
 #   1. vA -> vB from the panel API under constant site load: zero failed requests, origin
@@ -24,7 +24,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/api-version.sh
 . "$ROOT/scripts/api-version.sh"
-PROJECT=zs-rehearsal
+PROJECT="zs-rehearsal-$(date +%s)-$$"
 VERSION_A=v0.1.0
 VERSION_B=v0.2.0
 VERSION_C=v0.3.0
@@ -58,6 +58,13 @@ dc() {
   local files=(-f "$CUR_DIR/compose.yml")
   [ -f "$CUR_DIR/override.yml" ] && files+=(-f "$CUR_DIR/override.yml")
   docker compose -p "$PROJECT" "${files[@]}" --project-directory "$CUR_DIR" --env-file "$CUR_DIR/.env" "$@"
+}
+
+compose_port() { # compose_port <service> <container port>
+  local mapping
+  mapping=$(dc port "$1" "$2" 2>/dev/null | head -n 1 || true)
+  [ -n "$mapping" ] || die "docker compose did not publish $1:$2"
+  printf '%s\n' "${mapping##*:}"
 }
 
 die() {
@@ -106,16 +113,6 @@ trap 'exit 1' INT TERM HUP
 
 require_tool() {
   command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"
-}
-
-free_port() {
-  python3 - <<'PY'
-import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
-PY
 }
 
 wait_until() { # wait_until <description> <seconds> <command...>
@@ -197,23 +194,28 @@ start_release_server() {
   mkdir -p "$TMP/release"
   chmod 755 "$TMP/release"
   cat >"$TMP/releaseserver.py" <<'PY'
-import functools, http.server, ssl, sys
-port = int(sys.argv[1])
-directory, cert, key = sys.argv[2], sys.argv[3], sys.argv[4]
+import functools, http.server, os, ssl, sys
+port_file, directory, cert, key = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-httpd = http.server.ThreadingHTTPServer(("0.0.0.0", port), functools.partial(Handler, directory=directory))
+httpd = http.server.ThreadingHTTPServer(("0.0.0.0", 0), functools.partial(Handler, directory=directory))
+port = httpd.server_address[1]
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(cert, key)
 httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+with open(port_file + ".tmp", "w") as f:
+    f.write(str(port))
+os.replace(port_file + ".tmp", port_file)
 httpd.serve_forever()
 PY
-  RELEASE_PORT=$(free_port)
-  python3 "$TMP/releaseserver.py" "$RELEASE_PORT" "$TMP/release" "$TMP/tls/server.crt" "$TMP/tls/server.key" >"$TMP/release.log" 2>&1 &
+  rm -f "$TMP/release.port"
+  python3 "$TMP/releaseserver.py" "$TMP/release.port" "$TMP/release" "$TMP/tls/server.crt" "$TMP/tls/server.key" >"$TMP/release.log" 2>&1 &
   RELEASE_PID=$!
+  wait_until "local HTTPS release server port" 15 test -s "$TMP/release.port"
+  RELEASE_PORT=$(cat "$TMP/release.port")
   local deadline=$(( $(date +%s) + 15 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if curl -sk --noproxy '*' -o /dev/null --max-time 2 "https://127.0.0.1:$RELEASE_PORT/" 2>/dev/null; then
@@ -314,9 +316,6 @@ PY
 }
 
 write_compose() {
-  HTTP_PORT=$(free_port)
-  HTTPS_PORT=$(free_port)
-  [ "$HTTP_PORT" != "$HTTPS_PORT" ] || die "port allocation clash"
   local secret
   secret=$(openssl rand -base64 32 | tr -d '\r\n')
   cp "$ROOT/deploy/compose/standalone/compose.yml" "$CUR_DIR/compose.yml"
@@ -326,8 +325,8 @@ write_compose() {
 ZEROSTACK_PANEL_HOST=$PANEL_HOST
 ZEROSTACK_SECRET_KEY=$secret
 ZEROSTACK_IMAGE=$IMAGE
-ZEROSTACK_HTTP_PORT=$HTTP_PORT
-ZEROSTACK_HTTPS_PORT=$HTTPS_PORT
+ZEROSTACK_HTTP_PORT=0
+ZEROSTACK_HTTPS_PORT=0
 ZEROSTACK_CADDY_OPTION=local_certs
 ZEROSTACK_PREVIEW_HOST=off
 ZEROSTACK_UPDATE_MODE=in-app
@@ -665,11 +664,14 @@ build_image
 prepare_vc_overlay
 write_compose
 
-log "starting deploy/compose/standalone as $PROJECT behind Caddy on 127.0.0.1:$HTTPS_PORT"
+log "starting deploy/compose/standalone as $PROJECT behind Caddy"
 if ! dc up -d >"$CUR_DIR/up.log" 2>&1; then
   cat "$CUR_DIR/up.log" >&2
   die "docker compose up failed"
 fi
+HTTP_PORT=$(compose_port caddy 80)
+HTTPS_PORT=$(compose_port caddy 443)
+log "Caddy published 127.0.0.1:$HTTP_PORT (HTTP) and 127.0.0.1:$HTTPS_PORT (HTTPS)"
 wait_healthy caddy 120
 copy_caddy_ca
 wait_healthy control 180

@@ -79,6 +79,20 @@ dc() {
   (cd "$COMPOSE_DIR" && docker compose -p "$PROJECT" "$@")
 }
 
+compose_port() { # compose_port <service> <container port>
+  local mapping
+  mapping=$(dc port "$1" "$2" 2>/dev/null | head -n 1 || true)
+  [ -n "$mapping" ] || die "docker compose did not publish $1:$2"
+  printf '%s\n' "${mapping##*:}"
+}
+
+published_port() { # published_port <container> <container port>
+  local mapping
+  mapping=$(docker port "$1" "$2" 2>/dev/null | head -n 1 || true)
+  [ -n "$mapping" ] || die "docker did not publish $1:$2"
+  printf '%s\n' "${mapping##*:}"
+}
+
 cleanup() {
   local code=$?
   trap - EXIT
@@ -110,16 +124,6 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
 require_tool() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
-
-free_port() {
-  python3 - <<'PY'
-import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])
-s.close()
-PY
-}
 
 wait_until() { # wait_until <description> <seconds> <command...>
   local desc=$1 limit=$2
@@ -225,14 +229,6 @@ if [ "$BUILD_IMAGE" = 1 ]; then
 fi
 docker image inspect "$IMAGE" >/dev/null 2>&1 || die "local image $IMAGE not found"
 
-HTTP_PORT=$(free_port)
-HTTPS_PORT=$(free_port)
-MINIO_PORT=$(free_port)
-UPDATE_PORT=$(free_port)
-[ "$HTTP_PORT" != "$HTTPS_PORT" ] && [ "$HTTP_PORT" != "$MINIO_PORT" ] && [ "$HTTP_PORT" != "$UPDATE_PORT" ] &&
-  [ "$HTTPS_PORT" != "$MINIO_PORT" ] && [ "$HTTPS_PORT" != "$UPDATE_PORT" ] && [ "$MINIO_PORT" != "$UPDATE_PORT" ] ||
-  die "port allocation clash"
-
 log "preparing Compose stack $PROJECT"
 mkdir -p "$COMPOSE_DIR"
 cp "$ROOT/deploy/compose/standalone/compose.yml" "$COMPOSE_DIR/compose.yml"
@@ -252,8 +248,8 @@ ZEROSTACK_PUBLIC_IPS=
 ZEROSTACK_PREVIEW_HOST=off
 ZEROSTACK_SECRET_KEY=$SECRET_KEY
 ZEROSTACK_IMAGE=$IMAGE
-ZEROSTACK_HTTP_PORT=$HTTP_PORT
-ZEROSTACK_HTTPS_PORT=$HTTPS_PORT
+ZEROSTACK_HTTP_PORT=0
+ZEROSTACK_HTTPS_PORT=0
 ZEROSTACK_CADDY_OPTION=local_certs
 ZEROSTACK_UPDATE_MODE=in-app
 ZEROSTACK_UPDATE_URL=http://updatefake:8080
@@ -267,6 +263,8 @@ if ! dc up -d >"$TMP/up.log" 2>&1; then
   cat "$TMP/up.log" >&2
   die "docker compose up failed"
 fi
+HTTP_PORT=$(compose_port caddy 80)
+HTTPS_PORT=$(compose_port caddy 443)
 copy_caddy_ca
 wait_until "panel HTTPS /api/health" 120 health_ok
 ok "Compose stack is healthy behind Caddy over HTTPS"
@@ -282,9 +280,10 @@ MINIO_CONTAINER="${PROJECT}-minio"
 UPDATE_CONTAINER="${PROJECT}-update"
 docker volume create "${PROJECT}-minio-data" >/dev/null
 docker run -d --name "$MINIO_CONTAINER" --user root --network "$PROJECT_NET" --network-alias minio \
-  -p "127.0.0.1:$MINIO_PORT:9000" \
+  -p "127.0.0.1::9000" \
   -e "MINIO_ROOT_USER=$S3_ACCESS" -e "MINIO_ROOT_PASSWORD=$S3_SECRET" -e "MINIO_SITE_REGION=$S3_REGION" \
   -v "${PROJECT}-minio-data:/data" "$MINIO_IMAGE" server /data --address :9000 --console-address :9001 >/dev/null
+MINIO_PORT=$(published_port "$MINIO_CONTAINER" 9000)
 minio_ready() {
   curl -fsS --max-time 2 "http://127.0.0.1:$MINIO_PORT/minio/health/live" >/dev/null 2>&1
 }
@@ -292,8 +291,9 @@ update_fake_ok() {
   curl -fsS --max-time 2 "http://127.0.0.1:$UPDATE_PORT/release.json" >/dev/null 2>&1
 }
 docker run -d --name "$UPDATE_CONTAINER" --network "$PROJECT_NET" --network-alias updatefake \
-  -p "127.0.0.1:$UPDATE_PORT:8080" -v "$RELEASE_DIR:/srv:ro" \
+  -p "127.0.0.1::8080" -v "$RELEASE_DIR:/srv:ro" \
   "$UPDATE_IMAGE" caddy file-server --root /srv --listen :8080 >/dev/null
+UPDATE_PORT=$(published_port "$UPDATE_CONTAINER" 8080)
 wait_until "MinIO health" 40 minio_ready
 wait_until "update fake server" 30 update_fake_ok
 ok "MinIO (S3) and the update release server are on the Compose network"
