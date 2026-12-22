@@ -517,6 +517,8 @@ export type PerformanceAnalysis = {
   mixed_content: { from: string; url: string }[]
   absolute_links: { from: string; url: string; host: string; self: boolean }[]
   asp_links: { from: string; target: string; path: string }[]
+  references_scanned?: number
+  reference_scan_limited?: boolean
 }
 
 export type PerformanceOptimization = {

@@ -35,6 +35,8 @@ CUR_DIR=""
 CUR_PROXY_CONTAINER=""
 CUR_NETWORK=""
 CUR_ADMIN_NETWORK=""
+CUR_CADDY_COMPOSE=""
+CUR_CADDY_PROJECT=""
 HTTPS_PORT=""
 HTTP_PORT=""
 ADMIN_PORT=""
@@ -85,6 +87,9 @@ cleanup_instance() {
   if [ -n "${CUR_PROJECT:-}" ] && [ -n "${CUR_DIR:-}" ] && [ -f "${CUR_DIR:-}/compose.yml" ]; then
     dc down --volumes --remove-orphans >/dev/null 2>&1 || true
   fi
+  if [ -n "${CUR_CADDY_COMPOSE:-}" ]; then
+    docker compose -f "$CUR_CADDY_COMPOSE" -p "$CUR_CADDY_PROJECT" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  fi
   if [ -n "${CUR_PROXY_CONTAINER:-}" ]; then
     docker rm -f "$CUR_PROXY_CONTAINER" >/dev/null 2>&1 || true
   fi
@@ -111,6 +116,8 @@ cleanup_instance() {
   CUR_PROXY_CONTAINER=""
   CUR_NETWORK=""
   CUR_ADMIN_NETWORK=""
+  CUR_CADDY_COMPOSE=""
+  CUR_CADDY_PROJECT=""
   HTTPS_PORT=""
   HTTP_PORT=""
   ADMIN_PORT=""
@@ -2009,13 +2016,41 @@ run_existing_caddy() {
 }
 CADDYFILE
   chmod 644 "$fx/Caddyfile"
+  mkdir -p "$TMP/existing-caddy-runtime/config" "$TMP/existing-caddy-runtime/data"
+  chmod 777 "$TMP/existing-caddy-runtime" "$TMP/existing-caddy-runtime/config" "$TMP/existing-caddy-runtime/data"
+  CUR_CADDY_PROJECT="${CUR_PROJECT}-caddy"
+  CUR_CADDY_COMPOSE="$fx/compose.yml"
+  cat > "$CUR_CADDY_COMPOSE" <<COMPOSEFILE
+services:
+  caddy:
+    image: caddy:2.10
+    container_name: $CUR_PROXY_CONTAINER
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--resume"]
+    restart: "no"
+    networks:
+      shared:
+        aliases: [caddy]
+      admin:
+        aliases: [caddy-admin]
+    ports:
+      - "127.0.0.1::80"
+      - "127.0.0.1::443"
+    volumes:
+      - $fx/Caddyfile:/etc/caddy/Caddyfile:ro
+      - $CERTS_PROXY_DIR:/certs:ro
+      - $TMP/existing-caddy-runtime/config:/config
+      - $TMP/existing-caddy-runtime/data:/data
+networks:
+  shared:
+    name: $CUR_NETWORK
+    external: true
+  admin:
+    name: $CUR_ADMIN_NETWORK
+    external: true
+COMPOSEFILE
+  chmod 644 "$CUR_CADDY_COMPOSE"
   before=$(dir_checksum "$fx")
-  docker create --name "$CUR_PROXY_CONTAINER" --network "$CUR_ADMIN_NETWORK" --network-alias caddy-admin \
-    -p "127.0.0.1::80" -p "127.0.0.1::443" \
-    -v "$fx/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CERTS_PROXY_DIR:/certs:ro" \
-    caddy:2.10 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --resume >/dev/null
-  docker network connect --alias caddy "$CUR_NETWORK" "$CUR_PROXY_CONTAINER"
-  docker start "$CUR_PROXY_CONTAINER" >/dev/null
+  docker compose -f "$CUR_CADDY_COMPOSE" -p "$CUR_CADDY_PROJECT" up -d >/dev/null
   refresh_proxy_ports
   wait_until "existing caddy admin API" 30 caddy_admin_ready
   wait_until "existing caddy HTTPS" 45 proxy_https_ready
@@ -2051,6 +2086,17 @@ CADDYFILE
   exercise_existing_install existing-caddy "$out"
   check_preview existing-caddy "$SITE_ID" "$CSRF"
   [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed by the installation"
+
+  log "recreating Caddy from its own compose (the admin network and alias must survive)"
+  docker compose -f "$CUR_CADDY_COMPOSE" -p "$CUR_CADDY_PROJECT" up -d --force-recreate >/dev/null
+  refresh_proxy_ports
+  wait_until "existing caddy admin API after recreate" 30 caddy_admin_ready
+  wait_until "existing caddy HTTPS after recreate" 45 proxy_https_ready
+  wait_until "[existing-caddy] panel after Caddy recreate" 60 panel_healthy
+  wait_until "[existing-caddy] site after Caddy recreate" 60 site_serves
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed after Caddy recreate"
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  ok "[existing-caddy] Caddy recreated from its own compose; network alias, admin API and routes persisted"
 
   if (cd "$CUR_DIR" && dc exec -T control zerostack admin remove-routes --yes) >"$TMP/existing-caddy-remove-running.log" 2>&1; then
     cat "$TMP/existing-caddy-remove-running.log" >&2

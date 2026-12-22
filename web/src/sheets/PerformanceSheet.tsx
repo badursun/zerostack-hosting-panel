@@ -230,6 +230,11 @@ function AnalysisSheet({ site, data, open, onClose, next, onNext }: { site: Site
               />
               <p className="text-muted-foreground text-xs">{t('performance.download.files', { count: result.files, date: formatDateTime(lang, data.analysis?.analyzed_at ?? 0) })}</p>
             </section>
+            {result.reference_scan_limited && (
+              <Notice kind="warn">
+                {t('performance.analysis.scanLimited', { count: result.references_scanned ?? 0 })}
+              </Notice>
+            )}
             <FileMap result={result} />
             {problemCount(findings) === 0 && <Notice kind="ok">{t('performance.findings.none')}</Notice>}
             {(['bad', 'warn', 'info'] as const).map((level) => {

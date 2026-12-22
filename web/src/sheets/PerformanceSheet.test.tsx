@@ -233,6 +233,13 @@ it('says what the analysis does, runs it and shows the result', async () => {
   expect(await screen.findByRole('dialog', { name: 'Optimize' })).toBeInTheDocument()
 })
 
+it('shows when the analysis stopped at the reference scan limit', async () => {
+  state = perf({ analysis: { analyzed_at: 1_766_000_000_000, result: { ...analysis, references_scanned: 1000, reference_scan_limited: true } } })
+  renderSheet()
+  const s = await tool(/^Analyze/, 'Analyze')
+  expect(await s.findByText('The reference scan limit was reached; 1000 references were checked. Some findings may be missing.')).toBeInTheDocument()
+})
+
 it('optimizes in three steps', async () => {
   holdOptimize = true
   renderSheet()
