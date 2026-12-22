@@ -73,9 +73,9 @@ export function Section({ title, children, action }: { title: string; children: 
 
 export function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 text-sm">
-      <span className="text-muted-foreground shrink-0">{label}</span>
-      <span className="min-w-0 text-end [overflow-wrap:anywhere]">{children}</span>
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+      <span className="text-muted-foreground min-w-0 break-words">{label}</span>
+      <span className="min-w-0 max-w-full text-end [overflow-wrap:anywhere]">{children}</span>
     </div>
   )
 }

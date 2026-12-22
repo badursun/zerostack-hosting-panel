@@ -71,7 +71,7 @@ export function Cloudflare() {
       }
     >
       {accounts.isError && (
-        <div className="grid gap-3">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
           <ErrorAlert message={cloudflareErrorText(t, accounts.error)} />
           <Button variant="outline" size="sm" className="w-fit" onClick={() => void accounts.refetch()}>
             {t('common.retry')}
@@ -79,14 +79,14 @@ export function Cloudflare() {
         </div>
       )}
       {accounts.isPending && (
-        <div className="grid gap-3">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
           <Skeleton className="h-12 w-full" />
           <Skeleton className="h-12 w-full" />
         </div>
       )}
       {accounts.isSuccess && accounts.data.length === 0 && <p className="text-muted-foreground text-sm">{t('cloudflare.empty')}</p>}
       {accounts.isSuccess && accounts.data.length > 0 && (
-        <div className="grid gap-3">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
           {showFilter && (
             <div className="grid gap-1 sm:max-w-xs">
               <Label htmlFor="cloudflare-filter" className="text-muted-foreground text-xs">
@@ -104,23 +104,23 @@ export function Cloudflare() {
           {list.length === 0 ? (
             <p className="text-muted-foreground text-sm">{t('cloudflare.noMatches')}</p>
           ) : (
-            <ul aria-label={t('settings.nav.cloudflare')} className="max-h-80 divide-y overflow-y-auto overscroll-contain border-y">
+            <ul aria-label={t('settings.nav.cloudflare')} className="max-h-80 min-w-0 divide-y overflow-y-auto overscroll-contain border-y">
               {list.map((a) => {
                 const expiry = expiryBadge(a.token_expires_on, now)
                 return (
-                  <li key={a.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                  <li key={a.id} className="flex min-w-0 flex-wrap items-center gap-3 py-3 text-sm">
                     <BrandIcon name="cloudflare" className="size-9" />
                     <span className="grid min-w-0 flex-1 gap-0.5">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium break-words">{labelOf(a)}</span>
+                      <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                        <span className="min-w-0 max-w-full font-medium break-words [overflow-wrap:anywhere]">{labelOf(a)}</span>
                         {expiry && (
-                          <Status kind={expiry.kind}>
+                          <Status kind={expiry.kind} className="h-auto min-h-6 max-w-full py-0.5 text-start whitespace-normal">
                             {t(expiry.key, expiry.count === undefined ? undefined : { count: expiry.count })}
                           </Status>
                         )}
                       </span>
-                      <span className="text-muted-foreground font-mono text-xs">{a.token_hint}</span>
-                      <span className="text-muted-foreground text-xs break-words">
+                      <span className="text-muted-foreground min-w-0 max-w-full font-mono text-xs break-all">{a.token_hint}</span>
+                      <span className="text-muted-foreground min-w-0 max-w-full text-xs break-words [overflow-wrap:anywhere]">
                         {t('cloudflare.created', { date: formatDateTime(lang, a.created_at) })}
                         {typeof a.token_expires_on === 'number' &&
                           ` · ${t('cloudflare.expires', { date: formatDateTime(lang, a.token_expires_on) })}`}

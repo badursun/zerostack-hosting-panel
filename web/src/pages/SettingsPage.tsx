@@ -78,7 +78,7 @@ export function SettingsPage() {
         </nav>
       </div>
       <div key={current} data-settings-scroll="" className="min-w-0 p-4 sm:p-6 md:overflow-y-auto md:overscroll-contain md:p-8">
-        <div className="grid max-w-4xl min-w-0 gap-6">{sections[current].body()}</div>
+        <div className="grid max-w-4xl min-w-0 grid-cols-[minmax(0,1fr)] gap-6">{sections[current].body()}</div>
       </div>
     </div>
   )
