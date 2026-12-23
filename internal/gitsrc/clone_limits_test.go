@@ -58,9 +58,9 @@ func TestSSHCloneStopsAtTheLimit(t *testing.T) {
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("clone over the limit: %v", err)
 	}
-	// The folder is measured every 10 ms; on a local link that is a few megabytes, far below the
-	// 96 MiB the server offers.
-	if p := peak.Load(); p > 24<<20 {
+	// The objects are measured every 25 ms; on a local link that is some megabytes, far below
+	// the 96 MiB the server offers.
+	if p := peak.Load(); p > 40<<20 {
 		t.Fatalf("%d bytes on disk with a %d-byte limit", p, limit)
 	}
 }
@@ -106,4 +106,29 @@ func TestCloneRunsInAWorker(t *testing.T) {
 		t.Fatalf("this process grew by %d MiB", grew>>20)
 	}
 	_ = http.StatusOK
+}
+
+// One measurement of a clone's objects folder is cheap: a few entries, microseconds.
+func TestMeasuringReceivedObjectsIsCheap(t *testing.T) {
+	packPath := filepath.Join(t.TempDir(), "small.pack")
+	commitHex := fixtureBuildPack(t, packPath, 4<<10)
+	var sent atomic.Int64
+	srv := fixtureGitServer(t, packPath, commitHex, &sent)
+	defer srv.Close()
+	defer UseTestTLS(srv.Client().Transport.(*http.Transport).TLSClientConfig)()
+	dir := filepath.Join(t.TempDir(), "repo")
+	if _, err := clone(context.Background(), Source{Repo: srv.URL + "/repo.git", Branch: "main"}, dir, nil, "", nil, 8<<20); err != nil {
+		t.Fatal(err)
+	}
+	const n = 1000
+	start := time.Now()
+	entries := 0
+	for range n {
+		_, entries = folderBytes(filepath.Join(dir, ".git", "objects"))
+	}
+	per := time.Since(start) / n
+	t.Logf("objects folder: %d entries, %s per measurement", entries, per)
+	if entries > 20 || per > 2*time.Millisecond {
+		t.Fatalf("measurement looks at %d entries and takes %s", entries, per)
+	}
 }

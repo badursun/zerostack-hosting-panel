@@ -645,10 +645,11 @@ func checkRedirects(rules []content.Redirect, allowExternal bool) error {
 		if strings.HasPrefix(r.To, "https://") && !allowExternal {
 			return refuse("redirect.external_disabled", map[string]any{"index": i})
 		}
-		if from[r.From] {
+		key := content.RedirectKey(r.From)
+		if from[key] {
 			return refuse("redirect.duplicate", map[string]any{"index": i})
 		}
-		from[r.From] = true
+		from[key] = true
 	}
 	for i, r := range rules {
 		target, _, _ := strings.Cut(r.To, "?")

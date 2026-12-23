@@ -28,10 +28,11 @@ func TestValidURLPath(t *testing.T) {
 }
 
 func TestRedirectValidate(t *testing.T) {
-	good := []Redirect{{"/a.asp", "/a.html", 301}, {"/old/", "/new/", 308}, {"/x", "https://example.org/y?z=1", 301}}
+	good := []Redirect{{"/a.asp", "/a.html", 301}, {"/old/", "/new/", 308}, {"/x", "https://example.org/y?z=1", 301}, {"/haber.asp?id=7", "/haber-7.html", 301}, {"/p?a=1&b=%C3%BC", "/p.html", 301}}
 	bad := []Redirect{
 		{"/a", "/b", 302}, {"a", "/b", 301}, {"/a", "//evil.example", 301}, {"/a", "http://example.org", 301},
 		{"/a", "/b\r\nSet-Cookie: x", 301}, {"/a", "javascript:alert(1)", 301}, {"/a", "", 301}, {"/a/../b", "/c", 301},
+		{"/a?", "/b", 301}, {"/a?x=1#y", "/b", 301}, {"/a?x 1", "/b", 301}, {"/a?x=1?y", "/b", 301}, {"/a/../b?x=1", "/c", 301},
 	}
 	for _, r := range good {
 		if err := r.Validate(); err != nil {
@@ -41,6 +42,16 @@ func TestRedirectValidate(t *testing.T) {
 	for _, r := range bad {
 		if r.Validate() == nil {
 			t.Errorf("accepted %+v", r)
+		}
+	}
+}
+
+func TestRedirectKeySortsTheQuery(t *testing.T) {
+	for in, want := range map[string]string{
+		"/a": "/a", "/a?id=7": "/a?id=7", "/a?lang=tr&id=7": "/a?id=7&lang=tr", "/a?b=2&a=1&a=0": "/a?a=0&a=1&b=2",
+	} {
+		if got := RedirectKey(in); got != want {
+			t.Errorf("RedirectKey(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
