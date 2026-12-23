@@ -89,3 +89,49 @@ func TestMCPStdioBridgeAgainstThePanel(t *testing.T) {
 		t.Fatal("the bridge did not stop on a revoked token")
 	}
 }
+
+// Behind a local proxy control listens on loopback: the panel host is accepted there, and
+// any other Host is refused, by the host lock of every route (404) and by the MCP endpoint
+// itself (403) should it ever be reached otherwise.
+func TestMCPHostIsThePanelHost(t *testing.T) {
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	tok := createMCPToken(t, e, cookie, csrf, `{"name":"Host","scopes":["read"]}`)
+	host := panelHost
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = host
+		e.h.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	post := func(h http.Handler, url string) int {
+		body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+		q, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+		q.Header.Set("Authorization", "Bearer "+tok.Secret)
+		q.Header.Set("Content-Type", "application/json")
+		q.Header.Set("Accept", "application/json, text/event-stream")
+		if h != nil {
+			q.Host = host
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, q)
+			return rec.Code
+		}
+		res, err := http.DefaultClient.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := post(nil, srv.URL+"/mcp"); code != http.StatusOK {
+		t.Fatalf("panel host on a loopback listener: %d", code)
+	}
+	for _, other := range []string{"evil.example.org", "localhost", "127.0.0.1"} {
+		host = other
+		if code := post(nil, srv.URL+"/mcp"); code != http.StatusNotFound {
+			t.Fatalf("Host %s through the panel: %d", other, code)
+		}
+		if code := post(e.s.mcpHandler(), "http://"+other+"/mcp"); code != http.StatusForbidden {
+			t.Fatalf("Host %s at the MCP endpoint: %d", other, code)
+		}
+	}
+}
