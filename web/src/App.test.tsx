@@ -90,7 +90,9 @@ describe('panel', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: /Alpha/ })[0]!)
     const sheet = await screen.findByRole('dialog', { name: 'Alpha' })
-    expect(within(sheet).getAllByText('Yayında').length).toBeGreaterThan(0)
+    // The site's state and its domain's state are different words, side by side.
+    expect(within(sheet).getAllByText('Yayında')).toHaveLength(1)
+    expect(within(sheet).getAllByText('Hazır')).toHaveLength(1)
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Alpha' })).toBeNull())
 
