@@ -68,6 +68,7 @@ type Server struct {
 	// domain checks (see zone_cache.go).
 	zoneCacheMu sync.Mutex
 	zoneCache   map[string]cfZoneCacheEntry
+	zoneFetches map[string]*cfZoneFetch // one listing in flight per account and token
 	// domainNSLookup is a test hook for the DNS NS delegation check of Cloudflare zones;
 	// nil uses the configured/system resolver.
 	domainNSLookup func(ctx context.Context, domain string) ([]string, error)
