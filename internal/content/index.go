@@ -208,8 +208,13 @@ func (r Redirect) Validate() error {
 	if r.Code != 301 && r.Code != 308 {
 		return fmt.Errorf("code %d not allowed", r.Code)
 	}
-	if !ValidURLPath(strings.TrimSuffix(r.From, "/")+"/") && r.From != "/" {
+	from, query, hasQuery := strings.Cut(r.From, "?")
+	if !ValidURLPath(strings.TrimSuffix(from, "/")+"/") && from != "/" {
 		return fmt.Errorf("invalid from %q", r.From)
+	}
+	// An old address with a query (page.asp?id=5) matches that exact query only.
+	if hasQuery && (query == "" || len(query) > 1024 || strings.ContainsFunc(query, func(c rune) bool { return c <= 0x20 || c == 0x7f || c == '#' || c == '?' })) {
+		return fmt.Errorf("invalid query in from %q", r.From)
 	}
 	if r.To == "" || len(r.To) > 2048 || strings.ContainsFunc(r.To, func(c rune) bool { return c < 0x20 || c == 0x7f || c == ' ' }) {
 		return fmt.Errorf("invalid target")

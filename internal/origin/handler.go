@@ -171,6 +171,13 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 		redirect(w, r, withQuery(canonical, r.URL.RawQuery), http.StatusMovedPermanently)
 		return
 	}
+	// A rule for this exact query (an old page.asp?id=5) goes before the rules for the path.
+	if r.URL.RawQuery != "" {
+		if rule, ok := s.redirects[p+"?"+r.URL.RawQuery]; ok {
+			follow(w, r, rule)
+			return
+		}
+	}
 	if rule, ok := s.redirects[p]; ok {
 		follow(w, r, rule)
 		return
@@ -193,6 +200,12 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 	}
 	// Not there as it is written. Addresses from a Windows server often differ in upper and lower case.
 	folded := s.folded()
+	if r.URL.RawQuery != "" {
+		if rule, ok := s.redirects[folded.Redirect(p+"?"+r.URL.RawQuery)]; ok {
+			follow(w, r, rule)
+			return
+		}
+	}
 	if rule, ok := s.redirects[folded.Redirect(p)]; ok {
 		follow(w, r, rule)
 		return
@@ -249,10 +262,11 @@ func cleanPath(r *http.Request) (decoded, canonical string, ok bool) {
 	return p, c, true
 }
 
-// follow answers with the target of a redirect rule; the query goes along unless the rule has one.
+// follow answers with the target of a redirect rule; the query goes along unless the rule has
+// one, in its target or in the old address it matched.
 func follow(w http.ResponseWriter, r *http.Request, rule content.Redirect) {
 	target := rule.To
-	if !strings.Contains(target, "?") {
+	if !strings.Contains(target, "?") && !strings.Contains(rule.From, "?") {
 		target = withQuery(target, r.URL.RawQuery)
 	}
 	redirect(w, r, target, rule.Code)

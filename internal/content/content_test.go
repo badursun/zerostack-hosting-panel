@@ -28,10 +28,11 @@ func TestValidURLPath(t *testing.T) {
 }
 
 func TestRedirectValidate(t *testing.T) {
-	good := []Redirect{{"/a.asp", "/a.html", 301}, {"/old/", "/new/", 308}, {"/x", "https://example.org/y?z=1", 301}}
+	good := []Redirect{{"/a.asp", "/a.html", 301}, {"/old/", "/new/", 308}, {"/x", "https://example.org/y?z=1", 301}, {"/haber.asp?id=7", "/haber-7.html", 301}, {"/p?a=1&b=%C3%BC", "/p.html", 301}}
 	bad := []Redirect{
 		{"/a", "/b", 302}, {"a", "/b", 301}, {"/a", "//evil.example", 301}, {"/a", "http://example.org", 301},
 		{"/a", "/b\r\nSet-Cookie: x", 301}, {"/a", "javascript:alert(1)", 301}, {"/a", "", 301}, {"/a/../b", "/c", 301},
+		{"/a?", "/b", 301}, {"/a?x=1#y", "/b", 301}, {"/a?x 1", "/b", 301}, {"/a?x=1?y", "/b", 301}, {"/a/../b?x=1", "/c", 301},
 	}
 	for _, r := range good {
 		if err := r.Validate(); err != nil {
