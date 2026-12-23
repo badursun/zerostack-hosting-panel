@@ -32,6 +32,7 @@ Usage:
   zerostack restore ...                                disaster recovery from a backup
   zerostack selfcheck --data-dir DIR --db-copy         check a new version before installing it
   zerostack healthcheck control|origin                 container health probe
+  zerostack mcp --url URL --token-file FILE            stdio bridge to the panel's MCP endpoint
   zerostack version                                    print version information
 
 Configuration is read from ZEROSTACK_* environment variables and an optional env file.
@@ -106,6 +107,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return selfcheck(rest, stdout, stderr)
 	case "healthcheck":
 		return healthcheck(rest, stdout, stderr)
+	case "mcp":
+		return mcpBridge(rest, os.Stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zerostack: unknown command %q\n\n%s", cmd, usage)
 		return 2

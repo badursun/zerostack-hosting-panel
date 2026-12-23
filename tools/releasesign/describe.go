@@ -27,7 +27,10 @@ import (
 //go:embed min_updatable_from.txt
 var minUpdatableFrom string
 
-const binaryPrefix = "zerostack_"
+const (
+	binaryPrefix = "zerostack_"
+	clientPrefix = "zerostack-mcp_"
+)
 
 func describeCommand(args []string) error {
 	fs := flag.NewFlagSet("describe", flag.ContinueOnError)
@@ -74,6 +77,27 @@ func describe(version, url, dir, changelog string, now time.Time) error {
 			return err
 		}
 		r.Assets[osName+"/"+arch] = update.Asset{URL: strings.TrimRight(url, "/") + "/" + name, SHA256: sum, Size: size}
+		fmt.Fprintf(&sums, "%s  %s\n", sum, name)
+	}
+	// The MCP bridge for the machines MCP clients run on: zerostack-mcp_<os>_<arch>[.exe].
+	clients, err := filepath.Glob(filepath.Join(dir, clientPrefix+"*"))
+	if err != nil {
+		return err
+	}
+	for _, file := range clients {
+		name := filepath.Base(file)
+		osName, arch, ok := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(name, clientPrefix), ".exe"), "_")
+		if !ok {
+			return fmt.Errorf("%s: want %s<os>_<arch>", name, clientPrefix)
+		}
+		sum, size, err := hashFile(file)
+		if err != nil {
+			return err
+		}
+		if r.Clients == nil {
+			r.Clients = map[string]update.Asset{}
+		}
+		r.Clients[osName+"/"+arch] = update.Asset{URL: strings.TrimRight(url, "/") + "/" + name, SHA256: sum, Size: size}
 		fmt.Fprintf(&sums, "%s  %s\n", sum, name)
 	}
 	// Installer files and the example site archive shipped beside the binaries are covered by

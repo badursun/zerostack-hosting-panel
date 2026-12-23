@@ -97,7 +97,9 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/zerostack_*
+          subject-path: |
+            dist/zerostack_*
+            dist/zerostack-mcp_*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed
@@ -191,7 +193,7 @@ jobs:
           case "$VERSION" in *-rc.*) kind=(--prerelease --latest=false) ;; *) kind=(--latest) ;; esac
           # Installations look at the newest release: it appears only once every file is there.
           gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file dist/NOTES.md \
-            dist/zerostack_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
+            dist/zerostack_* dist/zerostack-mcp_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
             dist/compose-standalone.yml dist/compose-caddy.yml dist/compose-traefik.yml dist/Caddyfile dist/test-site.zip dist/IMAGE_DIGEST
           gh release edit "$VERSION" --draft=false "${kind[@]}"
       - name: Update fixed update channels

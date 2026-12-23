@@ -155,6 +155,10 @@ release-files: web ## Release binaries, checksums and unsigned description in di
 	set -e; for arch in amd64 arm64; do \
 	  CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack_linux_$$arch ./cmd/zerostack; \
 	done
+	set -e; for p in darwin/arm64 darwin/amd64 windows/amd64 linux/amd64 linux/arm64; do \
+	  os=$${p%/*}; arch=$${p#*/}; ext=; if [ $$os = windows ]; then ext=.exe; fi; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack-mcp_$${os}_$$arch$$ext ./cmd/zerostack-mcp; \
+	done
 	cp deploy/compose/standalone/compose.yml dist/compose-standalone.yml
 	cp deploy/compose/caddy/compose.yml dist/compose-caddy.yml
 	cp deploy/compose/traefik/compose.yml dist/compose-traefik.yml
