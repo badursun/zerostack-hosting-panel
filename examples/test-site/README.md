@@ -92,7 +92,7 @@ The only optional fix is the `/hakkimizda.asp` redirect above.
 2. ZeroStack'te **Siteler → Yeni site** bölümünü açın; bir ad (örneğin `Örnek Atölye`) ve deneme alan adı (örneğin
    `test-site.example.com`) yazıp `test-site.zip` dosyasını ekleyin ve siteyi oluşturun.
 3. Yeni siteyi açın ve aşağıdaki adımları izleyin. ZIP içinde bu README ve `CREDITS.md` de vardır; örnek sitenin sıradan
-   Markdown dosyaları olarak yayımlanır.
+   Markdown dosyaları olarak yayınlanır.
 
 ### Ne denemeli, panelde ne görülür?
 
@@ -100,7 +100,7 @@ Aşağıdaki sonuçlar bu klasörle aynı commit'ten derlenen yerel panelde öl�
 toplamları değişebilir; bulgular ve yollar aynı kalır.
 
 - **Yükleme ve yayın** — Arşivde 29 dosya vardır; ZeroStack eski sunucu taraflı `/hakkimizda.asp` dosyasını atlar
-  (yükleme raporu: `skipped_total: 1`, neden `server_side`) ve diğer 28 dosyayı yayımlar. Site `/` adresinde **Örnek
+  (yükleme raporu: `skipped_total: 1`, neden `server_side`) ve diğer 28 dosyayı yayınlar. Site `/` adresinde **Örnek
   Atölye** başlığıyla açılır.
 - **Sayfalar ve klasörler** — `/`, `/hakkimizda.html`, `/hizmetler/`, `/hizmetler/tasarim.html`,
   `/hizmetler/web/detay.html`, `/galeri/`, `/iletisim/`, `/denemeler/`, `/rehber/baslangic.html` ve iki arşiv sayfası
@@ -111,7 +111,7 @@ toplamları değişebilir; bulgular ve yollar aynı kalır.
   değişmez (immutable) önbellek başlığıyla sunulur; `/assets/site.css` ve `/assets/site.js` parmak izi taşımaz ve
   *Parmak izsiz varlıklar* listesinde görünür. Galeri süzgeci `/galeri/` sayfasındaki düğmeleri çalıştırır.
 - **Analiz** — *Performans ve iyileştirme → Analiz* adımını açın (ya da analiz işini çalıştırın). Beklenen bulgular:
-  - **Dosyalar:** 28 yayımlanmış dosya; **Kırık başvurular (4):** `/denemeler/index.html` içinden `/hakkimizda.asp`,
+  - **Dosyalar:** 28 yayınlanmış dosya; **Kırık başvurular (4):** `/denemeler/index.html` içinden `/hakkimizda.asp`,
     `/eski-sayfa.html`, `/img/olmayan-fotograf.jpg` ve bozuk formun hedefi `/cgi-bin/teklif.php`.
   - **Yalnız büyük/küçük harf farklı bağlantılar (3):** `/Hizmetler/Tasarim.html` → `/hizmetler/tasarim.html` (hem
     `/denemeler/index.html` hem `/hizmetler/web/detay.html` sayfasından) ve `/Rehber/Baslangic.html` →

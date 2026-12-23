@@ -39,14 +39,14 @@ Panelde *Deneme mesajı gönder* deyin, sonra sitedeki formu doldurun.
 | `data-redirect="/tesekkurler.html"` | gönderince açılacak sayfa |
 
 Yazı `data-form-status` olan öğede, yoksa formun altında çıkar. Kendi stili yoktur. Önce sitenin kendi kontrolleri çalışır.
-Kendi betiğiniz için form `zerostack:sent` ve `zerostack:failed` olaylarını bildirir.
+Kendi JavaScript kodunuz için form `zerostack:sent` ve `zerostack:failed` olaylarını bildirir.
 
 ## E-posta gelmiyorsa
 
 1. *Formlar ve e-posta > Mesajlar* bütün mesajları gösterir. Listenin üstündeki *Göster* menüsünde *Gönderildi*,
    *Bekliyor*, *İletilemedi* ve *Bekletildi* vardır. Bekletilen mesaj kaybolmaz: açın, nedenini görün ve *Gönder* deyin.
 2. *Formlar ve e-posta* bölümünün en üst satırı neyin eksik olduğunu söyler: sahibin adresi ya da e-posta servisi gibi.
-3. `https://siteniz/_zerostack/form-helper.js` adresinde bir betik görünmeli. Görünmüyorsa formlar kapalıdır ya da web
+3. `https://siteniz/_zerostack/form-helper.js` adresinde bir JavaScript dosyası görünmeli. Görünmüyorsa formlar kapalıdır ya da web
    sunucunuz `/_zerostack/` yolunu ZeroStack'e vermiyordur.
 4. Alıcının istenmeyen posta klasörüne bakın.
 

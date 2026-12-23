@@ -40,7 +40,7 @@
   "parts": {
     "title": "Geriye üç parça kalır.",
     "items": [
-      { "name": "Control", "text": "İşinizi yaptığınız panel. ZIP, URL veya Git push’unu alır, dosyaları denetler ve bir sürüm olarak yayınlar." },
+      { "name": "Control", "text": "İşinizi yaptığınız panel. ZIP, URL veya Git push’unu alır, dosyaları kontrol eder ve bir sürüm olarak yayınlar." },
       { "name": "Origin", "text": "Ziyaretçinin ulaştığı parça. Yalnızca yayınlanmış dosyaları okur, veritabanına ve panele dokunmaz. Panel kapalıyken de sunmaya devam eder." },
       { "name": "SQLite", "text": "Siteler, alan adları, yenileme tarihleri ve ayarlar tek dosyada durur. Kurulacak ya da güncellenecek bir veritabanı sunucusu yoktur." },
       { "name": "Ajan", "next": true, "text": "Dördüncü blok yalnızca siz çağırınca gelir. Değişikliği kendi cümlenizle istersiniz; taslağı hazırlar ve gider. Neyin yayına gireceğine siz karar verirsiniz.", "link": "Nasıl çalışacağını görün" }
@@ -57,7 +57,7 @@
     "title": "Yayına çıktıktan sonra bir müşteri sitesine ne lazımsa",
     "publish": {
       "title": "ZIP, URL veya Git’ten yayınlayın",
-      "text": "Her arşiv önce denetlenir, sonra tek adımda yayına girer. Ziyaretçi yarım kalmış bir yükleme görmez.",
+      "text": "Her arşiv önce kontrol edilir, sonra tek adımda yayına girer. Ziyaretçi yarım kalmış bir yükleme görmez.",
       "window": "Yeni site",
       "tabs": ["ZIP dosyası", "URL", "Git"],
       "busy": "Kontrol ediliyor ve yayına alınıyor…",
@@ -90,7 +90,7 @@
     },
     "forms": {
       "title": "PHP’siz iletişim formu",
-      "text": "Sayfaya tek satır kod, forma da bir HTML özniteliği ekleyin. Mesaj denetlenir ve site sahibine e-postayla gider.",
+      "text": "Sayfaya tek satır kod, forma da bir HTML özniteliği ekleyin. Mesaj kontrol edilir ve site sahibine e-postayla gider.",
       "name": "Ad",
       "message": "Mesaj",
       "typedName": "Deniz",
@@ -115,7 +115,7 @@
     },
     "backups": {
       "title": "Yedekler kendi bucket’ınızda",
-      "text": "Cloudflare R2, MinIO veya AWS S3. Yalnızca değişenler yüklenir, tek bir siteyi de geri getirebilirsiniz.",
+      "text": "Cloudflare R2, MinIO veya AWS S3. Yalnızca değişenler yüklenir, tek bir siteyi de geri yükleyebilirsiniz.",
       "window": "Geri yükleme noktaları",
       "sites": ["Harbor Bakery", "Cedar Gallery", "Meadow Portfolio", "Örnek Atölye"],
       "legend": "o gün yüklendi"
@@ -125,10 +125,10 @@
       "items": [
         "Tarayıcıda dosya yöneticisi ve kod düzenleyici",
         "DNS yönlenmeden önce imzalı önizleme bağlantısı",
-        "503 yanıtı veren bakım ve askıya alma sayfaları",
+        "Askıdaki ve bakımdaki siteler için 503 yanıtlı bekletme sayfası",
         "Kırık bağlantı taraması, görselleri WebP’ye çevirme",
         "Cloudflare DNS değişikliğini yapılmadan önce gösterme",
-        "Çalışmazsa kendini geri alan imzalı güncellemeler",
+        "Yeni sürüm çalışmazsa öncekine dönen imzalı güncellemeler",
         "Tamamen klavyeyle kullanım, Türkçe ve İngilizce"
       ]
     }
@@ -267,9 +267,9 @@
       { "q": "ZeroStack yapay zekâ kullanıyor mu?", "a": "`{version}` sürümünde hayır: panelde yapay zekâ yoktur, siteleriniz düz dosyalardır. Sıradaki aşamada isteğe bağlı bir ajan geliyor. Kendi API anahtarınızla çalışacak, yalnızca taslak hazırlayacak ve siz anahtar girene kadar kapalı duracak." },
       { "q": "MCP desteği ne işe yarayacak?", "a": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Bu destekle, zaten kullandığınız asistan ZeroStack’teki sitelerinizi yönetebilecek: içeriği değiştirecek, yayınlayacak, önceki sürüme dönecek, siteyi askıya alıp yeniden yayına alacak. Her token’ın yetkisini siz seçersiniz ve her işlem denetim kaydına yazılır. Site silme, ayarlar ve kayıtlı anahtarlar erişiminin dışında kalır. Ajanla birlikte planlanıyor, `{version}` sürümünde henüz yok." },
       { "q": "WordPress veya başka bir dinamik siteyi buraya taşıyabilir miyim?", "a": "Yalnızca sayfa gösteriyorsa evet. Önce bir dışa aktarma aracıyla statik kopyasını çıkarın ve onu yayınlayın; ZeroStack siteyi sizin yerinize dönüştürmez. Yönlendirmeler eski adresleri çalışır tutar, iletişim formları yeniden bağlanabilir. Mağaza, üye girişi ve yorumlar sunucuda çalışan bir program ister; o siteleri olduğu yerde bırakın." },
-      { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı denetler ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
+      { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı kontrol eder ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
       { "q": "Müşterilerim giriş yapabilir mi?", "a": "Hayır. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Açarsanız müşteriler kendi siteleriyle ilgili bildirimleri e-postayla alır." },
-      { "q": "Güncellemeler nasıl çalışır?", "a": "Panel imzalı sürümleri denetler ve neyin değiştiğini gösterir. Ne zaman kuracağınıza siz karar verirsiniz. Yeni sürüm düzgün açılmazsa eskisi kendiliğinden geri gelir." },
+      { "q": "Güncellemeler nasıl çalışır?", "a": "Panel imzalı yeni sürüm olup olmadığına bakar ve neyin değiştiğini gösterir. Ne zaman kuracağınıza siz karar verirsiniz. Yeni sürüm düzgün açılmazsa eskisi kendiliğinden geri gelir." },
       { "q": "Ücreti ne kadar?", "a": "Ücretsiz. AGPL-3.0 lisanslı açık kaynaktır. Değiştirilmiş bir sürümünü ağ hizmeti olarak sunarsanız değişikliklerinizi yayınlamanız gerekir." }
     ]
   },
@@ -332,7 +332,7 @@
     ],
     "request": {
       "title": "Bir isteği izleyin",
-      "text": "Bir ziyaret seçin ve origin’in neyi denetlediğine bakın. Yanıtlar programın kendisinden alındı; sunulan site, her sürümle gelen örnek sitedir. Yalnızca önemli başlıklar gösterilir.",
+      "text": "Bir ziyaret seçin ve origin’in neyi kontrol ettiğine bakın. Yanıtlar programın kendisinden alındı; sunulan site, her sürümle gelen örnek sitedir. Yalnızca önemli başlıklar gösterilir.",
       "label": "Ziyaretler",
       "sent": "{plain} baytın {sent} baytı gönderildi",
       "steps": ["Yöntem", "Adres", "Yol", "Yönlendirme", "Dosya", "Yanıt"],
@@ -433,12 +433,12 @@
         "climb": {
           "name": "Klasörün dışına çıkmak",
           "by": "Origin",
-          "text": "Yol, herhangi bir şey aranmadan önce denetlenir. Dosya adı olarak da hiç kullanılmaz: origin yalnızca sitenin kendi listesindekileri açar."
+          "text": "Yol, herhangi bir şey aranmadan önce kontrol edilir. Dosya adı olarak da hiç kullanılmaz: origin yalnızca sitenin kendi listesindekileri açar."
         },
         "secret": {
           "name": "Gizli bir dosya istemek",
           "by": "Origin",
-          "text": "Yüklenen arşivde gerçekten bir .env dosyası vardı. Yükleme denetimi onu dışarıda bıraktı, yani bulunacak bir şey yok. Ziyaretçi sitenin kendi 404 sayfasını görür."
+          "text": "Yüklenen arşivde gerçekten bir .env dosyası vardı. Yükleme kontrolü onu dışarıda bıraktı, yani bulunacak bir şey yok. Ziyaretçi sitenin kendi 404 sayfasını görür."
         },
         "write": {
           "name": "Siteye veri göndermek",
@@ -452,13 +452,13 @@
         },
         "zipslip": {
           "name": "Arşive kaçak yol koymak",
-          "by": "Yükleme denetimi",
+          "by": "Yükleme kontrolü",
           "text": "Arşivdeki bir dosya iki klasör yukarıya yazılmaya çalışıyor. Yalnızca o dosya değil, yüklemenin tamamı reddedilir."
         },
         "bomb": {
           "name": "ZIP bombası yüklemek",
-          "by": "Yükleme denetimi",
-          "text": "Küçücük bir arşivde 64 MB sıfır. Denetim önce sıkıştırılmış boyutla açılmış boyutu karşılaştırır, arşivi açarken de yeniden sayar."
+          "by": "Yükleme kontrolü",
+          "text": "Küçücük bir arşivde 64 MB sıfır. Kontrol önce sıkıştırılmış boyutla açılmış boyutu karşılaştırır, arşivi açarken de yeniden sayar."
         },
         "foreign": {
           "name": "Başka bir siteden komut göndermek",
@@ -488,7 +488,7 @@
     "secrets": {
       "title": "Gizli bilgiler nasıl saklanır",
       "items": [
-        { "name": "Parolanız", "text": "Yalnızca Argon2id özeti olarak. Tek bir tahmini denetlemek 64 MiB bellek ister." },
+        { "name": "Parolanız", "text": "Yalnızca Argon2id özeti olarak. Tek bir tahmini kontrol etmek 64 MiB bellek ister." },
         { "name": "Oturumunuz", "text": "En geç 12 saat sonra biter. JavaScript çerezi okuyamaz ve çerez yalnızca HTTPS üzerinden gider." },
         {
           "name": "Posta, yedek ve Cloudflare anahtarları",
@@ -499,20 +499,20 @@
     },
     "update": {
       "title": "Güncelleme önce kendini kanıtlar",
-      "text": "Yeni bir sürüm, sitelerinizi sunmadan önce dört denetimden geçer. Ona bozuk bir tane verin.",
+      "text": "Yeni bir sürüm, sitelerinizi sunmadan önce dört kontrolden geçer. Ona bozuk bir tane verin.",
       "label": "Güncelleme türü",
       "good": "Sağlam güncelleme",
       "forged": "Değiştirilmiş dosya",
       "sick": "Açılmayan sürüm",
       "steps": [
         { "name": "İmza", "text": "Sürümün tanımı projenin anahtarıyla imzalanmış olmalı." },
-        { "name": "Sağlama", "text": "Programın boyutu ve SHA-256 değeri bu tanımla aynı olmalı." },
+        { "name": "SHA-256 özeti", "text": "Programın boyutu ve SHA-256 özeti bu tanımla aynı olmalı." },
         { "name": "Deneme", "text": "Veritabanı kopyalanır. Ardından yeni sürümü yalnızca control başlatır." },
         { "name": "Sağlık", "text": "Control sağlıklı olduğunu bildirince origin de geçer." }
       ],
       "ends": {
         "good": "Origin açık portu devralır, hiçbir ziyaretçi geri çevrilmez.",
-        "forged": "SHA-256 değeri tutmaz. Yeni sürüm hiç başlatılmaz.",
+        "forged": "SHA-256 özeti tutmaz. Yeni sürüm hiç başlatılmaz.",
         "sick": "İki başarısız denemeden sonra eski sürüm ve veritabanının kopyası geri gelir. Origin yeni sürümü hiç kullanmamış olur."
       }
     },

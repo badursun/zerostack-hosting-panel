@@ -39,12 +39,12 @@
 >
 > Henüz denenmeyenler: izole bir sunucuda performans ölçümü (bu yüzden hız ve kapasite rakamı vermiyoruz); temiz bir
 > sunucuda her şeyi R2'den geri yükleme; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma,
-> Cloudflare önbelleğini temizleme, Under Attack modunu veya bot korumasını açma; otomatik konteyner testlerimiz
-> dışında, boş bir sunucuya veya Caddy arkasına kurulum.
+> Cloudflare önbelleğini temizleme, “Sitem atak altında” modunu veya bot korumasını açma; otomatik konteyner
+> testlerimiz dışında, boş bir sunucuya veya Caddy arkasına kurulum.
 
 ## ZeroStack nedir?
 
-ZeroStack, Linux için **kendi sunucunuzda çalışan bir statik web sitesi barındırma panelidir**. Statik siteleri, hâlihazırda kullandığınız Caddy veya Traefik proxy'si üzerinden kendi sunucunuzda yayınlar, yönetir ve sürdürür. Bilinçli olarak küçüktür: tek bir Go programı, salt okunur tek statik origin ve tek SQLite dosyası — PHP yok, Node çalışma zamanı yok, veritabanı sunucusu yok.
+ZeroStack, Linux için **kendi sunucunuzda çalışan bir statik web sitesi barındırma panelidir**. Statik siteleri, zaten kullandığınız Caddy veya Traefik proxy'si üzerinden kendi sunucunuzda yayınlar, yönetir ve sürdürür. Bilinçli olarak küçüktür: tek bir Go programı, salt okunur tek statik origin ve tek SQLite dosyası — PHP yok, Node çalışma ortamı yok, veritabanı sunucusu yok.
 
 Her barındırma ürününün yerini almak için değildir. Barındırma panellerinin, bulut platformlarının ve kendi sunucunuzda çalışan uygulama platformlarının statik siteler için ortak yaptığı işi bir araya getirir — dosyaları yayınlamak, alan adlarını bağlamak, siteleri yayında tutmak, formları ve yedekleri yönetmek — ve gerisini bilerek dışarıda bırakır.
 
@@ -56,24 +56,24 @@ Tablo her ürünün tipik rolünü ve statik web siteleri için ZeroStack'in bun
 
 | Ürün | Statik siteler için genellikle yaptığı | ZeroStack'in yaptığı | ZeroStack'in bilerek yapmadığı |
 |---|---|---|---|
-| **cPanel** | Genellikle geleneksel bir barındırma yığınının kontrol panelidir: site dosyalarının yanında web sunucusu, PHP, veritabanları, e-posta, FTP ve DNS. | Statik sürümleri hâlihazırda kullandığınız Caddy veya Traefik arkasında yayınlar; alan adlarını, yenilemeleri, formları ve yedekleri tek küçük panelde tutar. | PHP, veritabanları, posta sunucusu, FTP, DNS barındırma, bayiler ve faturalama. |
-| **Plesk** | Geniş bir barındırma araç seti olan genel sunucu kontrol panelidir: web sunucusu, PHP, veritabanları, posta, DNS, uzantılar ve uygulama yükleyicileri. | Yalnızca statik sitelere odaklı bir akış: ZIP, URL veya Git yayını; proxy üzerinden alan adları ve sertifikalar; formlar, yenilemeler ve yedekler. | PHP ve uygulama çalışma zamanları, veritabanları, posta sunucusu, DNS barındırma, uzantılar ve bayi araçları. |
+| **cPanel** | Genellikle geleneksel bir barındırma yığınının kontrol panelidir: site dosyalarının yanında web sunucusu, PHP, veritabanları, e-posta, FTP ve DNS. | Statik sürümleri zaten kullandığınız Caddy veya Traefik arkasında yayınlar; alan adlarını, yenilemeleri, formları ve yedekleri tek küçük panelde tutar. | PHP, veritabanları, posta sunucusu, FTP, DNS barındırma, bayiler ve faturalama. |
+| **Plesk** | Geniş bir barındırma araç seti olan genel sunucu kontrol panelidir: web sunucusu, PHP, veritabanları, posta, DNS, uzantılar ve uygulama yükleyicileri. | Yalnızca statik sitelere odaklı bir akış: ZIP, URL veya Git yayını; proxy üzerinden alan adları ve sertifikalar; formlar, yenilemeler ve yedekler. | PHP ve uygulama çalışma ortamları, veritabanları, posta sunucusu, DNS barındırma, uzantılar ve bayi araçları. |
 | **Netlify** | Siteleri Git'ten derleyip kendi ağında sunan yönetilen bir bulut platformudur; önizlemeler, işlevler ve ilgili servisler sunar. | Kendi sunucunuzda çalışır; ZIP, URL veya Git sürümlerini yayınlar, DNS yönlenmeden önce imzalı önizleme bağlantısı verir ve sürüm listesinden geri dönmenizi sağlar. | Yönetilen barındırma ve küresel CDN, serverless işlevler, edge çalışma ortamları ve bulut derleme servisleri. |
 | **Cloudflare Pages** | Cloudflare ağı üzerinde Git derlemeleri, doğrudan yüklemeler ve Pages Functions ile yönetilen statik barındırma. | Caddy veya Traefik arkasında kendi sunucunuzda çalışan statik origin; Cloudflare DNS, önbellek ve Turnstile için isteğe bağlı kalır. | Yönetilen edge barındırma ve işlevler; isteğe bağlı API token'ı dışında Cloudflare hesabı yönetilmez. |
-| **Vercel** | Git dağıtımları, önizleme adresleri, framework derlemeleri, serverless ve edge işlevleri sunan yönetilen bir frontend bulutu. | Kontrol ettiğiniz bir sunucuda düz statik dosyalar; ZIP, URL veya Git'ten tek adımda yayına giren sürümler ve imzalı önizleme bağlantısı. | Yönetilen bulut barındırma ve CDN, sunucu taraflı işleme, serverless ve edge çalışma ortamları, framework'e özel araçlar. |
-| **Coolify** | Uygulamaları, veritabanlarını ve konteynerleri Docker ile yayınlayan açık kaynaklı, kendi sunucunuzda çalışan bir platform; genellikle Traefik arkasında. | Statik siteler için odaklı bir panel ve salt okunur statik origin; hâlihazırda kullandığınız ters proxy'yi kullanır. | Uygulama çalışma zamanları, veritabanları, konteyner orkestrasyonu, tek tıkla servisler ve ekip hesapları. |
-| **Dokploy** | Uygulamaları, veritabanlarını ve servisleri Docker içinde Traefik entegrasyonuyla yayınlayan açık kaynaklı, kendi sunucunuzda çalışan bir platform. | Yayınlama, yönlendirmeler, eski site kodlamaları, formlar, yenilemeler ve yedekler için küçük bir statik barındırma paneli. | Uygulama çalışma zamanları, veritabanları, servis şablonları, ekip hesapları ve bayiler. |
+| **Vercel** | Git'ten yayınlama, önizleme adresleri, framework derlemeleri, serverless ve edge işlevleri sunan yönetilen bir frontend bulutu. | Kontrol ettiğiniz bir sunucuda düz statik dosyalar; ZIP, URL veya Git'ten tek adımda yayına giren sürümler ve imzalı önizleme bağlantısı. | Yönetilen bulut barındırma ve CDN, sunucu taraflı işleme, serverless ve edge çalışma ortamları, framework'e özel araçlar. |
+| **Coolify** | Uygulamaları, veritabanlarını ve konteynerleri Docker ile yayınlayan açık kaynaklı, kendi sunucunuzda çalışan bir platform; genellikle Traefik arkasında. | Statik siteler için odaklı bir panel ve salt okunur statik origin; zaten kullandığınız ters proxy'yi kullanır. | Uygulama çalışma ortamları, veritabanları, konteyner orkestrasyonu, tek tıkla servisler ve ekip hesapları. |
+| **Dokploy** | Uygulamaları, veritabanlarını ve servisleri Docker içinde Traefik entegrasyonuyla yayınlayan açık kaynaklı, kendi sunucunuzda çalışan bir platform. | Yayınlama, yönlendirmeler, eski site kodlamaları, formlar, yenilemeler ve yedekler için küçük bir statik barındırma paneli. | Uygulama çalışma ortamları, veritabanları, servis şablonları, ekip hesapları ve bayiler. |
 
 ## Nerelerde kullanılır?
 
-- **40 kurumsal sitesi olan bir ajans** — Tüm siteler alan adı, durumu, sağlığı ve yenileme tarihiyle tek listede durur. Yeni site ZIP, URL veya Git deposudur; değişiklikler sürüm olarak çıkar ve panel rotaları hâlihazırda kullandığınız proxy'de tutar.
+- **40 kurumsal sitesi olan bir ajans** — Tüm siteler alan adı, durumu, sağlığı ve yenileme tarihiyle tek listede durur. Yeni site ZIP, URL veya Git deposudur; değişiklikler sürüm olarak çıkar ve panel rotaları zaten kullandığınız proxy'de tutar.
 - **Tasarımcıdan ZIP alan serbest çalışan** — Yeni site oluşturun, arşivi ekleyin, alan adını yazın ve yayınlayın; kurulacak bir PHP veya kontrol paneli yığını yoktur. Yönlendirmeler, formlar ve yenileme hatırlatmaları aynı yerde olduğu için site çalışır durumda teslim edilir.
-- **Yapay zekâyla üretilmiş bir site** — Üretilen HTML, CSS ve JavaScript'i ZIP olarak kaydedin ya da Git'e gönderin ve sürüm olarak yayınlayın. DNS'i sunucuya çevirmeden önce imzalı önizlemeye bakın, gerekirse dosyayı tarayıcıda düzenleyin ve sonuç yanlışsa geri alın.
+- **Yapay zekâyla üretilmiş bir site** — Üretilen HTML, CSS ve JavaScript'i ZIP olarak kaydedin ya da Git'e gönderin ve sürüm olarak yayınlayın. DNS'i sunucuya çevirmeden önce imzalı önizlemeye bakın, gerekirse dosyayı tarayıcıda düzenleyin ve sonuç yanlışsa önceki sürüme dönün.
 - **Statik yapıya taşınan eski bir ASP veya IIS sitesi** — Sayfaları statik HTML'e aktarıp ZIP olarak yükleyin. Site başına yönlendirmeler eski `.asp` adreslerini çalışır tutar, eski karakter kodlamaları (windows-125x, ISO-8859-x, Shift_JIS, GBK ve diğerleri) doğru harfleri gösterir ve yalnızca büyük/küçük harfte farklı bağlantılar Windows'taki gibi bulunup ele alınır.
-- **Git'ten yayınlanan bir Astro veya Hugo sitesi** — Siteyi CI'da veya yerelde derleyin, üretilen çıktıyı bir Git deposunda, dalda veya klasörde tutun. GitHub veya GitLab hesabını bağlayıp o klasörü seçin; her push statik dosyaları yeni bir sürüm olarak yayınlar, eski sürümler geri alma için saklanır.
-- **PHP'siz bir iletişim formu** — Tek satır betik ve `data-zerostack-form` ekleyin ya da panelin sayfalardaki bozuk formları bulmasına izin verin. Mesajlar denetlenir, hız sınırına tabi tutulur ve isteğe bağlı Cloudflare Turnstile ile SMTP veya Resend üzerinden iletilir; arada üçüncü taraf form servisi yoktur.
+- **Git'ten yayınlanan bir Astro veya Hugo sitesi** — Siteyi CI'da veya yerelde derleyin, üretilen çıktıyı bir Git deposunda, dalda veya klasörde tutun. GitHub veya GitLab hesabını bağlayıp o klasörü seçin; her push statik dosyaları yeni bir sürüm olarak yayınlar, eski sürümler geri dönebilmeniz için saklanır.
+- **PHP'siz bir iletişim formu** — Sayfaya tek satır kod, forma `data-zerostack-form` özniteliğini ekleyin ya da panelin sayfalardaki bozuk formları bulmasına izin verin. Mesajlar kontrol edilir, hız sınırına tabi tutulur ve isteğe bağlı Cloudflare Turnstile ile SMTP veya Resend üzerinden iletilir; arada üçüncü taraf form servisi yoktur.
 - **Müşteri siteleri için süre hatırlatması** — Her sitenin açılış ve bitiş tarihlerini girin. Tarihten 30, 7 ve 1 gün önce hatırlatma, süre dolunca da bir bildirim size gider; site sahibine de sahip bildirimleri açıksa bitiş tarihinden itibaren 7 gün içinde bir bildirim gider. Siteyi bir yıl uzatmak tek tıktır.
-- **Tek sitenin yedekten geri yüklenmesi** — R2 veya S3 uyumlu başka bir bucket bağlayın; günlük yedek yalnızca değişenleri yükler. Bir geri yükleme noktası seçip tek siteyi ya da tüm kurulumu geri getirin; yanlış bir gizli anahtar girilirse geri yükleme hiçbir şey yazmadan durur ve nedenini açıklar.
+- **Tek sitenin yedekten geri yüklenmesi** — R2 veya S3 uyumlu başka bir bucket bağlayın; günlük yedek yalnızca değişenleri yükler. Bir geri yükleme noktası seçip tek siteyi ya da tüm kurulumu geri yükleyin; yanlış bir gizli anahtar girilirse geri yükleme hiçbir şey yazmadan durur ve nedenini açıklar.
 
 ## Panele bir bakış
 
@@ -111,30 +111,30 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 İlk kararlı sürüm `v0.1.0` şunları içerir:
 
-- **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), aşamalı atomik yayınlar, tarayıcıda dosya yöneticisi ve kod düzenleyici.
+- **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), önce hazırlanıp tek adımda yayına giren sürümler, tarayıcıda dosya yöneticisi ve kod düzenleyici.
 - **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
 - **Caddy ve Traefik barındırma entegrasyonu** — alan adlarını Caddy Admin API'si veya Traefik dosya sağlayıcısıyla, diğer uygulamaların yollarına dokunmadan yönlendirir; DNS/TLS durumu panelde gösterilir.
-- **E-posta gönderen iletişim formları** — bir satır betik ve bir öznitelik ekleyin ya da panel sitedeki bozuk formları bulup bağlasın. Mesajlar sizin SMTP veya Resend hesabınızla site sahibine gider; iletilemeyen saklanır ve yeniden gönderilir. İmzalı tek kullanımlık jeton, tuzak alan, ziyaretçi ve site başına sınırlar, sessizce silmek yerine karantina ve isteğe bağlı Cloudflare Turnstile.
+- **E-posta gönderen iletişim formları** — sayfaya tek satır kod, forma bir HTML özniteliği ekleyin ya da panel sitedeki bozuk formları bulup bağlasın. Mesajlar sizin SMTP veya Resend hesabınızla site sahibine gider; iletilemeyen saklanır ve yeniden gönderilir. İmzalı tek kullanımlık token, tuzak alan, ziyaretçi ve site başına sınırlar, sessizce silmek yerine karantina ve isteğe bağlı Cloudflare Turnstile.
 - **Eski siteler için** — `/about.asp` → `/about.html` gibi site başına 301/308 kuralları, Windows sunucularında olduğu gibi yalnızca büyük/küçük harfi farklı bağlantılar ve windows-125x, ISO-8859-x, Shift_JIS, GBK gibi kodlamalardaki sayfalarda doğru harfler.
 - **Önce genel bakış** — siteler ve abonelikler, 24 saatlik, 7 ve 30 günlük istek ve veri, sunucunun yükü, sırada bitecekler ve bakılması gerekenler. Yalnızca toplamlar sayılır; ziyaretçinin adresi ya da açtığı sayfalar kaydedilmez.
 - **Askıya alma, yayına alma ve bakım** — kendi sayfanızla gerçek `503 Service Unavailable`: sade, logonuzla ya da iletişim bilgilerinizle. Bakım, seçtiğiniz saatte panel kapalıyken bile kendiliğinden biter; dosyalar korunur.
 - **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden size ve isterseniz site sahibine giden, yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
-- **S3 uyumlu yedek deposuna yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve felaket kurtarma komutu.
+- **S3 uyumlu yedek deposuna yedekler** — Cloudflare R2, MinIO veya AWS S3; artımlı site başına arşivler, geri yükleme noktaları, site başına geri yükleme ve kaybedilen bir sunucuyu yedekten geri yükleyen komut.
 - **İki sekme, kaybolan düzenleme yok** — Çok alanlı kayıtlar sürümlüdür: başka bir sekme veya pencere aynı ayarları ya da
   listeyi değiştirdiyse panel neyin değiştiğini gösterir ve yazdıklarınızı korur; *Güncelini al* ya da *Değişikliklerimi
   koru* seçeneklerini sunar. Düzenleyicideki taslak, oturum başka yerde sona erse de korunur.
 - **Önizleme** — DNS'i sunucuya yönlenmeden siteye imzalı bir bağlantıyla bakın; varsayılan önizleme adı panelin DNS zone'unun bir seviye altında olur, böylece joker sertifikalar kapsar.
 - **Daha hızlı sayfalar** — kırık bağlantıları ve ağır dosyaları bulur, planı gösterdikten sonra görselleri WebP'ye çevirir, HTML, CSS ve JavaScript'in daha küçük halini sunar, yük testi yapar.
 - **Cloudflare (isteğe bağlı)** — önce/sonra görünümlü DNS kayıtları, origin sertifikaları, önbellek ve koruma.
-- **Panelden güncelleme** — imzalı sürümler ve değişiklikleri panelde; çalışmayan sürüm kendiliğinden geri alınır.
+- **Panelden güncelleme** — imzalı sürümler ve değişiklikleri panelde; yeni sürüm çalışmazsa kendiliğinden önceki sürüme dönülür.
 - **Disk dolduğunda** — Yüklemeler, düzenlemeler ve yayınlar genel bir hata yerine boş yer açmayı söyleyen tek ve açık bir
   mesajla durur; yarım kalan geçici dosyalar silinir. Oturum açma, askıdaki bir siteyi silme ve arka plan temizliği, yer
   açabilmeniz için ayrılmış küçük bir alanla çalışmaya devam eder.
 - **Temiz kaldırma** — `zerostack admin remove-routes`, mevcut bir Traefik veya Caddy'den yalnızca ZeroStack'e ait yolları ve
-  sertifikaları listeler ve kaldırır (önce control'ü durdurun); kaldırma rehberi kendi sunucusunda, Traefik ve Caddy
-  kurulumlarını ve değiştirilmiş Traefik dizini sahipliğinin nasıl geri alınacağını anlatır.
+  sertifikaları listeler ve kaldırır (önce control'ü durdurun); kaldırma rehberi boş sunucu, Traefik ve Caddy
+  kurulumlarını ve Traefik klasörünün değişen sahipliğinin nasıl eski haline getirileceğini anlatır.
 - **Çok dilli** — önce panel, e-postalar ve herkese açık sayfalar için İngilizce ve Türkçe.
-- **Küçük güvenlik yüzeyi** — tek yönetici, Argon2id parola karması, CSRF ve host kontrolleri, panelin barındırılan sitelerden yalıtılması, salt okunur ve root olmayan origin, şifreli sırlar.
+- **Küçük güvenlik yüzeyi** — tek yönetici, Argon2id parola karması, CSRF ve host kontrolleri, panelin barındırılan sitelerden yalıtılması, salt okunur ve root olmayan origin, şifreli saklanan gizli bilgiler.
 - **Klavye ve ekran okuyucular** — Her sayfa ve yan panel yalnızca klavyeyle kullanılabilir: görünür odak, bir panel
   kapandığında odağın onu açan öğeye dönmesi, etiketli kontroller ve bölümler, yan menü trafiği ile sunucu grafikleri için
   ekran okuyucu özetleri, her temada açık/koyu, yüksek karşıtlık ve renk körlüğü güvenli modda WCAG AA karşıtlığı, sistemin
@@ -144,7 +144,7 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 | Aşama | Kapsam | Durum |
 |---|---|---|
-| P0 | Temel: ikili, web uygulaması iskeleti, CI | ✅ Tamamlandı |
+| P0 | Temel: program dosyası, web uygulaması iskeleti, CI | ✅ Tamamlandı |
 | P1 | Statik origin sunucusu | ✅ Tamamlandı |
 | P2 | Kontrol düzlemi çekirdeği ve güvenlik | ✅ Tamamlandı |
 | P3 | Site yaşam döngüsü (ZIP yayını, dosyalar, yönlendirmeler, askıya alma, bitiş) | ✅ Tamamlandı |
@@ -158,7 +158,7 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 | P11 | Cloudflare entegrasyonu | ✅ Tamamlandı (v0.1.0) |
 | P12 | E-postayla iletişim formları, site sahibine bildirim | ✅ Tamamlandı (v0.1.0) |
 | P13 | Eski siteleri taşımaya yardım, bütün sitelerin durumu, dashboard | ✅ Tamamlandı (v0.1.0) |
-| Sıradaki | İzole bir sunucuda performans ölçümü, temiz bir sunucuda R2'den kurtarma, güvenlik sıkılaştırmaları (`v0.1.x`) | ⬜ Planlandı |
+| Sıradaki | İzole bir sunucuda performans ölçümü, temiz bir sunucuda her şeyi R2'den geri yükleme, güvenlik sıkılaştırmaları (`v0.1.x`) | ⬜ Planlandı |
 
 ## Kurulum
 
@@ -176,9 +176,9 @@ curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/ma
   | sudo bash -s -- --version X.Y.Z-rc.N
 ```
 
-Kurulum aracı compose dosyalarını ve imajı seçilen GitHub sürümünden indirir, her dosyayı o sürümün `SHA256SUMS` dosyasıyla doğrular ve imajı `IMAGE_DIGEST` içindeki digest ile çeker. İsteğe bağlı bağımsız kontrol: ikili için `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel`, imaj için `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'`.
+Kurulum aracı compose dosyalarını ve imajı seçilen GitHub sürümünden indirir, her dosyayı o sürümün `SHA256SUMS` dosyasıyla doğrular ve imajı `IMAGE_DIGEST` içindeki digest ile çeker. İsteğe bağlı bağımsız kontrol: program dosyası için `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel`, imaj için `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'`.
 
-Sunucuda Docker içinde Traefik veya Caddy çalışıyorsa kurulum betiği onu tanır, ayarını değiştirmeden ve yeniden başlatmadan ZeroStack'i yanına kurar; diğer web sunucularını yalnızca bildirir. `--check` ne bulduğunu ve ne yapacağını gösterir, hiçbir şeyi değiştirmez. Onsuz da önce bunu gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [kendi sunucusunda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
+Sunucuda Docker içinde Traefik veya Caddy çalışıyorsa kurulum aracı onu tanır, ayarını değiştirmeden ve yeniden başlatmadan ZeroStack'i yanına kurar; diğer web sunucularını yalnızca bildirir. `--check` ne bulduğunu ve ne yapacağını gösterir, hiçbir şeyi değiştirmez. Onsuz da önce bunu gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [boş sunucuda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
 
 Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletmek](deploy/OPERATIONS.md). Bütün ayarlar: [CONFIGURATION.md](deploy/CONFIGURATION.md).
 
@@ -186,7 +186,7 @@ Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletme
 
 ### ZeroStack üretim için hazır mı?
 
-`v0.1.0` ilk kararlı sürümdür: sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği bu sayfanın başındaki listede yazar. `v1.0.0`'a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır; bu yüzden güncel tutun ve ona güvenmeden önce bir yedek deposu bağlayın. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayımlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek. Ayrıntılar (İngilizce): [ZeroStack'i işletmek](deploy/OPERATIONS.md) ve [SECURITY.md](SECURITY.md).
+`v0.1.0` ilk kararlı sürümdür: sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği bu sayfanın başındaki listede yazar. `v1.0.0`'a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır; bu yüzden güncel tutun ve ona güvenmeden önce bir yedek deposu bağlayın. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek. Ayrıntılar (İngilizce): [ZeroStack'i işletmek](deploy/OPERATIONS.md) ve [SECURITY.md](SECURITY.md).
 
 ### Statik sitede iletişim formu çalışır mı?
 
@@ -198,15 +198,15 @@ Statik web siteleri için evet — statik web siteleri için odaklı bir **cPane
 
 ### ZeroStack PHP, veritabanları veya Node.js destekliyor mu?
 
-Hayır. Statik HTML barındırma için geliştirilmiştir: düz HTML, CSS ve JavaScript dosyaları. PHP/ASP/CGI çalıştırma, site veritabanı sunucusu, üretimde Node çalışma zamanı ve FTP/SFTP yoktur.
+Hayır. Statik HTML barındırma için geliştirilmiştir: düz HTML, CSS ve JavaScript dosyaları. PHP/ASP/CGI çalıştırma, site veritabanı sunucusu, üretimde Node çalışma ortamı ve FTP/SFTP yoktur.
 
 ### Caddy ve Traefik barındırma nasıl çalışır?
 
-ZeroStack alan adlarınızı yönlendirmek için hâlihazırda çalıştırdığınız ters proxy'yi — Caddy Admin API'sini veya Traefik dosya sağlayıcısını — kullanır. Proxy'nizin yerini almaz veya ilgisiz yolları değiştirmez. Otomatik HTTPS Caddy veya Traefik'te kalır; ZeroStack gerçek DNS/TLS durumunu okuyup panelde gösterir.
+ZeroStack alan adlarınızı yönlendirmek için zaten çalıştırdığınız ters proxy'yi — Caddy Admin API'sini veya Traefik dosya sağlayıcısını — kullanır. Proxy'nizin yerini almaz veya ilgisiz yolları değiştirmez. Otomatik HTTPS Caddy veya Traefik'te kalır; ZeroStack gerçek DNS/TLS durumunu okuyup panelde gösterir.
 
 ### ZeroStack açık kaynak mı ve kendi sunucumda mı çalışır?
 
-Evet. ZeroStack AGPL-3.0 altında açık kaynaklıdır ve kendi Linux sunucunuzda Docker veya ikili dosya ile çalışır. Kontrol servisi ve statik origin ayrı Go süreçleridir; durum bir SQLite dosyasında ve bir içerik dizininde tutulur, satıcıya bağlı bir hizmet yoktur.
+Evet. ZeroStack AGPL-3.0 altında açık kaynaklıdır ve kendi Linux sunucunuzda Docker ile ya da tek bir program dosyası olarak çalışır. Control servisi ve statik origin ayrı Go süreçleridir; durum bir SQLite dosyasında ve bir içerik klasöründe tutulur, satıcıya bağlı bir hizmet yoktur.
 
 ### ZeroStack kimler için?
 
