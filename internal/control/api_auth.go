@@ -34,7 +34,14 @@ func (s *Server) businessTimezone() string {
 
 func (s *Server) record(r *http.Request, action, target, result string, details map[string]any) {
 	actor := "admin"
-	if sessionID(r) == "" && action != "auth.logout" {
+	if p := mcpPrincipalFrom(r.Context()); p != nil {
+		// A handler called through /mcp: the token is the actor (ADR-0027).
+		actor = "mcp:" + p.Name
+		if details == nil {
+			details = map[string]any{}
+		}
+		details["via"], details["token"] = "mcp", p.ID
+	} else if sessionID(r) == "" && action != "auth.logout" {
 		actor = "anonymous"
 	}
 	e := audit.Entry{At: s.nowTime(), Actor: actor, IP: s.clientIP(r), Action: action, Target: target, Result: result, Details: details}

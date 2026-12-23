@@ -69,6 +69,8 @@ type Server struct {
 	zoneCacheMu sync.Mutex
 	zoneCache   map[string]cfZoneCacheEntry
 	zoneFetches map[string]*cfZoneFetch // one listing in flight per account and token
+	// mcpLimits holds the per-token rate and concurrency of /mcp.
+	mcpLimits mcpLimiter
 	// domainNSLookup is a test hook for the DNS NS delegation check of Cloudflare zones;
 	// nil uses the configured/system resolver.
 	domainNSLookup func(ctx context.Context, domain string) ([]string, error)
@@ -396,6 +398,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.healthRoutes()...)
 	s.routes = append(s.routes, s.dashboardRoutes()...)
 	s.routes = append(s.routes, s.twoFactorRoutes()...)
+	s.routes = append(s.routes, s.mcpTokenRoutes()...)
 	keepTempLock = true
 	return s, nil
 }
@@ -484,6 +487,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	// Push webhooks authenticate with a per-site secret instead of a session (ADR-0011).
 	mux.HandleFunc("POST /hooks/git/{id}", s.gitWebhook)
+	// AI clients authenticate with an MCP token (ADR-0027); stateless, so POST only.
+	mux.Handle("POST /mcp", s.mcpHandler())
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 	})

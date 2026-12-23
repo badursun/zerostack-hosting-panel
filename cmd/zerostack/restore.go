@@ -29,6 +29,11 @@ Rebuilds an empty data directory from a backup: administrator, settings and ever
 the same ZEROSTACK_SECRET_KEY and ZEROSTACK_S3_* values as the lost installation. Run it before
 starting control; stop both processes first.
   zerostack restore --list     list the restore points
+  zerostack restore --sites-only [--snapshot latest|ID] [--dry-run] [--trust-storage]
+      bring back only the sites (files, names, domains, dates, redirects) into this installation;
+      needs no old key. Settings, connections, stored passwords and keys, form messages and the
+      audit log stay behind. Without the old key the restore point cannot be verified: check it
+      with --dry-run, then confirm with --trust-storage that the storage is your own.
 `
 
 // restore is the disaster recovery command.
@@ -39,8 +44,18 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	snapshot := fs.String("snapshot", "", "restore point ID, or latest")
 	partial := fs.Bool("partial", false, "finish even if some sites cannot be restored")
 	list := fs.Bool("list", false, "list the restore points")
+	sitesOnly := fs.Bool("sites-only", false, "bring back only the sites; no old key needed")
+	dryRun := fs.Bool("dry-run", false, "with --sites-only: show what would be restored, change nothing")
+	trust := fs.Bool("trust-storage", false, "with --sites-only: restore from a restore point this key cannot verify")
 	configFile := fs.String("config", "", "env file with ZEROSTACK_* settings")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *sitesOnly && *snapshot == "" {
+		*snapshot = "latest"
+	}
+	if (*dryRun || *trust) && !*sitesOnly {
+		fs.Usage()
 		return 2
 	}
 	if *snapshot == "" && !*list || fs.NArg() > 0 {
@@ -103,6 +118,9 @@ func restore(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, id)
 		}
 		return 0
+	}
+	if *sitesOnly {
+		return restoreSitesOnly(ctx, cfg, m, *snapshot, *dryRun, *trust, log, stdout, stderr)
 	}
 	rec, err := m.Recover(ctx, *snapshot, control.DBPath(cfg.DataDir), *partial, log, func(d *db.DB) (*publish.Publisher, error) {
 		return publish.New(d, cfg.DataDir, cfg.PanelHost, cfg.Location, log)
