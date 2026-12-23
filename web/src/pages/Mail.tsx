@@ -27,6 +27,7 @@ import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
+import { SavedWithOtherKey } from './KeyBackup'
 
 const key = ['mail', 'settings'] as const
 const other = (p: MailProvider): MailProvider => (p === 'smtp' ? 'resend' : 'smtp')
@@ -181,6 +182,9 @@ function Services({ saved }: { saved: MailSettings }) {
   }
   return (
     <SettingsCard title={t('mail.services')} description={t('mail.services.hint')}>
+      <div className="mb-3 empty:hidden">
+        <SavedWithOtherKey names={['mail.smtp.password', 'mail.resend.api_key']} />
+      </div>
       {conflict && (
         <div className="mb-3">
           <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={reorder.isPending} />

@@ -30,9 +30,45 @@ the route is gone when Caddy loads that file again. `docker compose logs control
 | `ZEROSTACK_SECRET_KEY` from `.env` | Stored secrets and the database backup can only be read with it. Nobody can recover it. |
 | Address, bucket and keys of the backup storage | A new server needs them to get the backups. |
 
-Do not change the key of a running installation: what was stored with the old one cannot be read any more.
+Without `ZEROSTACK_SECRET_KEY` a backup cannot be fully restored. The panel asks for a copy after the setup
+(Settings > Security > Secret key) and reminds you on the overview until you confirm it.
 `docker compose exec control zerostack admin key-id` prints a short ID of the key, to compare a copy
 without showing the key itself.
+
+### Changing the secret key
+
+Do not just replace the key in `.env`: what was stored with the old one could not be read any more. Change it
+with `admin rotate-key`, which encrypts every stored secret (mail, Cloudflare, backup storage, Git and Turnstile
+keys, webhook secrets) and the stored form messages again under the new key:
+
+```sh
+docker compose run --rm --no-deps -T control admin gen-key > new.key   # keep this file until the end
+docker compose stop control origin
+docker compose run --rm --no-deps -T control admin rotate-key --dry-run < new.key
+docker compose run --rm --no-deps -T control admin rotate-key < new.key
+```
+
+Then put the content of `new.key` into `.env` as `ZEROSTACK_SECRET_KEY`, start with `docker compose up -d`, copy
+the new key to a safe place, confirm it in the panel and delete `new.key`. The command refuses while control is
+running. It ends every session and records the change in the audit log with the IDs of both keys. If it stops
+half-way, run the same command with the same new key again: what is already under the new key is skipped.
+
+**Backups.** Restore points made before the change stay in the storage and open only with the old key; the panel
+marks them as taken with a different key, and retention removes them once three new ones exist. Take a backup right
+after the change. Keep the old key as long as you may need an older restore point: on a new server it is recovered
+with the old key (see **After losing the server**), and the key can be changed again afterwards.
+
+### If the key is lost
+
+- **The server is still there.** Sites, settings and backups in the storage stay as they are. Put a new key into
+  `.env` (`admin gen-key`) and start again: the panel cannot read what was stored with the old key, so enter the
+  stored passwords and keys again (mail, Cloudflare, backup storage, Git accounts, Turnstile). The overview says how many,
+  Settings > Security lists them, and each affected setting is marked; the log of control names them once at start. Form messages that
+  were waiting cannot be read any more. Restore points made with the old key cannot be used; take a new backup.
+- **The server is gone too.** The database in the backups cannot be read, so `restore` cannot bring the
+  installation back. The site files are stored unencrypted in the storage (`sites/<site>/<fingerprint>.zip`); set up
+  a new installation and create the sites again from those archives. Settings, the audit log and the stored
+  passwords and keys are lost.
 
 ## Updates
 

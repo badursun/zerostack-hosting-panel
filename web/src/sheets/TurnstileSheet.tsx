@@ -19,6 +19,7 @@ import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { useToast } from '@/ui/toast'
 import { ToolRunning } from '@/ui/tool'
+import { SavedWithOtherKey } from '@/pages/KeyBackup'
 
 export const TURNSTILE_URL = 'https://dash.cloudflare.com/?to=/:account/turnstile'
 
@@ -201,6 +202,7 @@ export function TurnstileSheet({
   return (
     <StackableSheet open={open} onOpenChange={(o) => !o && onClose()} title={t('forms.turnstile.title')} subtitle={site.domains.find((d) => d.primary)?.display} size="lg" loading={open && query.isPending}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        <SavedWithOtherKey names={[`forms.turnstile.${site.id}`]} />
         {query.isFetching && !query.data && <ToolRunning title={t('forms.turnstile.plan.title')} />}
         {query.isError && !query.isFetching && (
           <div className="grid gap-3">

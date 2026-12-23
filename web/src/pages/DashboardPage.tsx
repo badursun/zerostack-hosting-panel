@@ -18,6 +18,7 @@ import { HealthSign, HealthStrip } from '@/ui/health-strip'
 import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { StatusText } from '@/ui/status'
+import { KeyBackupNotice } from './KeyBackup'
 
 const compact = (lang: Language, n: number) => new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 const percent = (lang: Language, share: number, digits = 0) => new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: digits }).format(share)
@@ -37,6 +38,7 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title={t('nav.dashboard')} description={t('dashboard.subtitle')} actions={add} />
+      <KeyBackupNotice />
       {query.isError && !data && (
         <div className="grid gap-3">
           <ErrorAlert message={errorMessage(t, query.error)} />

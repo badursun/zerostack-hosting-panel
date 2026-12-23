@@ -22,6 +22,7 @@ import { useToast } from '@/ui/toast'
 import { Steps } from '@/ui/steps'
 import { TokenCheck, TokenGuide, clearTokenGuideProgress } from './CloudflareToken'
 import { SettingsCard } from './SettingsCard'
+import { SavedWithOtherKeyMark } from './KeyBackup'
 
 const DAY_MS = 86_400_000
 const EXPIRY_WARNING_MS = 14 * DAY_MS
@@ -113,6 +114,7 @@ export function Cloudflare() {
                     <span className="grid min-w-0 flex-1 gap-0.5">
                       <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                         <span className="min-w-0 max-w-full font-medium break-words [overflow-wrap:anywhere]">{labelOf(a)}</span>
+                        <SavedWithOtherKeyMark name={`cloudflare.token.${a.id}`} />
                         {expiry && (
                           <Status kind={expiry.kind} className="h-auto min-h-6 max-w-full py-0.5 text-start whitespace-normal">
                             {t(expiry.key, expiry.count === undefined ? undefined : { count: expiry.count })}

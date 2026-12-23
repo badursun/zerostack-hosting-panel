@@ -17,6 +17,7 @@ import { Backups } from './Backups'
 import { Cloudflare } from './Cloudflare'
 import { GitAccounts } from './GitAccounts'
 import { AuditSettingsSection } from './AuditSettings'
+import { KeyBackupSection } from './KeyBackup'
 import { Mail as MailSection } from './Mail'
 import { UpdatePage } from './UpdatePage'
 import { HoldingSettings } from './HoldingSettings'
@@ -98,6 +99,7 @@ function Security() {
   return (
     <>
       <PasswordForm />
+      <KeyBackupSection />
       <Sessions />
       <AuditSettingsSection />
     </>
