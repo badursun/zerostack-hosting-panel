@@ -228,6 +228,11 @@ docker compose logs --tail 100 origin     # the sites
   makes a new code until there is an administrator.
 - **A domain has no certificate:** the site's "Domains and SSL" says what is missing. Most often its DNS does
   not point to this server yet.
+- **The panel answers "431 Request Header Fields Too Large":** the browser sends too many cookies. A previewed
+  site can set cookies for the whole domain (`example.com`) that the panel and the preview host share, and the
+  browser then sends them to the panel too. Delete the cookies of that domain in the browser's site settings and
+  reload. To rule it out, put previews under a domain of their own: set `ZEROSTACK_PREVIEW_HOST` to a name of
+  another registered domain (for example `preview.example.net`, with its DNS record and certificate) and restart.
 - **Everything else:** Settings > Server > "Open the setup steps" checks storage, web server, DNS and
   certificate of the panel.
 
