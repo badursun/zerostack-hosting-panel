@@ -30,6 +30,7 @@ const adminUsage = `Usage:
   zerostack admin reset-password [--password-stdin]           set a new password, end all sessions
   zerostack admin gen-key                                      print a new ZEROSTACK_SECRET_KEY
   zerostack admin key-id                                       print the configured key's ID
+  zerostack admin rotate-key [--dry-run] < new.key             re-encrypt stored secrets under a new key (stop control first)
   zerostack admin rollback [--restore-database]                return to the release before the last update
   zerostack admin remove-routes [--yes]                       remove ZeroStack's routes from the existing proxy (stop control first)
 `
@@ -62,6 +63,8 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		return 0
 	case "rollback":
 		return adminRollback(rest, stdout, stderr)
+	case "rotate-key":
+		return adminRotateKey(rest, stdin, stdout, stderr)
 	case "remove-routes":
 		return adminRemoveRoutes(rest, stdin, stdout, stderr)
 	case "create", "reset-password":

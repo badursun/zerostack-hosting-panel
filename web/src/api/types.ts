@@ -179,6 +179,8 @@ export type BackupOverview = {
   keep: number
   runs: BackupRun[]
   snapshots: string[]
+  /** Restore points whose manifest does not open with the current key (made before a key change). */
+  snapshots_other_key?: string[]
   storage_version?: string
 }
 

@@ -21,6 +21,13 @@ test('the first steps after an installation', async ({ page }, info) => {
   const warning = page.getByRole('status').filter({ hasText: 'You can go on' })
   await expect(warning.getByRole('button', { name: 'Continue' })).toBeVisible()
   await warning.getByRole('button', { name: 'Continue' }).click()
+  // The secret key: its ID is shown, the key itself never.
+  await expect(page.getByRole('heading', { name: 'Copy the secret key to a safe place' })).toBeVisible()
+  await expect(page.getByText('Without this key a backup cannot be fully restored.').first()).toBeVisible()
+  // Another browser of the same run may have confirmed it already; the server is shared.
+  const confirmedBefore = await page.getByRole('main').getByText('The copy of this key is confirmed.').isVisible()
+  if (!confirmedBefore) await expect(page.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+  await page.getByRole('button', { name: confirmedBefore ? 'Continue' : 'Later' }).click()
   await expect(page.getByRole('heading', { name: 'Reminders by e-mail' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('02-mail.png'), fullPage: true })
   await fits()
@@ -37,6 +44,13 @@ test('the first steps after an installation', async ({ page }, info) => {
   await fits()
   // What was left out is one click away.
   await page.getByRole('button', { name: 'Set up' }).first().click()
+  if (!confirmedBefore) {
+    await expect(page.getByRole('heading', { name: 'Copy the secret key to a safe place' })).toBeVisible()
+    await page.getByLabel('I copied the key to a safe place away from this server').check()
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(page.getByRole('main').getByText('The copy of this key is confirmed.')).toBeVisible()
+    await page.getByRole('button', { name: 'Continue' }).click()
+  }
   await expect(page.getByRole('heading', { name: 'Reminders by e-mail' })).toBeVisible()
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Later' }).click()
   await page.getByRole('button', { name: 'Create the first site' }).click()

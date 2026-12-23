@@ -24,6 +24,8 @@ import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
+import { StatusText } from '@/ui/status'
+import { SavedWithOtherKey } from './KeyBackup'
 
 const key = ['backups'] as const
 
@@ -233,6 +235,11 @@ function RestorePoints({ backups: b }: { backups: BackupOverview }) {
                 <span className="min-w-0 flex-1">
                   {formatDateTime(lang, snapshotTime(id))}
                   {i === 0 && <span className="text-muted-foreground ms-2 text-xs">{t('backup.points.newest')}</span>}
+                  {b.snapshots_other_key?.includes(id) && (
+                    <span className="ms-2">
+                      <StatusText kind="warn">{t('backup.points.otherKey')}</StatusText>
+                    </span>
+                  )}
                 </span>
                 <span className="text-primary font-medium">{t('restore.open')}</span>
                 <ChevronRight aria-hidden="true" className="text-muted-foreground size-4" />
@@ -279,6 +286,9 @@ function Storage({ backups: b }: { backups: BackupOverview }) {
   }
   return (
     <SettingsCard title={t('storage.title')} description={t('storage.hint')}>
+      <div className="mb-3 empty:hidden">
+        <SavedWithOtherKey names={['backup.s3.secret']} />
+      </div>
       {conflict && (
         <div className="mb-3 min-w-0">
           <ConflictNotice
