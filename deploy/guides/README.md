@@ -9,3 +9,4 @@ Short guides: how to connect the services the panel uses, and how to add helpers
 | Connect an SMTP server | [smtp.md](smtp.md) | [smtp.tr.md](smtp.tr.md) |
 | Create a Cloudflare API token | [cloudflare-token.md](cloudflare-token.md) | [cloudflare-token.tr.md](cloudflare-token.tr.md) |
 | Back up to Cloudflare R2 | [r2-backups.md](r2-backups.md) | [r2-backups.tr.md](r2-backups.tr.md) |
+| MCP clients that only speak stdio | [mcp-stdio.md](mcp-stdio.md) | [mcp-stdio.tr.md](mcp-stdio.tr.md) |
