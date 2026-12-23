@@ -109,6 +109,10 @@ e2e: build ## Browser tests (Playwright) against the real binary
 screenshots: build ## Take the README screenshots again (Playwright, sample data) into assets/screenshots
 	scripts/readme-screenshots.sh
 
+.PHONY: ui-shots
+ui-shots: build ## Screenshot matrix for UI review: LABEL=before|after (default before) into .project/ui-shots/<LABEL>; index.html compares two
+	UI_SHOTS_LABEL=$(or $(LABEL),before) scripts/sample-panel.sh node scripts/ui-shots.mjs
+
 .PHONY: site
 site: ## Build the project page into site/dist (needs Node 24, no packages)
 	node site/build.mjs

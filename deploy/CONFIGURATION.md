@@ -23,6 +23,7 @@ The supplied Compose files and the systemd control unit limit control (including
 | `ZEROSTACK_SESSION_MAX` | `12h` | — | Panel session absolute lifetime. |
 | `ZEROSTACK_HSTS` | `true` | — | Send Strict-Transport-Security on panel responses. |
 | `ZEROSTACK_DEV` | `false` | — | Development only: accept http:// origins for a localhost panel host. Refused for any other host. |
+| `ZEROSTACK_TEST_HOLDS` | `false` | — | Browser tests only: a request may pause a new site's publish for at most 10 seconds. Needs ZEROSTACK_DEV=true; refused otherwise. |
 | `ZEROSTACK_AUDIT_RETENTION` | — | — | Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365). |
 | `ZEROSTACK_MAX_UPLOAD` | `536870912` | — | Largest accepted upload in bytes (ZIP or files), default 512 MiB. |
 | `ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS` | `false` | — | Allow site redirects to absolute https:// URLs on other hosts. |
