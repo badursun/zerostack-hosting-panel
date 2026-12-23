@@ -389,3 +389,62 @@ func (p *Publisher) Remove(ctx context.Context, id, path string) error {
 		return nil
 	})
 }
+
+// SearchHit is one line of a text file that contains what was searched for.
+type SearchHit struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// Search limits: lines are clipped, and the search stops after maxHits hits or once maxBytes of
+// text were read, saying so.
+const (
+	searchLineMax  = 240
+	searchBytesMax = 64 << 20
+)
+
+// SearchText finds the lines of the site's text files (those the editor opens) that contain
+// query, case-insensitive, in path order. truncated tells that a limit ended the search early.
+func (p *Publisher) SearchText(ctx context.Context, id, query string, maxHits int) (hits []SearchHit, truncated bool, err error) {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return nil, false, refuse("files.search_empty", nil)
+	}
+	l, err := p.ListFiles(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	hits = []SearchHit{}
+	read := int64(0)
+	for _, f := range l.Files {
+		if !f.Editable {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		if read+f.Size > searchBytesMax {
+			return hits, true, nil
+		}
+		read += f.Size
+		text, _, err := p.ReadText(ctx, id, f.Path)
+		if err != nil {
+			continue // not text after all, or an encoding the editor cannot open
+		}
+		for n, line := range strings.Split(text, "\n") {
+			if !strings.Contains(strings.ToLower(line), query) {
+				continue
+			}
+			if len(hits) == maxHits {
+				return hits, true, nil
+			}
+			line = strings.TrimSpace(line)
+			if r := []rune(line); len(r) > searchLineMax {
+				line = string(r[:searchLineMax]) + "…"
+			}
+			hits = append(hits, SearchHit{Path: f.Path, Line: n + 1, Text: line})
+		}
+	}
+	return hits, false, nil
+}

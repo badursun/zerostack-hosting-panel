@@ -24,7 +24,7 @@ const maxThumbText = 2 << 20
 // call anything (no analytics hits from looking at the panel).
 func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request, snap *snapshot, rest string) {
 	token, _, _ := strings.Cut(rest, "/")
-	id, _, valid := preview.Verify(snap.previewKey, token, time.Now())
+	id, _, valid := preview.Verify(snap.previewKey, token, preview.PurposeThumb, time.Now())
 	s := snap.siteByID[id]
 	// The panel asks right after publishing, before this process has read the new manifest:
 	// try again in a moment instead of showing "not found" or the previous version.
