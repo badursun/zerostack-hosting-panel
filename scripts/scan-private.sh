@@ -7,6 +7,8 @@ cd "$(git rev-parse --show-toplevel)"
 
 status=0
 files=$(git ls-files -z | xargs -0 -I{} sh -c 'case "{}" in LICENSE|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico|*.woff|*.woff2|*.zip|*.lock|pnpm-lock.yaml|go.sum) ;; *) echo "{}";; esac')
+# Third-party code, minified: its shader tables look like addresses.
+files=$(echo "$files" | grep -vxF 'site/vendor/three.js' || true)
 [ -z "$files" ] && exit 0
 
 report() { echo "scan-private: $1"; echo "$2" | sed 's/^/  /'; status=1; }

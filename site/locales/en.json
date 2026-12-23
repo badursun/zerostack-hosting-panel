@@ -10,6 +10,8 @@
     "label": "Main",
     "features": "Features",
     "panel": "The panel",
+    "architecture": "Architecture",
+    "demand": "Agent",
     "install": "Install",
     "compare": "Compare",
     "faq": "Questions",
@@ -32,6 +34,7 @@
     "control": "Control",
     "origin": "Origin",
     "data": "SQLite",
+    "guest": "Agent",
     "extra": ["PHP", "Database server", "Mail server", "FTP", "Node runtime"]
   },
   "parts": {
@@ -39,11 +42,18 @@
     "items": [
       { "name": "Control", "text": "The panel you work in. It takes a ZIP, a URL or a Git push, checks the files and publishes them as a release." },
       { "name": "Origin", "text": "The part your visitors reach. It only reads published files, never the database or the panel, and it keeps serving while the panel is down." },
-      { "name": "SQLite", "text": "One file holds your sites, domains, renewal dates and settings. There is no database server to install or patch." }
+      { "name": "SQLite", "text": "One file holds your sites, domains, renewal dates and settings. There is no database server to install or patch." },
+      { "name": "Agent", "next": true, "text": "A fourth block comes only when you call it. Ask for a change in plain words; it prepares a draft and leaves again. You decide what goes live.", "link": "See how it will work" }
     ]
   },
+  "next": "Next",
   "say": "Some sites change twice a year and still run PHP and a database for every visit. They never needed to be dynamic. Here they are just files.",
   "features": {
+    "inside": {
+      "title": "How it works inside",
+      "text": "Follow a request through the machine, see what is prepared before a visitor arrives and try to break in.",
+      "link": "Look inside"
+    },
     "title": "What a client site needs after launch day",
     "publish": {
       "title": "Publish from a ZIP, a URL or Git",
@@ -134,6 +144,95 @@
       { "name": "Turnstile", "image": "forms-turnstile", "text": "What will change at Cloudflare, before it changes.", "alt": "Turnstile protection sheet showing the widget and its domain before and after" }
     ]
   },
+  "demand": {
+    "title": ["Static by default.", "Intelligent on demand."],
+    "text": "Your sites stay plain files, and your visitors never meet an AI. When you want something changed, you say so. An agent wakes up, prepares a draft and is gone again.",
+    "notYet": "This is the next stage of ZeroStack and not part of {version}. Below is an example of the planned flow; this page is not connected to any AI.",
+    "ask": "Ask for something",
+    "agentLabel": "What happens after you ask",
+    "live": "Live",
+    "draft": "Draft",
+    "publish": "Publish it",
+    "discard": "Throw it away",
+    "back": "Go back to #14",
+    "says": {
+      "idle": "Nothing is running. Release #14 is live as plain files.",
+      "working": "The agent is preparing a draft. Your visitors still get #14.",
+      "ready": "The draft waits for you. Your visitors still get #14.",
+      "done": "#15 is live. The agent is gone, and what your visitors get is a file again.",
+      "thrown": "The draft is gone. #14 stays live.",
+      "back": "#14 is live again."
+    },
+    "steps": [
+      "You ask",
+      "The agent plans",
+      "It edits the files",
+      "It prepares a preview",
+      "You publish"
+    ],
+    "jobs": [
+      {
+        "ask": "We are open on Sundays now, 10:00 to 14:00.",
+        "plan": "One line on the contact page.",
+        "files": "contact.html",
+        "diff": ["-<td>Closed</td>", "+<td>10:00 – 14:00</td>"],
+        "path": "/contact.html",
+        "nav": ["Home", "Bread", "Contact"],
+        "title": "Opening hours",
+        "rows": [["Monday to Friday", "08:00 – 18:00"], ["Saturday", "09:00 – 16:00"], ["Sunday", "Closed", "10:00 – 14:00"]]
+      },
+      {
+        "ask": "Add a price page: sourdough 4.50, rye 5.20, baguette 2.10.",
+        "plan": "One new page, and a link to it in the menu.",
+        "files": "prices.html, index.html, contact.html",
+        "diff": ["+prices.html", "+<a href=\"/prices.html\">Prices</a>"],
+        "path": "/prices.html",
+        "nav": ["Home", "Bread", "Contact"],
+        "add": "Prices",
+        "title": ["Page not found", "Prices"],
+        "rows": [["Sourdough", "", "€4.50"], ["Rye bread", "", "€5.20"], ["Baguette", "", "€2.10"]]
+      },
+      {
+        "ask": "Fix the broken links on the home page.",
+        "plan": "Two links point to pages that are not there.",
+        "files": "index.html",
+        "diff": ["-<a href=\"/story.php\">", "+<a href=\"/story.html\">", "-<a href=\"/cake.html\">", "+<a href=\"/cakes.html\">"],
+        "path": "/",
+        "nav": ["Home", "Bread", "Contact"],
+        "title": "Good morning!",
+        "rows": [["Our story", "404", "200"], ["Order a cake", "404", "200"], ["Opening hours", "200"]]
+      }
+    ],
+    "mcp": {
+      "title": "Or ask from the tool you already use",
+      "text": "MCP is an open standard that connects AI apps to other programs. ZeroStack will support it, so your own assistant can run your sites: change their content, publish, go back to an earlier release, suspend a site and bring it back online.",
+      "rule": "In the panel you choose what each token may do and for which sites, and you can take it back. Deleting a site, the settings and stored keys stay with you.",
+      "window": "Your own AI app",
+      "chat": [
+        ["you", "Which sites run out this month?"],
+        ["tool", "ZeroStack: list of sites"],
+        ["app", "Two of them: Harbor Bakery in 12 days and Cedar Gallery in 19."],
+        ["you", "Tell the visitors of Cedar Gallery that it is closed on the 1st, and publish it."],
+        ["tool", "ZeroStack: content changed, #9 published"],
+        ["app", "It is live as #9. If you do not like it, I can go back to #8."]
+      ],
+      "may": "This token may",
+      "rights": [["Read", true], ["Change content", true], ["Publish", true], ["Suspend", false]],
+      "off": "off"
+    },
+    "rules": {
+      "title": "The limits are set from the start",
+      "text": "These are the rules of the plan. Details can still change until the feature is released.",
+      "items": [
+        { "name": "Never in a visitor’s way", "text": "Origin goes on doing what it does today: it sends files. No visit waits for a model." },
+        { "name": "Nothing goes live by itself", "text": "The agent only makes drafts, and you publish them or throw them away. An app on MCP can publish only with a token that you gave this right." },
+        { "name": "Only the sites you choose", "text": "The agent reaches only the files of the site you chose. A token can be limited to some of your sites. Neither runs commands on your server." },
+        { "name": "Secrets stay out", "text": "Stored keys and form messages are never sent to the model or given out over MCP." },
+        { "name": "Your key, your budget", "text": "The agent works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
+        { "name": "One click back", "text": "A published change is an ordinary release, so you can go back to the one before. The audit log keeps every action." }
+      ]
+    }
+  },
   "install": {
     "title": "One command. It asks before it changes anything.",
     "text": "The installer looks at your Linux server first. If Caddy or Traefik already runs there in Docker, ZeroStack is set up beside it and the proxy is not restarted.",
@@ -165,6 +264,8 @@
       { "q": "Is it a cPanel alternative?", "a": "For static websites, yes. If you need PHP, MySQL, mailboxes, DNS hosting, resellers or billing, use cPanel, Plesk or another traditional panel. ZeroStack leaves those out on purpose." },
       { "q": "Does it replace my Caddy or Traefik?", "a": "No. It uses the proxy you already run, and HTTPS stays with that proxy. On a server without one, the installer brings its own Caddy." },
       { "q": "Can it run PHP or Node.js?", "a": "No. It serves plain HTML, CSS and JavaScript files. You can publish what Astro, Hugo or another generator has built: keep the output in a Git repository, branch or folder and each push goes live." },
+      { "q": "Does ZeroStack use AI?", "a": "Not in `{version}`: there is no AI in the panel, and your sites are plain files. An optional agent is the next stage. It will work with your own API key, only prepare drafts and stay off until you add a key." },
+      { "q": "What will the MCP support do?", "a": "MCP is an open standard that connects AI apps to other programs. With it, the assistant you already use will be able to run your sites in ZeroStack: change content, publish, go back, suspend a site and bring it back online. You choose what each token may do, and every action is in the audit log. Deleting sites, the settings and stored keys stay out of its reach. It is planned next to the agent and is not in `{version}` yet." },
       { "q": "Can I move a WordPress or other dynamic site here?", "a": "Yes, if it only shows pages. Make a static copy with an export tool first and publish that; ZeroStack does not convert the site for you. Redirects keep the old addresses working and contact forms can be connected again. Shops, logins and comments need a program on the server, so keep those sites where they are." },
       { "q": "How do contact forms work without a backend?", "a": "The page stays plain HTML. The form posts to your own server, which checks the message and mails it to the site’s owner through your SMTP or Resend account. No outside form service sees it." },
       { "q": "Can my clients log in?", "a": "No. There is one administrator account and no customer accounts. Clients can get e-mail notices about their own site if you turn them on." },
@@ -173,10 +274,266 @@
     ]
   },
   "end": {
-    "title": "Static by default.",
+    "title": ["Static by default.", "Intelligent on demand."],
     "text": "Every release comes with an example site, so you can try all of it before you move a client.",
     "install": "Install it",
     "example": "Get the example site"
+  },
+  "architecture": {
+    "meta": {
+      "title": "How ZeroStack is built: architecture, performance and security",
+      "description": "Two separate processes, and the one your visitors reach only reads. See how a visit is answered, what is prepared at publish time and where an attack stops."
+    },
+    "hero": {
+      "title": ["One part writes.", "The other only reads."],
+      "text": "ZeroStack is one program that runs as two separate processes. Control is the panel you work in. Origin answers your visitors and never opens the panel’s database.",
+      "request": "Follow a request",
+      "security": "Try to get in",
+      "alt": "The machine seen from above: requests run from the street through the proxy to origin, which reads the published files. Behind them stand control and SQLite; control writes the files."
+    },
+    "scene": {
+      "proxy": "Proxy",
+      "proxySmall": "Caddy or Traefik",
+      "origin": "Origin",
+      "originSmall": "serves the sites",
+      "control": "Control",
+      "controlSmall": "the panel",
+      "data": "SQLite",
+      "reads": "reads",
+      "writes": "writes",
+      "wallOrigin": "container of origin",
+      "wallControl": "container of control",
+      "agent": "Agent",
+      "agentSmall": "on demand",
+      "draft": "draft"
+    },
+    "parts": [
+      {
+        "name": "A visitor arrives",
+        "text": "Your proxy hands the request to origin. Origin looks up the site and the file in memory, opens that one file and sends it. The database is not on this path."
+      },
+      {
+        "name": "The panel stops",
+        "text": "Control can be restarted, updated or broken. Origin works from the last published state on disk, so your sites stay online."
+      },
+      {
+        "name": "You publish",
+        "text": "Control writes only the files that changed, each one named after its content. Then it replaces one small file, the manifest. Before that moment visitors get the old version, after it the new one."
+      },
+      {
+        "name": "Each in its own container",
+        "text": "Origin can read the published files but not write them. The database of the panel is not mounted in its container at all."
+      },
+      {
+        "name": "The agent comes when called",
+        "next": true,
+        "text": "It will run beside control as a process of its own, with limits on time and memory. It prepares a draft and never touches the live files. It is not on the way your visitors take."
+      }
+    ],
+    "request": {
+      "title": "Follow a request",
+      "text": "Choose a visit and watch what origin checks. The answers come from the program itself, serving the example site that ships with every release. Only the important headers are shown.",
+      "label": "Visits",
+      "sent": "{sent} of {plain} bytes sent",
+      "steps": ["Method", "Address", "Path", "Redirects", "File", "Answer"],
+      "visits": {
+        "first": {
+          "name": "First visit",
+          "steps": [
+            "`GET`. Everything except `GET` and `HEAD` is refused here.",
+            "The domain belongs to one of your sites.",
+            "Clean. Nothing in it tries to leave the site.",
+            "No rule for this address.",
+            "Found in the list of files that origin keeps in memory.",
+            "The browser understands Brotli, so it gets the copy that is already compressed."
+          ],
+          "result": "Nothing was compressed for this visitor. That happened once, when the site was published."
+        },
+        "again": {
+          "name": "Next visit",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "No rule for this address.",
+            "Found, and the browser already has this version.",
+            "“Not modified”. Origin does not even open the file."
+          ],
+          "result": "The page loads from the browser’s own copy."
+        },
+        "hashed": {
+          "name": "A file with a hash in its name",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "No rule for this address.",
+            "Found. The name contains a hash, so its content never changes.",
+            "The compressed copy, with permission to keep it for a year."
+          ],
+          "result": "For the next year the browser does not have to ask for this file again."
+        },
+        "old": {
+          "name": "An old address",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "Your rule sends `/about.php` to `/about.html`.",
+            "",
+            "A permanent redirect to the new address."
+          ],
+          "result": "Old links and bookmarks keep working after a dynamic site has become a static one."
+        },
+        "alone": {
+          "name": "The panel is off",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "No rule for this address.",
+            "Found in the list that origin has read from disk.",
+            "The same compressed copy as before."
+          ],
+          "result": "For this recording control was shut down and origin was started again without it. The answer is the same, byte for byte."
+        }
+      }
+    },
+    "speed": {
+      "title": "The work is done once, when you publish",
+      "text": "A dynamic site builds its pages again for every visitor. ZeroStack prepares each file when you publish it. After that it only has to send it.",
+      "size": "{file}, in bytes",
+      "home": "Home page",
+      "plain": "As uploaded",
+      "facts": [
+        {
+          "name": "Looked up in memory",
+          "text": "Domains, file lists and redirects are kept in memory. Origin opens a file only when it has to send it."
+        },
+        {
+          "name": "Kept by the browser",
+          "text": "A file with a hash in its name may be kept for a year. For everything else the browser asks first, so a change is visible at once."
+        },
+        { "name": "Switched in one step", "text": "A new version goes live when one small file is replaced. Origin looks for it every second." },
+        { "name": "Safe from a broken file", "text": "If that small file is damaged, origin stays with the last good version." }
+      ],
+      "none": {
+        "title": "No speed figures here.",
+        "text": "ZeroStack has not been measured on an isolated server yet, so this page does not print any. The panel has a load test for each site that measures your own server."
+      }
+    },
+    "security": {
+      "title": "Try to get in",
+      "text": "Eight common attempts and the answer each one gets, recorded from the program.",
+      "label": "Attempts",
+      "again": "Throw it again",
+      "by": "Stopped by",
+      "tries": "Answers to six wrong passwords",
+      "attempts": {
+        "climb": {
+          "name": "Climb out of the folder",
+          "by": "Origin",
+          "text": "The path is checked before anything is looked up. It is never used as a file name either: origin opens only what is in the site’s own list."
+        },
+        "secret": {
+          "name": "Ask for a secret file",
+          "by": "Origin",
+          "text": "The uploaded archive did contain a .env file. The upload check left it out, so there is nothing to find. The visitor sees the site’s own 404 page."
+        },
+        "write": {
+          "name": "Send data to a site",
+          "by": "Origin",
+          "text": "Origin knows only GET and HEAD. Contact forms take their own route and never pass through here."
+        },
+        "stranger": {
+          "name": "Look for the panel on a client’s domain",
+          "by": "Origin",
+          "text": "A client’s domain leads only to origin, and the panel is not there. The panel answers on its own address and refuses all others."
+        },
+        "zipslip": {
+          "name": "Hide a path in an archive",
+          "by": "Upload check",
+          "text": "One file in the archive wants to be written two folders higher. The whole upload is refused, not just that file."
+        },
+        "bomb": {
+          "name": "Upload a ZIP bomb",
+          "by": "Upload check",
+          "text": "64 MB of zeros in a tiny archive. The check compares packed and unpacked size first and counts again while it unpacks."
+        },
+        "foreign": {
+          "name": "Send a command from another website",
+          "by": "Panel",
+          "text": "You are signed in, and another website sends a command in your name. In this recording it even had the right cookie and the right token. The panel still refuses, because the request comes from a foreign address."
+        },
+        "guess": {
+          "name": "Guess the password",
+          "by": "Panel",
+          "text": "After five wrong passwords this address has to wait: one minute at first, then longer each time, up to an hour."
+        }
+      }
+    },
+    "rights": {
+      "title": "If something does get through",
+      "text": "The installer starts control and origin with as few rights as possible. These lines are taken from the Compose file it uses.",
+      "link": "Read the whole file",
+      "lines": {
+        "user": "An ordinary user, never root.",
+        "readonly": "The program cannot change its own container.",
+        "caps": "None of the special rights that Linux can hand out.",
+        "privileges": "And no way to gain any later.",
+        "content": "Origin can read your sites. It cannot write to them.",
+        "memory": "One part cannot use up the memory of the whole server."
+      }
+    },
+    "secrets": {
+      "title": "How secrets are kept",
+      "items": [
+        { "name": "Your password", "text": "Only as an Argon2id hash. Checking a single guess takes 64 MiB of memory." },
+        { "name": "Your session", "text": "It ends after 12 hours at the latest. Scripts cannot read the cookie, and it travels only over HTTPS." },
+        {
+          "name": "Keys for mail, backups and Cloudflare",
+          "text": "Encrypted in the database with XChaCha20-Poly1305. The key for them is in the settings on your server, not in the database and not in a backup."
+        },
+        { "name": "The database in a backup", "text": "Encrypted before it leaves your server." }
+      ]
+    },
+    "update": {
+      "title": "An update has to prove itself",
+      "text": "A new version passes four checks before it may serve your sites. Give it a bad one.",
+      "label": "Kind of update",
+      "good": "Good update",
+      "forged": "Altered file",
+      "sick": "Does not start",
+      "steps": [
+        { "name": "Signature", "text": "The description of the release must be signed with the project’s key." },
+        { "name": "Checksum", "text": "Size and SHA-256 of the program must match that description." },
+        { "name": "Trial", "text": "The database is copied. Then only control starts the new version." },
+        { "name": "Health", "text": "Origin follows when control reports that it is healthy." }
+      ],
+      "ends": {
+        "good": "Origin takes over the open connection point, so no visitor is turned away.",
+        "forged": "The checksum is wrong. The new version is never started.",
+        "sick": "After two failed starts the old version and the copy of the database come back. Origin never used the new one."
+      }
+    },
+    "limits": {
+      "title": "What it does not protect you from",
+      "text": "Better to know this before you install it.",
+      "report": "Report a vulnerability privately",
+      "items": [
+        "In this release, publish only site content and Git repositories prepared by people you trust.",
+        "There is one administrator account and no second factor at sign-in. Choose a long password.",
+        "In a backup only the database is encrypted. Site files and the list of sites are stored as they are.",
+        "It is not a firewall. Protection from floods of requests is the job of your proxy or of a service such as Cloudflare.",
+        "It is a young project that has run on few real servers."
+      ]
+    },
+    "end": {
+      "title": "Every rule here is open code.",
+      "text": "The answers on this page were recorded with {recorded}. You can run the same recording yourself: the script is in the repository.",
+      "install": "Install it",
+      "code": "See the code"
+    }
   },
   "footer": {
     "privacy": "This page sets no cookies.",

@@ -63,7 +63,7 @@ func TestBackupEncryptionScopeIsDocumented(t *testing.T) {
 			"additional limits for untrusted content will arrive in later releases",
 		}},
 		{"README.tr.md", []string{
-			"Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayımlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek.",
+			"Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek.",
 		}},
 	}
 	for _, tc := range cases {

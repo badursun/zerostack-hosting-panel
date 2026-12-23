@@ -1,33 +1,50 @@
 # Project page
 
-The public page of ZeroStack, published with GitHub Pages. Plain HTML, CSS and JavaScript: no framework, no runtime
-dependency, no cookie and no request to another server. Node 24 builds it; there is nothing to install.
+The public pages of ZeroStack, published with GitHub Pages: the first page and `architecture/`. Plain HTML, CSS and
+JavaScript, no framework and no cookie. The architecture page draws its two pictures with three.js, which is
+committed here like the fonts. Node 24 builds everything; there is nothing to install.
 
 ```sh
-make site          # builds site/dist (English at /, Turkish at /tr/)
+make site          # builds site/dist (English at /, Turkish at /tr/, each with architecture/)
 make site-preview  # builds it and serves it on http://127.0.0.1:8790/
 ```
 
 | Path | What it is |
 | --- | --- |
 | `locales/en.json`, `locales/tr.json` | Every text on the page. Both files need the same keys. |
-| `template.mjs` | The HTML of the page |
+| `shell.mjs` | Head, menu and footer of every page |
+| `template.mjs`, `architecture.mjs` | The HTML of the two pages |
+| `demand.mjs`, `assets/demand.js`, `assets/demand.css` | "Static by default. Intelligent on demand." on the first page: an example of the planned agent and MCP support |
 | `readme.mjs` | Reads the version from `CHANGELOG.md`, and the comparison and the tried/not tried lists from the READMEs, so the page cannot say something else |
-| `assets/stack.js` | The block picture: hand-written WebGL2, drawn only while something moves |
-| `assets/site.js`, `assets/site.css` | Everything else that moves |
-| `assets/img/stack.webp` | The picture for browsers without WebGL2 or JavaScript |
+| `facts.mjs` | Reads the container rights from `deploy/compose/*/compose.yml`; the build stops when one is gone |
+| `answers.json`, `record.py` | The answers of the program on the architecture page, and the script that records them |
+| `assets/common.js` | Motion on or off, scrolling, tabs, copying and the menu, for both pages |
+| `assets/site.js`, `assets/stack.js` | The first page and its block picture: hand-written WebGL2, drawn only while something moves |
+| `assets/architecture.js`, `machine.js`, `wall.js`, `blocks.js` | The architecture page, its two pictures and what they share |
+| `vendor/three.js` | The parts of three.js 0.188.0 (MIT) that are used; `three.entry.mjs` lists them and says how the file is made |
+| `assets/img/` | The pictures for browsers without WebGL2 or JavaScript |
 | `assets/fonts/` | Geologica and JetBrains Mono, unmodified, under the SIL Open Font License (texts beside them) |
 
 ## Rules for changes
 
 - Every movement stops with the system's "reduce motion" setting and with the button at the bottom of the page.
 - Without JavaScript the page still shows all of its text.
-- No speed or capacity figures as long as there is no benchmark on a rented server.
-- The two scripts carry `data-cfasync="false"`: a CDN that delays scripts would first show the version without them.
+- What is planned and not released carries the sign "Next" (`next` in the locale files), and the text says that it is not in the
+  current version. When the agent or the MCP support is released, take the sign away and make the example match the real panel.
+- No speed or capacity figures as long as there is no benchmark on an isolated server.
+- The architecture page shows only recorded answers. Run `record.py` again when the program answers differently, and
+  never write an answer by hand. What ZeroStack does not protect from stays on the page.
+- The scripts in the page carry `data-cfasync="false"`: a CDN that delays scripts would first show the version without them.
 - A CDN in front of the page can add its own scripts, such as visitor statistics, so the page makes no promise about
   requests to other servers.
 - `SITE_URL` sets the public address used for canonical and preview links. The workflow takes it from the Pages
   settings of the repository.
+
+## three.js
+
+`vendor/three.js` is built from the npm package `three@0.188.0`, whose integrity is
+`sha512-GaivmqgAanchd5Jcw3qV2BY6HwWjkJsYDIuG7MHFNAiVFqrJJjgUtZR+wfCNNIfoWb7pFGcI5nywzfeyvCamYg==`.
+To use another part of it, add the name to `three.entry.mjs` and run the two commands in that file.
 
 ## Publishing
 

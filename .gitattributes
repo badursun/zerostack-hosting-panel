@@ -3,3 +3,4 @@
 *.jpg binary
 *.zip binary
 *.woff2 binary
+site/vendor/three.js linguist-vendored -diff

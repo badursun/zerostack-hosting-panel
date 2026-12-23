@@ -37,7 +37,7 @@
 > the Turnstile check of a visitor; WebP conversion, redirects of the old addresses of a dynamic site and pages in old
 > Turkish encodings; and a backup to Cloudflare R2 with a single-site restore.
 >
-> Not tried yet: a benchmark on a rented server, so there are no speed or capacity figures; bringing everything back
+> Not tried yet: a benchmark on an isolated server, so there are no speed or capacity figures; bringing everything back
 > from R2 on a clean server; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
 > Cloudflare cache and switching on Under attack mode or bot protection; and installation on a server of its own or
 > behind Caddy outside our automated container tests.
@@ -158,7 +158,7 @@ The first stable release, `v0.1.0`, includes:
 | P11 | Cloudflare integration | ✅ Done (v0.1.0) |
 | P12 | Contact forms by e-mail, notices to site owners | ✅ Done (v0.1.0) |
 | P13 | Help for moving old sites, health of all sites, dashboard | ✅ Done (v0.1.0) |
-| Next | Benchmark on a rented server, recovery from R2 on a clean server, security hardening (`v0.1.x`) | ⬜ Planned |
+| Next | Benchmark on an isolated server, recovery from R2 on a clean server, security hardening (`v0.1.x`) | ⬜ Planned |
 
 ## Install
 
