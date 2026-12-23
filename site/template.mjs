@@ -125,9 +125,9 @@ ${languages.map((l) => `<link rel="alternate" hreflang="${l.code}" href="${url}$
 <link rel="icon" href="${base}favicon.svg" type="image/svg+xml">
 <link rel="preload" href="${base}assets/fonts/geologica-latin-shrp-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${base}assets/${files.css}">
-<script>document.documentElement.classList.add('js');try{if(localStorage.getItem('zs-motion')==='off')document.documentElement.dataset.motion='off'}catch{}</script>
+<script data-cfasync="false">document.documentElement.classList.add('js');try{if(localStorage.getItem('zs-motion')==='off')document.documentElement.dataset.motion='off'}catch{}</script>
 <link rel="modulepreload" href="${base}assets/${files.stack}">
-<script type="module" src="${base}assets/${files.js}"></script>
+<script type="module" data-cfasync="false" src="${base}assets/${files.js}"></script>
 <script type="application/ld+json">${JSON.stringify(about).replace(/</g, '\\u003c')}</script>
 </head>
 <body>
