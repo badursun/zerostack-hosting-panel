@@ -1,8 +1,11 @@
 package control
 
 import (
+	"bufio"
+	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -397,8 +400,17 @@ func (s *Server) downloadAuditArchive(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		derr := backup.DecryptStream(out, in, s.key)
-		return errors.Join(derr, out.Close())
+		month := auditArchiveName.FindStringSubmatch(name)[1]
+		legacy, derr := backup.DecryptStream(out, in, s.key, backup.PurposeAudit, month)
+		if err := errors.Join(derr, out.Close()); err != nil {
+			return err
+		}
+		// An archive in the older format shared its key with the database copy in a backup:
+		// it is served only if it really is audit entries.
+		if legacy && !looksLikeAuditArchive(gzPath) {
+			return errors.New("audit archive: not audit entries")
+		}
+		return nil
 	}()
 	if decryptErr != nil {
 		damaged := &publish.Error{Code: "audit.archive_damaged"}
@@ -421,4 +433,27 @@ func (s *Server) downloadAuditArchive(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, downloadName, time.Time{}, f)
+}
+
+// looksLikeAuditArchive reports whether a gzip file starts with an audit entry as one JSON line.
+func looksLikeAuditArchive(gzPath string) bool {
+	f, err := os.Open(gzPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return false
+	}
+	line, err := bufio.NewReaderSize(zr, 64<<10).ReadSlice('\n')
+	if err != nil {
+		return false
+	}
+	var e struct {
+		ID     int64  `json:"id"`
+		At     string `json:"at"`
+		Action string `json:"action"`
+	}
+	return json.Unmarshal(line, &e) == nil && e.ID > 0 && e.At != "" && e.Action != ""
 }

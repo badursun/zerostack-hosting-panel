@@ -50,7 +50,9 @@ type Manager struct {
 	Log    *slog.Logger
 	// AllowExternal permits restoring redirects to other hosts (the installation's policy).
 	AllowExternal bool
-	key           []byte
+	key           []byte // the older shared backup key: manifest MACs and older database copies
+	master        []byte // ZEROSTACK_SECRET_KEY, for the per-purpose keys of new files
+	olderFormat   bool   // tests: write the database copy as releases before the bound format did
 	now           func() time.Time
 
 	busy     sync.Mutex // one backup or restore at a time
@@ -61,7 +63,13 @@ type Manager struct {
 // New creates a manager; master is ZEROSTACK_SECRET_KEY.
 func New(store *S3, prefix string, d *db.DB, pub *publish.Publisher, tmpDir string, master []byte, log *slog.Logger) *Manager {
 	return &Manager{Store: store, Prefix: strings.Trim(prefix, "/"), DB: d, Pub: pub, Dir: tmpDir, Log: log,
-		key: secrets.Derive(master, "backup"), now: time.Now}
+		key: secrets.Derive(master, "backup"), master: master, now: time.Now}
+}
+
+// objectName is the last part of a storage key: what an encrypted file is bound to, so it opens
+// under its own name whatever the storage prefix.
+func objectName(key string) string {
+	return key[strings.LastIndex(key, "/")+1:]
 }
 
 // ErrBusy means a backup or restore is already running.
@@ -553,7 +561,13 @@ func (m *Manager) backupControl(ctx context.Context, plain, id string) (Archive,
 	}
 	defer out.Close()
 	h := sha256.New()
-	enc, err := encrypt(io.MultiWriter(out, h), m.key)
+	// Bound to its purpose and its file name, so no other encrypted file can stand in for it.
+	var enc io.WriteCloser
+	if m.olderFormat {
+		enc, err = encrypt(io.MultiWriter(out, h), m.key)
+	} else {
+		enc, err = encryptFor(io.MultiWriter(out, h), m.master, PurposeDatabase, objectName(m.controlKey(id)))
+	}
 	if err != nil {
 		return Archive{}, err
 	}

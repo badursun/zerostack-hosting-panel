@@ -53,7 +53,8 @@ the new key to a safe place, confirm it in the panel and delete `new.key`. The c
 running. It ends every session and records the change in the audit log with the IDs of both keys. If it stops
 half-way, run the same command with the same new key again: what is already under the new key is skipped.
 
-**Backups.** Restore points made before the change stay in the storage and open only with the old key; the panel
+**Backups.** Restore points and archived audit months made before the change stay in the storage and open only with
+the old key, whichever release wrote them (each file's own key is derived from `ZEROSTACK_SECRET_KEY`); the panel
 marks them as taken with a different key, and retention removes them once three new ones exist. Take a backup right
 after the change. Keep the old key as long as you may need an older restore point: on a new server it is recovered
 with the old key (see **After losing the server**), and the key can be changed again afterwards.
