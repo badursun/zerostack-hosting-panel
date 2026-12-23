@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml"><img alt="develop dalı CI durumu" src="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
   <a href="LICENSE"><img alt="Lisans: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
-  <img alt="Proje durumu: sürüm adayı" src="https://img.shields.io/badge/status-release--candidate-orange.svg">
+  <img alt="Proje durumu: kararlı" src="https://img.shields.io/badge/status-stable-brightgreen.svg">
 </p>
 
 <p align="center"><a href="README.md">English</a> · <strong>Türkçe</strong></p>
@@ -26,17 +26,18 @@
 <p align="center"><sub>ZeroStack paneli — yan menüyle Genel bakış (örnek veriler).</sub></p>
 
 > [!IMPORTANT]
-> ZeroStack, `v0.1.0` öncesi sürüm adayı aşamasındadır: sürüm adayı yayımlandı ve gerçek bir sunucuda deneniyor. Henüz
-> üretim kullanımına hazır değildir; ilk kararlı sürüm `v0.1.0` olacaktır ve buradaki ekran görüntüleri mevcut derlemeyi
-> gösterir.
+> `v0.1.0`, ZeroStack'in ilk kararlı sürümüdür. Testlerimizin dışında nelerin denendiğini ve nelerin denenmediğini
+> burada yazıyoruz; kendi siteleriniz için kararı buna göre verin.
 >
-> Gerçek bir sunucuda şimdiye kadar denenenler: Traefik arkasında kurulum; panelden imzalı güncelleme (rc.1 → rc.2 ve
-> rc.1 → rc.3, ön sürüm kanalı dahil); Cloudflare DNS'e proxy'li A kaydı yazma; Cloudflare kenar sertifikası kontrolü;
-> SMTP üzerinden iletişim formu e-postası; Cloudflare API token'ı ve Turnstile widget kurulumu; Cloudflare R2'ye yedek ve
-> tek site geri yükleme.
+> Gerçek bir sunucuda veya gerçek bir hesapla denenenler: Traefik arkasında kurulum; sürüm adayları arasında (rc.1'den
+> rc.4'e) panelden imzalı güncelleme ve önceki sürüme elle dönüş; Git'ten yayınlama; Cloudflare DNS'e proxy'li A kaydı
+> yazma ve Cloudflare kenar sertifikası kontrolü; SMTP üzerinden iletişim formu e-postası ve ziyaretçinin Turnstile
+> doğrulaması; WebP'ye çevirme, eski `.asp` adreslerinin yönlendirilmesi ve eski Türkçe kodlamalardaki sayfalar;
+> Cloudflare R2'ye yedek ve tek site geri yükleme.
 >
-> Henüz denenmeyenler: Resend ile gönderim, Cloudflare origin sertifikası oluşturma ve kurma, Turnstile ziyaretçi
-> doğrulaması ve kararlı sürüm.
+> Henüz denenmeyenler: kiralık bir sunucuda performans ölçümü (bu yüzden hız ve kapasite rakamı vermiyoruz); temiz bir
+> sunucuda her şeyi R2'den geri getirme; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma; otomatik
+> konteyner testlerimiz dışında, kendi sunucusunda veya Caddy arkasında kurulum.
 
 ## ZeroStack nedir?
 
@@ -92,7 +93,7 @@ Siteye bir ad verin, alan adını girin, ZIP arşivini ekleyin ve yayınlayın. 
 
 ## Deneyin
 
-Her özelliği tek seferde denemek için [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases) dosyasını `v0.1.0-rc.5` veya sonraki bir sürümden yükleyin (kaynak: [`examples/test-site`](examples/test-site/)).
+Her özelliği tek seferde denemek için [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases) dosyasını `v0.1.0` veya sonraki bir sürümden yükleyin (kaynak: [`examples/test-site`](examples/test-site/)).
 
 ## Nasıl çalışır?
 
@@ -105,7 +106,7 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 ## v0.1 kapsamında neler var?
 
-İlk kararlı sürüm `v0.1.0` olacak; kapsamı şunları içerir:
+İlk kararlı sürüm `v0.1.0` şunları içerir:
 
 - **ZIP, URL veya Git'ten yayınlama** — elle veya her push'ta; doğrulanan arşivler (Zip Slip, zip bombaları, güvenli olmayan dosyalar), aşamalı atomik yayınlar, tarayıcıda dosya yöneticisi ve kod düzenleyici.
 - **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
@@ -150,20 +151,25 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 | P7 | Yedekleme ve geri yükleme | 🚧 Devam ediyor |
 | P8 | Performans analizi ve iyileştirme | 🚧 Devam ediyor |
 | P9 | Derleme hattı ve panel içi güncellemeler | 🚧 Devam ediyor |
-| P10 | Sıkılaştırma, dokümantasyon ve `v0.1.0` sürümü | ⬜ Planlandı |
+| P10 | Sıkılaştırma, dokümantasyon ve `v0.1.0` sürümü | 🚧 Devam ediyor |
 | P11 | Cloudflare entegrasyonu | 🚧 Devam ediyor |
 | P12 | E-postayla iletişim formları, site sahibine bildirim | 🚧 Devam ediyor |
 | P13 | Eski siteleri taşımaya yardım, bütün sitelerin durumu, dashboard | 🚧 Devam ediyor |
 
 ## Kurulum
 
-Kurucu varsayılan olarak yalnızca en son kararlı sürümü alır; ilk kararlı sürüm `v0.1.0` olacak. O zamana kadar sürüm adayını sürüm numarasını vererek kurun:
-
-Docker kurulu bir Linux sunucusunda:
+Docker kurulu bir Linux sunucusunda bu komut en son kararlı sürümü kurar:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash -s -- --version 0.1.0-rc.4
+  | sudo bash
+```
+
+Kurucu kendiliğinden hiçbir zaman ön sürüm seçmez. Bir ön sürümü denemek için sürüm numarasını verin:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
+  | sudo bash -s -- --version X.Y.Z-rc.N
 ```
 
 Kurucu compose dosyalarını ve imajı seçilen GitHub sürümünden indirir, her dosyayı o sürümün `SHA256SUMS` dosyasıyla doğrular ve imajı `IMAGE_DIGEST` içindeki digest ile çeker. İsteğe bağlı bağımsız kontrol: ikili için `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel`, imaj için `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'`.
@@ -176,7 +182,7 @@ Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletme
 
 ### ZeroStack üretim için hazır mı?
 
-Hayır — ZeroStack henüz üretim kullanımına hazır değildir. `v0.1.0` öncesi sürüm adayı aşamasındadır: sürüm adayı yayımlandı ve gerçek bir sunucuda deneniyor; ancak kararlı `v0.1.0` sürümü henüz yayımlanmadı. Ekran görüntüleri ve özellik listesi mevcut derlemeyi ve v0.1 kapsamını anlatır. Gelişmeleri takip etmek için depoyu yıldızlayın veya izleyin. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayımlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek.
+`v0.1.0` ilk kararlı sürümdür: sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği bu sayfanın başındaki listede yazar. `v1.0.0`'a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır; bu yüzden güncel tutun ve ona güvenmeden önce bir yedek deposu bağlayın. Yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayımlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek. Ayrıntılar (İngilizce): [ZeroStack'i işletmek](deploy/OPERATIONS.md) ve [SECURITY.md](SECURITY.md).
 
 ### Statik sitede iletişim formu çalışır mı?
 
