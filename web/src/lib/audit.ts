@@ -39,7 +39,7 @@ export function auditEntryActionLabel(t: Translate, entry: AuditStateEntry, stat
 /** The actions the control handlers write, grouped for the filter menu. The key is also the
  * bare group name the API accepts as an action filter. */
 export const auditActionGroups: { key: string; label: MessageKey; actions: readonly string[] }[] = [
-  { key: 'auth', label: 'audit.filter.auth', actions: ['auth.login', 'auth.logout', 'auth.setup', 'auth.password_change', 'auth.sessions_revoked'] },
+  { key: 'auth', label: 'audit.filter.auth', actions: ['auth.login', 'auth.logout', 'auth.setup', 'auth.password_change', 'auth.sessions_revoked', 'auth.2fa_setup', 'auth.2fa_enable', 'auth.2fa_disable', 'auth.2fa_recovery'] },
   {
     key: 'site',
     label: 'audit.filter.sites',

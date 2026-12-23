@@ -18,6 +18,7 @@ import { Cloudflare } from './Cloudflare'
 import { GitAccounts } from './GitAccounts'
 import { AuditSettingsSection } from './AuditSettings'
 import { KeyBackupSection } from './KeyBackup'
+import { TwoFactorSection } from './TwoFactor'
 import { Mail as MailSection } from './Mail'
 import { UpdatePage } from './UpdatePage'
 import { HoldingSettings } from './HoldingSettings'
@@ -99,6 +100,7 @@ function Security() {
   return (
     <>
       <PasswordForm />
+      <TwoFactorSection />
       <KeyBackupSection />
       <Sessions />
       <AuditSettingsSection />

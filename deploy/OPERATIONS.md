@@ -187,6 +187,20 @@ docker compose exec control zerostack admin reset-password
 
 It asks for the new password and signs out everyone. The panel can stay open meanwhile.
 
+## Lost authenticator app
+
+When two-factor sign-in is on, a recovery code (saved when it was turned on) signs in instead of the
+app's code; each code works once. If the phone and the recovery codes are both lost:
+
+```sh
+docker compose exec control zerostack admin disable-2fa
+```
+
+It turns two-factor sign-in off, forgets its key and recovery codes and signs out everyone; the password
+stays. Turn it on again in Settings → Security. The app's key is stored encrypted under
+`ZEROSTACK_SECRET_KEY` and moves with `admin rotate-key`; after restoring with another key only a recovery
+code or this command gets in.
+
 ## When something is wrong
 
 ```sh

@@ -114,6 +114,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/health/sites",
 		"/api/session",
 		"/api/account/sessions",
+		"/api/account/2fa",
 		"/api/audit?q=no-such-entry-for-this-test",
 		"/api/audit/settings",
 		"/api/audit/retention/impact?days=30",
@@ -303,7 +304,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 
 	// Every GET route the panel can call is exercised above, except binary downloads.
 	covered := map[string]bool{
-		"/api/health": true, "/api/session": true, "/api/account/sessions": true, "/api/audit": true,
+		"/api/health": true, "/api/session": true, "/api/account/sessions": true, "/api/account/2fa": true, "/api/audit": true,
 		"/api/sites": true, "/api/sites/{id}": true, "/api/sites/{id}/redirects": true, "/api/sites/{id}/files": true,
 		"/api/sites/{id}/files/text": true, "/api/sites/{id}/releases": true, "/api/sites/{id}/thumbnail": true,
 		"/api/settings": true, "/api/system": true, "/api/sites/{id}/source": true,

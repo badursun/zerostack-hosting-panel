@@ -68,6 +68,9 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// The second step, when it is on: a code from the app or one of the recovery codes.
+	Code         string `json:"code"`
+	RecoveryCode string `json:"recovery_code"`
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username string) {
@@ -101,11 +104,45 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "auth.invalid_credentials", nil)
 		return
 	}
+	tf, err := s.auth.GetTwoFactor(r.Context())
+	if err != nil {
+		attempt.Cancel()
+		s.writeInternal(w, r, err)
+		return
+	}
+	via := ""
+	if tf.Enabled {
+		reason, err := s.secondFactor(r.Context(), c.Code, c.RecoveryCode)
+		switch {
+		case err != nil:
+			attempt.Cancel()
+			s.writeInternal(w, r, err)
+			return
+		case reason == "missing":
+			// The password was right; the panel now asks for the code. Not a failure.
+			attempt.Cancel()
+			writeError(w, http.StatusUnauthorized, "auth.code_required", nil)
+			return
+		case reason != "":
+			attempt.Fail()
+			s.record(r, "auth.login", "", audit.Failed, map[string]any{"reason": reason})
+			writeError(w, http.StatusUnauthorized, "auth.invalid_code", nil)
+			return
+		}
+		via = "totp"
+		if c.RecoveryCode != "" {
+			via = "recovery_code"
+		}
+	}
 	attempt.Succeed()
 	s.syncLimiterPassword(r.Context())
 	done := s.recoverySpace()
 	defer done()
-	s.record(r, "auth.login", "", audit.OK, nil)
+	var details map[string]any
+	if via != "" {
+		details = map[string]any{"second_factor": via}
+	}
+	s.record(r, "auth.login", "", audit.OK, details)
 	s.startSession(w, r, c.Username)
 }
 
