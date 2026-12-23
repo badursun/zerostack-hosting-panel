@@ -1,6 +1,6 @@
 # How to
 
-Small helpers: how to connect the services the panel uses, and helpers for the pages of your sites.
+Short guides: how to connect the services the panel uses, and how to add helpers such as a contact form to the pages of your sites.
 
 | | English | Türkçe |
 |---|---|---|
