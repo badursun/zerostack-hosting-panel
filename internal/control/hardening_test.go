@@ -257,4 +257,25 @@ func TestAuthenticatedRequestsRefuseNonSameOriginFetchSite(t *testing.T) {
 			t.Errorf("Sec-Fetch-Site %q: %d %s", site, rec.Code, rec.Body.String())
 		}
 	}
+
+	// Opening the panel from a link elsewhere is a top-level navigation; the panel pages are
+	// served outside the API guard and still load, while API requests with the same headers
+	// are refused.
+	navigate := map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+	for _, path := range []string{"/", "/sites"} {
+		if rec := e.do(req{method: "GET", path: path, cookie: cookie, headers: navigate}); rec.Code != http.StatusOK {
+			t.Errorf("cross-site navigation to %s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := e.do(req{method: "GET", path: "/api/audit", cookie: cookie, headers: navigate}); rec.Code != http.StatusForbidden || errCode(t, rec) != "request.origin" {
+		t.Errorf("cross-site navigation to the API: %d %s", rec.Code, rec.Body.String())
+	}
+	// A fetch or embedded resource from a sibling preview origin is refused even with
+	// same-site cookies.
+	for _, dest := range []string{"empty", "iframe"} {
+		fetch := map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": dest}
+		if rec := e.do(req{method: "GET", path: "/api/audit", cookie: cookie, headers: fetch}); rec.Code != http.StatusForbidden || errCode(t, rec) != "request.origin" {
+			t.Errorf("same-site fetch (dest %s) with session: %d %s", dest, rec.Code, rec.Body.String())
+		}
+	}
 }

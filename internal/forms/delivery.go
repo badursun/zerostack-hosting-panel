@@ -337,9 +337,10 @@ siteLoop:
 				if errText == "" {
 					errText = "delivery failed"
 				}
-				// A combined mail rejected as a whole (or one that used its last retry) must
-				// not hold back the other messages in it: retry each message on its own.
-				if len(batch) > 1 && (res.Outcome == mail.Rejected || batch[0].Attempts > len(retryDelays)) {
+				// A combined mail rejected as a whole for its content must not hold back the
+				// other messages in it: retry each message on its own. A provider or account
+				// fault says nothing about the messages, so the group stays together.
+				if len(batch) > 1 && res.Outcome == mail.Rejected && !res.ProviderFault {
 					if err := s.splitBatch(ctx, batch, nowAfter, errText); err != nil {
 						return sentMessages, err
 					}
