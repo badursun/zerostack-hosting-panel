@@ -16,7 +16,7 @@ beforeEach(() => {
   state = { key_id: 'a1b2c3d4e5f6', confirmed: false, other_key: [] }
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string, init?: RequestInit) => {
+    vi.fn(async (_input: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
         posted.push(String(init.body))
         state = { ...state, confirmed: true }
