@@ -403,6 +403,11 @@ check_preview() { # check_preview <label> <site id> <csrf>
   [ -n "$url" ] || die "[$label] preview response has no url: $(cat "$CUR_DIR/preview.json" 2>/dev/null || true)"
   rm -f "$jar"
   wait_until "[$label] preview link opens through proxy" 30 preview_ok "$host" "$url" "$jar"
+  # A preview link opens once (and for two minutes): later checks use the preview cookie it set.
+  cp "$jar" "$CUR_DIR/preview-session-cookies"
+  [ "$(curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 10 --cacert "$CA_CERT" \
+    --connect-to "$host:443:127.0.0.1:$HTTPS_PORT" "$url" 2>/dev/null || true)" = 404 ] \
+    || die "[$label] a preview link opened a second time"
   rm -f "$jar"
   bad_code=$(curl -sS -o "$CUR_DIR/preview-unsigned.html" -w '%{http_code}' --noproxy '*' --max-time 10 --cacert "$CA_CERT" \
     --connect-to "$host:443:127.0.0.1:$HTTPS_PORT" "https://$host/" 2>/dev/null || true)
@@ -429,7 +434,7 @@ PY
   if grep -q "$SITE_MARKER" "$CUR_DIR/preview-tampered.html" 2>/dev/null; then
     die "[$label] tampered preview link served the site"
   fi
-  ok "[$label] preview link opens through the proxy over HTTPS; unsigned and tampered links are refused"
+  ok "[$label] preview link opens once through the proxy over HTTPS; a second open, unsigned and tampered links are refused"
 }
 
 host_code() { # host_code <host>
@@ -447,18 +452,17 @@ preview_host_case() {
 }
 
 preview_link_serves() {
-  local host url jar
+  # The preview cookie from check_preview (links open only once) reaches the site through the
+  # preview route while that route exists.
+  local host jar="$CUR_DIR/preview-session-cookies" body
   host=$(preview_host_case)
-  [ -n "$host" ] || return 1
-  url=$(python3 -c 'import json,sys
-try:
-    print(json.load(open(sys.argv[1])).get("url",""))
-except Exception:
-    pass' "$CUR_DIR/preview.json" 2>/dev/null || true)
-  [ -n "$url" ] || return 1
-  jar="$CUR_DIR/preview-removal-cookies"
-  rm -f "$jar"
-  preview_ok "$host" "$url" "$jar"
+  [ -n "$host" ] && [ -f "$jar" ] || return 1
+  body=$(curl -sS --noproxy '*' --max-time 10 --cacert "$CA_CERT" \
+    --connect-to "$host:443:127.0.0.1:$HTTPS_PORT" -b "$jar" "https://$host/" 2>/dev/null || true)
+  case "$body" in
+    *"$SITE_MARKER"*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # After the routes are removed, panel, site and preview hosts must fall to the proxy's
