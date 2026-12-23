@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
@@ -69,6 +71,14 @@ type Server struct {
 	zoneCacheMu sync.Mutex
 	zoneCache   map[string]cfZoneCacheEntry
 	zoneFetches map[string]*cfZoneFetch // one listing in flight per account and token
+	// mcpLimits holds the per-token rate and concurrency of /mcp.
+	mcpLimits mcpLimiter
+	// mcpRunners runs a confirmed MCP call from its stored arguments, by tool name.
+	mcpRunnersMu sync.Mutex
+	mcpRunners   map[string]mcpRunner
+	// mcpServers are the MCP servers by set of scopes; a token lists only its tools.
+	mcpServersMu sync.Mutex
+	mcpServers   map[string]*mcp.Server
 	// domainNSLookup is a test hook for the DNS NS delegation check of Cloudflare zones;
 	// nil uses the configured/system resolver.
 	domainNSLookup func(ctx context.Context, domain string) ([]string, error)
@@ -119,7 +129,7 @@ type Server struct {
 	reserve            *spaceReserve
 	tempLock           *os.File // shared lock on control/tmp while this process runs
 	progress           uploadProgressStore
-	webhookSlots       chan struct{} // bounds simultaneous unauthenticated webhook processing
+	webhookSlots       webhookSlots // bounds simultaneous unauthenticated webhook processing
 	// Test seams: when set, Run serves on these open listeners instead of binding
 	// ControlAddr / FormsAddr, so tests never pick and release a port.
 	controlListener net.Listener
@@ -278,7 +288,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		healthCheckSpacing: 200 * time.Millisecond,
 		restart:            make(chan struct{}),
 		now:                time.Now,
-		webhookSlots:       make(chan struct{}, maxWebhookConcurrent),
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
 	s.jobs.OnCrash = s.crashQuarantine
@@ -395,6 +404,8 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.formsRoutes()...)
 	s.routes = append(s.routes, s.healthRoutes()...)
 	s.routes = append(s.routes, s.dashboardRoutes()...)
+	s.routes = append(s.routes, s.mcpTokenRoutes()...)
+	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
 	keepTempLock = true
 	return s, nil
 }
@@ -483,6 +494,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	// Push webhooks authenticate with a per-site secret instead of a session (ADR-0011).
 	mux.HandleFunc("POST /hooks/git/{id}", s.gitWebhook)
+	// AI clients authenticate with an MCP token (ADR-0027); stateless, so POST only.
+	mux.Handle("POST /mcp", s.mcpHandler())
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 	})

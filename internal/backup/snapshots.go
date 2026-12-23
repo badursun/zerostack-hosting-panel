@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"crypto/hmac"
 
@@ -40,6 +41,28 @@ func (m *Manager) SnapshotIDs(ctx context.Context) ([]string, error) {
 	slices.Sort(ids)
 	slices.Reverse(ids)
 	return ids, nil
+}
+
+// futureTolerance is how far ahead of this server's clock a restore point may be named and still
+// count: a clock that was set back keeps its earlier points in order (TestSnapshotOrderSurvivesTheClock),
+// a point far ahead was planted in the storage and must not decide the next names.
+const futureTolerance = 30 * 24 * time.Hour
+
+// notAhead drops restore points named after now+futureTolerance from ids (newest first). They
+// still show in the list, but never decide the next name, the newest point or what retention
+// keeps.
+func (m *Manager) notAhead(ids []string) []string {
+	limit := m.now().UTC().Add(futureTolerance)
+	for i, id := range ids {
+		at, err := time.Parse(snapshotLayout, id)
+		if err == nil && !at.After(limit) {
+			if i > 0 && m.Log != nil {
+				m.Log.Warn("restore points named in the future are ignored", "count", i, "first", ids[0])
+			}
+			return ids[i:]
+		}
+	}
+	return nil
 }
 
 // Snapshot reads and authenticates one restore point.
@@ -107,6 +130,7 @@ func (m *Manager) Plan(ctx context.Context) (PrunePlan, error) {
 	if err != nil {
 		return plan, err
 	}
+	ids = m.notAhead(ids)
 	if len(ids) == 0 {
 		return plan, nil
 	}

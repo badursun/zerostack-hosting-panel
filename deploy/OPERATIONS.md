@@ -202,6 +202,15 @@ docker compose exec control zerostack admin reset-password
 
 It asks for the new password and signs out everyone. The panel can stay open meanwhile.
 
+**Too many wrong passwords.** After five wrong passwords from one address (IPv6: one /64) that address waits,
+first a minute, then longer up to an hour; after twenty from one range (IPv4 /24, IPv6 /48) the whole range waits,
+except an address that signed in successfully during the last day. `reset-password` ends every wait.
+
+**Panel behind a CDN.** When the panel's address goes through a CDN such as Cloudflare's proxy, every request
+arrives from the CDN's servers. Add the CDN's address ranges to `ZEROSTACK_TRUSTED_PROXIES` (beside the local
+proxy), so the limits above count the visitor's address from `X-Forwarded-For` and not the CDN's. Without this,
+anyone using the same CDN servers shares your limits.
+
 ## When something is wrong
 
 ```sh

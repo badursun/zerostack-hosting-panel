@@ -295,7 +295,7 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok {
 		writeRateLimited(w, wait)
 		return

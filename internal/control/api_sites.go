@@ -275,7 +275,12 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	s.turnstileAfterSiteDeleted(context.WithoutCancel(r.Context()), r.PathValue("id"))
+	ctx := context.WithoutCancel(r.Context())
+	s.turnstileAfterSiteDeleted(ctx, r.PathValue("id"))
+	// Form messages are personal data: they go with the site, not after the general retention.
+	if err := s.forms.DeleteSiteData(ctx, r.PathValue("id")); err != nil {
+		s.log.Warn("form data of a deleted site not removed; the next prune retries", "site", r.PathValue("id"), "error", err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 

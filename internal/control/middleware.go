@@ -72,17 +72,23 @@ func hostname(hostport string) string {
 // considered from a trusted proxy, and then must also name the panel host.
 func (s *Server) hostLock(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ok := hostname(r.Host) == s.cfg.PanelHost
-		if fwd := r.Header.Get("X-Forwarded-Host"); ok && fwd != "" && s.proxies.IsTrustedPeer(r) {
-			first, _, _ := strings.Cut(fwd, ",")
-			ok = hostname(strings.TrimSpace(first)) == s.cfg.PanelHost
-		}
-		if !ok {
+		if !s.addressedToPanel(r) {
 			http.NotFound(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// addressedToPanel reports whether a request names the panel host (ZEROSTACK_PANEL_HOST), in
+// Host and, from a trusted proxy, in X-Forwarded-Host.
+func (s *Server) addressedToPanel(r *http.Request) bool {
+	ok := hostname(r.Host) == s.cfg.PanelHost
+	if fwd := r.Header.Get("X-Forwarded-Host"); ok && fwd != "" && s.proxies.IsTrustedPeer(r) {
+		first, _, _ := strings.Cut(fwd, ",")
+		ok = hostname(strings.TrimSpace(first)) == s.cfg.PanelHost
+	}
+	return ok
 }
 
 // originAllowed implements the strict Origin check for state-changing requests.

@@ -21,6 +21,7 @@ import (
 // Limits bound what an archive may contain.
 type Limits struct {
 	MaxFiles      int   // entries that are files
+	MaxEntries    int   // all entries, folders included (read before the archive is opened)
 	MaxTotalBytes int64 // sum of uncompressed sizes
 	MaxFileBytes  int64 // one uncompressed file
 	MaxRatio      int64 // uncompressed/compressed per entry
@@ -28,7 +29,7 @@ type Limits struct {
 }
 
 // DefaultLimits are generous for static sites and small for attackers.
-var DefaultLimits = Limits{MaxFiles: 20000, MaxTotalBytes: 2 << 30, MaxFileBytes: 512 << 20, MaxRatio: 200, MaxDepth: 32}
+var DefaultLimits = Limits{MaxFiles: 20000, MaxEntries: 40000, MaxTotalBytes: 2 << 30, MaxFileBytes: 512 << 20, MaxRatio: 200, MaxDepth: 32}
 
 // Error is a validation failure with a stable code for the UI and an optional example entry.
 type Error struct {
@@ -82,6 +83,12 @@ func (p *Plan) SkippedCount() int {
 
 // Inspect validates the archive at zipPath and builds a plan. Nothing is extracted.
 func Inspect(zipPath string, lim Limits) (*Plan, error) {
+	// The ZIP reader holds every central directory entry in memory, folders too: millions of
+	// empty folder entries in a small upload would fill it before any check runs. The count in
+	// the end record is read first.
+	if err := checkEntryCount(zipPath, lim); err != nil {
+		return nil, err
+	}
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		if errors.Is(err, zip.ErrInsecurePath) {
@@ -106,6 +113,9 @@ func inspect(zipFiles []*zip.File, lim Limits) (*Plan, error) {
 	var files []item
 	seen := map[string]string{}
 	var total int64
+	if lim.MaxEntries > 0 && len(zipFiles) > lim.MaxEntries {
+		return nil, fail("archive.too_many_files", "")
+	}
 	for _, zf := range zipFiles {
 		name := zf.Name
 		if !utf8.ValidString(name) {

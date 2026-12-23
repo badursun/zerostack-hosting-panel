@@ -34,7 +34,14 @@ func (s *Server) businessTimezone() string {
 
 func (s *Server) record(r *http.Request, action, target, result string, details map[string]any) {
 	actor := "admin"
-	if sessionID(r) == "" && action != "auth.logout" {
+	if p := mcpPrincipalFrom(r.Context()); p != nil {
+		// A handler called through /mcp: the token is the actor (ADR-0027).
+		actor = "mcp:" + p.Name
+		if details == nil {
+			details = map[string]any{}
+		}
+		details["via"], details["token"] = "mcp", p.ID
+	} else if sessionID(r) == "" && action != "auth.logout" {
 		actor = "anonymous"
 	}
 	e := audit.Entry{At: s.nowTime(), Actor: actor, IP: s.clientIP(r), Action: action, Target: target, Result: result, Details: details}
@@ -81,12 +88,11 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username s
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	ip := s.clientIP(r)
 	var c credentials
 	if !readJSON(w, r, &c) {
 		return
 	}
-	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok {
 		writeRateLimited(w, wait)
 		s.record(r, "auth.login", "", audit.Denied, map[string]any{"reason": "rate_limited"})
@@ -146,8 +152,7 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "setup.invalid_language", nil)
 		return
 	}
-	ip := s.clientIP(r)
-	attempt, _, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, _, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok || !s.setup.Consume(req.Token) {
 		if attempt != nil {
 			attempt.Fail()
@@ -202,8 +207,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.writeInternal(w, r, err)
 		return
 	}
-	ip := s.clientIP(r)
-	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok {
 		writeRateLimited(w, wait)
 		return
