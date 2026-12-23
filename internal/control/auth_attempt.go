@@ -58,3 +58,13 @@ func writeRateLimited(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
 	writeError(w, http.StatusTooManyRequests, "auth.rate_limited", map[string]any{"retry_after": secs})
 }
+
+// attemptAddress is the client's full address for the sign-in limiter, which counts single
+// addresses and their ranges itself; logs keep only the shortened address (clientIP).
+func (s *Server) attemptAddress(r *http.Request) string {
+	a := s.proxies.ClientIP(r)
+	if !a.IsValid() {
+		return ""
+	}
+	return a.Unmap().String()
+}

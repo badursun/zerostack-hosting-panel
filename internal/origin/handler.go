@@ -373,6 +373,10 @@ func etagMatches(header, etag string) bool {
 	return false
 }
 
+// previewClearSiteData is what opening a preview link wipes on the preview origin; cookies stay
+// (the new preview cookie is set in the same answer).
+const previewClearSiteData = `"cache", "storage", "executionContexts"`
+
 // servePreview handles the preview host (ADR-0010). /_zs/preview/<token> turns a signed link
 // into a host-only cookie; every other path is served from the cookie's site, whatever its
 // state, never cached and never indexed. Without a valid cookie nothing is served.
@@ -398,6 +402,10 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *sna
 			return
 		}
 		host, _ := normalizeHost(r.Host)
+		// A new preview starts clean: what the previous site left on the shared preview origin
+		// (storage, caches) is removed and its open tabs are reloaded, so they cannot read the
+		// site opened now. Sent on the preview host only, never by the panel.
+		w.Header().Set("Clear-Site-Data", previewClearSiteData)
 		http.SetCookie(w, &http.Cookie{
 			Name: preview.CookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 			// Secure everywhere except a plain-HTTP *.localhost development setup.

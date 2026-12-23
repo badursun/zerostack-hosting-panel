@@ -2471,5 +2471,6 @@
   "audit.action.mcp:purge_cache": "MCP: önbelleği temizleme",
   "audit.action.mcp:analyze": "MCP: analiz",
   "audit.action.mcp:optimize": "MCP: iyileştirme",
-  "audit.action.mcp:set_site_state": "MCP: siteyi askıya alma ya da sürdürme"
+  "audit.action.mcp:set_site_state": "MCP: siteyi askıya alma ya da sürdürme",
+  "site.previewOpened": "Önizleme yeni sekmede açıldı. Açık olan diğer önizleme sekmeleri yenilenir ve bu siteyi gösterir."
 }

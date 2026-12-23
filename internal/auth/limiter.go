@@ -6,8 +6,12 @@ import (
 	"time"
 )
 
-// Limiter throttles failed logins per client address. Each address gets FreeFailures
-// attempts, then a lockout that doubles with every further failure up to MaxLockout.
+// Limiter throttles failed logins per client address (IPv4 address, IPv6 /64). Each address
+// gets FreeFailures attempts, then a lockout that doubles with every further failure up to
+// MaxLockout. The range around it (IPv4 /24, IPv6 /48) gets RangeFreeFailures before the same
+// kind of lockout, so many addresses of one network cannot guess on; a network that signed in
+// successfully before is not held by its range's lockout, so a neighbour cannot lock the
+// administrator out.
 // A login attempt reserves its comparison slot atomically, so parallel requests cannot
 // exceed the limit; the slot is returned on success or failure. Distributed failures do
 // not block other addresses: after GlobalLimit failures in GlobalWindow, attempts from
@@ -20,15 +24,17 @@ type Limiter struct {
 	global       []time.Time
 	known        map[string]time.Time
 	FreeFailures int
-	BaseLockout  time.Duration
-	MaxLockout   time.Duration
-	GlobalLimit  int
-	GlobalWindow time.Duration
-	GlobalDelay  time.Duration
-	now          func() time.Time
-	epoch        uint64
-	stamp        time.Time
-	hasStamp     bool
+	// RangeFreeFailures is how many failures a whole range may have before it is locked.
+	RangeFreeFailures int
+	BaseLockout       time.Duration
+	MaxLockout        time.Duration
+	GlobalLimit       int
+	GlobalWindow      time.Duration
+	GlobalDelay       time.Duration
+	now               func() time.Time
+	epoch             uint64
+	stamp             time.Time
+	hasStamp          bool
 }
 
 type ipState struct {
@@ -44,6 +50,8 @@ type Attempt struct {
 	l     *Limiter
 	ip    string
 	state *ipState
+	rng   string   // the range key, "" when the address has none
+	rngSt *ipState // the range's state
 	epoch uint64
 	done  bool
 }
@@ -58,7 +66,7 @@ const (
 func NewLimiter() *Limiter {
 	return &Limiter{
 		perIP: map[string]*ipState{}, known: map[string]time.Time{},
-		FreeFailures: 5, BaseLockout: time.Minute, MaxLockout: time.Hour,
+		FreeFailures: 5, RangeFreeFailures: 20, BaseLockout: time.Minute, MaxLockout: time.Hour,
 		GlobalLimit: 100, GlobalWindow: 10 * time.Minute, GlobalDelay: 200 * time.Millisecond,
 		now: time.Now,
 	}
@@ -73,28 +81,54 @@ func (l *Limiter) Try(ip string) (a *Attempt, delay, wait time.Duration, ok bool
 	defer l.mu.Unlock()
 	now := l.now()
 	l.trimGlobalLocked(now)
-	st := l.perIP[ip]
-	if st != nil {
-		if !st.lockedUntil.IsZero() {
-			if now.Before(st.lockedUntil) {
-				return nil, 0, st.lockedUntil.Sub(now), false
-			}
-			// Lockout ended: allow a single probe; its result decides the next lockout.
-			if st.inFlight > 0 {
-				return nil, 0, pendingWait, false
-			}
-		} else if st.failures+st.inFlight >= l.FreeFailures {
-			return nil, 0, pendingWait, false
+	key, rng := addressKey(ip), rangeKey(ip)
+	st := l.perIP[key]
+	if wait, refused := lockedLocked(st, l.FreeFailures, now); refused {
+		return nil, 0, wait, false
+	}
+	var rst *ipState
+	if rng != "" {
+		rst = l.perIP[rng]
+		// A known network gets past its range's lock; its own address limit still holds.
+		if wait, refused := lockedLocked(rst, l.RangeFreeFailures, now); refused && !l.knownLocked(ip, now) {
+			return nil, 0, wait, false
 		}
-	} else {
+		if rst == nil {
+			rst = &ipState{}
+			l.perIP[rng] = rst
+		}
+		rst.inFlight++
+	}
+	if st == nil {
 		st = &ipState{}
-		l.perIP[ip] = st
+		l.perIP[key] = st
 	}
 	st.inFlight++
 	if len(l.global) >= l.GlobalLimit && !l.knownLocked(ip, now) {
 		delay = l.GlobalDelay
 	}
-	return &Attempt{l: l, ip: ip, state: st, epoch: l.epoch}, delay, 0, true
+	return &Attempt{l: l, ip: key, state: st, rng: rng, rngSt: rst, epoch: l.epoch}, delay, 0, true
+}
+
+// lockedLocked says whether a counter refuses a new attempt now, and for how long.
+func lockedLocked(st *ipState, free int, now time.Time) (time.Duration, bool) {
+	if st == nil {
+		return 0, false
+	}
+	if !st.lockedUntil.IsZero() {
+		if now.Before(st.lockedUntil) {
+			return st.lockedUntil.Sub(now), true
+		}
+		// Lockout ended: allow a single probe; its result decides the next lockout.
+		if st.inFlight > 0 {
+			return pendingWait, true
+		}
+		return 0, false
+	}
+	if st.failures+st.inFlight >= free {
+		return pendingWait, true
+	}
+	return 0, false
 }
 
 // Fail records a failed password comparison.
@@ -106,31 +140,46 @@ func (a *Attempt) Fail() {
 		return
 	}
 	a.done = true
-	if a.state.inFlight > 0 {
-		a.state.inFlight--
+	a.releaseLocked()
+	now := l.now()
+	if a.rngSt != nil && l.perIP[a.rng] == a.rngSt {
+		l.countFailureLocked(a.rngSt, l.RangeFreeFailures, now)
 	}
 	if l.perIP[a.ip] != a.state {
 		return
 	}
-	now := l.now()
-	if !a.state.lastFailure.IsZero() && now.Sub(a.state.lastFailure) > failureResetTime {
-		a.state.failures = 0
-		a.state.lockedUntil = time.Time{}
-	}
-	a.state.failures++
-	a.state.lastFailure = now
-	if over := a.state.failures - l.FreeFailures; over >= 0 {
-		d := l.BaseLockout << min(over, 20)
-		if d > l.MaxLockout || d <= 0 {
-			d = l.MaxLockout
-		}
-		a.state.lockedUntil = now.Add(d)
-	}
+	l.countFailureLocked(a.state, l.FreeFailures, now)
 	l.global = append(l.global, now)
 	if len(l.global) > l.GlobalLimit {
 		l.global = append([]time.Time(nil), l.global[len(l.global)-l.GlobalLimit:]...)
 	}
 	l.pruneLocked(now)
+}
+
+func (l *Limiter) countFailureLocked(st *ipState, free int, now time.Time) {
+	if !st.lastFailure.IsZero() && now.Sub(st.lastFailure) > failureResetTime {
+		st.failures = 0
+		st.lockedUntil = time.Time{}
+	}
+	st.failures++
+	st.lastFailure = now
+	if over := st.failures - free; over >= 0 {
+		d := l.BaseLockout << min(over, 20)
+		if d > l.MaxLockout || d <= 0 {
+			d = l.MaxLockout
+		}
+		st.lockedUntil = now.Add(d)
+	}
+}
+
+// releaseLocked returns the attempt's reserved places.
+func (a *Attempt) releaseLocked() {
+	if a.state.inFlight > 0 {
+		a.state.inFlight--
+	}
+	if a.rngSt != nil && a.rngSt.inFlight > 0 {
+		a.rngSt.inFlight--
+	}
 }
 
 // Succeed clears the address's failures and remembers its network for known-network
@@ -143,9 +192,7 @@ func (a *Attempt) Succeed() {
 		return
 	}
 	a.done = true
-	if a.state.inFlight > 0 {
-		a.state.inFlight--
-	}
+	a.releaseLocked()
 	if l.perIP[a.ip] == a.state {
 		delete(l.perIP, a.ip)
 	}
@@ -172,11 +219,11 @@ func (a *Attempt) Cancel() {
 		return
 	}
 	a.done = true
-	if a.state.inFlight > 0 {
-		a.state.inFlight--
-	}
-	if l.perIP[a.ip] == a.state && a.state.failures == 0 && a.state.inFlight == 0 && a.state.lockedUntil.IsZero() {
-		delete(l.perIP, a.ip)
+	a.releaseLocked()
+	for key, st := range map[string]*ipState{a.ip: a.state, a.rng: a.rngSt} {
+		if st != nil && l.perIP[key] == st && st.failures == 0 && st.inFlight == 0 && st.lockedUntil.IsZero() {
+			delete(l.perIP, key)
+		}
 	}
 }
 
@@ -259,6 +306,41 @@ func (l *Limiter) knownLocked(ip string, now time.Time) bool {
 		return false
 	}
 	return true
+}
+
+// addressKey is what one client counts as: the IPv4 address or the IPv6 /64 (one network
+// hands out many addresses of its /64). Anything else is its own key.
+func addressKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap(); a.Is4() {
+		return a.String()
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.Masked().String()
+}
+
+// rangeKey is the range an address belongs to: IPv4 /24, IPv6 /48; "" for no address.
+func rangeKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ""
+	}
+	a = a.Unmap()
+	bits := 24
+	if a.Is6() {
+		bits = 48
+	}
+	p, err := a.Prefix(bits)
+	if err != nil {
+		return ""
+	}
+	return "range " + p.Masked().String()
 }
 
 // networkKey groups addresses by a local network: /24 for IPv4 and /64 for IPv6. An

@@ -2479,5 +2479,6 @@
   "audit.action.mcp:purge_cache": "MCP: clear the cache",
   "audit.action.mcp:analyze": "MCP: analyze",
   "audit.action.mcp:optimize": "MCP: optimize",
-  "audit.action.mcp:set_site_state": "MCP: suspend or resume a site"
+  "audit.action.mcp:set_site_state": "MCP: suspend or resume a site",
+  "site.previewOpened": "Preview opened in a new tab. Other open preview tabs reload and show this site."
 }
