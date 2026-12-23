@@ -194,6 +194,23 @@ put the old key in `.env` and run it again. The administrator, the
 settings and all sites come back; then point the DNS records to the new server. Moving to another server
 works the same way: make a backup in the panel first, and stop the old installation.
 
+## Bringing many sites in at once
+
+Put one ZIP per site in a folder: either the output of the site export tool (`tools/siteexport`, a ZIP and its
+`.site.json` with name, domain and the redirects from the old addresses), or ZIPs named after their domain
+(`example.com.zip`). Then, with control stopped:
+
+```sh
+docker compose stop control origin
+docker compose run --rm --no-deps -v "$PWD/exports:/exports:ro" control admin import-sites --dry-run /exports
+docker compose run --rm --no-deps -v "$PWD/exports:/exports:ro" control admin import-sites /exports
+docker compose up -d
+```
+
+Each ZIP becomes a site, published like a new site in the panel, with its redirects and an end date one year
+from today. A domain that is already a site is skipped, so the command can run again after fixing a failed one.
+A single ZIP that holds the ZIPs works too. Control checks the domains and makes the routes when it starts.
+
 ## Forgotten password
 
 ```sh

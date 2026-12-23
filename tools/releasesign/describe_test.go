@@ -21,6 +21,11 @@ func TestDescribe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, name := range []string{"zerostack-mcp_darwin_arm64", "zerostack-mcp_windows_amd64.exe", "zerostack-mcp_linux_amd64"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("bridge "+name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile", "test-site.zip"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("installer file "+name), 0o644); err != nil {
 			t.Fatal(err)
@@ -64,6 +69,16 @@ func TestDescribe(t *testing.T) {
 	}
 	if len(r.Assets) != 2 {
 		t.Fatalf("installer files must not become update assets: %+v", r.Assets)
+	}
+	// The MCP bridge is listed apart: the updater never takes it for the server.
+	if len(r.Clients) != 3 || r.Clients["windows/amd64"].URL != url+"/zerostack-mcp_windows_amd64.exe" {
+		t.Fatalf("clients: %+v", r.Clients)
+	}
+	if !strings.Contains(string(sums), r.Clients["darwin/arm64"].SHA256+"  zerostack-mcp_darwin_arm64\n") {
+		t.Fatalf("SHA256SUMS does not cover the bridge: %s", sums)
+	}
+	if _, err := r.For("v0.1.0", "darwin/arm64", false); err == nil {
+		t.Fatal("a client binary was offered as a server update")
 	}
 	if err := describe("v0.3.0", url, dir, log, time.Now()); err == nil {
 		t.Fatal("a version without a changelog section was described")

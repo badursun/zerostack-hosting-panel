@@ -125,6 +125,14 @@ site-preview: site ## Build the project page and serve it on http://127.0.0.1:87
 final-check: ## Run every check, smoke test, rehearsal and browser project once (FINAL_CHECK_JOBS limits parallelism)
 	scripts/final-check.sh
 
+.PHONY: siteexport
+siteexport: ## Build the separate site export tool (tools/siteexport; not part of the ZeroStack binary)
+	cd tools/siteexport && go build -o ../../bin/siteexport .
+
+.PHONY: siteexport-test
+siteexport-test: ## Tests of the site export tool (needs Chrome or Chromium for the browser test)
+	cd tools/siteexport && go test -count=1 ./...
+
 .PHONY: smoke
 smoke: build ## End-to-end smoke test of the real binary (control + origin)
 	scripts/smoke-api.sh
@@ -154,6 +162,10 @@ release-files: web ## Release binaries, checksums and unsigned description in di
 	rm -rf dist && mkdir dist
 	set -e; for arch in amd64 arm64; do \
 	  CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack_linux_$$arch ./cmd/zerostack; \
+	done
+	set -e; for p in darwin/arm64 darwin/amd64 windows/amd64 linux/amd64 linux/arm64; do \
+	  os=$${p%/*}; arch=$${p#*/}; ext=; if [ $$os = windows ]; then ext=.exe; fi; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack-mcp_$${os}_$$arch$$ext ./cmd/zerostack-mcp; \
 	done
 	cp deploy/compose/standalone/compose.yml dist/compose-standalone.yml
 	cp deploy/compose/caddy/compose.yml dist/compose-caddy.yml

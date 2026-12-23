@@ -11,6 +11,7 @@ const guideLabels: Record<GuideName, MessageKey> = {
   smtp: 'guide.label.smtp',
   'cloudflare-token': 'guide.label.cloudflare-token',
   'r2-backups': 'guide.label.r2-backups',
+  'mcp-stdio': 'guide.label.mcp-stdio',
 }
 
 /** A quiet link to the guide of a service in the source repository. The page is not loaded by the panel: it
