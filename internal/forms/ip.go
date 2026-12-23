@@ -64,6 +64,21 @@ func canonicalIP(a netip.Addr) netip.Addr {
 	return a
 }
 
+// canonicalSubnet is the IPv6 /48 an address belongs to. One subscriber allocation can
+// contain many /64 identities, so limits that protect shared capacity also count the /48.
+// IPv4 has no second subnet identity.
+func canonicalSubnet(a netip.Addr) (netip.Addr, bool) {
+	a = a.Unmap()
+	if !a.IsValid() || !a.Is6() {
+		return netip.Addr{}, false
+	}
+	p, err := a.Prefix(48)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return p.Masked().Addr(), true
+}
+
 func dayKey(t time.Time, loc *time.Location) string {
 	if loc == nil {
 		loc = time.UTC

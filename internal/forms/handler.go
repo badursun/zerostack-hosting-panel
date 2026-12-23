@@ -517,10 +517,17 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 	// rest of the body first, and a slow sender is held instead of refused.
 	w.Header().Set("Connection", "close")
 
-	// 2. Origin (headers only, before anything reads a body).
+	// 2. Origin (headers only, before anything reads a body). Without a usable origin, a browser
+	// that says the post comes from another site is refused: a sandboxed frame hides its origin
+	// as "null". A site's own form under a no-referrer policy also sends "null", but as
+	// same-origin; a page of another domain of the same site names that domain as its origin.
 	noBrowser := false
 	originHeader := strings.TrimSpace(r.Header.Get("Origin"))
 	if originHeader == "" || strings.EqualFold(originHeader, "null") {
+		if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+			s.writeError(w, r, site, http.StatusForbidden, "form.origin")
+			return
+		}
 		noBrowser = true
 	} else {
 		u, err := url.Parse(originHeader)
@@ -540,6 +547,10 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 	if !ip.IsValid() {
 		ipStr = "invalid"
 	}
+	subnetKey := ""
+	if subnet, ok := canonicalSubnet(ip); ok {
+		subnetKey = subnet.String()
+	}
 
 	// 4. Request buckets: address 6 burst then 1/min; site 120 burst then 20/s. The address is tight so
 	// that an attack from some hundred addresses uses itself up and leaves the site to its visitors.
@@ -548,20 +559,33 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
 		return
 	}
+	if subnetKey != "" {
+		if ok, wait := s.requestSubnet.take("ip48:" + subnetKey); !ok {
+			writeRetryAfter(w, wait)
+			s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
+			return
+		}
+	}
 	if ok, wait := s.requestSite.take("site:" + site.ID); !ok {
 		writeRetryAfter(w, wait)
 		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
 		return
 	}
 
-	// 5. Body read places: 3 per address, 200 for all. Slow connections only hold these.
-	releaseBody, ok := s.bodySlots.acquire(ipStr)
+	// 5. Body read places: 3 per address, 40 per site and per IPv6 /48, 200 for all. A body
+	// must arrive within bodyReadTimeout so slow connections cannot hold the places.
+	releaseBody, ok := s.acquireBodySlots(ipStr, subnetKey, site.ID)
 	if !ok {
 		s.writeError(w, r, site, http.StatusServiceUnavailable, "form.busy")
 		return
 	}
 	s.bodyReads.Add(1)
+	rc := http.NewResponseController(w)
+	deadline := rc.SetReadDeadline(time.Now().Add(bodyReadTimeout)) == nil
 	sub, perr := parseSubmission(w, r)
+	if deadline {
+		_ = rc.SetReadDeadline(time.Time{})
+	}
 	releaseBody()
 	s.bodyReads.Add(-1)
 	if perr != nil {
@@ -684,6 +708,13 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
 		return
 	}
+	if subnetKey != "" {
+		if ok, wait := s.messageSubnet.take("ip48:" + subnetKey); !ok {
+			writeRetryAfter(w, wait)
+			s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
+			return
+		}
+	}
 	if ok, wait := s.messageAddr.take("ip:" + ipStr); !ok {
 		writeRetryAfter(w, wait)
 		s.writeError(w, r, site, http.StatusTooManyRequests, "form.busy")
@@ -762,6 +793,36 @@ func (s *Service) recordTrap(ctx context.Context, site string, now time.Time) er
 			ON CONFLICT(site_id, day) DO UPDATE SET count = count + 1`, site, dayKey(now, s.loc))
 		return err
 	})
+}
+
+// acquireBodySlots takes the address, site and IPv6 /48 body read places, releasing any
+// already taken places when a later limit refuses the request.
+func (s *Service) acquireBodySlots(ip, subnet, site string) (func(), bool) {
+	releaseAddr, ok := s.bodySlots.acquire(ip)
+	if !ok {
+		return nil, false
+	}
+	releaseSite, ok := s.siteBodySlots.acquire(site)
+	if !ok {
+		releaseAddr()
+		return nil, false
+	}
+	var releaseSubnet func()
+	if subnet != "" {
+		releaseSubnet, ok = s.subnetBodySlots.acquire(subnet)
+		if !ok {
+			releaseSite()
+			releaseAddr()
+			return nil, false
+		}
+	}
+	return func() {
+		if releaseSubnet != nil {
+			releaseSubnet()
+		}
+		releaseSite()
+		releaseAddr()
+	}, true
 }
 
 func writeRetryAfter(w http.ResponseWriter, wait time.Duration) {

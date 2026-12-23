@@ -40,6 +40,13 @@ const (
 	maxBodyBytes          = 16 << 10
 	bodySlotsAll          = 200
 	bodySlotsAddr         = 3
+	bodySlotsSite         = 40
+	bodySlotsSubnet       = 40
+	bodyReadTimeout       = 4 * time.Second
+	maxSubnetBurst        = 30
+	subnetRefill          = 2 * time.Second
+	maxMessageSubnetBurst = 10
+	messageSubnetRefill   = 5 * time.Minute
 	maxRequestsAll        = 32
 	maxRequestsPerSite    = 4
 	maxAddressBurst       = 6
@@ -186,10 +193,14 @@ type Service struct {
 
 	tokens          *tokenReplay
 	requestAddr     *tokenBuckets
+	requestSubnet   *tokenBuckets
 	requestSite     *tokenBuckets
 	staticAddr      *tokenBuckets
 	messageAddr     *tokenBuckets
+	messageSubnet   *tokenBuckets
 	bodySlots       *addrSlots
+	siteBodySlots   *addrSlots
+	subnetBodySlots *addrSlots
 	bodyReads       atomic.Int64
 	conc            *concurrency
 	turnstile       TurnstileVerifier
@@ -264,6 +275,8 @@ func NewService(opts Options) (*Service, error) {
 		tokens:          &tokenReplay{used: map[string]int64{}},
 		conc:            newConcurrency(maxRequestsAll, maxRequestsPerSite),
 		bodySlots:       newAddrSlots(bodySlotsAll, bodySlotsAddr),
+		siteBodySlots:   newAddrSlots(bodySlotsAll, bodySlotsSite),
+		subnetBodySlots: newAddrSlots(bodySlotsAll, bodySlotsSubnet),
 		helper:          helper,
 		helperETag:      `"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`,
 		deliverWake:     make(chan struct{}, 1),
@@ -273,9 +286,11 @@ func NewService(opts Options) (*Service, error) {
 	}
 	clock := func() time.Time { return s.now() }
 	s.requestAddr = newTokenBuckets(maxAddressBurst, addressRefill, maxAddressCap, clock)
+	s.requestSubnet = newTokenBuckets(maxSubnetBurst, subnetRefill, maxAddressCap, clock)
 	s.requestSite = newTokenBuckets(maxSiteBurst, siteRefill, 10000, clock)
 	s.staticAddr = newTokenBuckets(maxStaticBurst, staticRefill, maxAddressCap, clock)
 	s.messageAddr = newTokenBuckets(maxMessageBurst, messageRefill, maxAddressCap, clock)
+	s.messageSubnet = newTokenBuckets(maxMessageSubnetBurst, messageSubnetRefill, maxAddressCap, clock)
 	if s.log == nil {
 		s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
