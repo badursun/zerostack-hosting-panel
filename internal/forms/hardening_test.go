@@ -168,3 +168,60 @@ func TestDeletedSiteFormDataAndSecretAreRemoved(t *testing.T) {
 		t.Fatal("deleted site kept its Turnstile secret")
 	}
 }
+
+// D10: sites flooded with messages cannot use up the day's form mails; the last part of the
+// day's share is kept for sites that sent little so far.
+func TestBusySitesLeaveTheQuietSitesTheirMails(t *testing.T) {
+	f := newFx(t)
+	m, smtp := f.withMail(t, nil)
+	ctx := context.Background()
+	st, err := m.LoadSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.FormMailsPerDay = 20 // 16 for form mails; busy sites stop at 13
+	if _, err := m.UpdateSettings(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	const busy = "s_10000000000000000009"
+	if _, err := f.main.W.Exec(`INSERT INTO sites (id, name, state, opens_on, expires_on, current_generation, created_at, updated_at, owner_email, forms_enabled, forms_settings)
+		VALUES (?, 'Busy', 'active', '2026-01-01', '2030-01-01', 1, 1, 1, 'busy@example.com', 1, '{}')`, busy); err != nil {
+		t.Fatal(err)
+	}
+	now := f.svc.now().UnixMilli()
+	for range 13 {
+		if _, err := f.store.W.Exec(`INSERT INTO form_mail_log (site_id, sent_at, recipients) VALUES (?, ?, 1)`, busy, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(site string) {
+		enc, size, _ := f.svc.encryptFields(site, []Field{{"message", "hello " + site}})
+		msg := Message{SiteID: site, ReceivedAt: now, State: StateWaiting, NextAt: now, Size: int64(size)}
+		if _, err := f.store.insertMessage(ctx, &msg, enc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(busy)
+	add(testSite)
+	if _, err := f.svc.DeliverDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	state := func(site string) string {
+		var s string
+		if err := f.store.R.QueryRow(`SELECT state FROM form_messages WHERE site_id = ?`, site).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if state(testSite) != StateSent || state(busy) != StateWaiting || len(smtp.snapshot()) != 1 {
+		t.Fatalf("quiet site %s, busy site %s, mails %d", state(testSite), state(busy), len(smtp.snapshot()))
+	}
+	for _, c := range []struct {
+		formDay, siteDay int
+		want             bool
+	}{{0, 0, true}, {12, 5, true}, {13, 1, true}, {13, 2, false}, {15, 0, true}} {
+		if got := siteMailAllowed(st, c.formDay, c.siteDay); got != c.want {
+			t.Errorf("siteMailAllowed(%d, %d) = %v", c.formDay, c.siteDay, got)
+		}
+	}
+}

@@ -19,6 +19,11 @@ const (
 	batchMaxMessages = 20
 	batchMaxBytes    = 100 << 10
 	reservedPercent  = 20
+	// The last part of the day's form mails is kept for quiet sites: once busy sites (busySiteMails
+	// mails today) reach the day's form share minus quietSharePercent of it, only sites below
+	// busySiteMails still send. A few sites flooded with messages cannot silence the others.
+	quietSharePercent = 20
+	busySiteMails     = 2
 )
 
 // Almost two days. The steps stay short enough that a message does not wait much longer once a service that
@@ -160,6 +165,20 @@ func (s *Service) reminderMailCounts(ctx context.Context, now time.Time) (hour, 
 	return hour, day
 }
 
+// siteMailAllowed keeps the quiet sites' part of the day: a site that already sent busySiteMails
+// form mails today stops once the form mails of the day reach their share minus that part.
+func siteMailAllowed(st mail.Settings, formDay, siteDay int) bool {
+	capDay := st.FormMailsPerDay - st.FormMailsPerDay*reservedPercent/100
+	return siteDay < busySiteMails || formDay < capDay-capDay*quietSharePercent/100
+}
+
+func (s *Service) siteMailsToday(ctx context.Context, site string, now time.Time) (int, error) {
+	var n int
+	err := s.store.R.QueryRowContext(ctx, `SELECT count(*) FROM form_mail_log WHERE sent_at >= ? AND site_id = ?`,
+		dayStart(now, s.loc).UnixMilli(), site).Scan(&n)
+	return n, err
+}
+
 func formMailAllowed(st mail.Settings, formHour, formDay, remHour, remDay int) bool {
 	// Rounded down: with a limit of one mail that one is still for a message.
 	capHour := st.FormMailsPerHour - st.FormMailsPerHour*reservedPercent/100
@@ -265,6 +284,13 @@ siteLoop:
 			}
 			site, err := s.SiteByID(ctx, siteID)
 			if err != nil || !site.FormsEnabled || site.State != manifest.StateActive {
+				break
+			}
+			siteDay, err := s.siteMailsToday(ctx, siteID, s.now())
+			if err != nil {
+				return sentMessages, err
+			}
+			if !siteMailAllowed(st, formDay, siteDay) {
 				break
 			}
 			recipients := s.Recipients(site)
