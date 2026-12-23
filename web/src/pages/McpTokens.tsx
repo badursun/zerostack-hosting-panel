@@ -20,6 +20,7 @@ import { Notice } from '@/ui/notice'
 import { Select } from '@/ui/select'
 import { StatusText } from '@/ui/status'
 import { useToast } from '@/ui/toast'
+import { McpConfirmations } from './McpConfirmations'
 import { SettingsCard } from './SettingsCard'
 
 export const SCOPES: McpScope[] = ['read', 'content', 'publish', 'lifecycle']
@@ -56,13 +57,14 @@ export function McpTokens() {
         action={
           <Button onClick={() => setAdding(true)}>
             <Plus aria-hidden="true" />
-            {t('mcp.new')}
+            {t('mcp.connect')}
           </Button>
         }
       >
         <div className="grid min-w-0 gap-4">
           {tokens.isPending && <Skeleton className="h-14 w-full" />}
           {tokens.isError && <ErrorAlert message={errorMessage(t, tokens.error)} />}
+          <McpConfirmations />
           {tokens.data && <Copyable label={t('mcp.endpoint')} value={tokens.data.endpoint} />}
           {tokens.data && list.length === 0 && <p className="text-muted-foreground text-sm">{t('mcp.empty')}</p>}
           {list.length > 0 && (
@@ -110,7 +112,7 @@ export function McpTokens() {
           )}
         </div>
       </SettingsCard>
-      <StackableSheet open={adding} onOpenChange={setAdding} title={t('mcp.new')} size="md">
+      <StackableSheet open={adding} onOpenChange={setAdding} title={t('mcp.connect')} size="md">
         {adding && <NewToken onDone={() => setAdding(false)} />}
       </StackableSheet>
       <ConfirmDialog
@@ -146,18 +148,33 @@ function siteNames(ids: string[], all: { id: string; name: string }[] | undefine
   return names.length === ids.length ? names.join(', ') : null
 }
 
+/** The client snippets for a new token: Claude Code, Claude Desktop and Cursor. */
+export function clientSnippets(endpoint: string, secret: string): Record<Client, string> {
+  const header = `Authorization: Bearer ${secret}`
+  return {
+    code: claudeCommand(endpoint, secret),
+    desktop: JSON.stringify({ mcpServers: { zerostack: { command: 'npx', args: ['-y', 'mcp-remote', endpoint, '--header', header] } } }, null, 2),
+    cursor: JSON.stringify({ mcpServers: { zerostack: { url: endpoint, headers: { Authorization: `Bearer ${secret}` } } } }, null, 2),
+  }
+}
+type Client = 'code' | 'desktop' | 'cursor'
+const CLIENTS: Client[] = ['code', 'desktop', 'cursor']
+
+/** One click by default: a dated name, full management, every site, 90 days. Everything else
+ * waits under Advanced. */
 function NewToken({ onDone }: { onDone: () => void }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const qc = useQueryClient()
   const sites = useSites()
-  const [name, setName] = useState('')
-  const [preset, setPreset] = useState<Preset>('editor')
+  const [name, setName] = useState(() => t('mcp.defaultName', { date: new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date()) }))
+  const [preset, setPreset] = useState<Preset>('operator')
   const [custom, setCustom] = useState<Set<McpScope>>(new Set(['read']))
   const [someSites, setSomeSites] = useState(false)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [expiry, setExpiry] = useState<(typeof EXPIRY)[number]>('90')
   const [confirm, setConfirm] = useState(false)
   const [created, setCreated] = useState<McpTokenCreated | null>(null)
+  const [client, setClient] = useState<Client>('code')
   const scopes = preset === 'custom' ? SCOPES.filter((s) => custom.has(s)) : [...presets[preset]]
   const create = useMutation({
     mutationFn: () =>
@@ -175,14 +192,29 @@ function NewToken({ onDone }: { onDone: () => void }) {
   })
 
   if (created) {
+    const snippets = clientSnippets(created.endpoint, created.secret)
     return (
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
-        <Notice kind="warn">
-          <p className="font-medium">{t('mcp.created.title')}</p>
-          <p>{t('mcp.created.once')}</p>
-        </Notice>
-        <Copyable label={t('mcp.created.secret')} value={created.secret} />
-        <Copyable label={t('mcp.created.claude')} value={claudeCommand(created.endpoint, created.secret)} block />
+        <p className="text-sm">{t('mcp.created.once')}</p>
+        <div role="tablist" aria-label={t('mcp.created.client')} className="flex flex-wrap gap-1 border-b">
+          {CLIENTS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="tab"
+              id={`mcp-tab-${c}`}
+              aria-selected={client === c}
+              aria-controls="mcp-snippet"
+              onClick={() => setClient(c)}
+              className="focus-visible:ring-ring/50 -mb-px border-b-2 border-transparent px-3 py-2 text-sm outline-none focus-visible:ring-[3px] aria-selected:border-primary aria-selected:font-medium pointer-coarse:min-h-11"
+            >
+              {t(`mcp.client.${c}` as MessageKey)}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" id="mcp-snippet" aria-labelledby={`mcp-tab-${client}`} className="grid gap-2">
+          <Copyable label={t(`mcp.client.${client}.where` as MessageKey)} value={snippets[client]} block />
+        </div>
         <Button className="w-fit" onClick={onDone}>
           {t('mcp.created.done')}
         </Button>
@@ -199,108 +231,110 @@ function NewToken({ onDone }: { onDone: () => void }) {
         create.mutate()
       }}
     >
+      <p className="text-muted-foreground text-sm">{t('mcp.connect.explain')}</p>
       <ErrorAlert message={create.isError ? errorMessage(t, create.error) : ''} />
-      <Field id="mcp-name" label={t('mcp.form.name')} hint={t('mcp.form.nameHint')} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
-
-      <div className="grid gap-2">
-        <Label htmlFor="mcp-access">{t('mcp.form.access')}</Label>
-        <Select
-          id="mcp-access"
-          value={preset}
-          onChange={(v) => setPreset(v as Preset)}
-          options={[
-            { value: 'read', label: t('mcp.preset.read') },
-            { value: 'editor', label: t('mcp.preset.editor') },
-            { value: 'operator', label: t('mcp.preset.operator') },
-            { value: 'custom', label: t('mcp.preset.custom') },
-          ]}
-        />
-        <ul className="grid divide-y border-y">
-          {SCOPES.map((s) => {
-            const on = scopes.includes(s)
-            const fixed = preset !== 'custom' || s === 'read'
-            return (
-              <li key={s}>
-                <label className="flex items-start gap-3 py-2.5 text-sm pointer-coarse:min-h-11">
-                  <input
-                    type="checkbox"
-                    className="accent-primary mt-0.5 size-4 shrink-0"
-                    checked={on}
-                    disabled={fixed}
-                    onChange={(e) => setCustom((c) => toggle(c, s, e.target.checked) as Set<McpScope>)}
-                  />
-                  <span className="grid gap-0.5">
-                    <span className="font-medium">{t(scopeLabel(s))}</span>
-                    <span className="text-muted-foreground text-xs">{t(`mcp.scope.${s}.desc` as MessageKey)}</span>
-                  </span>
-                </label>
-              </li>
-            )
-          })}
-        </ul>
-      </div>
-
-      <div className="grid gap-2">
-        <Label htmlFor="mcp-sites">{t('mcp.form.sites')}</Label>
-        <Select
-          id="mcp-sites"
-          value={someSites ? 'some' : 'all'}
-          onChange={(v) => setSomeSites(v === 'some')}
-          options={[
-            { value: 'all', label: t('mcp.form.sitesAll') },
-            { value: 'some', label: t('mcp.form.sitesSome') },
-          ]}
-        />
-        {someSites && (
-          <fieldset className="grid gap-1">
-            <legend className="text-muted-foreground mb-1 text-xs">{t('mcp.form.sitesPick')}</legend>
-            {sites.isPending && <Skeleton className="h-10 w-full" />}
-            <ul className="grid max-h-60 divide-y overflow-y-auto border-y">
-              {(sites.data ?? []).map((site) => (
-                <li key={site.id}>
-                  <label className="flex items-center gap-3 py-2 text-sm pointer-coarse:min-h-11">
-                    <input
-                      type="checkbox"
-                      className="accent-primary size-4 shrink-0"
-                      checked={picked.has(site.id)}
-                      onChange={(e) => setPicked((p) => toggle(p, site.id, e.target.checked))}
-                    />
-                    <span className="min-w-0 break-words">{site.name}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </fieldset>
-        )}
-      </div>
-
-      <div className="grid gap-2">
-        <Label htmlFor="mcp-expiry">{t('mcp.form.expiry')}</Label>
-        <Select
-          id="mcp-expiry"
-          value={expiry}
-          onChange={(v) => setExpiry(v as (typeof EXPIRY)[number])}
-          options={EXPIRY.map((d) => ({ value: d, label: d === 'never' ? t('mcp.form.never') : t('mcp.form.days', { count: Number(d) }) }))}
-        />
-        {expiry === 'never' && (
-          <Notice kind="warn">
-            <p>{t('mcp.form.neverWarn')}</p>
-          </Notice>
-        )}
-      </div>
-
-      <label className="flex items-start gap-3 text-sm pointer-coarse:min-h-11">
-        <input type="checkbox" className="accent-primary mt-0.5 size-4 shrink-0" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
-        <span className="grid gap-0.5">
-          <span className="font-medium">{t('mcp.form.confirm')}</span>
-          <span className="text-muted-foreground text-xs">{t('mcp.form.confirmHint')}</span>
-        </span>
-      </label>
-
-      <Button type="submit" className="w-fit" disabled={create.isPending || !name.trim() || sitesMissing} aria-busy={create.isPending || undefined}>
+      <Button type="submit" className="w-fit" disabled={create.isPending || !name.trim() || sitesMissing || scopes.length === 0} aria-busy={create.isPending || undefined}>
         {create.isPending && <RefreshCw aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
-        {create.isPending ? t('mcp.form.creating') : t('mcp.form.create')}
+        {create.isPending ? t('mcp.form.creating') : t('mcp.connect.go')}
       </Button>
+
+      <details className="group border-t pt-4">
+        <summary className="text-muted-foreground w-fit text-sm font-medium pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center">{t('mcp.advanced')}</summary>
+        <div className="mt-4 grid gap-5">
+          <Field id="mcp-name" label={t('mcp.form.name')} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="grid gap-2">
+            <Label htmlFor="mcp-access">{t('mcp.form.access')}</Label>
+            <Select
+              id="mcp-access"
+              value={preset}
+              onChange={(v) => setPreset(v as Preset)}
+              options={[
+                { value: 'operator', label: t('mcp.preset.operator') },
+                { value: 'editor', label: t('mcp.preset.editor') },
+                { value: 'read', label: t('mcp.preset.read') },
+                { value: 'custom', label: t('mcp.preset.custom') },
+              ]}
+            />
+            <ul className="grid divide-y border-y">
+              {SCOPES.map((s) => {
+                const on = scopes.includes(s)
+                const fixed = preset !== 'custom' || s === 'read'
+                return (
+                  <li key={s}>
+                    <label className="flex items-start gap-3 py-2.5 text-sm pointer-coarse:min-h-11">
+                      <input
+                        type="checkbox"
+                        className="accent-primary mt-0.5 size-4 shrink-0"
+                        checked={on}
+                        disabled={fixed}
+                        onChange={(e) => setCustom((c) => toggle(c, s, e.target.checked) as Set<McpScope>)}
+                      />
+                      <span className="grid gap-0.5">
+                        <span className="font-medium">{t(scopeLabel(s))}</span>
+                        <span className="text-muted-foreground text-xs">{t(`mcp.scope.${s}.desc` as MessageKey)}</span>
+                      </span>
+                    </label>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="mcp-sites">{t('mcp.form.sites')}</Label>
+            <Select
+              id="mcp-sites"
+              value={someSites ? 'some' : 'all'}
+              onChange={(v) => setSomeSites(v === 'some')}
+              options={[
+                { value: 'all', label: t('mcp.form.sitesAll') },
+                { value: 'some', label: t('mcp.form.sitesSome') },
+              ]}
+            />
+            {someSites && (
+              <fieldset className="grid gap-1">
+                <legend className="text-muted-foreground mb-1 text-xs">{t('mcp.form.sitesPick')}</legend>
+                {sites.isPending && <Skeleton className="h-10 w-full" />}
+                <ul className="grid max-h-60 divide-y overflow-y-auto border-y">
+                  {(sites.data ?? []).map((site) => (
+                    <li key={site.id}>
+                      <label className="flex items-center gap-3 py-2 text-sm pointer-coarse:min-h-11">
+                        <input
+                          type="checkbox"
+                          className="accent-primary size-4 shrink-0"
+                          checked={picked.has(site.id)}
+                          onChange={(e) => setPicked((p) => toggle(p, site.id, e.target.checked))}
+                        />
+                        <span className="min-w-0 break-words">{site.name}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
+            )}
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="mcp-expiry">{t('mcp.form.expiry')}</Label>
+            <Select
+              id="mcp-expiry"
+              value={expiry}
+              onChange={(v) => setExpiry(v as (typeof EXPIRY)[number])}
+              options={EXPIRY.map((d) => ({ value: d, label: d === 'never' ? t('mcp.form.never') : t('mcp.form.days', { count: Number(d) }) }))}
+            />
+            {expiry === 'never' && (
+              <Notice kind="warn">
+                <p>{t('mcp.form.neverWarn')}</p>
+              </Notice>
+            )}
+          </div>
+          <label className="flex items-start gap-3 text-sm pointer-coarse:min-h-11">
+            <input type="checkbox" className="accent-primary mt-0.5 size-4 shrink-0" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
+            <span className="grid gap-0.5">
+              <span className="font-medium">{t('mcp.form.confirm')}</span>
+              <span className="text-muted-foreground text-xs">{t('mcp.form.confirmHint')}</span>
+            </span>
+          </label>
+        </div>
+      </details>
     </form>
   )
 }

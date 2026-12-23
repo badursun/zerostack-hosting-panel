@@ -9,12 +9,14 @@ import type { McpToken } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
 import { chooseOption } from '@/test/choose'
 import { ToastProvider } from '@/ui/toast'
-import { McpTokens, claudeCommand } from './McpTokens'
+import { McpTokens, clientSnippets } from './McpTokens'
+import type { McpConfirmation } from './McpConfirmations'
 
 const endpoint = 'https://panel.example.com/mcp'
 const secret = 'zs_mcp_t_9_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'
 let tokens: McpToken[]
 let requests: { method: string; url: string; body?: unknown }[]
+let confirmations: McpConfirmation[]
 
 const token = (over: Partial<McpToken>): McpToken => ({
   id: 't_1',
@@ -36,6 +38,7 @@ beforeEach(() => {
   localStorage.setItem('zerostack.language', 'en')
   resetLayerStack()
   requests = []
+  confirmations = []
   tokens = [
     token({}),
     token({ id: 't_2', name: 'Build robot', scopes: ['read', 'content', 'publish', 'lifecycle'], sites: ['s_a'], expires_at: null, confirm_publish: true, last_used_at: 1_798_000_100_000 }),
@@ -50,6 +53,12 @@ beforeEach(() => {
       const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json' } })
       if (input === '/api/sites') return json({ sites: [{ id: 's_a', name: 'Cedar Gallery', domains: [] }, { id: 's_b', name: 'Harbour Cafe', domains: [] }] })
       if (input === '/api/mcp/tokens' && method === 'GET') return json({ endpoint, tokens })
+      if (input === '/api/mcp/confirmations') return json({ confirmations })
+      if (input.startsWith('/api/mcp/confirmations/')) {
+        const c = confirmations.find((x) => input.includes(x.id))!
+        c.state = input.endsWith('/confirm') ? 'done' : 'rejected'
+        return json({ confirmation: c })
+      }
       if (input === '/api/mcp/tokens' && method === 'POST') {
         const created = token({ id: 't_9', name: body.name, scopes: body.scopes, sites: body.sites, expires_at: body.expires_in_days ? 1 : null, confirm_publish: body.confirm_publish })
         tokens = [...tokens, created]
@@ -98,40 +107,58 @@ it('lists tokens with their access in words, their sites and their state', async
   expect(screen.getAllByRole('button').filter((b) => b.dataset.variant === 'default')).toHaveLength(1)
 })
 
-it('creates a token from a preset and shows the secret once with the Claude Code command', async () => {
+it('connects a client in one click with full management, and shows each client its snippet once', async () => {
   show()
-  fireEvent.click(await screen.findByRole('button', { name: 'New token' }))
-  const sheet = await screen.findByRole('dialog', { name: 'New token' })
-  fireEvent.change(within(sheet).getByLabelText(/^Name/), { target: { value: 'Claude Code laptop 2' } })
-  await chooseOption(within(sheet).getByLabelText('Access'), 'Operator: everything MCP allows')
-  await chooseOption(within(sheet).getByLabelText('Expires'), 'Never')
-  expect(within(sheet).getByText(/stays valid until you revoke it/)).toBeInTheDocument()
-  fireEvent.click(within(sheet).getByRole('button', { name: 'Create token' }))
-  expect(await within(sheet).findByText('Copy the token now')).toBeInTheDocument()
-  expect(within(sheet).getByText(secret)).toBeInTheDocument()
-  expect(within(sheet).getByText(claudeCommand(endpoint, secret))).toBeInTheDocument()
-  const post = requests.find((r) => r.method === 'POST')!
-  expect(post.body).toEqual({ name: 'Claude Code laptop 2', scopes: ['read', 'content', 'publish', 'lifecycle'], sites: [], expires_in_days: null, confirm_publish: false })
+  fireEvent.click(await screen.findByRole('button', { name: 'Connect an AI client' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Connect an AI client' })
+  // Nothing to fill in: the defaults are under Advanced, closed.
+  expect(within(sheet).getByText('Advanced').closest('details')).not.toHaveAttribute('open')
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Connect' }))
+  expect(await within(sheet).findByText(/shown only this once/)).toBeInTheDocument()
+  const post = requests.find((r) => r.method === 'POST')!.body as Record<string, unknown>
+  expect(post).toMatchObject({ scopes: ['read', 'content', 'publish', 'lifecycle'], sites: [], expires_in_days: 90, confirm_publish: false })
+  expect(String(post.name)).toMatch(/^Claude, /)
+  const snippets = clientSnippets(endpoint, secret)
+  expect(within(sheet).getByText(snippets.code)).toBeInTheDocument()
+  fireEvent.click(within(sheet).getByRole('tab', { name: 'Cursor' }))
+  expect(within(sheet).getByRole('tab', { name: 'Cursor' })).toHaveAttribute('aria-selected', 'true')
+  expect(within(sheet).getByText((_, el) => el?.tagName === 'PRE' && el.textContent === snippets.cursor)).toBeInTheDocument()
+  expect(JSON.parse(snippets.cursor).mcpServers.zerostack.headers.Authorization).toBe(`Bearer ${secret}`)
+  fireEvent.click(within(sheet).getByRole('tab', { name: 'Claude Desktop' }))
+  expect(JSON.parse(snippets.desktop).mcpServers.zerostack.args).toContain(endpoint)
   fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
-  await waitFor(() => expect(screen.queryByText(secret)).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByText(snippets.code)).not.toBeInTheDocument())
 })
 
-it('limits a token to chosen sites and custom access, with confirmation before publishing', async () => {
+it('limits a token under Advanced: custom access, chosen sites, confirmation before publishing', async () => {
   show()
-  fireEvent.click(await screen.findByRole('button', { name: 'New token' }))
-  const sheet = await screen.findByRole('dialog', { name: 'New token' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Connect an AI client' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Connect an AI client' })
+  fireEvent.click(within(sheet).getByText('Advanced'))
   fireEvent.change(within(sheet).getByLabelText(/^Name/), { target: { value: 'Cafe editor' } })
   await chooseOption(within(sheet).getByLabelText('Access'), 'Choose')
   expect(within(sheet).getByRole('checkbox', { name: /^Read/ })).toBeDisabled()
   fireEvent.click(within(sheet).getByRole('checkbox', { name: /^Publish/ }))
   await chooseOption(within(sheet).getByLabelText('Sites'), 'Only the sites I choose')
-  const create = within(sheet).getByRole('button', { name: 'Create token' })
-  expect(create).toBeDisabled()
+  const connect = within(sheet).getByRole('button', { name: 'Connect' })
+  expect(connect).toBeDisabled()
   fireEvent.click(await within(sheet).findByRole('checkbox', { name: 'Harbour Cafe' }))
   fireEvent.click(within(sheet).getByRole('checkbox', { name: /^Confirm before publishing/ }))
-  fireEvent.click(create)
-  await within(sheet).findByText('Copy the token now')
+  fireEvent.click(connect)
+  await within(sheet).findByText(/shown only this once/)
   expect(requests.find((r) => r.method === 'POST')!.body).toEqual({ name: 'Cafe editor', scopes: ['read', 'publish'], sites: ['s_b'], expires_in_days: 90, confirm_publish: true })
+})
+
+it('lists changes waiting for confirmation and publishes one', async () => {
+  confirmations = [
+    { id: 'c_1', token_id: 't_2', token_name: 'Build robot', tool: 'write_file', site: 's_a', summary: { site: 's_a', path: '/index.html', content: { bytes: 2048 } }, state: 'waiting', created_at: 1_798_000_000_000, decided_at: null, result: null },
+  ]
+  show()
+  const waiting = await screen.findByRole('region', { name: 'Waiting for your confirmation' })
+  expect(within(waiting).getByText('write a file on Cedar Gallery')).toBeInTheDocument()
+  expect(within(waiting).getByText('path: /index.html · content: 2048 B')).toBeInTheDocument()
+  fireEvent.click(within(waiting).getByRole('button', { name: 'Publish' }))
+  await waitFor(() => expect(requests.some((r) => r.method === 'POST' && r.url === '/api/mcp/confirmations/c_1/confirm')).toBe(true))
 })
 
 it('revokes a token from its menu after a confirmation', async () => {
