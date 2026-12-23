@@ -228,7 +228,8 @@ it('shows DNS, proxy, SSL and cache as small signs; details open the Cloudflare 
   expect(light(section, /^Proxy: Proxied through Cloudflare/)).toHaveAttribute('data-kind', 'ok')
   expect(light(section, /^SSL: SSL: Full \(strict\)/)).toHaveAttribute('data-kind', 'ok')
   expect(light(section, /^Cache: Last purge/)).toHaveAccessibleName(`Cache: Last purge: ${formatDateTime('en', STATUS_TIME)}`)
-  fireEvent.click(screen.getByRole('button', { name: 'Cloudflare details' }))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'More Cloudflare actions' }), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Cloudflare details' }))
   const dialog = await screen.findByRole('dialog', { name: 'Cloudflare' })
   expect(await within(dialog).findByText('Zone: example.com · Production')).toBeInTheDocument()
 })
@@ -283,12 +284,19 @@ it('highlights Fix DNS only when DNS does not point here and opens CloudflareDns
   expect(previewCalls).toBe(1)
 })
 
-it('keeps Fix DNS secondary when DNS points here', async () => {
+it('keeps Fix DNS in the menu when DNS points here', async () => {
   site.domains[0]!.dns_state = 'ok'
-  renderShortcuts()
-  expect(await screen.findByRole('button', { name: 'Fix DNS' })).toHaveAttribute('data-variant', 'outline')
-  expect(screen.getByRole('button', { name: 'DNS: DNS points to this server.' })).toHaveAttribute('data-kind', 'ok')
-  site.domains[0]!.dns_state = 'nxdomain'
+  try {
+    renderShortcuts()
+    const more = await screen.findByRole('button', { name: 'More Cloudflare actions' })
+    expect(screen.getByRole('button', { name: 'DNS: DNS points to this server.' })).toHaveAttribute('data-kind', 'ok')
+    expect(screen.queryByRole('button', { name: 'Fix DNS' })).toBeNull()
+    fireEvent.keyDown(more, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Fix DNS' }))
+    expect(await screen.findByRole('dialog', { name: 'Fix DNS in Cloudflare' })).toBeInTheDocument()
+  } finally {
+    site.domains[0]!.dns_state = 'nxdomain'
+  }
 })
 
 it('says why DNS cannot be fixed when the server has no public IP', async () => {

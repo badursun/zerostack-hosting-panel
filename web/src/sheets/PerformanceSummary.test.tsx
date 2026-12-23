@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PerformanceAnalysis } from '@/api/types'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { I18nProvider } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { PerformanceSummary } from './PerformanceSummary'
@@ -61,13 +62,19 @@ it('shows the last analysis and optimize saving, and opens the sheet', async () 
   render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <PerformanceSummary siteId="s_1" onOpen={onOpen} />
+        <TooltipProvider>
+          <PerformanceSummary siteId="s_1" onOpen={onOpen} />
+        </TooltipProvider>
       </QueryClientProvider>
     </I18nProvider>,
   )
-  expect(await screen.findByText(/Analyzed /)).toHaveTextContent(formatDateTime('en', 1_766_000_000_000))
-  expect(screen.getByText(/Optimize saved /)).toHaveTextContent(formatBytes('en', 1024 * 1024))
+  // One live value on the cell; the analysis is its description (the tooltip), not a second line.
+  expect(await screen.findByText(`${formatBytes('en', 1024 * 1024)} saved`)).toBeInTheDocument()
+  const button = screen.getByRole('button', { name: /^Performance & optimization/ })
+  expect(button).toHaveAccessibleDescription(
+    `Analyzed ${formatDateTime('en', 1_766_000_000_000)} · Optimize saved ${formatBytes('en', 1024 * 1024)}`,
+  )
   expect(screen.queryByText(/fingerprint|derivative/i)).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /^Performance & optimization/ }))
+  fireEvent.click(button)
   expect(onOpen).toHaveBeenCalled()
 })

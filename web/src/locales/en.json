@@ -585,6 +585,20 @@
   "site.thumbnail": "Live picture of the site",
   "site.thumbnail.open": "Open the preview in a new tab",
   "site.rename": "Rename site",
+  "site.more": "More actions for this site",
+  "site.value.domains": {
+    "one": "{count} address",
+    "other": "{count} addresses"
+  },
+  "site.value.daysLeft": {
+    "one": "{count} day left",
+    "other": "{count} days left"
+  },
+  "site.value.sent": "{count} sent in 30 days",
+  "site.value.saved": "{bytes} saved",
+  "site.value.holdingOn": "On",
+  "site.value.holdingOff": "Off",
+  "cloudflare.shortcut.more": "More Cloudflare actions",
   "site.renameHint": "The name is only shown in this panel.",
   "common.add": "Add",
   "domains.title": "Domains and SSL",
