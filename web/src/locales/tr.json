@@ -2472,5 +2472,8 @@
   "audit.action.mcp:analyze": "MCP: analiz",
   "audit.action.mcp:optimize": "MCP: iyileştirme",
   "audit.action.mcp:set_site_state": "MCP: siteyi askıya alma ya da sürdürme",
-  "site.previewOpened": "Önizleme yeni sekmede açıldı. Açık olan diğer önizleme sekmeleri yenilenir ve bu siteyi gösterir."
+  "site.previewOpened": "Önizleme yeni sekmede açıldı. Açık olan diğer önizleme sekmeleri yenilenir ve bu siteyi gösterir.",
+  "guide.label.mcp-stdio": "MCP stdio köprüsü rehberi, yeni sekmede açılır",
+  "mcp.client.stdio": "Diğer (stdio)",
+  "mcp.client.stdio.where": "zerostack-mcp'yi kurun, sonra terminalde çalıştırın"
 }

@@ -126,6 +126,11 @@ it('connects a client in one click with full management, and shows each client i
   expect(JSON.parse(snippets.cursor).mcpServers.zerostack.headers.Authorization).toBe(`Bearer ${secret}`)
   fireEvent.click(within(sheet).getByRole('tab', { name: 'Claude Desktop' }))
   expect(JSON.parse(snippets.desktop).mcpServers.zerostack.args).toContain(endpoint)
+  // The stdio bridge never takes the token on its command line; it reads a private file.
+  fireEvent.click(within(sheet).getByRole('tab', { name: 'Other (stdio)' }))
+  expect(snippets.stdio).toContain('--token-file ~/.config/zerostack/mcp-token')
+  expect(snippets.stdio.split('\n').at(-1)).not.toContain(secret)
+  expect(within(sheet).getByRole('link', { name: /MCP stdio bridge guide/ })).toBeInTheDocument()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
   await waitFor(() => expect(screen.queryByText(snippets.code)).not.toBeInTheDocument())
 })

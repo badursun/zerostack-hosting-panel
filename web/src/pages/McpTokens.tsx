@@ -16,6 +16,7 @@ import { formatDateTime, formatTimestampDate } from '@/lib/format'
 import { ConfirmDialog } from '@/ui/confirm'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert, Field } from '@/ui/form'
+import { GuideLink } from '@/ui/guide-link'
 import { Notice } from '@/ui/notice'
 import { Select } from '@/ui/select'
 import { StatusText } from '@/ui/status'
@@ -155,10 +156,16 @@ export function clientSnippets(endpoint: string, secret: string): Record<Client,
     code: claudeCommand(endpoint, secret),
     desktop: JSON.stringify({ mcpServers: { zerostack: { command: 'npx', args: ['-y', 'mcp-remote', endpoint, '--header', header] } } }, null, 2),
     cursor: JSON.stringify({ mcpServers: { zerostack: { url: endpoint, headers: { Authorization: `Bearer ${secret}` } } } }, null, 2),
+    // Clients that speak only stdio: the token goes into a file, never onto the command line.
+    stdio: [
+      'mkdir -p ~/.config/zerostack',
+      `printf '%s' '${secret}' > ~/.config/zerostack/mcp-token && chmod 600 ~/.config/zerostack/mcp-token`,
+      `claude mcp add zerostack -- zerostack-mcp --url ${endpoint} --token-file ~/.config/zerostack/mcp-token`,
+    ].join('\n'),
   }
 }
-type Client = 'code' | 'desktop' | 'cursor'
-const CLIENTS: Client[] = ['code', 'desktop', 'cursor']
+type Client = 'code' | 'desktop' | 'cursor' | 'stdio'
+const CLIENTS: Client[] = ['code', 'desktop', 'cursor', 'stdio']
 
 /** One click by default: a dated name, full management, every site, 90 days. Everything else
  * waits under Advanced. */
@@ -214,6 +221,7 @@ function NewToken({ onDone }: { onDone: () => void }) {
         </div>
         <div role="tabpanel" id="mcp-snippet" aria-labelledby={`mcp-tab-${client}`} className="grid gap-2">
           <Copyable label={t(`mcp.client.${client}.where` as MessageKey)} value={snippets[client]} block />
+          {client === 'stdio' && <GuideLink guide="mcp-stdio" />}
         </div>
         <Button className="w-fit" onClick={onDone}>
           {t('mcp.created.done')}

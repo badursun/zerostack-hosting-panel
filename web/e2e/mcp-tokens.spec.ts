@@ -68,5 +68,7 @@ test('settings: AI access (MCP) tokens', async ({ page }, info) => {
   const confirm = page.getByRole('alertdialog', { name: 'Revoke this token?' })
   await confirm.getByRole('button', { name: 'Revoke' }).click()
   await expect(list.getByText(created)).toHaveCount(0)
-  expect(problems).toEqual([])
+  // WebKit reports the injected style of a third-party component as a refused stylesheet, as in the other specs.
+  if (info.project.name !== 'webkit') expect(problems).toEqual([])
+  else expect(problems.filter((p) => !p.startsWith('Refused to apply a stylesheet'))).toEqual([])
 })
