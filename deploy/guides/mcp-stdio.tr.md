@@ -15,23 +15,39 @@ yetkisidir; araç eklemez, sunucuda hiçbir şey açmaz.
   printf '%s\n' '<token>' > ~/.config/zerostack/mcp-token && chmod 600 ~/.config/zerostack/mcp-token
   ```
 
-- İstemcinin çalıştığı makinede `zerostack` programı. Sürümde Linux için vardır
-  (`zerostack_linux_amd64`, `zerostack_linux_arm64`). Başka sistemlerde imajı Docker ile çalıştırın
-  (aşağıda).
+- İstemcinin çalıştığı makinede köprü. Her sürümde yalnızca köprüyü içeren küçük bir program olan
+  `zerostack-mcp` vardır: `zerostack-mcp_darwin_arm64` ve `zerostack-mcp_darwin_amd64` (macOS),
+  `zerostack-mcp_windows_amd64.exe` (Windows), `zerostack-mcp_linux_amd64` ve
+  `zerostack-mcp_linux_arm64` (Linux). `zerostack-mcp` ile `zerostack mcp` (sunucu programı) aynı
+  komuttur; aşağıdaki örnekler `zerostack-mcp` kullanır. İndirdiğiniz dosyayı sürümün
+  `SHA256SUMS` dosyasıyla kontrol edin, sonra çalıştırılabilir yapıp yola koyun:
+
+  ```sh
+  shasum -a 256 -c SHA256SUMS --ignore-missing
+  chmod +x zerostack-mcp_darwin_arm64 && mv zerostack-mcp_darwin_arm64 /usr/local/bin/zerostack-mcp
+  zerostack-mcp --version
+  ```
+
+  **macOS:** program Apple tarafından imzalanmış ya da onaylanmış (notarization) değildir; bu,
+  projenin kapsamı dışındadır. Bu yüzden Gatekeeper indirilen kopyayı durdurur. SHA-256 özetini
+  kontrol ettikten sonra indirme işaretini bir kez kaldırın:
+  `xattr -d com.apple.quarantine /usr/local/bin/zerostack-mcp`. `curl` ile indirilen dosyada bu
+  işaret olmaz.
 
 ## Bağlanma
 
 ```sh
-zerostack mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
+zerostack-mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
 ```
 
 Aynı komutu istemcide stdio sunucusu olarak ekleyin, örneğin Claude Code'da:
 
 ```sh
-claude mcp add zerostack -- zerostack mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
+claude mcp add zerostack -- zerostack-mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
 ```
 
-Docker ile token dosya yerine ortam değişkeninden gelir:
+Program yoksa köprüyü Docker sunucu imajından çalıştırabilir; token o zaman dosya yerine ortam
+değişkeninden gelir:
 
 ```sh
 docker run -i --rm -e ZEROSTACK_MCP_TOKEN ghcr.io/badursun/zerostack:latest mcp --url https://panel.example.com/mcp

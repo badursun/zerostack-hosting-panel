@@ -15,22 +15,38 @@ adds no tools and opens nothing on the server.
   printf '%s\n' '<the token>' > ~/.config/zerostack/mcp-token && chmod 600 ~/.config/zerostack/mcp-token
   ```
 
-- The `zerostack` program on the machine where the client runs. The release has it for Linux
-  (`zerostack_linux_amd64`, `zerostack_linux_arm64`). Elsewhere, run the image with Docker (below).
+- The bridge on the machine where the client runs. Every release has `zerostack-mcp`, a small
+  program that holds only the bridge: `zerostack-mcp_darwin_arm64` and `zerostack-mcp_darwin_amd64`
+  (macOS), `zerostack-mcp_windows_amd64.exe` (Windows), `zerostack-mcp_linux_amd64` and
+  `zerostack-mcp_linux_arm64` (Linux). `zerostack-mcp` and `zerostack mcp` (the server program) are
+  the same command; the examples below use `zerostack-mcp`. Check the download against the
+  release's `SHA256SUMS`, then make it executable and put it on your path:
+
+  ```sh
+  shasum -a 256 -c SHA256SUMS --ignore-missing
+  chmod +x zerostack-mcp_darwin_arm64 && mv zerostack-mcp_darwin_arm64 /usr/local/bin/zerostack-mcp
+  zerostack-mcp --version
+  ```
+
+  **macOS:** the program is not signed or notarized by Apple (that is outside this project), so
+  Gatekeeper stops a downloaded copy. After checking the checksum, remove the download mark once:
+  `xattr -d com.apple.quarantine /usr/local/bin/zerostack-mcp`. A file fetched with `curl` carries
+  no such mark.
 
 ## Connect
 
 ```sh
-zerostack mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
+zerostack-mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
 ```
 
 Add the same command as a stdio server in the client, for example in Claude Code:
 
 ```sh
-claude mcp add zerostack -- zerostack mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
+claude mcp add zerostack -- zerostack-mcp --url https://panel.example.com/mcp --token-file ~/.config/zerostack/mcp-token
 ```
 
-With Docker the token comes from the environment instead of a file:
+Without the program, Docker can run the bridge from the server image; the token then comes from
+the environment instead of a file:
 
 ```sh
 docker run -i --rm -e ZEROSTACK_MCP_TOKEN ghcr.io/badursun/zerostack:latest mcp --url https://panel.example.com/mcp

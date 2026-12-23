@@ -29,6 +29,9 @@ type Release struct {
 	PublishedAt      time.Time        `json:"published_at"`
 	Changelog        string           `json:"changelog_md"`
 	Assets           map[string]Asset `json:"assets"` // "linux/amd64" → binary
+	// Clients are programs for the machines that use the panel, not for the server: the MCP
+	// stdio bridge zerostack-mcp ("darwin/arm64" → binary). The updater never installs them.
+	Clients map[string]Asset `json:"clients,omitempty"`
 }
 
 // Asset is one binary.
@@ -90,6 +93,13 @@ func (r Release) Validate() error {
 		return bad("published_at")
 	case len(r.Assets) == 0:
 		return bad("assets")
+	}
+	for platform, a := range r.Clients {
+		u, err := url.Parse(a.URL)
+		if !platformRe.MatchString(platform) || err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil ||
+			!hashRe.MatchString(a.SHA256) || a.Size <= 0 || a.Size > MaxBinary {
+			return bad("client " + platform)
+		}
 	}
 	for platform, a := range r.Assets {
 		u, err := url.Parse(a.URL)
