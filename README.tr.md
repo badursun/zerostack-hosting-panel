@@ -107,6 +107,24 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 **control** süreci yönetim panelini çalıştırır ve bir yayın manifesti yazar. **origin** süreci yalnızca bu manifesti ve site dosyalarını okur; `GET`/`HEAD` isteklerini yanıtlar. Site trafiği veritabanına veya panele hiç dokunmaz.
 
+## Yapay zekâ erişimi, iki aşamalı giriş, birçok site birden
+
+- **Yapay zekâ erişimi (MCP)** — Claude Code, Claude Desktop, Cursor ya da başka bir MCP istemcisini Ayarlar →
+  Yapay zekâ erişimi (MCP) bölümünde tek tıkla bağlayın ve gösterilen satırı yapıştırın. İstemci, token'ın izin verdiği
+  kadarıyla sitelerinizi ve dosyalarını okuyabilir, değiştirebilir, yayınlayabilir, önceki sürüme dönebilir, siteleri
+  askıya alıp yeniden açabilir: her token'ın kendi izinleri (okuma, içerik, yayın, askıya alma ve sürdürme), siteleri ve süresi
+  vardır, hemen iptal edilebilir. Her değişiklik önceki sürüme dönülebilen normal bir sürümdür, her çağrı denetim
+  kaydındadır; *Yayından önce onay* açıkken istemcinin yayınlayacağı her şey panelde sizi bekler. Site silmek, ayarlar,
+  parolalar ve form mesajları istemcinin erişiminin dışındadır. Yalnızca yerel bir program başlatabilen istemciler
+  sürümdeki küçük `zerostack-mcp` programını kullanır.
+- **İki aşamalı giriş** — Doğrulama uygulamasından kodlar ve on tek kullanımlık kurtarma kodu; siz açana kadar
+  kapalıdır.
+- **Birçok site birden** — `zerostack admin import-sites` bir klasördeki her ZIP'ten bir site oluşturur. Ayrı site dışa
+  aktarma aracı (`tools/siteexport`), eski bir siteyi eski adreslerinden yönlendirmeleriyle (`sayfa.asp?id=7` türü
+  dahil) böyle bir ZIP'e çevirir.
+- **Anahtarınız güvende** — Panel gizli anahtarın bir kopyasını saklamanızı ister, `zerostack admin rotate-key` anahtarı
+  değiştirir, `zerostack restore --sites-only` anahtar kaybolsa bile siteleri yedekten geri yükler.
+
 ## v0.1 kapsamında neler var?
 
 İlk kararlı sürüm `v0.1.0` şunları içerir:
@@ -115,7 +133,7 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 - **Hızlı statik HTML barındırma** — önceden sıkıştırılmış Brotli ve Gzip, güçlü ETag'ler, `304` yanıtları, Range desteği, güvenli önbellek başlıkları ve parmak izli varlıklar için değişmez önbellek; panel kapalıyken origin sunmaya devam eder.
 - **Caddy ve Traefik barındırma entegrasyonu** — alan adlarını Caddy Admin API'si veya Traefik dosya sağlayıcısıyla, diğer uygulamaların yollarına dokunmadan yönlendirir; DNS/TLS durumu panelde gösterilir.
 - **E-posta gönderen iletişim formları** — sayfaya tek satır kod, forma bir HTML özniteliği ekleyin ya da panel sitedeki bozuk formları bulup bağlasın. Mesajlar sizin SMTP veya Resend hesabınızla site sahibine gider; iletilemeyen saklanır ve yeniden gönderilir. İmzalı tek kullanımlık token, tuzak alan, ziyaretçi ve site başına sınırlar, sessizce silmek yerine karantina ve isteğe bağlı Cloudflare Turnstile.
-- **Eski siteler için** — `/about.asp` → `/about.html` gibi site başına 301/308 kuralları, Windows sunucularında olduğu gibi yalnızca büyük/küçük harfi farklı bağlantılar ve windows-125x, ISO-8859-x, Shift_JIS, GBK gibi kodlamalardaki sayfalarda doğru harfler.
+- **Eski siteler için** — `/about.asp` → `/about.html` ya da `/haber.asp?id=7` → `/haber-7.html` gibi site başına 301/308 kuralları, Windows sunucularında olduğu gibi yalnızca büyük/küçük harfi farklı bağlantılar ve windows-125x, ISO-8859-x, Shift_JIS, GBK gibi kodlamalardaki sayfalarda doğru harfler.
 - **Önce genel bakış** — siteler ve abonelikler, 24 saatlik, 7 ve 30 günlük istek ve veri, sunucunun yükü, sırada bitecekler ve bakılması gerekenler. Yalnızca toplamlar sayılır; ziyaretçinin adresi ya da açtığı sayfalar kaydedilmez.
 - **Askıya alma, yayına alma ve bakım** — kendi sayfanızla gerçek `503 Service Unavailable`: sade, logonuzla ya da iletişim bilgilerinizle. Bakım, seçtiğiniz saatte panel kapalıyken bile kendiliğinden biter; dosyalar korunur.
 - **Barındırma yenileme takibi** — bitiş tarihleri, tek tıkla "1 yıl uzat", SMTP ve/veya Resend üzerinden size ve isterseniz site sahibine giden, yedekli 30/7/1 günlük hatırlatmalar; siteler otomatik olarak asla askıya alınmaz.
@@ -158,7 +176,8 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 | P11 | Cloudflare entegrasyonu | ✅ Tamamlandı (v0.1.0) |
 | P12 | E-postayla iletişim formları, site sahibine bildirim | ✅ Tamamlandı (v0.1.0) |
 | P13 | Eski siteleri taşımaya yardım, bütün sitelerin durumu, dashboard | ✅ Tamamlandı (v0.1.0) |
-| Sıradaki | İzole bir sunucuda performans ölçümü, temiz bir sunucuda her şeyi R2'den geri yükleme, güvenlik sıkılaştırmaları (`v0.1.x`) | ⬜ Planlandı |
+| P14 | Daha sade panel, yapay zekâ erişimi (MCP), iki aşamalı giriş, anahtar güvenliği, toplu içe aktarma, güvenlik sıkılaştırmaları | ✅ Tamamlandı, sonraki sürümde |
+| Sıradaki | İzole bir sunucuda performans ölçümü, temiz bir sunucuda her şeyi R2'den geri yükleme | ⬜ Planlandı |
 
 ## Kurulum
 

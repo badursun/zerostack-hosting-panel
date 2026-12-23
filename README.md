@@ -107,6 +107,22 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 The **control** process runs the admin panel and writes a publication manifest. The **origin** process only reads that manifest and the site files and answers `GET`/`HEAD`. Public traffic never touches the database or the panel.
 
+## AI access, two-factor sign-in, many sites at once
+
+- **AI access (MCP)** — Connect Claude Code, Claude Desktop, Cursor or another MCP client in one click under
+  Settings → AI access (MCP), and paste the line it shows. The client can read your sites and files, change them, publish,
+  roll back and suspend or resume sites, as far as the token allows: each token has its rights (read, content, publish,
+  suspend and resume), its sites and an expiry, and can be revoked at once. Every change is a normal release you can roll back,
+  every call is in the audit log, and with *Confirm before publishing* what the client would publish waits for you in the panel.
+  Deleting sites, settings, passwords and form messages are out of its reach. Clients that only start a local program
+  use the small `zerostack-mcp` program from the release.
+- **Two-factor sign-in** — Codes from an authenticator app, with ten one-time recovery codes; off until you turn it on.
+- **Many sites at once** — `zerostack admin import-sites` creates a site from every ZIP of a folder. The separate site
+  export tool (`tools/siteexport`) turns an old site into such a ZIP, with the redirects from its old addresses,
+  `page.asp?id=7` style included.
+- **Keep your key safe** — The panel asks you to keep a copy of the secret key, `zerostack admin rotate-key` changes it,
+  and `zerostack restore --sites-only` brings the sites back from a backup even when the key is lost.
+
 ## What is in the v0.1 scope
 
 The first stable release, `v0.1.0`, includes:
@@ -115,7 +131,7 @@ The first stable release, `v0.1.0`, includes:
 - **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
 - **Caddy and Traefik hosting integration** — routes domains through the Caddy Admin API or Traefik file provider without touching other applications' routes; DNS/TLS state is shown in the panel.
 - **Contact forms that send e-mail** — add one script line and one attribute, or let the panel find the broken forms of a site and connect them. Messages go to the owner of the site through your SMTP or Resend account; what cannot be delivered is kept and sent again. Signed one-time tokens, a trap field, limits per visitor and site, quarantine instead of silent loss, and optional Cloudflare Turnstile.
-- **Made for old sites** — per-site 301/308 rules such as `/about.asp` → `/about.html`, links that differ only in upper and lower case as Windows servers accept them, and pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other encodings with the right letters.
+- **Made for old sites** — per-site 301/308 rules such as `/about.asp` → `/about.html` or `/news.asp?id=7` → `/news-7.html`, links that differ only in upper and lower case as Windows servers accept them, and pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other encodings with the right letters.
 - **An overview first** — sites and subscriptions, requests and data of 24 hours, 7 and 30 days, the load of the server, what ends next and what needs a look. Only sums are counted, never a visitor's address or the pages they open.
 - **Suspend, resume and maintenance** — a real `503 Service Unavailable` with a page of your own: plain, with your logo or with your contact details. Maintenance can end by itself at a time you choose, even while the panel is down; files are kept.
 - **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", and 30/7/1-day reminders through SMTP and/or Resend with fallback, for you and, if you want, for the owner of the site; sites are never suspended automatically.
@@ -158,7 +174,8 @@ The first stable release, `v0.1.0`, includes:
 | P11 | Cloudflare integration | ✅ Done (v0.1.0) |
 | P12 | Contact forms by e-mail, notices to site owners | ✅ Done (v0.1.0) |
 | P13 | Help for moving old sites, health of all sites, dashboard | ✅ Done (v0.1.0) |
-| Next | Benchmark on an isolated server, recovery from R2 on a clean server, security hardening (`v0.1.x`) | ⬜ Planned |
+| P14 | Simpler panel, AI access (MCP), two-factor sign-in, key safety, bulk import, security hardening | ✅ Done, in the next release |
+| Next | Benchmark on an isolated server, recovery from R2 on a clean server | ⬜ Planned |
 
 ## Install
 
