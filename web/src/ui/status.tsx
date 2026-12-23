@@ -22,6 +22,19 @@ export function Status({ kind, children, className }: { kind: keyof typeof tone;
   )
 }
 
+/** Status as quiet text: a small dot and a word, coloured only for a warning or a problem
+ * (ADR-0026). Good news stays in the text colour. */
+export function StatusText({ kind, children }: { kind: keyof typeof tone; children: React.ReactNode }) {
+  const dot = { ok: 'bg-[var(--status-ok)]', warn: 'bg-[var(--status-warn)]', bad: 'bg-[var(--status-bad)]', info: 'bg-primary', muted: 'bg-muted-foreground' }[kind]
+  const text = kind === 'warn' ? 'font-medium text-[var(--status-warn-fg)]' : kind === 'bad' ? 'font-medium text-[var(--status-bad-fg)]' : 'text-muted-foreground'
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap', text)}>
+      <span aria-hidden="true" className={cn('size-1.5 shrink-0', dot)} />
+      {children}
+    </span>
+  )
+}
+
 export function StateBadge({ state }: { state: Site['state'] }) {
   const { t } = useI18n()
   if (state === 'active') return <Status kind="ok">{t('site.state.active')}</Status>

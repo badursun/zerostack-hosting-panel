@@ -283,12 +283,19 @@ it('highlights Fix DNS only when DNS does not point here and opens CloudflareDns
   expect(previewCalls).toBe(1)
 })
 
-it('keeps Fix DNS secondary when DNS points here', async () => {
+it('keeps Fix DNS in the menu when DNS points here', async () => {
   site.domains[0]!.dns_state = 'ok'
-  renderShortcuts()
-  expect(await screen.findByRole('button', { name: 'Fix DNS' })).toHaveAttribute('data-variant', 'outline')
-  expect(screen.getByRole('button', { name: 'DNS: DNS points to this server.' })).toHaveAttribute('data-kind', 'ok')
-  site.domains[0]!.dns_state = 'nxdomain'
+  try {
+    renderShortcuts()
+    const more = await screen.findByRole('button', { name: 'More Cloudflare actions' })
+    expect(screen.getByRole('button', { name: 'DNS: DNS points to this server.' })).toHaveAttribute('data-kind', 'ok')
+    expect(screen.queryByRole('button', { name: 'Fix DNS' })).toBeNull()
+    fireEvent.keyDown(more, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Fix DNS' }))
+    expect(await screen.findByRole('dialog', { name: 'Fix DNS in Cloudflare' })).toBeInTheDocument()
+  } finally {
+    site.domains[0]!.dns_state = 'nxdomain'
+  }
 })
 
 it('says why DNS cannot be fixed when the server has no public IP', async () => {

@@ -5,12 +5,9 @@ import { Status } from './status'
 // The parts a tool in its own sheet is made of: a row that opens it, a first page that says what it
 // does, a page while it works, and big figures for the result.
 
-const tints = {
-  blue: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-  violet: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-  emerald: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  amber: 'bg-amber-500/12 text-amber-600 dark:text-amber-400',
-} as const
+// Icons stay in the text colour (ADR-0026); the tint names remain so callers need not change.
+const plain = 'text-muted-foreground'
+const tints = { blue: plain, violet: plain, emerald: plain, amber: plain } as const
 export type Tint = keyof typeof tints
 
 export function ToolRow({

@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils'
 export type IndicatorKind = 'ok' | 'warn' | 'bad' | 'off'
 
 const look = {
-  ok: { Icon: Check, box: 'bg-[var(--status-ok)] text-white', text: '' },
+  // Good is quiet (ADR-0026): a check in the text colour, no green box.
+  ok: { Icon: Check, box: 'text-foreground', text: 'text-muted-foreground' },
   warn: { Icon: TriangleAlert, box: 'bg-[var(--status-warn)] text-white', text: 'text-[var(--status-warn-fg)]' },
   bad: { Icon: X, box: 'bg-[var(--status-bad)] text-white', text: 'text-[var(--status-bad-fg)]' },
   off: { Icon: Minus, box: 'bg-muted-foreground/25 text-foreground', text: 'text-muted-foreground' },

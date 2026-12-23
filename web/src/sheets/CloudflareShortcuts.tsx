@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ChevronRight, RefreshCw, ShieldAlert, Wrench } from 'lucide-react'
+import { ChevronRight, MoreHorizontal, RefreshCw, ShieldAlert, Wrench } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
 import { useCloudflareAccounts, useCloudflareProtection, useCloudflareSite, useSystem } from '@/api/hooks'
@@ -79,9 +80,9 @@ export function CloudflareShortcuts({ site }: { site: Site }) {
   }
 
   return (
-    <section aria-label={t('settings.nav.cloudflare')} aria-busy={query.isPending} className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border p-3">
+    <section aria-label={t('settings.nav.cloudflare')} aria-busy={query.isPending} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y py-2.5">
       <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
-        <BrandIcon name="cloudflare" className="size-10" />
+        <BrandIcon name="cloudflare" className="self-start mt-0.5" />
         <div className="grid min-w-0 gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="text-sm leading-5 font-medium">{t('settings.nav.cloudflare')}</h3>
@@ -119,15 +120,33 @@ export function CloudflareShortcuts({ site }: { site: Site }) {
         )}
         {zone && (
           <>
-            <Button type="button" variant={dns === 'bad' ? 'default' : 'outline'} size="sm" disabled={system.isPending} onClick={fixDns}>
-              <Wrench aria-hidden="true" />
-              {t('cloudflare.shortcut.dnsFix')}
-            </Button>
+            {/* Fixing DNS comes forward only while DNS is not right; otherwise it waits in the menu. */}
+            {dns !== 'ok' && (
+              <Button type="button" variant={dns === 'bad' ? 'default' : 'outline'} size="sm" disabled={system.isPending} onClick={fixDns}>
+                <Wrench aria-hidden="true" />
+                {t('cloudflare.shortcut.dnsFix')}
+              </Button>
+            )}
             <Button type="button" variant="outline" size="sm" disabled={purge.isPending} aria-busy={purge.isPending || undefined} onClick={() => purge.mutate()}>
               <RefreshCw aria-hidden="true" className={purge.isPending ? 'animate-spin motion-reduce:animate-none' : ''} />
               {purge.isPending ? t('cloudflare.shortcut.purging') : t('cloudflare.shortcut.purge')}
             </Button>
           </>
+        )}
+        {zone && dns === 'ok' && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon" className="pointer-fine:size-8" aria-label={t('cloudflare.shortcut.more')}>
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={system.isPending} onSelect={fixDns}>
+                <Wrench />
+                {t('cloudflare.shortcut.dnsFix')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
         {status && (
           <Button type="button" variant="ghost" size="icon" className="pointer-fine:size-8" aria-label={t('cloudflare.shortcut.all')} onClick={openAll}>
