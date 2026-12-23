@@ -1,6 +1,5 @@
 import { useId } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 // The plain tool grid of ADR-0026: icons in the text colour, thin lines instead of boxes, a title
@@ -41,33 +40,32 @@ export function ToolCell({
   onClick: () => void
 }) {
   const hintId = useId()
+  // A plain CSS tooltip, not a Radix layer: it never takes a click meant for the cell beside it,
+  // and Escape keeps closing the sheet even when focus came back to a cell and showed its hint.
   return (
-    <div className="border-b">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={onClick}
-            aria-describedby={hintId}
-            className="hover:bg-accent focus-visible:ring-ring/50 flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start outline-none focus-visible:ring-[3px] pointer-coarse:min-h-14"
-          >
-            <Icon aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
-            {/* A space, so a screen reader reads the title and the value as two words. */}
-            {value && ' '}
-            {value && (
-              <span className={cn('text-muted-foreground inline-flex max-w-[60%] min-w-0 items-center gap-1.5 text-[13px]', valueKind && valueTone[valueKind])}>
-                {valueKind && <span aria-hidden="true" className="size-1.5 shrink-0 bg-[var(--dot)]" />}
-                <span className="truncate">{value}</span>
-              </span>
-            )}
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top" align="start" className="max-w-72" aria-hidden="true">
-          {hint}
-        </TooltipContent>
-      </Tooltip>
-      <span id={hintId} hidden>
+    <div className="group/cell relative border-b">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-describedby={hintId}
+        className="hover:bg-accent focus-visible:ring-ring/50 flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-inset pointer-coarse:min-h-14"
+      >
+        <Icon aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        {/* A space, so a screen reader reads the title and the value as two words. */}
+        {value && ' '}
+        {value && (
+          <span className={cn('text-muted-foreground inline-flex max-w-[60%] min-w-0 items-center gap-1.5 text-[13px]', valueKind && valueTone[valueKind])}>
+            {valueKind && <span aria-hidden="true" className="size-1.5 shrink-0 bg-[var(--dot)]" />}
+            <span className="truncate">{value}</span>
+          </span>
+        )}
+      </button>
+      <span
+        id={hintId}
+        role="tooltip"
+        className="bg-foreground text-background pointer-events-none invisible absolute start-10 bottom-[calc(100%-0.25rem)] z-20 w-max max-w-72 px-3 py-1.5 text-xs opacity-0 transition-opacity group-hover/cell:visible group-hover/cell:opacity-100 group-hover/cell:delay-300 group-has-[:focus-visible]/cell:visible group-has-[:focus-visible]/cell:opacity-100 pointer-coarse:hidden"
+      >
         {hint}
       </span>
     </div>

@@ -1,16 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { Globe } from 'lucide-react'
 import { expect, it, vi } from 'vitest'
-import { TooltipProvider } from '@/components/ui/tooltip'
 import { ToolCell, ToolGrid } from './tool-grid'
 
 function renderCell(onClick = vi.fn()) {
   render(
-    <TooltipProvider delayDuration={0}>
-      <ToolGrid title="Hosting">
-        <ToolCell icon={Globe} title="Domains" hint="Change addresses and SSL" value="Expires in 3 days" valueKind="warn" onClick={onClick} />
-      </ToolGrid>
-    </TooltipProvider>,
+    <ToolGrid title="Hosting">
+      <ToolCell icon={Globe} title="Domains" hint="Change addresses and SSL" value="Expires in 3 days" valueKind="warn" onClick={onClick} />
+    </ToolGrid>,
   )
   return onClick
 }
@@ -24,13 +21,9 @@ it('shows a title and one value, and gives the hint as the description', () => {
   expect(onClick).toHaveBeenCalledOnce()
 })
 
-it('opens the hint on keyboard focus', async () => {
-  // jsdom has no ResizeObserver; Radix measures the tooltip with it.
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+it('keeps the hint out of the way of clicks', () => {
   renderCell()
-  const button = screen.getByRole('button', { name: /^Domains/ })
-  await act(async () => button.focus())
-  // The visible bubble; screen readers already have the same text as the description.
-  await waitFor(() => expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent('Change addresses and SSL'))
-  vi.unstubAllGlobals()
+  const hint = screen.getByRole('tooltip', { hidden: true })
+  expect(hint).toHaveTextContent('Change addresses and SSL')
+  expect(hint).toHaveClass('pointer-events-none')
 })
