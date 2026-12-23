@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
 // The MCP endpoint (ADR-0027): POST /mcp on the panel host, MCP streamable HTTP without sessions
@@ -27,12 +29,12 @@ import (
 // the audit log as mcp:<tool> by mcp:<token name>.
 
 const (
-	mcpBodyMax       = 1 << 20 // a JSON-RPC request; M1 tools take small arguments
-	mcpAnswerMax     = 4 << 20 // what one handler may answer before the tool refuses it
-	mcpCallsPerMin   = 60      // per token
-	mcpConcurrentMax = 10      // per token
-	mcpCallTimeout   = 30 * time.Second
-	mcpListMax       = 500 // entries per page of list tools
+	mcpBodyMax       = 28 << 20        // a JSON-RPC request: a 20 MB ZIP in base64 is the largest argument
+	mcpAnswerMax     = 4 << 20         // what one handler may answer before the tool refuses it
+	mcpCallsPerMin   = 60              // per token
+	mcpConcurrentMax = 10              // per token
+	mcpCallTimeout   = 5 * time.Minute // a whole-site replace or a Git deploy runs within the call
+	mcpListMax       = 500             // entries per page of list tools
 )
 
 // mcpLimiter keeps the per-token rate (a bucket of 60 refilled over a minute) and concurrency.
@@ -78,8 +80,7 @@ func (l *mcpLimiter) take(id string, now time.Time) (done func(), retry time.Dur
 
 // mcpHandler is POST /mcp: same-origin rules, bearer token, limits, then the MCP server.
 func (s *Server) mcpHandler() http.Handler {
-	server := s.mcpServer()
-	inner := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+	inner := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return s.mcpServer(mcpPrincipalFrom(r.Context()).Scopes) },
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// No cookie is read here, so no CSRF; a browser page elsewhere still must not reach it.
@@ -118,6 +119,7 @@ func (s *Server) mcpHandler() http.Handler {
 			return
 		}
 		defer done()
+		extendDeadlines(w) // the server's deadlines are for the panel's short requests
 		r.Body = http.MaxBytesReader(w, r.Body, mcpBodyMax)
 		ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), mcpPrincipalKey, p), mcpCallTimeout)
 		defer cancel()
@@ -153,15 +155,35 @@ func refuseMCP(code string, params map[string]any) error {
 // mcpCall runs one handler of the panel in process, as the token's principal, and decodes its
 // JSON answer. A 4xx answer becomes a refusal with the handler's error code.
 func (s *Server) mcpCall(ctx context.Context, h http.HandlerFunc, method, path string, pathValues map[string]string, query url.Values) (map[string]any, error) {
+	return s.mcpCallBody(ctx, h, method, path, pathValues, query, nil, "")
+}
+
+// mcpCallJSON is mcpCall with a JSON body.
+func (s *Server) mcpCallJSON(ctx context.Context, h http.HandlerFunc, method, path string, pathValues map[string]string, query url.Values, body any) (map[string]any, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return s.mcpCallBody(ctx, h, method, path, pathValues, query, bytes.NewReader(b), "application/json")
+}
+
+func (s *Server) mcpCallBody(ctx context.Context, h http.HandlerFunc, method, path string, pathValues map[string]string, query url.Values, body io.Reader, contentType string) (map[string]any, error) {
 	target := path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, method, target, nil)
+	p := mcpPrincipalFrom(ctx)
+	if p != nil {
+		// Releases made by this call name the token (ADR-0027).
+		ctx = publish.WithActor(ctx, "mcp:"+p.Name)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return nil, err
 	}
-	p := mcpPrincipalFrom(ctx)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	if p != nil {
 		req.RemoteAddr = p.IP
 	}
@@ -255,16 +277,62 @@ func secretField(name string) bool {
 	return false
 }
 
-// mcpTool is the shape of every tool: the scope it needs, whether it acts on one site, and what
-// it does once both are checked.
+// mcpTool is the shape of every tool: the scope it needs, whether it acts on one site, whether
+// it changes what a site serves (then a token with confirm_publish waits for the administrator),
+// and what it does once all of that is checked.
 type mcpTool[In any] struct {
 	name, scope, description string
 	site                     func(In) string // nil: not about one site
+	publishes                bool
 	run                      func(ctx context.Context, p *mcpPrincipal, in In) (any, error)
 }
 
-func addMCPTool[In any](s *Server, server *mcp.Server, t mcpTool[In]) {
-	mcp.AddTool(server, &mcp.Tool{Name: t.name, Description: t.description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: t.scope == scopeRead}},
+// mcpRunner runs a tool from stored arguments: a call confirmed in the panel.
+type mcpRunner struct {
+	scope     string
+	site      func(json.RawMessage) string
+	run       func(ctx context.Context, p *mcpPrincipal, args json.RawMessage) (any, error)
+	publishes bool
+}
+
+// mcpToolset is an MCP server being filled with the tools of some scopes: a token only lists the
+// tools it may call.
+type mcpToolset struct {
+	server *mcp.Server
+	scopes []string
+}
+
+func addMCPTool[In any](s *Server, server mcpToolset, t mcpTool[In]) {
+	s.mcpRunnersMu.Lock()
+	if s.mcpRunners == nil {
+		s.mcpRunners = map[string]mcpRunner{}
+	}
+	s.mcpRunners[t.name] = mcpRunner{
+		scope: t.scope, publishes: t.publishes,
+		site: func(raw json.RawMessage) string {
+			var in In
+			if t.site == nil || json.Unmarshal(raw, &in) != nil {
+				return ""
+			}
+			return t.site(in)
+		},
+		run: func(ctx context.Context, p *mcpPrincipal, raw json.RawMessage) (any, error) {
+			var in In
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			return t.run(ctx, p, in)
+		},
+	}
+	s.mcpRunnersMu.Unlock()
+	if !slices.Contains(server.scopes, t.scope) {
+		return
+	}
+	annotations := &mcp.ToolAnnotations{ReadOnlyHint: t.scope == scopeRead}
+	if t.scope != scopeRead {
+		annotations.DestructiveHint = &t.publishes
+	}
+	mcp.AddTool(server.server, &mcp.Tool{Name: t.name, Description: t.description, Annotations: annotations},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 			p := mcpPrincipalFrom(ctx)
 			if p == nil {
@@ -274,37 +342,58 @@ func addMCPTool[In any](s *Server, server *mcp.Server, t mcpTool[In]) {
 			if t.site != nil {
 				site = t.site(in)
 			}
-			var err error
-			switch {
-			case !p.has(t.scope):
-				err = refuseMCP("mcp.scope_missing", map[string]any{"scope": t.scope})
-			case t.site != nil && site == "":
-				err = refuseMCP("mcp.site_required", nil)
-			case t.site != nil && !p.allows(site):
-				err = refuseMCP("mcp.site_not_allowed", map[string]any{"site": site})
-			}
+			err := mcpAllowed(p, t.scope, t.site != nil, site)
 			var out any
-			if err == nil {
+			details := map[string]any{}
+			switch {
+			case err != nil:
+			case t.publishes && p.ConfirmPublish:
+				// The administrator confirms it in the panel; the client asks again with
+				// confirmation_status.
+				var id string
+				id, err = s.queueMCPConfirmation(ctx, p, t.name, site, in)
+				out, details["confirmation"] = map[string]any{"status": "waiting_for_confirmation", "confirmation": id}, id
+			default:
 				out, err = t.run(ctx, p, in)
 			}
-			var refusal *mcpRefusal
-			switch {
-			case err == nil:
-				s.recordMCP(ctx, p, t.name, site, audit.OK, nil)
-				return nil, out, nil
-			case errors.As(err, &refusal):
-				result := audit.Failed
-				if strings.HasPrefix(refusal.Code, "mcp.scope") || strings.HasPrefix(refusal.Code, "mcp.site_not") {
-					result = audit.Denied
-				}
-				s.recordMCP(ctx, p, t.name, site, result, map[string]any{"error": refusal.Code})
-				return mcpErrorResult(refusal), nil, nil
-			default:
-				s.recordMCP(ctx, p, t.name, site, audit.Failed, map[string]any{"error": "internal"})
-				s.log.Error("mcp tool failed", "tool", t.name, "error", err)
-				return mcpErrorResult(&mcpRefusal{Code: "internal"}), nil, nil
-			}
+			return s.finishMCPCall(ctx, p, t.name, site, details, out, err)
 		})
+}
+
+// mcpAllowed checks a token's scope and site list for one call.
+func mcpAllowed(p *mcpPrincipal, scope string, needsSite bool, site string) error {
+	switch {
+	case !p.has(scope):
+		return refuseMCP("mcp.scope_missing", map[string]any{"scope": scope})
+	case needsSite && site == "":
+		return refuseMCP("mcp.site_required", nil)
+	case needsSite && !p.allows(site):
+		return refuseMCP("mcp.site_not_allowed", map[string]any{"site": site})
+	}
+	return nil
+}
+
+// finishMCPCall audits a call and turns its outcome into the tool answer.
+func (s *Server) finishMCPCall(ctx context.Context, p *mcpPrincipal, tool, site string, details map[string]any, out any, err error) (*mcp.CallToolResult, any, error) {
+	var refusal *mcpRefusal
+	switch {
+	case err == nil:
+		s.recordMCP(ctx, p, tool, site, audit.OK, details)
+		return nil, out, nil
+	case errors.As(err, &refusal):
+		result := audit.Failed
+		if strings.HasPrefix(refusal.Code, "mcp.scope") || strings.HasPrefix(refusal.Code, "mcp.site_not") {
+			result = audit.Denied
+		}
+		details["error"] = refusal.Code
+		s.recordMCP(ctx, p, tool, site, result, details)
+		return mcpErrorResult(refusal), nil, nil
+	default:
+		details["error"] = "internal"
+		s.recordMCP(ctx, p, tool, site, audit.Failed, details)
+		s.log.Error("mcp tool failed", "tool", tool, "error", err)
+		return mcpErrorResult(&mcpRefusal{Code: "internal"}), nil, nil
+	}
 }
 
 // mcpErrorResult answers a refused call as a tool error the model can read.
@@ -313,12 +402,27 @@ func mcpErrorResult(r *mcpRefusal) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}}
 }
 
-func (s *Server) mcpServer() *mcp.Server {
+// mcpServer is the MCP server for tokens with these scopes, made once per set of scopes.
+func (s *Server) mcpServer(scopes []string) *mcp.Server {
+	key := strings.Join(scopes, ",")
+	s.mcpServersMu.Lock()
+	defer s.mcpServersMu.Unlock()
+	if server, ok := s.mcpServers[key]; ok {
+		return server
+	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "zerostack", Title: "ZeroStack", Version: buildinfo.Version}, &mcp.ServerOptions{
 		Instructions: "Tools of one ZeroStack panel: static sites, their files, releases, jobs and reports. " +
-			"Errors come as {\"error\":{\"code\":…}}; mcp.scope_missing and mcp.site_not_allowed mean the token does not allow the call.",
+			"Every change is published as a new release that can be rolled back. " +
+			"Errors come as {\"error\":{\"code\":…}}; mcp.scope_missing and mcp.site_not_allowed mean the token does not allow the call; " +
+			"a call answered with waiting_for_confirmation runs once the administrator confirms it in the panel (see confirmation_status).",
 	})
-	s.addMCPReadTools(server)
+	set := mcpToolset{server: server, scopes: scopes}
+	s.addMCPReadTools(set)
+	s.addMCPWriteTools(set)
+	if s.mcpServers == nil {
+		s.mcpServers = map[string]*mcp.Server{}
+	}
+	s.mcpServers[key] = server
 	return server
 }
 

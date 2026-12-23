@@ -76,6 +76,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites",
 		"/api/git/accounts",
 		"/api/mcp/tokens",
+		"/api/mcp/confirmations",
 		"/api/mail/settings",
 		"/api/mail/log",
 		"/api/update",
@@ -125,6 +126,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/system",
 		"/api/git/accounts",
 		"/api/mcp/tokens",
+		"/api/mcp/confirmations",
 		"/api/mail/settings",
 		"/api/mail/log",
 		"/api/backups",
@@ -267,6 +269,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/dns/preview?domain=fresh.example.com",
 		"/api/git/accounts",
 		"/api/mcp/tokens",
+		"/api/mcp/confirmations",
 		"/api/git/accounts/g_lists/repos",
 		"/api/git/accounts/g_lists/branches?repo=owner/repo",
 		"/api/mail/settings",
@@ -323,7 +326,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
 		"/api/sites/{id}/forms/turnstile": true, "/api/dashboard": true,
-		"/api/sites/{id}/holding": true, "/api/key-backup": true, "/api/mcp/tokens": true,
+		"/api/sites/{id}/holding": true, "/api/key-backup": true, "/api/mcp/tokens": true, "/api/mcp/confirmations": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",
