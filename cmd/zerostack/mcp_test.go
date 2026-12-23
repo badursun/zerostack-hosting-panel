@@ -65,3 +65,10 @@ func TestMCPBridgeCommand(t *testing.T) {
 		t.Fatalf("readable token file: %d %s", code, errOut)
 	}
 }
+
+func TestMCPBridgeVersion(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := mcpBridge([]string{"--version"}, strings.NewReader(""), &out, &errOut); code != 0 || !strings.HasPrefix(out.String(), "zerostack mcp ") {
+		t.Fatalf("version: %d %q %q", code, out.String(), errOut.String())
+	}
+}
