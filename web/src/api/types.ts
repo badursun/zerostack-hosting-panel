@@ -134,6 +134,26 @@ export type GitSource = {
 
 export type GitAccount = { id: string; provider: 'github' | 'gitlab'; host: string; login: string; sites: number; created_at: number }
 
+export type McpScope = 'read' | 'content' | 'publish' | 'lifecycle'
+/** An access token for the MCP endpoint (ADR draft: MCP server). The secret is returned once. */
+export type McpToken = {
+  id: string
+  name: string
+  scopes: McpScope[]
+  /** Empty: every site. */
+  sites: string[]
+  confirm_publish: boolean
+  created_at: number
+  /** null: never expires. */
+  expires_at: number | null
+  last_used_at: number | null
+  last_used_ip: string
+  hint: string
+  state: 'active' | 'expired'
+}
+export type McpTokens = { endpoint: string; tokens: McpToken[] }
+export type McpTokenCreated = { token: McpToken; secret: string; endpoint: string }
+
 export type GitRepo = { full_name: string; url: string; private: boolean; default_branch: string }
 
 /** How this installation is set up (read-only). */

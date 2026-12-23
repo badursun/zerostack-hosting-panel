@@ -3,6 +3,7 @@ import { api, ApiError } from './client'
 import { uploadForm } from './upload'
 import type {
   AuditArchive,
+  McpTokens,
   AuditPage,
   AuditQuery,
   AuditSettings,
@@ -156,6 +157,12 @@ export function useSavedWithOtherKey(...names: string[]): boolean {
 
 export function useSystem() {
   return useQuery({ queryKey: ['system'], queryFn: () => api<SystemInfo>('GET', '/api/system'), staleTime: Infinity })
+}
+
+export const mcpKeys = { tokens: ['mcp', 'tokens'] as const }
+
+export function useMcpTokens() {
+  return useQuery({ queryKey: mcpKeys.tokens, queryFn: () => api<McpTokens>('GET', '/api/mcp/tokens') })
 }
 
 export const gitKeys = { accounts: ['git', 'accounts'] as const }

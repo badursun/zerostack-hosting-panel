@@ -32,6 +32,8 @@ var sameInBothLanguages = map[string]string{
 	"p50": "unit", "p95": "unit", "p99": "unit", "br": "encoding", "gzip": "encoding",
 	"Site": "Turkish word", "Port": "Turkish word", "Plan": "Turkish word", "Plan: ": "Turkish word",
 	"Logo": "Turkish word", "Disk": "Turkish word", "Test": "Turkish word", "Widget": "Turkish usage",
+	"Claude Code": "product", "Claude Desktop": "product", "Cursor": "product",
+	"Claude, ": "product name in the default MCP token name",
 }
 
 // Placeholders, addresses and signs carry no language.
