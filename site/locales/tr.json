@@ -10,6 +10,7 @@
     "label": "Ana menü",
     "features": "Özellikler",
     "panel": "Panel",
+    "architecture": "Mimari",
     "install": "Kurulum",
     "compare": "Karşılaştırma",
     "faq": "Sorular",
@@ -44,6 +45,11 @@
   },
   "say": "Bazı siteler yılda iki kez değişir ama her ziyarette PHP ve veritabanı çalıştırır. Dinamik olmaları hiç gerekmiyordu. Burada yalnızca birer dosyalar.",
   "features": {
+    "inside": {
+      "title": "İçeride nasıl çalışır",
+      "text": "Bir isteği makinenin içinde izleyin, ziyaretçi gelmeden neyin hazırlandığını görün ve içeri girmeyi deneyin.",
+      "link": "İçine bakın"
+    },
     "title": "Yayına çıktıktan sonra bir müşteri sitesine ne lazımsa",
     "publish": {
       "title": "ZIP, URL veya Git’ten yayınlayın",
@@ -177,6 +183,254 @@
     "text": "Her sürüm örnek bir siteyle gelir; bir müşteriyi taşımadan önce hepsini deneyebilirsiniz.",
     "install": "Kurun",
     "example": "Örnek siteyi indirin"
+  },
+  "architecture": {
+    "meta": {
+      "title": "ZeroStack’in içi: mimari, performans ve güvenlik",
+      "description": "İki ayrı süreç var ve ziyaretçinin ulaştığı yalnızca okur. Bir isteğin nasıl yanıtlandığını, yayın anında neyin hazırlandığını ve bir saldırının nerede durduğunu görün."
+    },
+    "hero": {
+      "title": ["Bir parça yazar.", "Diğeri yalnızca okur."],
+      "text": "ZeroStack, iki ayrı süreç olarak çalışan tek bir programdır. Control, işinizi yaptığınız paneldir. Origin ziyaretçilere yanıt verir ve panelin veritabanını hiç açmaz.",
+      "request": "Bir isteği izleyin",
+      "security": "İçeri girmeyi deneyin",
+      "alt": "Makinenin yukarıdan görünüşü: istekler sokaktan proxy’ye, oradan yayınlanmış dosyaları okuyan origin’e gider. Arkada control ve SQLite durur; dosyaları control yazar."
+    },
+    "scene": {
+      "proxy": "Proxy",
+      "proxySmall": "Caddy veya Traefik",
+      "origin": "Origin",
+      "originSmall": "siteleri sunar",
+      "control": "Control",
+      "controlSmall": "panel",
+      "data": "SQLite",
+      "reads": "okur",
+      "writes": "yazar",
+      "wallOrigin": "origin’in konteyneri",
+      "wallControl": "control’ün konteyneri"
+    },
+    "parts": [
+      {
+        "name": "Bir ziyaretçi gelir",
+        "text": "Proxy’niz isteği origin’e verir. Origin siteyi ve dosyayı bellekte bulur, yalnızca o dosyayı açar ve gönderir. Veritabanı bu yolun üzerinde değildir."
+      },
+      {
+        "name": "Panel durur",
+        "text": "Control yeniden başlayabilir, güncellenebilir ya da bozulabilir. Origin diskteki son yayınlanmış durumla çalışır, siteleriniz açık kalır."
+      },
+      {
+        "name": "Siz yayınlarsınız",
+        "text": "Control yalnızca değişen dosyaları yazar ve her birine içeriğinden türetilen bir ad verir. Sonra tek bir küçük dosyayı, manifest’i değiştirir. O ana kadar ziyaretçi eski sürümü, o andan sonra yenisini görür."
+      },
+      {
+        "name": "Her biri kendi konteynerinde",
+        "text": "Origin yayınlanmış dosyaları okuyabilir ama yazamaz. Panelin veritabanı onun konteynerine hiç bağlanmaz."
+      }
+    ],
+    "request": {
+      "title": "Bir isteği izleyin",
+      "text": "Bir ziyaret seçin ve origin’in neyi denetlediğine bakın. Yanıtlar programın kendisinden alındı; sunulan site, her sürümle gelen örnek sitedir. Yalnızca önemli başlıklar gösterilir.",
+      "label": "Ziyaretler",
+      "sent": "{plain} baytın {sent} baytı gönderildi",
+      "steps": ["Yöntem", "Adres", "Yol", "Yönlendirme", "Dosya", "Yanıt"],
+      "visits": {
+        "first": {
+          "name": "İlk ziyaret",
+          "steps": [
+            "`GET`. Burada `GET` ve `HEAD` dışındaki her şey reddedilir.",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz. Sitenin dışına çıkmaya çalışan bir şey yok.",
+            "Bu adres için kural yok.",
+            "Origin’in bellekte tuttuğu dosya listesinde bulundu.",
+            "Tarayıcı Brotli’yi anlıyor, bu yüzden önceden sıkıştırılmış kopya gidiyor."
+          ],
+          "result": "Bu ziyaretçi için hiçbir şey sıkıştırılmadı. O iş bir kez, site yayınlanırken yapıldı."
+        },
+        "again": {
+          "name": "Sonraki ziyaret",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Bu adres için kural yok.",
+            "Bulundu, tarayıcıda zaten bu sürüm var.",
+            "“Değişmedi.” Origin dosyayı açmaz bile."
+          ],
+          "result": "Sayfa tarayıcının kendi kopyasından açılır."
+        },
+        "hashed": {
+          "name": "Adında hash olan dosya",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Bu adres için kural yok.",
+            "Bulundu. Adında hash var, yani içeriği hiç değişmez.",
+            "Sıkıştırılmış kopya, bir yıl saklama izniyle."
+          ],
+          "result": "Tarayıcı bu dosyayı bir yıl boyunca yeniden sormak zorunda kalmaz."
+        },
+        "old": {
+          "name": "Eski bir adres",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Kuralınız `/about.php` adresini `/about.html` adresine gönderiyor.",
+            "",
+            "Yeni adrese kalıcı yönlendirme."
+          ],
+          "result": "Dinamik bir site statik olduktan sonra da eski bağlantılar ve yer imleri çalışır."
+        },
+        "alone": {
+          "name": "Panel kapalı",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Bu adres için kural yok.",
+            "Origin’in diskten okuduğu listede bulundu.",
+            "Öncekiyle aynı sıkıştırılmış kopya."
+          ],
+          "result": "Bu kayıt için control kapatıldı ve origin onsuz yeniden başlatıldı. Yanıt baytı baytına aynı."
+        }
+      }
+    },
+    "speed": {
+      "title": "İş bir kez, yayınlarken yapılır",
+      "text": "Dinamik bir site, sayfalarını her ziyaretçi için yeniden kurar. ZeroStack her dosyayı siz yayınlarken hazırlar. Sonrasında yalnızca göndermesi gerekir.",
+      "size": "{file}, bayt olarak",
+      "home": "Ana sayfa",
+      "plain": "Yüklendiği gibi",
+      "facts": [
+        {
+          "name": "Bellekte aranır",
+          "text": "Alan adları, dosya listeleri ve yönlendirmeler bellekte durur. Origin bir dosyayı ancak göndermesi gerekince açar."
+        },
+        {
+          "name": "Tarayıcıda saklanır",
+          "text": "Adında hash olan dosya bir yıl saklanabilir. Geri kalan her şey için tarayıcı önce sorar, bu yüzden değişiklik hemen görünür."
+        },
+        { "name": "Tek adımda değişir", "text": "Yeni sürüm, tek bir küçük dosya değişince yayına girer. Origin bu dosyaya her saniye bakar." },
+        { "name": "Bozuk dosyaya dayanır", "text": "O küçük dosya hasar görürse origin son sağlam sürümle devam eder." }
+      ],
+      "none": {
+        "title": "Burada hız rakamı yok.",
+        "text": "ZeroStack kiralık bir sunucuda henüz ölçülmedi, bu yüzden bu sayfa rakam vermiyor. Panelde her site için, kendi sunucunuzu ölçen bir yük testi var."
+      }
+    },
+    "security": {
+      "title": "İçeri girmeyi deneyin",
+      "text": "Sık görülen sekiz deneme ve her birinin aldığı yanıt. Hepsi programdan kaydedildi.",
+      "label": "Denemeler",
+      "again": "Yeniden at",
+      "by": "Durduran:",
+      "tries": "Altı yanlış parolaya verilen yanıtlar",
+      "attempts": {
+        "climb": {
+          "name": "Klasörün dışına çıkmak",
+          "by": "Origin",
+          "text": "Yol, herhangi bir şey aranmadan önce denetlenir. Dosya adı olarak da hiç kullanılmaz: origin yalnızca sitenin kendi listesindekileri açar."
+        },
+        "secret": {
+          "name": "Gizli bir dosya istemek",
+          "by": "Origin",
+          "text": "Yüklenen arşivde gerçekten bir .env dosyası vardı. Yükleme denetimi onu dışarıda bıraktı, yani bulunacak bir şey yok. Ziyaretçi sitenin kendi 404 sayfasını görür."
+        },
+        "write": {
+          "name": "Siteye veri göndermek",
+          "by": "Origin",
+          "text": "Origin yalnızca GET ve HEAD bilir. İletişim formları kendi yolundan gider, buradan hiç geçmez."
+        },
+        "stranger": {
+          "name": "Paneli müşterinin adresinde aramak",
+          "by": "Origin",
+          "text": "Müşterinin alan adı yalnızca origin’e gider ve panel orada değildir. Panel kendi adresinde yanıt verir, diğer adresleri reddeder."
+        },
+        "zipslip": {
+          "name": "Arşive kaçak yol koymak",
+          "by": "Yükleme denetimi",
+          "text": "Arşivdeki bir dosya iki klasör yukarıya yazılmak istiyor. Yalnızca o dosya değil, yüklemenin tamamı reddedilir."
+        },
+        "bomb": {
+          "name": "ZIP bombası yüklemek",
+          "by": "Yükleme denetimi",
+          "text": "Küçücük bir arşivde 64 MB sıfır. Denetim önce sıkışık ve açık boyutu karşılaştırır, açarken de yeniden sayar."
+        },
+        "foreign": {
+          "name": "Başka bir siteden komut göndermek",
+          "by": "Panel",
+          "text": "Panelde oturumunuz açık ve başka bir site sizin adınıza komut gönderiyor. Bu kayıtta doğru çerez ve doğru token bile vardı. Panel yine reddeder, çünkü istek yabancı bir adresten geliyor."
+        },
+        "guess": {
+          "name": "Parolayı tahmin etmek",
+          "by": "Panel",
+          "text": "Beş yanlış paroladan sonra bu adres beklemek zorunda: önce bir dakika, sonra her seferinde daha uzun, en fazla bir saat."
+        }
+      }
+    },
+    "rights": {
+      "title": "Yine de bir şey geçerse",
+      "text": "Kurulum aracı control’ü ve origin’i olabildiğince az yetkiyle başlatır. Bu satırlar kullandığı Compose dosyasından alındı.",
+      "link": "Dosyanın tamamını okuyun",
+      "lines": {
+        "user": "Sıradan bir kullanıcı, asla root değil.",
+        "readonly": "Program kendi konteynerini değiştiremez.",
+        "caps": "Linux’un verebildiği özel yetkilerin hiçbiri yok.",
+        "privileges": "Sonradan yetki kazanmanın yolu da yok.",
+        "content": "Origin sitelerinizi okuyabilir ama yazamaz.",
+        "memory": "Bir parça bütün sunucunun belleğini tüketemez."
+      }
+    },
+    "secrets": {
+      "title": "Sırlar nasıl saklanır",
+      "items": [
+        { "name": "Parolanız", "text": "Yalnızca Argon2id özeti olarak. Tek bir tahmini denetlemek 64 MiB bellek ister." },
+        { "name": "Oturumunuz", "text": "En geç 12 saat sonra biter. Betikler çerezi okuyamaz ve çerez yalnızca HTTPS üzerinden gider." },
+        {
+          "name": "Posta, yedek ve Cloudflare anahtarları",
+          "text": "Veritabanında XChaCha20-Poly1305 ile şifreli durur. Bunların anahtarı sunucunuzdaki ayarlardadır; veritabanında ya da yedekte bulunmaz."
+        },
+        { "name": "Yedekteki veritabanı", "text": "Sunucunuzdan çıkmadan önce şifrelenir." }
+      ]
+    },
+    "update": {
+      "title": "Güncelleme önce kendini kanıtlar",
+      "text": "Yeni bir sürüm, sitelerinizi sunmadan önce dört denetimden geçer. Ona bozuk bir tane verin.",
+      "label": "Güncelleme türü",
+      "good": "Sağlam güncelleme",
+      "forged": "Değiştirilmiş dosya",
+      "sick": "Açılmayan sürüm",
+      "steps": [
+        { "name": "İmza", "text": "Sürümün tanımı projenin anahtarıyla imzalanmış olmalı." },
+        { "name": "Sağlama", "text": "Programın boyutu ve SHA-256 değeri bu tanımla aynı olmalı." },
+        { "name": "Deneme", "text": "Veritabanı kopyalanır. Ardından yeni sürümü yalnızca control başlatır." },
+        { "name": "Sağlık", "text": "Control sağlıklı olduğunu bildirince origin de geçer." }
+      ],
+      "ends": {
+        "good": "Origin açık bağlantı noktasını devralır, hiçbir ziyaretçi geri çevrilmez.",
+        "forged": "Sağlama tutmaz. Yeni sürüm hiç başlatılmaz.",
+        "sick": "İki başarısız denemeden sonra eski sürüm ve veritabanının kopyası geri gelir. Origin yeni sürümü hiç kullanmamış olur."
+      }
+    },
+    "limits": {
+      "title": "Sizi nelerden korumaz",
+      "text": "Bunları kurmadan önce bilmeniz daha iyi.",
+      "report": "Güvenlik açığını özel olarak bildirin",
+      "items": [
+        "Bu sürümde yalnızca güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın.",
+        "Tek yönetici hesabı vardır ve girişte ikinci adım yoktur. Uzun bir parola seçin.",
+        "Yedekte yalnızca veritabanı şifrelidir. Site dosyaları ve site listesi olduğu gibi durur.",
+        "Güvenlik duvarı değildir. İstek yağmuruna karşı koruma, proxy’nizin ya da Cloudflare gibi bir hizmetin işidir.",
+        "Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir."
+      ]
+    },
+    "end": {
+      "title": "Buradaki her kural açık kodda.",
+      "text": "Bu sayfadaki yanıtlar {recorded} ile kaydedildi. Aynı kaydı kendiniz de alabilirsiniz, betik depoda duruyor.",
+      "install": "Kurun",
+      "code": "Koda bakın"
+    }
   },
   "footer": {
     "privacy": "Bu sayfa çerez bırakmaz.",

@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Project page** — `site/` holds the public page of ZeroStack in English and Turkish, built without dependencies and published with GitHub Pages from `main`.
+- **Architecture page** — the project page explains how control and origin work together, what is prepared at publish time and where common attacks stop, with animated pictures and with answers recorded from the program itself.
 
 ## [0.1.0] - 2026-12-23
 

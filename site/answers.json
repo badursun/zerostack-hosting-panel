@@ -1,0 +1,220 @@
+{
+  "version": "v0.1.0",
+  "skipped": {
+    "sensitive": [
+      "/.env"
+    ],
+    "server_side": [
+      "/hakkimizda.asp"
+    ]
+  },
+  "files": 29,
+  "sizes": [
+    {
+      "path": "/index.html",
+      "plain": 6648,
+      "gzip": 2279,
+      "br": 2063
+    },
+    {
+      "path": "/assets/app.3f2a1c7e.css",
+      "plain": 12122,
+      "gzip": 3200,
+      "br": 2947
+    },
+    {
+      "path": "/assets/site.css",
+      "plain": 4050,
+      "gzip": 1273,
+      "br": 1147
+    }
+  ],
+  "answers": {
+    "first": {
+      "request": "GET /",
+      "host": "bakery.example.com",
+      "status": 200,
+      "reason": "OK",
+      "headers": {
+        "cache-control": "public, no-cache",
+        "content-encoding": "br",
+        "content-length": "2063",
+        "content-type": "text/html; charset=utf-8",
+        "etag": "\"28e691f60733ece2835425d85b8a7625-br\"",
+        "vary": "Accept-Encoding"
+      }
+    },
+    "again": {
+      "request": "GET /",
+      "host": "bakery.example.com",
+      "status": 304,
+      "reason": "Not Modified",
+      "headers": {
+        "cache-control": "public, no-cache",
+        "etag": "\"28e691f60733ece2835425d85b8a7625-br\"",
+        "vary": "Accept-Encoding"
+      }
+    },
+    "hashed": {
+      "request": "GET /assets/app.3f2a1c7e.css",
+      "host": "bakery.example.com",
+      "status": 200,
+      "reason": "OK",
+      "headers": {
+        "cache-control": "public, max-age=31536000, immutable",
+        "content-encoding": "br",
+        "content-length": "2947",
+        "content-type": "text/css; charset=utf-8",
+        "etag": "\"1419d57f9d53ab724799296085a6af13-br\"",
+        "vary": "Accept-Encoding"
+      }
+    },
+    "old": {
+      "request": "GET /about.php",
+      "host": "bakery.example.com",
+      "status": 301,
+      "reason": "Moved Permanently",
+      "headers": {
+        "cache-control": "no-cache",
+        "content-length": "0",
+        "location": "/about.html"
+      }
+    },
+    "climb": {
+      "request": "GET /../../etc/passwd",
+      "host": "bakery.example.com",
+      "status": 400,
+      "reason": "Bad Request",
+      "headers": {
+        "cache-control": "no-store",
+        "content-length": "629",
+        "content-type": "text/html; charset=utf-8"
+      }
+    },
+    "secret": {
+      "request": "GET /.env",
+      "host": "bakery.example.com",
+      "status": 404,
+      "reason": "Not Found",
+      "headers": {
+        "cache-control": "no-cache",
+        "content-length": "3848",
+        "content-type": "text/html; charset=utf-8",
+        "etag": "\"0e3967a74475a9887e7c1a753d5fea5b\"",
+        "vary": "Accept-Encoding"
+      }
+    },
+    "write": {
+      "request": "POST /",
+      "host": "bakery.example.com",
+      "status": 405,
+      "reason": "Method Not Allowed",
+      "headers": {
+        "allow": "GET, HEAD",
+        "cache-control": "no-store",
+        "content-length": "653",
+        "content-type": "text/html; charset=utf-8"
+      }
+    },
+    "stranger": {
+      "request": "GET /api/health",
+      "host": "bakery.example.com",
+      "status": 404,
+      "reason": "Not Found",
+      "headers": {
+        "cache-control": "no-cache",
+        "content-length": "3848",
+        "content-type": "text/html; charset=utf-8",
+        "etag": "\"0e3967a74475a9887e7c1a753d5fea5b\"",
+        "vary": "Accept-Encoding"
+      }
+    },
+    "zipslip": {
+      "request": "POST /api/sites",
+      "host": "panel.example.com",
+      "status": 422,
+      "reason": "Unprocessable Entity",
+      "headers": {
+        "cache-control": "no-store",
+        "content-length": "76",
+        "content-type": "application/json"
+      },
+      "error": {
+        "code": "archive.traversal",
+        "params": {
+          "entry": "../../evil.html"
+        }
+      }
+    },
+    "bomb": {
+      "request": "POST /api/sites",
+      "host": "panel.example.com",
+      "status": 422,
+      "reason": "Unprocessable Entity",
+      "headers": {
+        "cache-control": "no-store",
+        "content-length": "64",
+        "content-type": "application/json"
+      },
+      "error": {
+        "code": "archive.ratio",
+        "params": {
+          "entry": "big.txt"
+        }
+      }
+    },
+    "foreign": {
+      "request": "POST /api/sites/…/state",
+      "host": "panel.example.com",
+      "status": 403,
+      "reason": "Forbidden",
+      "headers": {
+        "cache-control": "no-store",
+        "content-length": "36",
+        "content-type": "application/json"
+      },
+      "error": {
+        "code": "request.origin"
+      }
+    },
+    "guess": {
+      "request": "POST /api/session",
+      "host": "panel.example.com",
+      "status": 429,
+      "reason": "Too Many Requests",
+      "headers": {
+        "cache-control": "no-store",
+        "content-length": "67",
+        "content-type": "application/json",
+        "retry-after": "60"
+      },
+      "error": {
+        "code": "auth.rate_limited",
+        "params": {
+          "retry_after": 60
+        }
+      },
+      "before": [
+        401,
+        401,
+        401,
+        401,
+        401
+      ]
+    },
+    "alone": {
+      "request": "GET /",
+      "host": "bakery.example.com",
+      "status": 200,
+      "reason": "OK",
+      "headers": {
+        "cache-control": "public, no-cache",
+        "content-encoding": "br",
+        "content-length": "2063",
+        "content-type": "text/html; charset=utf-8",
+        "etag": "\"28e691f60733ece2835425d85b8a7625-br\"",
+        "vary": "Accept-Encoding"
+      }
+    }
+  }
+}

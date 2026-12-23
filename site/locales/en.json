@@ -10,6 +10,7 @@
     "label": "Main",
     "features": "Features",
     "panel": "The panel",
+    "architecture": "Architecture",
     "install": "Install",
     "compare": "Compare",
     "faq": "Questions",
@@ -44,6 +45,11 @@
   },
   "say": "Some sites change twice a year and still run PHP and a database for every visit. They never needed to be dynamic. Here they are just files.",
   "features": {
+    "inside": {
+      "title": "How it works inside",
+      "text": "Follow a request through the machine, see what is prepared before a visitor arrives and try to break in.",
+      "link": "Look inside"
+    },
     "title": "What a client site needs after launch day",
     "publish": {
       "title": "Publish from a ZIP, a URL or Git",
@@ -177,6 +183,254 @@
     "text": "Every release comes with an example site, so you can try all of it before you move a client.",
     "install": "Install it",
     "example": "Get the example site"
+  },
+  "architecture": {
+    "meta": {
+      "title": "How ZeroStack is built: architecture, performance and security",
+      "description": "Two separate processes, and the one your visitors reach only reads. See how a visit is answered, what is prepared at publish time and where an attack stops."
+    },
+    "hero": {
+      "title": ["One part writes.", "The other only reads."],
+      "text": "ZeroStack is one program that runs as two separate processes. Control is the panel you work in. Origin answers your visitors and never opens the panel’s database.",
+      "request": "Follow a request",
+      "security": "Try to get in",
+      "alt": "The machine seen from above: requests run from the street through the proxy to origin, which reads the published files. Behind them stand control and SQLite; control writes the files."
+    },
+    "scene": {
+      "proxy": "Proxy",
+      "proxySmall": "Caddy or Traefik",
+      "origin": "Origin",
+      "originSmall": "serves the sites",
+      "control": "Control",
+      "controlSmall": "the panel",
+      "data": "SQLite",
+      "reads": "reads",
+      "writes": "writes",
+      "wallOrigin": "container of origin",
+      "wallControl": "container of control"
+    },
+    "parts": [
+      {
+        "name": "A visitor arrives",
+        "text": "Your proxy hands the request to origin. Origin looks up the site and the file in memory, opens that one file and sends it. The database is not on this path."
+      },
+      {
+        "name": "The panel stops",
+        "text": "Control can be restarted, updated or broken. Origin works from the last published state on disk, so your sites stay online."
+      },
+      {
+        "name": "You publish",
+        "text": "Control writes only the files that changed, each one named after its content. Then it replaces one small file, the manifest. Before that moment visitors get the old version, after it the new one."
+      },
+      {
+        "name": "Each in its own container",
+        "text": "Origin can read the published files but not write them. The database of the panel is not mounted in its container at all."
+      }
+    ],
+    "request": {
+      "title": "Follow a request",
+      "text": "Choose a visit and watch what origin checks. The answers come from the program itself, serving the example site that ships with every release. Only the important headers are shown.",
+      "label": "Visits",
+      "sent": "{sent} of {plain} bytes sent",
+      "steps": ["Method", "Address", "Path", "Redirects", "File", "Answer"],
+      "visits": {
+        "first": {
+          "name": "First visit",
+          "steps": [
+            "`GET`. Everything except `GET` and `HEAD` is refused here.",
+            "The domain belongs to one of your sites.",
+            "Clean. Nothing in it tries to leave the site.",
+            "No rule for this address.",
+            "Found in the list of files that origin keeps in memory.",
+            "The browser understands Brotli, so it gets the copy that is already compressed."
+          ],
+          "result": "Nothing was compressed for this visitor. That happened once, when the site was published."
+        },
+        "again": {
+          "name": "Next visit",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "No rule for this address.",
+            "Found, and the browser already has this version.",
+            "“Not modified”. Origin does not even open the file."
+          ],
+          "result": "The page loads from the browser’s own copy."
+        },
+        "hashed": {
+          "name": "A file with a hash in its name",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "No rule for this address.",
+            "Found. The name contains a hash, so its content never changes.",
+            "The compressed copy, with permission to keep it for a year."
+          ],
+          "result": "For the next year the browser does not have to ask for this file again."
+        },
+        "old": {
+          "name": "An old address",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "Your rule sends `/about.php` to `/about.html`.",
+            "",
+            "A permanent redirect to the new address."
+          ],
+          "result": "Old links and bookmarks keep working after a dynamic site has become a static one."
+        },
+        "alone": {
+          "name": "The panel is off",
+          "steps": [
+            "`GET`",
+            "The domain belongs to one of your sites.",
+            "Clean.",
+            "No rule for this address.",
+            "Found in the list that origin has read from disk.",
+            "The same compressed copy as before."
+          ],
+          "result": "For this recording control was shut down and origin was started again without it. The answer is the same, byte for byte."
+        }
+      }
+    },
+    "speed": {
+      "title": "The work is done once, when you publish",
+      "text": "A dynamic site builds its pages again for every visitor. ZeroStack prepares each file when you publish it. After that it only has to send it.",
+      "size": "{file}, in bytes",
+      "home": "Home page",
+      "plain": "As uploaded",
+      "facts": [
+        {
+          "name": "Looked up in memory",
+          "text": "Domains, file lists and redirects are kept in memory. Origin opens a file only when it has to send it."
+        },
+        {
+          "name": "Kept by the browser",
+          "text": "A file with a hash in its name may be kept for a year. For everything else the browser asks first, so a change is visible at once."
+        },
+        { "name": "Switched in one step", "text": "A new version goes live when one small file is replaced. Origin looks for it every second." },
+        { "name": "Safe from a broken file", "text": "If that small file is damaged, origin stays with the last good version." }
+      ],
+      "none": {
+        "title": "No speed figures here.",
+        "text": "ZeroStack has not been measured on a rented server yet, so this page does not print any. The panel has a load test for each site that measures your own server."
+      }
+    },
+    "security": {
+      "title": "Try to get in",
+      "text": "Eight common attempts and the answer each one gets, recorded from the program.",
+      "label": "Attempts",
+      "again": "Throw it again",
+      "by": "Stopped by",
+      "tries": "Answers to six wrong passwords",
+      "attempts": {
+        "climb": {
+          "name": "Climb out of the folder",
+          "by": "Origin",
+          "text": "The path is checked before anything is looked up. It is never used as a file name either: origin opens only what is in the site’s own list."
+        },
+        "secret": {
+          "name": "Ask for a secret file",
+          "by": "Origin",
+          "text": "The uploaded archive did contain a .env file. The upload check left it out, so there is nothing to find. The visitor sees the site’s own 404 page."
+        },
+        "write": {
+          "name": "Send data to a site",
+          "by": "Origin",
+          "text": "Origin knows only GET and HEAD. Contact forms take their own route and never pass through here."
+        },
+        "stranger": {
+          "name": "Look for the panel on a client’s domain",
+          "by": "Origin",
+          "text": "A client’s domain leads only to origin, and the panel is not there. The panel answers on its own address and refuses all others."
+        },
+        "zipslip": {
+          "name": "Hide a path in an archive",
+          "by": "Upload check",
+          "text": "One file in the archive wants to be written two folders higher. The whole upload is refused, not just that file."
+        },
+        "bomb": {
+          "name": "Upload a ZIP bomb",
+          "by": "Upload check",
+          "text": "64 MB of zeros in a tiny archive. The check compares packed and unpacked size first and counts again while it unpacks."
+        },
+        "foreign": {
+          "name": "Send a command from another website",
+          "by": "Panel",
+          "text": "You are signed in, and another website sends a command in your name. In this recording it even had the right cookie and the right token. The panel still refuses, because the request comes from a foreign address."
+        },
+        "guess": {
+          "name": "Guess the password",
+          "by": "Panel",
+          "text": "After five wrong passwords this address has to wait: one minute at first, then longer each time, up to an hour."
+        }
+      }
+    },
+    "rights": {
+      "title": "If something does get through",
+      "text": "The installer starts control and origin with as few rights as possible. These lines are taken from the Compose file it uses.",
+      "link": "Read the whole file",
+      "lines": {
+        "user": "An ordinary user, never root.",
+        "readonly": "The program cannot change its own container.",
+        "caps": "None of the special rights that Linux can hand out.",
+        "privileges": "And no way to gain any later.",
+        "content": "Origin can read your sites. It cannot write to them.",
+        "memory": "One part cannot use up the memory of the whole server."
+      }
+    },
+    "secrets": {
+      "title": "How secrets are kept",
+      "items": [
+        { "name": "Your password", "text": "Only as an Argon2id hash. Checking a single guess takes 64 MiB of memory." },
+        { "name": "Your session", "text": "It ends after 12 hours at the latest. Scripts cannot read the cookie, and it travels only over HTTPS." },
+        {
+          "name": "Keys for mail, backups and Cloudflare",
+          "text": "Encrypted in the database with XChaCha20-Poly1305. The key for them is in the settings on your server, not in the database and not in a backup."
+        },
+        { "name": "The database in a backup", "text": "Encrypted before it leaves your server." }
+      ]
+    },
+    "update": {
+      "title": "An update has to prove itself",
+      "text": "A new version passes four checks before it may serve your sites. Give it a bad one.",
+      "label": "Kind of update",
+      "good": "Good update",
+      "forged": "Altered file",
+      "sick": "Does not start",
+      "steps": [
+        { "name": "Signature", "text": "The description of the release must be signed with the project’s key." },
+        { "name": "Checksum", "text": "Size and SHA-256 of the program must match that description." },
+        { "name": "Trial", "text": "The database is copied. Then only control starts the new version." },
+        { "name": "Health", "text": "Origin follows when control reports that it is healthy." }
+      ],
+      "ends": {
+        "good": "Origin takes over the open connection point, so no visitor is turned away.",
+        "forged": "The checksum is wrong. The new version is never started.",
+        "sick": "After two failed starts the old version and the copy of the database come back. Origin never used the new one."
+      }
+    },
+    "limits": {
+      "title": "What it does not protect you from",
+      "text": "Better to know this before you install it.",
+      "report": "Report a vulnerability privately",
+      "items": [
+        "In this release, publish only site content and Git repositories prepared by people you trust.",
+        "There is one administrator account and no second factor at sign-in. Choose a long password.",
+        "In a backup only the database is encrypted. Site files and the list of sites are stored as they are.",
+        "It is not a firewall. Protection from floods of requests is the job of your proxy or of a service such as Cloudflare.",
+        "It is a young project that has run on few real servers."
+      ]
+    },
+    "end": {
+      "title": "Every rule here is open code.",
+      "text": "The answers on this page were recorded with {recorded}. You can run the same recording yourself: the script is in the repository.",
+      "install": "Install it",
+      "code": "See the code"
+    }
   },
   "footer": {
     "privacy": "This page sets no cookies.",
