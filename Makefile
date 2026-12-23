@@ -109,6 +109,14 @@ e2e: build ## Browser tests (Playwright) against the real binary
 screenshots: build ## Take the README screenshots again (Playwright, sample data) into assets/screenshots
 	scripts/readme-screenshots.sh
 
+.PHONY: site
+site: ## Build the project page into site/dist (needs Node 24, no packages)
+	node site/build.mjs
+
+.PHONY: site-preview
+site-preview: site ## Build the project page and serve it on http://127.0.0.1:8790/
+	python3 -m http.server --bind 127.0.0.1 --directory site/dist 8790
+
 .PHONY: final-check
 final-check: ## Run every check, smoke test, rehearsal and browser project once (FINAL_CHECK_JOBS limits parallelism)
 	scripts/final-check.sh

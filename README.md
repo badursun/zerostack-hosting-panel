@@ -18,6 +18,8 @@
   <img alt="Project status: stable" src="https://img.shields.io/badge/status-stable-brightgreen.svg">
 </p>
 
+<p align="center"><a href="https://badursun.github.io/zerostack-hosting-panel/"><strong>See the project page</strong></a></p>
+
 <p align="center"><strong>English</strong> · <a href="README.tr.md">Türkçe</a></p>
 
 <p align="center">
@@ -32,8 +34,8 @@
 > Tried on a real server or with a real account: installation behind Traefik; signed updates from the panel between
 > the release candidates (rc.1 to rc.4) and going back to the version before by hand; publishing from Git; writing a
 > proxied A record in Cloudflare DNS and checking the Cloudflare edge certificate; contact-form delivery over SMTP and
-> the Turnstile check of a visitor; WebP conversion, redirects of old `.asp` addresses and pages in old Turkish
-> encodings; and a backup to Cloudflare R2 with a single-site restore.
+> the Turnstile check of a visitor; WebP conversion, redirects of the old addresses of a dynamic site and pages in old
+> Turkish encodings; and a backup to Cloudflare R2 with a single-site restore.
 >
 > Not tried yet: a benchmark on a rented server, so there are no speed or capacity figures; bringing everything back
 > from R2 on a clean server; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
