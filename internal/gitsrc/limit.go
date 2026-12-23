@@ -4,12 +4,23 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"path"
 	"sync"
 
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+)
 
-	"github.com/badursun/zerostack-hosting-panel/internal/archive"
+const (
+	// maxTreeEntries bounds every entry in one repository (files, folders and submodules).
+	// A repository often holds folders beside the selected Subdir, so the whole-tree cap is
+	// higher than the 20,000 files a published site may contain; the archive still enforces
+	// that file limit on the packed site.
+	maxTreeEntries = 100_000
+	// maxFolderEntries bounds the direct entries of one folder (matching the archive's
+	// 20,000-file limit). go-git's checkout cost grows with the square of a folder's entries,
+	// so a single folder cannot use the whole-repository cap.
+	maxFolderEntries = 20_000
 )
 
 // cloneBudget limits the total bytes read from HTTP responses during one clone.
@@ -89,12 +100,13 @@ func validateTree(ctx context.Context, tree *object.Tree, maxBytes int64) error 
 
 func validateTreeEntries(ctx context.Context, walker treeEntryWalker, maxBytes int64, fileSize func(object.TreeEntry) (int64, error)) error {
 	entries := 0
+	folders := map[string]int{}
 	var total int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, entry, err := walker.Next()
+		name, entry, err := walker.Next()
 		if err == io.EOF {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -108,7 +120,12 @@ func validateTreeEntries(ctx context.Context, walker treeEntryWalker, maxBytes i
 			return ErrSymlink
 		}
 		entries++
-		if entries > archive.DefaultLimits.MaxFiles {
+		if entries > maxTreeEntries {
+			return ErrTooLarge
+		}
+		folder := path.Dir(name)
+		folders[folder]++
+		if folders[folder] > maxFolderEntries {
 			return ErrTooLarge
 		}
 		if entry.Mode == filemode.Dir || entry.Mode == filemode.Submodule {

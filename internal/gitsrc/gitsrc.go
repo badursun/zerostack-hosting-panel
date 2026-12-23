@@ -329,6 +329,9 @@ func clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 		return Result{}, ErrClone
 	}
 	if err := validateTree(ctx, tree, maxBytes); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return Result{}, fmt.Errorf("%w: %w", ErrClone, err)
+		}
 		return Result{}, err
 	}
 	wt, err := repo.Worktree()
