@@ -93,7 +93,8 @@ test('forms: switch on, connect, test, a visitor writes, look at a held back mes
     await expect(sheet.getByText('Messages wait here until an e-mail service is set up.')).toBeVisible()
     await connectMail()
     await page.reload()
-    await expect(sheet.getByText('owner@example.com')).toBeVisible()
+    // The recipient is the description of the row (its hint), not a second line.
+    await expect(sheet.getByRole('button', { name: /^Receive messages/ })).toHaveAccessibleDescription('owner@example.com')
     await expect(sheet.getByText('Messages wait here')).toBeHidden()
 
     // The form of the page, which led to a page that is not there.

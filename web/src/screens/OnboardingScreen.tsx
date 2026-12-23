@@ -70,9 +70,7 @@ export function OnboardingScreen() {
       <main className="mx-auto grid w-full max-w-3xl flex-1 grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 py-6 sm:py-10">
         <Steps step={at + 1} labels={steps.map((s) => t(`onboarding.${s}`))} />
         <div className="flex items-start gap-4">
-          <span className="bg-primary/10 text-primary flex size-12 shrink-0 items-center justify-center">
-            <Icon aria-hidden="true" className="size-6" />
-          </span>
+          <Icon aria-hidden="true" className="text-muted-foreground mt-0.5 size-6 shrink-0" />
           <div className="grid gap-1">
             <h1 className="text-lg font-semibold">{t(`onboarding.${step}.title`)}</h1>
             <p className="text-muted-foreground text-sm">{t(`onboarding.${step}.text`)}</p>
@@ -127,10 +125,11 @@ function useDone(): Done {
   }
 }
 
+// Checks in ink; only what needs a look carries a status colour (ADR-0026).
 const signs = {
-  ok: { Icon: Check, box: 'bg-[var(--status-ok)] text-white', text: 'text-muted-foreground' },
-  warn: { Icon: CircleAlert, box: 'bg-[var(--status-warn)] text-white', text: 'text-foreground' },
-  bad: { Icon: OctagonAlert, box: 'bg-[var(--status-bad)] text-white', text: 'text-[var(--status-bad-fg)]' },
+  ok: { Icon: Check, sign: 'text-foreground', text: 'text-muted-foreground' },
+  warn: { Icon: CircleAlert, sign: 'text-[var(--status-warn-fg)]', text: 'text-foreground' },
+  bad: { Icon: OctagonAlert, sign: 'text-[var(--status-bad-fg)]', text: 'text-[var(--status-bad-fg)]' },
 } as const
 const checkIds = ['storage', 'origin', 'proxy', 'address', 'panel', 'preview'] as const
 
@@ -182,7 +181,7 @@ function ServerChecks({ onNext }: { onNext: () => void }) {
         {list.length === 0
           ? checkIds.slice(0, 5).map((id) => (
               <li key={id} className="flex items-center gap-3 px-4 py-3">
-                <Skeleton className="size-6" />
+                <Skeleton className="size-[18px]" />
                 <span className="grid flex-1 gap-1">
                   <span className="text-sm font-medium">{t(`onboarding.check.${id}`)}</span>
                   <Skeleton className="h-3 w-48" />
@@ -190,12 +189,10 @@ function ServerChecks({ onNext }: { onNext: () => void }) {
               </li>
             ))
           : list.map((c) => {
-              const { Icon, box, text: color } = signs[c.status]
+              const { Icon, sign, text: color } = signs[c.status]
               return (
                 <li key={c.id} data-status={c.status} className="flex items-start gap-3 px-4 py-3">
-                  <span aria-hidden="true" className={cn('mt-0.5 flex size-6 shrink-0 items-center justify-center', box)}>
-                    <Icon className="size-4" />
-                  </span>
+                  <Icon aria-hidden="true" className={cn('mt-0.5 size-[18px] shrink-0', sign)} />
                   <span className="grid min-w-0 gap-0.5">
                     <span className="text-sm font-medium">{t(`onboarding.check.${c.id}` as MessageKey)}</span>
                     <span className={cn('text-xs break-words', color)}>{text(c)}</span>
@@ -219,9 +216,11 @@ function Summary({ done, onOpen }: { done: Done; onOpen: (step: Step) => void })
     <ul aria-label={t('onboarding.ready')} className="bg-background divide-y border">
       {(['mail', 'cloudflare', 'backup'] as const).map((s) => (
         <li key={s} className="flex items-center gap-3 px-4 py-3">
-          <span aria-hidden="true" className={cn('flex size-6 shrink-0 items-center justify-center', done[s] ? 'bg-[var(--status-ok)] text-white' : 'bg-muted-foreground/25')}>
-            {done[s] ? <Check className="size-4" /> : <Minus className="size-4" />}
-          </span>
+          {done[s] ? (
+            <Check aria-hidden="true" className="text-foreground size-[18px] shrink-0" />
+          ) : (
+            <Minus aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
+          )}
           <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="text-sm font-medium">{t(`onboarding.${s}`)}</span>
             <span className="text-muted-foreground text-xs">{t(done[s] ? 'onboarding.isSet' : `onboarding.${s}.without`)}</span>

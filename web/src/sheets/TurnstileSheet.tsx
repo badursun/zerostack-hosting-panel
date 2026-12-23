@@ -368,9 +368,7 @@ function TurnstileBody({
         {!forms.enabled && <FormsOffNotice onEnableForms={onEnableForms} />}
         <section role="status" className="grid grid-cols-[minmax(0,1fr)] gap-4 border p-4 text-sm">
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--status-ok)_14%,transparent)] text-[var(--status-ok-fg)]">
-              <CheckCircle2 aria-hidden="true" className="size-5" />
-            </span>
+            <CheckCircle2 aria-hidden="true" className="text-foreground mt-0.5 size-5 shrink-0" />
             <div className="grid min-w-0 gap-0.5">
               <p className="font-medium">{t('forms.turnstile.enabled')}</p>
               {applied.account && (
@@ -421,7 +419,7 @@ function TurnstileBody({
         <ConflictNotice changes={conflict.changes} onReload={conflictReload} onApplyMine={conflictApplyMine} busy={save.isPending || turnOff.isPending} />
       )}
       <p className="text-muted-foreground flex items-start gap-2">
-        <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
+        <ShieldCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
         {t('forms.turnstile.desc')}
       </p>
       {!forms.enabled && <FormsOffNotice onEnableForms={onEnableForms} />}
