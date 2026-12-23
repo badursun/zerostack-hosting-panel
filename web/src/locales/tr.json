@@ -104,7 +104,7 @@
   "site.suspend": "Askıya al",
   "site.resume": "Yayına al",
   "site.delete": "Siteyi sil",
-  "domain.status.live": "Yayında",
+  "domain.status.live": "Hazır",
   "domain.status.waitingDNS": "DNS bekleniyor",
   "domain.status.waitingTLS": "SSL hazırlanıyor",
   "domain.status.tlsError": "SSL sorunu",
