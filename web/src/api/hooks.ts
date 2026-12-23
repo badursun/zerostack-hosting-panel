@@ -1,5 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { api } from './client'
+import { api, ApiError } from './client'
 import { uploadForm } from './upload'
 import type {
   AuditArchive,
@@ -86,20 +86,24 @@ export function useSiteHealth() {
   })
 }
 
+const enc = encodeURIComponent
+
 export function useSite(id: string | null) {
   return useQuery({
     queryKey: keys.site(id ?? ''),
-    queryFn: () => api<{ site: Site }>('GET', `/api/sites/${id}`).then((r) => r.site),
+    queryFn: async () => {
+      const r = await api<{ site: Site }>('GET', `/api/sites/${enc(id ?? '')}`)
+      if (!r.site || r.site.id !== id) throw new ApiError(404, 'site.not_found')
+      return r.site
+    },
     enabled: !!id,
   })
 }
 
-const enc = encodeURIComponent
-
 export function useFiles(id: string | null) {
   return useQuery({
     queryKey: keys.files(id ?? ''),
-    queryFn: () => api<Listing>('GET', `/api/sites/${id}/files`),
+    queryFn: () => api<Listing>('GET', `/api/sites/${enc(id ?? '')}/files`),
     enabled: !!id,
   })
 }
@@ -107,7 +111,7 @@ export function useFiles(id: string | null) {
 export function useText(id: string, path: string | null) {
   return useQuery({
     queryKey: keys.text(id, path ?? ''),
-    queryFn: () => api<{ file: FileInfo; content: string }>('GET', `/api/sites/${id}/files/text?path=${enc(path ?? '')}`),
+    queryFn: () => api<{ file: FileInfo; content: string }>('GET', `/api/sites/${enc(id)}/files/text?path=${enc(path ?? '')}`),
     enabled: !!path,
     staleTime: Infinity,
     gcTime: 0,
@@ -118,7 +122,7 @@ export function useRedirects(id: string | null) {
   return useQuery({
     queryKey: keys.redirects(id ?? ''),
     queryFn: () =>
-      api<{ redirects: Redirect[]; version: string }>('GET', `/api/sites/${id}/redirects`).then((r) => ({
+      api<{ redirects: Redirect[]; version: string }>('GET', `/api/sites/${enc(id ?? '')}/redirects`).then((r) => ({
         redirects: r.redirects ?? [],
         version: r.version ?? '',
       })),
@@ -129,7 +133,7 @@ export function useRedirects(id: string | null) {
 export function useReleases(id: string | null) {
   return useQuery({
     queryKey: keys.releases(id ?? ''),
-    queryFn: () => api<{ releases: Release[]; retain: number }>('GET', `/api/sites/${id}/releases`),
+    queryFn: () => api<{ releases: Release[]; retain: number }>('GET', `/api/sites/${enc(id ?? '')}/releases`),
     enabled: !!id,
     // Any change to the site makes a release: always read the list fresh when it opens.
     staleTime: 0,
@@ -169,28 +173,28 @@ export function useGitBranches(account: string, repo: string) {
 }
 
 export const siteApi = {
-  thumbnail: (id: string) => api<{ url: string }>('GET', `/api/sites/${id}/thumbnail`),
-  checkDomains: (id: string) => api<{ site: Site }>('POST', `/api/sites/${id}/domains/check`, {}),
-  retryCertificate: (id: string, domain: string) => api<{ site: Site }>('POST', `/api/sites/${id}/domains/${enc(domain)}/certificate`, {}),
-  previewLink: (id: string) => api<{ url: string; expires_at: string }>('POST', `/api/sites/${id}/preview`),
-  rollback: (id: string, generation: number) => api<{ generation: number }>('POST', `/api/sites/${id}/releases/${generation}/rollback`),
+  thumbnail: (id: string) => api<{ url: string }>('GET', `/api/sites/${enc(id)}/thumbnail`),
+  checkDomains: (id: string) => api<{ site: Site }>('POST', `/api/sites/${enc(id)}/domains/check`, {}),
+  retryCertificate: (id: string, domain: string) => api<{ site: Site }>('POST', `/api/sites/${enc(id)}/domains/${enc(domain)}/certificate`, {}),
+  previewLink: (id: string) => api<{ url: string; expires_at: string }>('POST', `/api/sites/${enc(id)}/preview`),
+  rollback: (id: string, generation: number) => api<{ generation: number }>('POST', `/api/sites/${enc(id)}/releases/${generation}/rollback`),
   setState: (id: string, state: Site['state'], maintenanceUntil?: string) =>
-    api('POST', `/api/sites/${id}/state`, { state, ...(maintenanceUntil ? { maintenance_until: maintenanceUntil } : {}) }),
-  holding: (id: string) => api<{ holding: SiteHolding }>('GET', `/api/sites/${id}/holding`),
+    api('POST', `/api/sites/${enc(id)}/state`, { state, ...(maintenanceUntil ? { maintenance_until: maintenanceUntil } : {}) }),
+  holding: (id: string) => api<{ holding: SiteHolding }>('GET', `/api/sites/${enc(id)}/holding`),
   setHolding: (id: string, body: { use_default: boolean; page?: HoldingPage; version?: string }) =>
-    api<{ holding: SiteHolding }>('PUT', `/api/sites/${id}/holding`, body),
+    api<{ holding: SiteHolding }>('PUT', `/api/sites/${enc(id)}/holding`, body),
   extend: (id: string, dryRun: boolean) =>
-    api<{ extension: { from: string; to: string }; applied: boolean }>('POST', `/api/sites/${id}/extend`, { dry_run: dryRun }),
-  update: (id: string, body: unknown) => api<{ site: Site }>('PATCH', `/api/sites/${id}`, body),
-  remove: (id: string, confirm: string) => api('DELETE', `/api/sites/${id}`, { confirm }),
+    api<{ extension: { from: string; to: string }; applied: boolean }>('POST', `/api/sites/${enc(id)}/extend`, { dry_run: dryRun }),
+  update: (id: string, body: unknown) => api<{ site: Site }>('PATCH', `/api/sites/${enc(id)}`, body),
+  remove: (id: string, confirm: string) => api('DELETE', `/api/sites/${enc(id)}`, { confirm }),
   putRedirects: (id: string, redirects: Redirect[], version = '') =>
-    api('PUT', `/api/sites/${id}/redirects`, { redirects, version }),
+    api('PUT', `/api/sites/${enc(id)}/redirects`, { redirects, version }),
   writeText: (id: string, path: string, content: string, etag: string) =>
-    api<{ file: FileInfo }>('PUT', `/api/sites/${id}/files/text?path=${enc(path)}`, { content, etag }),
-  mkdir: (id: string, path: string) => api('POST', `/api/sites/${id}/files/mkdir`, { path }),
-  rename: (id: string, from: string, to: string) => api('POST', `/api/sites/${id}/files/rename`, { from, to }),
-  removeFile: (id: string, path: string) => api('DELETE', `/api/sites/${id}/files?path=${enc(path)}`),
-  rawURL: (id: string, path: string) => `/api/sites/${id}/files/raw?path=${enc(path)}`,
+    api<{ file: FileInfo }>('PUT', `/api/sites/${enc(id)}/files/text?path=${enc(path)}`, { content, etag }),
+  mkdir: (id: string, path: string) => api('POST', `/api/sites/${enc(id)}/files/mkdir`, { path }),
+  rename: (id: string, from: string, to: string) => api('POST', `/api/sites/${enc(id)}/files/rename`, { from, to }),
+  removeFile: (id: string, path: string) => api('DELETE', `/api/sites/${enc(id)}/files?path=${enc(path)}`),
+  rawURL: (id: string, path: string) => `/api/sites/${enc(id)}/files/raw?path=${enc(path)}`,
 }
 
 export type CreateResult = { site: Site; report: Report }
