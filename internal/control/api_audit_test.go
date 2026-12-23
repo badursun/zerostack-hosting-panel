@@ -731,10 +731,15 @@ func TestOlderFormatAuditArchives(t *testing.T) {
 	}
 	store.Objects["zs/audit/2020-02-1-2.jsonl.gz.enc"] = older([]byte(`{"id":1,"at":"2020-02-01T10:00:00Z","actor":"admin","action":"site.create"}` + "\n"))
 	store.Objects["zs/audit/2020-03-3-4.jsonl.gz.enc"] = older([]byte("SQLite format 3\x00 a database copy, not audit entries"))
+	// A real older archive of February put under a May name.
+	store.Objects["zs/audit/2020-05-1-2.jsonl.gz.enc"] = store.Objects["zs/audit/2020-02-1-2.jsonl.gz.enc"]
 	if rec := e.do(req{method: "GET", path: "/api/audit/archives/2020-02-1-2.jsonl.gz.enc", cookie: cookie}); rec.Code != 200 {
 		t.Fatalf("older audit archive: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := e.do(req{method: "GET", path: "/api/audit/archives/2020-03-3-4.jsonl.gz.enc", cookie: cookie}); rec.Code != 422 || errCode(t, rec) != "audit.archive_damaged" {
 		t.Fatalf("database copy served as an audit archive: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "GET", path: "/api/audit/archives/2020-05-1-2.jsonl.gz.enc", cookie: cookie}); rec.Code != 422 || errCode(t, rec) != "audit.archive_damaged" {
+		t.Fatalf("another month's archive served: %d %s", rec.Code, rec.Body.String())
 	}
 }

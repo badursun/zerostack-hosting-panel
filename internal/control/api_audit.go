@@ -407,7 +407,7 @@ func (s *Server) downloadAuditArchive(w http.ResponseWriter, r *http.Request) {
 		}
 		// An archive in the older format shared its key with the database copy in a backup:
 		// it is served only if it really is audit entries.
-		if legacy && !looksLikeAuditArchive(gzPath) {
+		if legacy && !looksLikeAuditArchive(gzPath, month) {
 			return errors.New("audit archive: not audit entries")
 		}
 		return nil
@@ -435,8 +435,9 @@ func (s *Server) downloadAuditArchive(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, downloadName, time.Time{}, f)
 }
 
-// looksLikeAuditArchive reports whether a gzip file starts with an audit entry as one JSON line.
-func looksLikeAuditArchive(gzPath string) bool {
+// looksLikeAuditArchive reports whether a gzip file starts with an audit entry of the month (YYYY-MM)
+// as one JSON line: an older archive of another month put under this name is not served either.
+func looksLikeAuditArchive(gzPath, month string) bool {
 	f, err := os.Open(gzPath)
 	if err != nil {
 		return false
@@ -455,5 +456,11 @@ func looksLikeAuditArchive(gzPath string) bool {
 		At     string `json:"at"`
 		Action string `json:"action"`
 	}
-	return json.Unmarshal(line, &e) == nil && e.ID > 0 && e.At != "" && e.Action != ""
+	if json.Unmarshal(line, &e) != nil || e.ID <= 0 || e.Action == "" {
+		return false
+	}
+	// Months are cut in the business time zone; a day of slack on each side covers any offset.
+	start, err1 := time.Parse("2006-01", month)
+	at, err2 := time.Parse(time.RFC3339Nano, e.At)
+	return err1 == nil && err2 == nil && !at.Before(start.AddDate(0, 0, -1)) && at.Before(start.AddDate(0, 1, 1))
 }

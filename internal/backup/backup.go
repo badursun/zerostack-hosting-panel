@@ -88,6 +88,9 @@ type Archive struct {
 	Key    string `json:"key"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	// Format of an encrypted archive: "bound" for the per-purpose format. The signed manifest
+	// records it, so a file in the older format is refused where a bound one was written.
+	Format string `json:"format,omitempty"`
 }
 
 // SiteBackup is one site in a restore point.
@@ -578,5 +581,9 @@ func (m *Manager) backupControl(ctx context.Context, plain, id string) (Archive,
 	if err := errors.Join(gz.Close(), enc.Close(), out.Close()); err != nil {
 		return Archive{}, err
 	}
-	return m.put(ctx, m.controlKey(id), path, hex.EncodeToString(h.Sum(nil)))
+	a, err := m.put(ctx, m.controlKey(id), path, hex.EncodeToString(h.Sum(nil)))
+	if err == nil && !m.olderFormat {
+		a.Format = FormatBound
+	}
+	return a, err
 }
