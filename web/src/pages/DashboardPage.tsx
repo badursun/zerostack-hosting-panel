@@ -19,6 +19,7 @@ import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { StatusText } from '@/ui/status'
 import { KeyBackupNotice } from './KeyBackup'
+import { TwoFactorNotice } from './TwoFactor'
 import { McpConfirmationsNotice } from './McpConfirmations'
 
 const compact = (lang: Language, n: number) => new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
@@ -40,6 +41,7 @@ export function DashboardPage() {
     <>
       <PageHeader title={t('nav.dashboard')} description={t('dashboard.subtitle')} actions={add} />
       <KeyBackupNotice />
+      <TwoFactorNotice />
       <McpConfirmationsNotice />
       {query.isError && !data && (
         <div className="grid gap-3">

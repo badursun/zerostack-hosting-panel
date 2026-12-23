@@ -128,6 +128,7 @@ func TestAdminAndRestoreCommandsUseInstalledRelease(t *testing.T) {
 	}{
 		{"admin create", []string{"admin", "create"}, map[string]string{"ZEROSTACK_DATA_DIR": dir}},
 		{"admin reset-password", []string{"admin", "reset-password"}, map[string]string{"ZEROSTACK_DATA_DIR": dir}},
+		{"admin disable-2fa", []string{"admin", "disable-2fa"}, map[string]string{"ZEROSTACK_DATA_DIR": dir}},
 		{"admin rollback", []string{"admin", "rollback"}, map[string]string{"ZEROSTACK_DATA_DIR": dir}},
 		{"admin remove-routes", []string{"admin", "remove-routes"}, map[string]string{"ZEROSTACK_DATA_DIR": dir}},
 		{"admin key-id", []string{"admin", "key-id"}, map[string]string{"ZEROSTACK_DATA_DIR": dir, "ZEROSTACK_PANEL_HOST": "panel.example.com", "ZEROSTACK_SECRET_KEY": secrets.GenerateKey()}},
