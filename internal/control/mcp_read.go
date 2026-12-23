@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The read tools of M1. Each answers with the JSON of the panel handler it calls.
@@ -48,7 +47,7 @@ func (in mcpSearchIn) siteID() string { return in.Site }
 
 func site(id string) map[string]string { return map[string]string{"id": id} }
 
-func (s *Server) addMCPReadTools(server *mcp.Server) {
+func (s *Server) addMCPReadTools(server mcpToolset) {
 	addMCPTool(s, server, mcpTool[mcpPageIn]{
 		name: "list_sites", scope: scopeRead,
 		description: "The sites this token may see: id, name, domains, state, dates and current release.",
