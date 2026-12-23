@@ -2400,5 +2400,9 @@
   "audit.action.auth.2fa_setup": "İki aşamalı giriş kurulumunu başlatma",
   "audit.action.auth.2fa_enable": "İki aşamalı girişi açma",
   "audit.action.auth.2fa_disable": "İki aşamalı girişi kapatma",
-  "audit.action.auth.2fa_recovery": "Yeni kurtarma kodları"
+  "audit.action.auth.2fa_recovery": "Yeni kurtarma kodları",
+  "twofa.lowNotice": {
+    "one": "İki aşamalı giriş için yalnızca {count} kurtarma kodu kaldı. Bitmeden yenilerini oluşturun.",
+    "other": "İki aşamalı giriş için yalnızca {count} kurtarma kodu kaldı. Bitmeden yenilerini oluşturun."
+  }
 }

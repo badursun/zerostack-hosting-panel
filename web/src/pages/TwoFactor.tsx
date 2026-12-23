@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -22,10 +23,29 @@ type Codes = { recovery_codes: string[] }
 
 const key = ['account', '2fa'] as const
 
+function useTwoFactor() {
+  return useQuery({ queryKey: key, queryFn: () => api<TwoFactorState>('GET', '/api/account/2fa') })
+}
+
+/** On the overview: few recovery codes left (after signing in with them), so new ones are made in time. */
+export function TwoFactorNotice() {
+  const { t } = useI18n()
+  const s = useTwoFactor().data
+  if (!s?.enabled || s.recovery_left > 2) return null
+  return (
+    <Notice kind="warn">
+      <p>{t('twofa.lowNotice', { count: s.recovery_left })}</p>
+      <Link to="/settings/security" className="w-fit font-medium underline underline-offset-4">
+        {t('twofa.newCodes')}
+      </Link>
+    </Notice>
+  )
+}
+
 /** Settings → Security: two-factor sign-in with an authenticator app (TOTP). */
 export function TwoFactorSection() {
   const { t, lang } = useI18n()
-  const state = useQuery({ queryKey: key, queryFn: () => api<TwoFactorState>('GET', '/api/account/2fa') })
+  const state = useTwoFactor()
   const [sheet, setSheet] = useState<'on' | 'off' | 'codes' | null>(null)
   const s = state.data
   return (

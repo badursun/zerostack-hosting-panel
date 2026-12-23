@@ -2408,5 +2408,9 @@
   "audit.action.auth.2fa_setup": "Start two-factor setup",
   "audit.action.auth.2fa_enable": "Turn on two-factor sign-in",
   "audit.action.auth.2fa_disable": "Turn off two-factor sign-in",
-  "audit.action.auth.2fa_recovery": "New recovery codes"
+  "audit.action.auth.2fa_recovery": "New recovery codes",
+  "twofa.lowNotice": {
+    "one": "Only {count} recovery code is left for two-factor sign-in. Make new ones before you run out.",
+    "other": "Only {count} recovery codes are left for two-factor sign-in. Make new ones before you run out."
+  }
 }
