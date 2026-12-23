@@ -88,12 +88,11 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username s
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	ip := s.clientIP(r)
 	var c credentials
 	if !readJSON(w, r, &c) {
 		return
 	}
-	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok {
 		writeRateLimited(w, wait)
 		s.record(r, "auth.login", "", audit.Denied, map[string]any{"reason": "rate_limited"})
@@ -153,8 +152,7 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "setup.invalid_language", nil)
 		return
 	}
-	ip := s.clientIP(r)
-	attempt, _, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, _, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok || !s.setup.Consume(req.Token) {
 		if attempt != nil {
 			attempt.Fail()
@@ -209,8 +207,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.writeInternal(w, r, err)
 		return
 	}
-	ip := s.clientIP(r)
-	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok {
 		writeRateLimited(w, wait)
 		return

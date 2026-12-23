@@ -67,7 +67,11 @@ func (s *Service) tokenSignature(site, issued, since, rndStr, sig string) bool {
 	mac := hmac.New(sha256.New, s.tokenKey)
 	mac.Write([]byte(msg))
 	expected := mac.Sum(nil)
-	got, err := base64.RawURLEncoding.DecodeString(sig)
+	// One spelling only: the decoder would skip line breaks and ignore unused bits.
+	if strings.ContainsAny(sig, "\r\n") {
+		return false
+	}
+	got, err := base64.RawURLEncoding.Strict().DecodeString(sig)
 	if err != nil || len(got) != len(expected) {
 		return false
 	}
@@ -93,7 +97,7 @@ func (s *Service) ConsumeToken(site, token string) tokenCheck {
 	if err != nil || since <= 0 {
 		return tokenCheck{}
 	}
-	rnd, err := base64.RawURLEncoding.DecodeString(parts[3])
+	rnd, err := base64.RawURLEncoding.Strict().DecodeString(parts[3])
 	if err != nil || len(rnd) != 16 {
 		return tokenCheck{}
 	}
@@ -108,13 +112,15 @@ func (s *Service) ConsumeToken(site, token string) tokenCheck {
 	if issued < s.startedAt || now-issued > tokenLifetime.Milliseconds() {
 		return tokenCheck{Renewed: s.renewToken(site, since)}
 	}
+	// A token is used once by its signed random part, whatever else differs in how it is written.
+	key := site + "|" + parts[3]
 	s.tokens.mu.Lock()
 	defer s.tokens.mu.Unlock()
-	if _, exists := s.tokens.used[token]; exists {
+	if _, exists := s.tokens.used[key]; exists {
 		return tokenCheck{Renewed: s.renewToken(site, since)}
 	}
-	s.tokens.used[token] = expiry
-	s.tokens.order = append(s.tokens.order, usedToken{token: token, expiry: expiry})
+	s.tokens.used[key] = expiry
+	s.tokens.order = append(s.tokens.order, usedToken{token: key, expiry: expiry})
 	cut := 0
 	for cut < len(s.tokens.order) && (s.tokens.order[cut].expiry <= now || len(s.tokens.used) > maxUsedTokens) {
 		delete(s.tokens.used, s.tokens.order[cut].token)
