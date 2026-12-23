@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - **Project page** — `site/` holds the public page of ZeroStack in English and Turkish, built without dependencies and published with GitHub Pages from `main`.
 - **Architecture page** — the project page explains how control and origin work together, what is prepared at publish time and where common attacks stop, with animated pictures and with answers recorded from the program itself.
-- **The next stage on the project page** — "Static by default. Intelligent on demand." shows with an example how the planned agent will work: it prepares drafts, and only a person publishes them. The agent is marked as planned and is not part of this version; the MCP access described below it is.
+- **The next stage on the project page** — "Static by default. Intelligent on demand." shows with an example how the planned agent will work: it prepares drafts, and only a person publishes them. The planned MCP support, with rights chosen for each token, is described below it. It is marked as planned and is not part of this version.
 
 ### Changed
 

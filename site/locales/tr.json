@@ -129,6 +129,8 @@
         "Kırık bağlantı taraması, görselleri WebP’ye çevirme",
         "Cloudflare DNS değişikliğini yapılmadan önce gösterme",
         "Yeni sürüm çalışmazsa öncekine dönen imzalı güncellemeler",
+        "Doğrulama uygulamasıyla iki aşamalı giriş",
+        "Bir klasördeki ZIP dosyalarından birçok siteyi birden oluşturma",
         "Tamamen klavyeyle kullanım, Türkçe ve İngilizce"
       ]
     }
@@ -522,7 +524,7 @@
       "report": "Güvenlik açığını özel olarak bildirin",
       "items": [
         "Bu sürümde yalnızca güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın.",
-        "Tek yönetici hesabı vardır ve iki adımlı doğrulama yoktur. Uzun bir parola seçin.",
+        "Tek yönetici hesabı vardır. İki aşamalı giriş, siz ayarlardan açana kadar kapalıdır.",
         "Yedekte yalnızca veritabanı şifrelidir. Site dosyaları ve site listesi şifrelenmez.",
         "Güvenlik duvarı değildir. İstek yağmuruna karşı koruma, proxy’nizin ya da Cloudflare gibi bir hizmetin işidir.",
         "Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir."
