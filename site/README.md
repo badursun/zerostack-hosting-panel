@@ -23,6 +23,9 @@ make site-preview  # builds it and serves it on http://127.0.0.1:8790/
 - Every movement stops with the system's "reduce motion" setting and with the button at the bottom of the page.
 - Without JavaScript the page still shows all of its text.
 - No speed or capacity figures as long as there is no benchmark on a rented server.
+- The two scripts carry `data-cfasync="false"`: a CDN that delays scripts would first show the version without them.
+- A CDN in front of the page can add its own scripts, such as visitor statistics, so the page makes no promise about
+  requests to other servers.
 - `SITE_URL` sets the public address used for canonical and preview links. The workflow takes it from the Pages
   settings of the repository.
 

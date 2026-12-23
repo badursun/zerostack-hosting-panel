@@ -179,7 +179,7 @@
     "example": "Örnek siteyi indirin"
   },
   "footer": {
-    "privacy": "Bu sayfa çerez bırakmaz ve başka sunuculardan hiçbir şey yüklemez.",
+    "privacy": "Bu sayfa çerez bırakmaz.",
     "groups": [
       { "title": "Proje", "links": [["Kaynak kod", ""], ["Sürümler", "/releases"], ["Değişiklikler", "/blob/main/CHANGELOG.md"], ["Lisans", "/blob/main/LICENSE"]] },
       { "title": "Rehberler", "links": [["ZeroStack’i işletmek (İngilizce)", "/blob/main/deploy/OPERATIONS.md"], ["Bütün ayarlar (İngilizce)", "/blob/main/deploy/CONFIGURATION.md"], ["İletişim formları", "/blob/main/deploy/guides/contact-form.tr.md"], ["R2’ye yedek", "/blob/main/deploy/guides/r2-backups.tr.md"], ["Cloudflare token’ı", "/blob/main/deploy/guides/cloudflare-token.tr.md"]] },

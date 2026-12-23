@@ -179,7 +179,7 @@
     "example": "Get the example site"
   },
   "footer": {
-    "privacy": "This page sets no cookies and loads nothing from other servers.",
+    "privacy": "This page sets no cookies.",
     "groups": [
       { "title": "Project", "links": [["Source code", ""], ["Releases", "/releases"], ["Changelog", "/blob/main/CHANGELOG.md"], ["License", "/blob/main/LICENSE"]] },
       { "title": "Guides", "links": [["Running ZeroStack", "/blob/main/deploy/OPERATIONS.md"], ["All settings", "/blob/main/deploy/CONFIGURATION.md"], ["Contact forms", "/blob/main/deploy/guides/contact-form.md"], ["Backups to R2", "/blob/main/deploy/guides/r2-backups.md"], ["Cloudflare token", "/blob/main/deploy/guides/cloudflare-token.md"]] },
