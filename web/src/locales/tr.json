@@ -2363,8 +2363,8 @@
   "mcp.list": "Token'lar",
   "mcp.allSites": "Tüm siteler",
   "mcp.someSites": {
-    "one": "{count} site",
-    "other": "{count} site"
+    "one": "{count} seçili site",
+    "other": "{count} seçili site"
   },
   "mcp.lastUsed": "Son kullanım {time}",
   "mcp.neverUsed": "Henüz kullanılmadı",
@@ -2409,7 +2409,7 @@
   "mcp.form.creating": "Oluşturuluyor…",
   "mcp.created.title": "Token'ı şimdi kopyalayın",
   "mcp.created.once": "Yalnızca bu kez gösterilir. Kaybolursa iptal edip yenisini oluşturun.",
-  "mcp.created.secret": "Token",
+  "mcp.created.secret": "Token değeri",
   "mcp.created.claude": "Claude Code'a ekleyin",
   "mcp.created.done": "Tamam",
   "errors.mcp.token.name_required": "Bir ad girin.",
