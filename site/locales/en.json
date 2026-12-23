@@ -167,7 +167,7 @@
       "You ask",
       "The agent plans",
       "It edits the files",
-      "It puts up a preview",
+      "It prepares a preview",
       "You publish"
     ],
     "jobs": [
@@ -225,7 +225,7 @@
         { "name": "Nothing goes live by itself", "text": "Each change is a draft first. You see what changed and how it looks, then you publish it or throw it away." },
         { "name": "One site at a time", "text": "A request reaches only the files of the site you chose. It cannot run commands on your server." },
         { "name": "Secrets stay out", "text": "Stored keys, form messages and visitor data are never sent to the model." },
-        { "name": "Your key, your ceiling", "text": "It works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
+        { "name": "Your key, your budget", "text": "It works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
         { "name": "One click back", "text": "A published change is an ordinary release, so you can go back to the one before. The audit log keeps what was asked." }
       ]
     }
@@ -416,7 +416,7 @@
       ],
       "none": {
         "title": "No speed figures here.",
-        "text": "ZeroStack has not been measured on a rented server yet, so this page does not print any. The panel has a load test for each site that measures your own server."
+        "text": "ZeroStack has not been measured on an isolated server yet, so this page does not print any. The panel has a load test for each site that measures your own server."
       }
     },
     "security": {

@@ -31,7 +31,7 @@ make site-preview  # builds it and serves it on http://127.0.0.1:8790/
 - Without JavaScript the page still shows all of its text.
 - What is planned and not released carries the sign "Next" (`next` in the locale files), and the text says that it is not in the
   current version. When the agent or the MCP support is released, take the sign away and make the example match the real panel.
-- No speed or capacity figures as long as there is no benchmark on a rented server.
+- No speed or capacity figures as long as there is no benchmark on an isolated server.
 - The architecture page shows only recorded answers. Run `record.py` again when the program answers differently, and
   never write an answer by hand. What ZeroStack does not protect from stays on the page.
 - The scripts in the page carry `data-cfasync="false"`: a CDN that delays scripts would first show the version without them.

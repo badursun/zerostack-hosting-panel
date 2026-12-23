@@ -132,7 +132,7 @@ html:not(.js) .stage-still, .no-3d .stage-still { display: block; }
 @keyframes light { from { color: #57493f; } }
 
 /* ---- cards ---- */
-.features { padding-bottom: clamp(90px, 14vh, 180px); }
+.features { --apart: clamp(90px, 14vh, 170px); }
 .features h2 { max-width: 14em; margin-bottom: clamp(36px, 6vh, 72px); }
 .cards { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; }
 .card { position: relative; display: flex; flex-direction: column; min-height: 468px; overflow: hidden; background: var(--bg); color: var(--fg); clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%); }
@@ -288,7 +288,8 @@ html:not(.js) .stage-still, .no-3d .stage-still { display: block; }
 @keyframes day { 0% { opacity: 0; } 3%, 88% { opacity: 1; } 94%, 100% { opacity: 0; } }
 @keyframes day-new { 0% { opacity: 0; translate: 0 -16px; scale: .5; animation-timing-function: var(--spring); } 7%, 88% { opacity: 1; translate: 0; scale: 1; } 94%, 100% { opacity: 0; } }
 
-.c-inside { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; min-height: 400px; background: radial-gradient(70% 90% at 72% 50%, #33190d, #1c1815 75%); }
+/* A way to another page, not one more feature: it stands alone, as far from the cards as from the next section. */
+.c-inside { grid-column: 1 / -1; margin-top: calc(var(--apart) - 18px); flex-direction: row; align-items: center; justify-content: space-between; min-height: 400px; background: radial-gradient(70% 90% at 72% 50%, #33190d, #1c1815 75%); }
 .c-inside .card-text { flex: 0 1 32rem; padding-bottom: 34px; } .c-inside .actions { margin-top: 26px; } .c-inside h3 { font-size: clamp(1.8rem, 3vw, 2.6rem); }
 .c-inside img { width: min(58%, 780px); height: auto; transition: scale 1.2s var(--out); } .c-inside:hover img { scale: 1.035; }
 .c-more ul { margin-top: 22px; } .c-more li { padding: 12px 0; border-top: 1px solid var(--line); }
