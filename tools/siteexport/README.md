@@ -57,6 +57,18 @@ Output:
   forms (never submitted), skipped URLs (robots/limits), dynamic endpoints and links that could
   not be saved locally.
 - `BASE.redirects.json`: old path (with its query) to new path, for setting up redirects.
+- `BASE.site.json`: what ZeroStack's site import reads next to the ZIP: a suggested name and
+  domain (the start address's host without `www`) and the redirects as rules. A rule for an old
+  address with a query (`/haber.asp?id=7`) matches that exact query, so old links keep working.
+
+Export several sites into one folder and import them together on the server:
+
+```sh
+go run . -url https://example.com -out exports/example.com.zip
+go run . -url https://example.org -out exports/example.org.zip
+# on the server, with control stopped:
+zerostack admin import-sites exports
+```
 
 Use the test site and tests with:
 

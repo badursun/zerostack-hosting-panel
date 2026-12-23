@@ -299,3 +299,25 @@ func hexString(b []byte) string {
 	}
 	return string(out)
 }
+
+func TestSiteManifestForTheImport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "site.site.json")
+	err := writeSiteManifest(path, "https://www.Example.com/tr/default.asp", []redirectEntry{
+		{From: "/haber.asp?id=7", To: "/haber-id-7.html"},
+		{From: "/Default.asp", To: "/index.html"},
+		{From: "relative", To: "/x.html"},
+		{From: "/x", To: "https://example.org/"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	var m siteManifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Format != siteManifestFormat || m.Domain != "example.com" || m.Name != "example.com" || len(m.Redirects) != 2 ||
+		m.Redirects[0] != (manifestRedirect{"/haber.asp?id=7", "/haber-id-7.html", 301}) {
+		t.Fatalf("manifest %s", b)
+	}
+}

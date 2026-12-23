@@ -88,7 +88,7 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("saved %s (%s)\n", opts.Out, zipSummary(fs.files))
-	fmt.Printf("report %s.report.md / %s.report.json, redirects %s.redirects.json\n", base, base, base)
+	fmt.Printf("report %s.report.md / %s.report.json, redirects %s.redirects.json, for the import %s.site.json\n", base, base, base, base)
 	if rep.LimitReached {
 		fmt.Fprintln(os.Stderr, "siteexport: warning: export stopped at a limit; see the report")
 	}

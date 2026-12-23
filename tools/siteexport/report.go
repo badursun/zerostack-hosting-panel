@@ -153,7 +153,47 @@ func writeReportFiles(base string, rep reportDocument, redirects []redirectEntry
 	if err := os.WriteFile(base+".redirects.json", redBytes, 0o644); err != nil {
 		return err
 	}
+	if err := writeSiteManifest(base+".site.json", rep.StartURL, redirects); err != nil {
+		return err
+	}
 	return os.WriteFile(base+".report.md", []byte(markdownReport(rep)), 0o644)
+}
+
+// siteManifest is what ZeroStack's site import reads next to the ZIP: a suggested name and
+// domain, and the redirects from the old addresses (with their ?id= queries) to the new files.
+type siteManifest struct {
+	Format    string             `json:"format"`
+	Name      string             `json:"name"`
+	Domain    string             `json:"domain"`
+	Redirects []manifestRedirect `json:"redirects"`
+}
+
+type manifestRedirect struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Code int    `json:"code"`
+}
+
+const siteManifestFormat = "zerostack-site-1"
+
+func writeSiteManifest(path, startURL string, redirects []redirectEntry) error {
+	m := siteManifest{Format: siteManifestFormat, Redirects: []manifestRedirect{}}
+	if u, err := url.Parse(startURL); err == nil {
+		m.Domain = strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+		m.Name = m.Domain
+	}
+	for _, r := range redirects {
+		// Only rules ZeroStack takes: an old path (and query) to a file of the export.
+		if !strings.HasPrefix(r.From, "/") || !strings.HasPrefix(r.To, "/") || strings.HasPrefix(r.To, "//") || strings.Contains(r.From, "#") {
+			continue
+		}
+		m.Redirects = append(m.Redirects, manifestRedirect{From: r.From, To: r.To, Code: 301})
+	}
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }
 
 func markdownReport(rep reportDocument) string {
