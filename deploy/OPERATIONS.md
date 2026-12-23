@@ -65,10 +65,25 @@ with the old key (see **After losing the server**), and the key can be changed a
   stored passwords and keys again (mail, Cloudflare, backup storage, Git accounts, Turnstile). The overview says how many,
   Settings > Security lists them, and each affected setting is marked; the log of control names them once at start. Form messages that
   were waiting cannot be read any more. Restore points made with the old key cannot be used; take a new backup.
-- **The server is gone too.** The database in the backups cannot be read, so `restore` cannot bring the
-  installation back. The site files are stored unencrypted in the storage (`sites/<site>/<fingerprint>.zip`); set up
-  a new installation and create the sites again from those archives. Settings, the audit log and the stored
-  passwords and keys are lost.
+- **The server is gone too.** The database in the backups cannot be read without the key, so the full `restore`
+  cannot bring the installation back. The site files are stored unencrypted, and the sites come back with them:
+  install ZeroStack on the new server as usual (with a new key), put the storage into `.env` as in **After losing
+  the server**, then run
+
+  ```sh
+  docker compose stop control origin
+  docker compose run --rm --no-deps control restore --sites-only --dry-run
+  docker compose run --rm --no-deps control restore --sites-only --trust-storage
+  docker compose up -d
+  ```
+
+  The first command lists the sites of the newest restore point (`--snapshot ID` picks another) and changes
+  nothing. Without the old key the restore point cannot be verified, so the second command needs
+  `--trust-storage`: use it only with your own storage. Every site comes back with its files, name, domains, dates,
+  redirects and form settings; each archive is checked against its checksum, and a site that fails does not stop
+  the others (run the command again for it). Settings, the mail, Cloudflare and backup storage connections, Git
+  accounts and deploy keys, Turnstile keys, form messages and the audit log are lost; set them up again in the
+  panel.
 
 ## Updates
 
