@@ -43,9 +43,10 @@ type Translate = ReturnType<typeof useI18n>['t']
 const stateKey = { active: 'site.state.active', suspended: 'site.state.suspended', maintenance: 'site.state.maintenance' } as const
 type Value = { value?: string; valueKind?: CellValueKind }
 
-/** The subscription's one live value: days left, in colour only when renewal is near or past. */
+/** The subscription's one live value: days left, in colour only when renewal is near or past.
+ * Values stay short so a cell's title is never cut; the rest is in the hint. */
 function renewalValue(t: Translate, site: Site): Value {
-  if (site.renewal === 'expired') return { value: t('site.renewal.expired', { count: -site.days_left }), valueKind: 'bad' }
+  if (site.renewal === 'expired') return { value: t('site.value.expired'), valueKind: 'bad' }
   if (site.renewal === 'due_soon') return { value: t('site.renewal.dueSoon', { count: site.days_left }), valueKind: 'warn' }
   return { value: t('site.value.daysLeft', { count: site.days_left }) }
 }
@@ -54,9 +55,17 @@ function renewalValue(t: Translate, site: Site): Value {
 function formsValue(t: Translate, forms: SiteForms | undefined): Value {
   if (!forms) return {}
   if (forms.state === 'off') return { value: t('forms.tile.off') }
-  if (forms.counts.failed > 0) return { value: t('forms.tile.failed', { count: forms.counts.failed }), valueKind: 'bad' }
-  if (forms.state === 'ready') return { value: t('site.value.sent', { count: forms.counts.sent_30d }) }
-  return { value: formsStateText(t, forms), valueKind: 'warn' }
+  if (forms.counts.failed > 0) return { value: t('site.value.failed', { count: forms.counts.failed }), valueKind: 'bad' }
+  if (forms.state === 'ready') return { value: t('site.value.sentShort', { count: forms.counts.sent_30d }) }
+  return { value: t('site.value.notSetUp'), valueKind: 'warn' }
+}
+
+/** The forms' hint: where messages go, or why they do not, and the month's count. */
+function formsHint(t: Translate, forms: SiteForms | undefined): string {
+  if (!forms) return t('forms.messages.desc')
+  if (forms.counts.failed > 0) return t('forms.tile.failed', { count: forms.counts.failed })
+  if (forms.state === 'ready') return `${formsStateText(t, forms)} · ${t('site.value.sent', { count: forms.counts.sent_30d })}`
+  return forms.state === 'off' ? t('forms.messages.desc') : formsStateText(t, forms)
 }
 
 /** The site sheet's summary (ADR-0026): what it looks like and how it is, one primary action,
@@ -86,7 +95,6 @@ export function SiteOverview({ site }: { site: Site }) {
   }
 
   const state = site.state === 'active' ? 'ok' : 'muted'
-  const formsHint = forms?.state === 'ready' ? formsStateText(t, forms) : t('forms.messages.desc')
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
@@ -144,11 +152,15 @@ export function SiteOverview({ site }: { site: Site }) {
         <ToolCell
           icon={CalendarClock}
           title={t('subscription.title')}
-          hint={t('subscription.until', { date: formatDate(lang, site.expires_on) })}
+          hint={
+            site.renewal === 'expired'
+              ? `${t('site.renewal.expired', { count: -site.days_left })} · ${t('subscription.until', { date: formatDate(lang, site.expires_on) })}`
+              : t('subscription.until', { date: formatDate(lang, site.expires_on) })
+          }
           {...renewalValue(t, site)}
           onClick={() => go('subscription')}
         />
-        <ToolCell icon={Mail} title={t('forms.title')} hint={formsHint} {...formsValue(t, forms)} onClick={() => go('forms')} />
+        <ToolCell icon={Mail} title={t('forms.title')} hint={formsHint(t, forms)} {...formsValue(t, forms)} onClick={() => go('forms')} />
         <ToolCell
           icon={FileText}
           title={t('site.holding.title')}

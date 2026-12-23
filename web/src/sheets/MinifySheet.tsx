@@ -249,7 +249,7 @@ export function MinifySheet({ site, data, open, onClose }: { site: Site; data: S
         {step === 1 && plan && !plan.enabled && (
           <>
             <div role="status" className="flex items-start gap-3 border p-4">
-              <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
+              <ShieldCheck aria-hidden="true" className="text-muted-foreground mt-0.5 size-5 shrink-0" />
               <div className="grid gap-1">
                 <p className="text-sm font-medium">{t('minify.will', { count: will.length, total: eligible.length })}</p>
                 <p className="text-muted-foreground text-xs">{t('minify.willHint')}</p>
