@@ -196,7 +196,7 @@ func TestLimiter(t *testing.T) {
 	}
 	known.Succeed()
 	for i := range 100 {
-		if a, _, _, ok := g.Try("192.0.2." + strconv.Itoa(i%250+1)); ok {
+		if a, _, _, ok := g.Try("192." + strconv.Itoa(i) + ".2.1"); ok { // many ranges: one range alone is locked first
 			a.Fail()
 		}
 	}
