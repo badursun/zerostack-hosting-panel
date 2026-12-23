@@ -90,7 +90,7 @@ Siteye bir ad verin, alan adını girin, ZIP arşivini ekleyin ve yayınlayın. 
 
 ## Deneyin
 
-Her özelliği tek seferde denemek için herhangi bir sürümdeki [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases/latest) dosyasını yükleyin (kaynak: [`examples/test-site`](examples/test-site/)).
+Her özelliği tek seferde denemek için [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases) dosyasını `v0.1.0-rc.5` veya sonraki bir sürümden yükleyin (kaynak: [`examples/test-site`](examples/test-site/)).
 
 ## Nasıl çalışır?
 

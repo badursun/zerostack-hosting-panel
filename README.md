@@ -90,7 +90,7 @@ Name a site, enter its domain, attach a ZIP archive and publish. ZeroStack valid
 
 ## Try it
 
-Upload [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases/latest) from any release (source: [`examples/test-site`](examples/test-site/)) to try every feature in one go.
+Upload [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases) from release `v0.1.0-rc.5` or later (source: [`examples/test-site`](examples/test-site/)) to try every feature in one go.
 
 ## How it works
 
