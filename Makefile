@@ -125,6 +125,14 @@ site-preview: site ## Build the project page and serve it on http://127.0.0.1:87
 final-check: ## Run every check, smoke test, rehearsal and browser project once (FINAL_CHECK_JOBS limits parallelism)
 	scripts/final-check.sh
 
+.PHONY: siteexport
+siteexport: ## Build the separate site export tool (tools/siteexport; not part of the ZeroStack binary)
+	cd tools/siteexport && go build -o ../../bin/siteexport .
+
+.PHONY: siteexport-test
+siteexport-test: ## Tests of the site export tool (needs Chrome or Chromium for the browser test)
+	cd tools/siteexport && go test -count=1 ./...
+
 .PHONY: smoke
 smoke: build ## End-to-end smoke test of the real binary (control + origin)
 	scripts/smoke-api.sh
