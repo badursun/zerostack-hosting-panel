@@ -18,6 +18,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/diskfull"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/revision"
+	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
 )
 
 // storageSettings is where backups go. It comes from the environment or, if that is empty,
@@ -99,6 +100,11 @@ func (s *Server) backupStorage(ctx context.Context) (storageSettings, string, er
 		return st, "", err
 	}
 	st.SecretKey, err = s.secrets.Get(ctx, storageSecret)
+	if errors.Is(err, secrets.ErrOtherKey) {
+		// Stored under a key that is gone: the storage has to be connected again.
+		s.log.Warn("backup storage was saved with another secret key; connect it again in Settings > Backups", "error", err)
+		return storageSettings{}, "", nil
+	}
 	return st, "panel", err
 }
 

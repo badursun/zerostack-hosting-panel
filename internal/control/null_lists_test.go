@@ -130,6 +130,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/zones",
 		"/api/update",
 		"/api/forms/summary",
+		"/api/key-backup",
 	} {
 		check("empty", path)
 	}
@@ -318,7 +319,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
 		"/api/sites/{id}/forms/turnstile": true, "/api/dashboard": true,
-		"/api/sites/{id}/holding": true,
+		"/api/sites/{id}/holding": true, "/api/key-backup": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":  "binary file download",

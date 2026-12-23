@@ -23,6 +23,11 @@ const KeySize = 32
 // ErrNotFound means no secret is stored under the name.
 var ErrNotFound = errors.New("secret not set")
 
+// ErrOtherKey means the secret was stored under another key (a lost or replaced key): it cannot
+// be read and has to be entered again. It also matches ErrNotFound, so every reader treats it
+// as a secret that is not set instead of failing.
+var ErrOtherKey = fmt.Errorf("secret stored under another key: %w", ErrNotFound)
+
 // ParseKey decodes a base64 (standard or URL, padded or not) 32-byte key.
 func ParseKey(s string) ([]byte, error) {
 	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
@@ -126,7 +131,7 @@ func (b *Box) getWith(ctx context.Context, q rowQuerier, name string) (string, e
 		return "", err
 	}
 	if keyID != b.keyID {
-		return "", fmt.Errorf("secret %q was encrypted with another key (%s); the configured key is %s", name, keyID, b.keyID)
+		return "", fmt.Errorf("%w: secret %q was encrypted with key %s; the configured key is %s", ErrOtherKey, name, keyID, b.keyID)
 	}
 	aead, err := chacha20poly1305.NewX(b.key)
 	if err != nil {
@@ -189,4 +194,88 @@ func (b *Box) Delete(ctx context.Context, name string) error {
 func (b *Box) DeleteTx(ctx context.Context, tx *sql.Tx, name string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM secrets WHERE name = ?`, name)
 	return err
+}
+
+// RotateResult counts the secrets a key change touched.
+type RotateResult struct {
+	Secrets int // re-encrypted under the new key
+	Already int // already under the new key (an earlier, interrupted run)
+}
+
+// RotateTx re-encrypts every stored secret from the old master key to the new one inside the
+// caller's transaction. A secret already under the new key is left as it is; one under any
+// other key stops the rotation, so nothing is half-changed. With dryRun every secret is opened
+// and nothing is written.
+func RotateTx(ctx context.Context, tx *sql.Tx, oldMaster, newMaster []byte, dryRun bool) (RotateResult, error) {
+	from, to := NewBox(oldMaster, nil, nil), NewBox(newMaster, nil, nil)
+	var res RotateResult
+	rows, err := tx.QueryContext(ctx, `SELECT name, key_id FROM secrets ORDER BY name`)
+	if err != nil {
+		return res, err
+	}
+	type entry struct{ name, keyID string }
+	var list []entry
+	for rows.Next() {
+		var e entry
+		if err := rows.Scan(&e.name, &e.keyID); err != nil {
+			rows.Close()
+			return res, err
+		}
+		list = append(list, e)
+	}
+	if err := rows.Close(); err != nil {
+		return res, err
+	}
+	if err := rows.Err(); err != nil {
+		return res, err
+	}
+	for _, e := range list {
+		switch e.keyID {
+		case to.keyID:
+			if _, err := to.GetTx(ctx, tx, e.name); err != nil {
+				return res, err
+			}
+			res.Already++
+			continue
+		case from.keyID:
+		default:
+			return res, fmt.Errorf("secret %q was encrypted with key %s, which is neither the configured key %s nor the new key %s", e.name, e.keyID, from.keyID, to.keyID)
+		}
+		value, err := from.GetTx(ctx, tx, e.name)
+		if err != nil {
+			return res, err
+		}
+		res.Secrets++
+		if dryRun {
+			continue
+		}
+		if err := to.SetTx(ctx, tx, e.name, value); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
+}
+
+// Unreadable is a stored secret saved under another key; only its name and key ID, never a value.
+type Unreadable struct {
+	Name  string `json:"name"`
+	KeyID string `json:"key_id"`
+}
+
+// Unreadable lists the secrets stored under another key than the configured one.
+func (b *Box) Unreadable(ctx context.Context) ([]Unreadable, error) {
+	rows, err := b.r.QueryContext(ctx, `SELECT name, key_id FROM secrets WHERE key_id <> ? ORDER BY name`, b.keyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Unreadable{}
+	for rows.Next() {
+		var u Unreadable
+		if err := rows.Scan(&u.Name, &u.KeyID); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }

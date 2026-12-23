@@ -374,7 +374,13 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			"setup_code", s.setup.Value(), "setup_expires", expires.Format(time.RFC3339))
 	}
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
-	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
+	// Secrets saved under another (lost or replaced) key read as not set; say once which ones.
+	if lost, err := s.secrets.Unreadable(ctx); err == nil {
+		for _, u := range lost {
+			log.Warn("stored secret was saved with another key and cannot be read; enter it again in the panel", "item", u.Name, "encryption_fingerprint", u.KeyID)
+		}
+	}
+	s.routes = append(append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...), s.keyBackupRoutes()...)
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
 	s.routes = append(s.routes, s.mailRoutes()...)
 	s.routes = append(s.routes, s.backupRoutes()...)

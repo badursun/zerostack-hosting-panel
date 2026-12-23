@@ -94,6 +94,14 @@ func (s *Server) backupsOverview(ctx context.Context) (map[string]any, error) {
 			out["storage_error"] = storageCode(err)
 		} else if ids != nil {
 			out["snapshots"] = ids
+			// Restore points made before a key rotation open only with the old key.
+			other := []string{}
+			for _, id := range ids {
+				if _, err := m.Snapshot(ctx, id); errors.Is(err, backup.ErrForeign) {
+					other = append(other, id)
+				}
+			}
+			out["snapshots_other_key"] = other
 		}
 	}
 	return out, nil
