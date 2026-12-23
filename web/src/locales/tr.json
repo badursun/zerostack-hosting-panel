@@ -595,6 +595,10 @@
     "other": "{count} gün kaldı"
   },
   "site.value.sent": "30 günde {count} gönderildi",
+  "site.value.sentShort": "{count} gönderildi",
+  "site.value.failed": "{count} iletilemedi",
+  "site.value.notSetUp": "Kurulmadı",
+  "site.value.expired": "Süresi doldu",
   "site.value.saved": "{bytes} kazanç",
   "site.value.holdingOn": "Açık",
   "site.value.holdingOff": "Kapalı",

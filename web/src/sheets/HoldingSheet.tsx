@@ -155,7 +155,8 @@ function HoldingBody({ site, holding }: { site: Site; holding: SiteHolding }) {
                 {past ? t('errors.site.invalid_maintenance_until') : t('site.maintenance.untilHint')}
               </p>
             </div>
-            <Button type="submit" className="w-fit max-sm:w-full">
+            {/* Secondary: the page's own primary action is saving the holding page. */}
+            <Button type="submit" variant="outline" className="w-fit max-sm:w-full">
               <Power aria-hidden="true" />
               {t('site.maintenance.start')}
             </Button>
