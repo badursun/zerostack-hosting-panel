@@ -83,10 +83,10 @@ adresleri de bulunur. Gizli bilgiler (ayarlardaki parolalar ve anahtarlar) ile v
 - *Yedek deposu anahtarları reddetti. Bu bucket için okuma ve yazma izni gerekir.* — Token'da **Object Read & Write** izni yok, token
   başka bir bucket'a sınırlı, Access Key ID ya da Secret Access Key yanlış veya yedek deposu adresi başka bir hesaba ait. Bu bucket
   için **Object Read & Write** izinli R2 token'ını oluşturun ya da düzeltin, sonra iki anahtarı yeniden girip *Dene ve bağla*
-  deyin. Var olan yedek deposunu Secret Access Key yazmadan değiştirirken saklı sır yalnızca aynı adrese ve Access Key ID'ye
-  gönderilir; ikisinden birini değiştirirseniz sırrı yeniden girin.
+  deyin. Var olan yedek deposunu Secret Access Key yazmadan değiştirirken saklı anahtar yalnızca aynı adrese ve Access Key ID'ye
+  gönderilir; ikisinden birini değiştirirseniz anahtarı yeniden girin.
 - *Böyle bir bucket yok.* — *Bucket* alanında yazım hatası olup olmadığına, adresin doğru hesap kimliğini kullanıp
-  kullanmadığına ve yargı bölgesine bakın: bir yargı bölgesinde oluşturulan bucket o yargı bölgesinin ucunu kullanmalıdır.
+  kullanmadığına ve yargı bölgesine bakın: bir yargı bölgesinde oluşturulan bucket o yargı bölgesinin adresini kullanmalıdır.
   Adres bucket adıyla bitiyorsa *Bucket* boş bırakılabilir ya da onunla aynı olabilir.
 - *Adresi, bucket'ı, klasörü ve iki anahtarı kontrol edin.* — Alanlardan biri geçersiz: adres tam bir `https://` adresi
   olmalıdır (düz `http://` yalnızca yerel ya da özel bir ağda kabul edilir), bucket adı bucket kurallarına uymalıdır, klasör harf, rakam,

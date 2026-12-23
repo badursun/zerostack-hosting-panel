@@ -10,6 +10,7 @@ on:
       - README.tr.md
       - CHANGELOG.md
       - assets/**
+      - deploy/compose/**
       - web/public/favicon.svg
       - .github/workflows/pages.yml
   push:
@@ -20,6 +21,7 @@ on:
       - README.tr.md
       - CHANGELOG.md
       - assets/**
+      - deploy/compose/**
       - web/public/favicon.svg
       - .github/workflows/pages.yml
   workflow_dispatch:

@@ -210,7 +210,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
       await expect(menu).toBeVisible()
       await expectNoOverflow(menu, 'side menu')
     } else {
-      await page.getByRole('button', { name: 'Kenar çubuğunu aç/kapat' }).click()
+      await page.getByRole('button', { name: 'Yan menüyü aç/kapat' }).click()
       const menu = page.locator('[data-slot="sidebar"][data-mobile="true"]')
       await expect(menu).toBeVisible()
       await expect(menu.getByRole('link', { name: 'Siteler' })).toBeVisible()

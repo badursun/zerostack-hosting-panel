@@ -9,7 +9,8 @@ reliability, performance and ease of operation of a small feature set, not the n
 - **Features:** open a *Feature request* first and wait for `status: accepted` before writing
   code. Proposals that fall under the out-of-scope list (see README) will be closed.
 - **Security issues:** never in public issues — see [SECURITY.md](SECURITY.md).
-- **Translations:** use the *Translation* form or send a PR touching only locale files.
+- **Translations:** use the *Translation* form or send a PR touching only locale files. The Turkish texts of the panel, the
+  mails, the README, the guides and the project page share one word list: `internal/i18n/wording_tr_test.go`.
 
 ## Branches
 

@@ -30,7 +30,7 @@ test('side menu: the week, the busiest sites and the services, in every size', a
     await page.evaluate((l) => localStorage.setItem('zerostack.language', l), lang)
     await page.emulateMedia({ colorScheme: theme })
     await page.goto('/audit')
-    if (phone) await page.getByRole('button', { name: /Toggle sidebar|Kenar çubuğunu/i }).first().click()
+    if (phone) await page.getByRole('button', { name: /Toggle sidebar|Yan menüyü/i }).first().click()
     const card = page.getByRole('link', { name: /Last 7 days|Son 7 gün/ })
     await expect(card).toContainText(lang === 'en' ? '1.23M' : '1,23')
     await page.screenshot({ path: info.outputPath(`${lang}-${theme}.png`), animations: 'disabled' })
@@ -56,7 +56,7 @@ test('side menu: the week, the busiest sites and the services, in every size', a
   await page.setViewportSize({ width: 1280, height: 800 })
 
   // Narrow: only icons, the services keep their dots.
-  await page.getByRole('button', { name: /Kenar çubuğunu/ }).first().click()
+  await page.getByRole('button', { name: /Yan menüyü/ }).first().click()
   await expect(page.getByRole('link', { name: /Son 7 gün/ })).toBeHidden()
   await expect(page.getByRole('link', { name: /^Yedek deposu/ })).toBeVisible()
   await page.screenshot({ path: info.outputPath('narrow.png'), animations: 'disabled' })
