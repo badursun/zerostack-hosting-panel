@@ -76,7 +76,7 @@ type Config struct {
 	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" help:"Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365)."`
 	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
 	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
-	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (control default: one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; origin uses the published manifest; \"off\" disables). Needs a DNS record."`
+	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (control default: one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; origin uses the published manifest; \"off\" disables). Needs a DNS record. A name under another registered domain keeps previewed sites' cookies away from the panel."`
 	PreviewURL             string        `env:"ZEROSTACK_PREVIEW_URL" help:"Base URL of the preview host as browsers reach it (default https://<preview host>)."`
 	Proxy                  string        `env:"ZEROSTACK_PROXY" default:"none" help:"Reverse proxy integration: caddy, traefik or none (routes managed by hand)."`
 	OriginUpstream         string        `env:"ZEROSTACK_ORIGIN_UPSTREAM" default:"http://127.0.0.1:8081" help:"Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081."`
