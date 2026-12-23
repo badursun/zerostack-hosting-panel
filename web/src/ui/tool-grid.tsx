@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import type { LucideIcon } from 'lucide-react'
+import { ChevronRight, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 // The plain tool grid of ADR-0026: icons in the text colour, thin lines instead of boxes, a title
@@ -12,12 +12,13 @@ const valueTone: Record<CellValueKind, string> = {
   bad: 'font-medium text-[var(--status-bad-fg)] [--dot:var(--status-bad)]',
 }
 
-/** Two columns on wide screens, one on narrow ones; cells are divided by hairlines. */
+/** Two columns on wide screens, one on narrow ones; cells are divided by hairlines. An odd last
+ * cell spans both columns, so no empty cell is left. */
 export function ToolGrid({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-2" aria-label={title}>
       <h3 className="text-muted-foreground text-sm font-medium">{title}</h3>
-      <div className="grid grid-cols-[minmax(0,1fr)] border-t sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>*:nth-child(odd)]:border-e">{children}</div>
+      <div className="grid grid-cols-[minmax(0,1fr)] border-t sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>*:nth-child(odd)]:border-e sm:[&>*:nth-child(odd):last-child]:col-span-2 sm:[&>*:nth-child(odd):last-child]:border-e-0">{children}</div>
     </section>
   )
 }
@@ -48,7 +49,7 @@ export function ToolCell({
         type="button"
         onClick={onClick}
         aria-describedby={hintId}
-        className="hover:bg-accent focus-visible:ring-ring/50 flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-inset pointer-coarse:min-h-14"
+        className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-inset pointer-coarse:min-h-14"
       >
         <Icon aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
@@ -60,6 +61,7 @@ export function ToolCell({
             <span className="truncate">{value}</span>
           </span>
         )}
+        <ChevronRight aria-hidden="true" className="text-muted-foreground/70 size-4 shrink-0" />
       </button>
       <span
         id={hintId}

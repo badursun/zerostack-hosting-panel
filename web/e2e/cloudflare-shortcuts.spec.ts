@@ -110,7 +110,8 @@ test('cloudflare shortcuts in the site summary', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('02-cleared.png') })
   await expect(toast).toBeHidden({ timeout: 6000 })
 
-  await section.getByRole('button', { name: 'Cloudflare details' }).click()
+  await section.getByRole('button', { name: 'More Cloudflare actions' }).click()
+  await page.getByRole('menuitem', { name: 'Cloudflare details' }).click()
   const cloud = page.getByRole('dialog', { name: 'Cloudflare', exact: true })
   await expect(cloud.getByText('Zone: example.com · Production')).toBeVisible()
   await page.keyboard.press('Escape')

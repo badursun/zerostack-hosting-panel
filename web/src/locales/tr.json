@@ -596,6 +596,8 @@
   },
   "site.value.sent": "30 günde {count} gönderildi",
   "site.value.saved": "{bytes} kazanç",
+  "site.value.holdingOn": "Açık",
+  "site.value.holdingOff": "Kapalı",
   "cloudflare.shortcut.more": "Diğer Cloudflare işlemleri",
   "site.renameHint": "Ad yalnızca bu panelde görünür.",
   "common.add": "Ekle",

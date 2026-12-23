@@ -149,7 +149,13 @@ export function SiteOverview({ site }: { site: Site }) {
           onClick={() => go('subscription')}
         />
         <ToolCell icon={Mail} title={t('forms.title')} hint={formsHint} {...formsValue(t, forms)} onClick={() => go('forms')} />
-        <ToolCell icon={FileText} title={t('site.holding.title')} hint={t('site.holding.tileDesc')} onClick={() => go('holding')} />
+        <ToolCell
+          icon={FileText}
+          title={t('site.holding.title')}
+          hint={t('site.holding.tileDesc')}
+          {...(site.state === 'active' ? { value: t('site.value.holdingOff') } : { value: t('site.value.holdingOn'), valueKind: 'warn' as const })}
+          onClick={() => go('holding')}
+        />
       </ToolGrid>
 
       <ToolGrid title={t('site.group.website')}>

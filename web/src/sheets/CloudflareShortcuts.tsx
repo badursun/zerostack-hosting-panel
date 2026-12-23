@@ -133,7 +133,8 @@ export function CloudflareShortcuts({ site }: { site: Site }) {
             </Button>
           </>
         )}
-        {zone && dns === 'ok' && (
+        {/* One menu for the rest: Fix DNS while DNS is right, and the details. */}
+        {status && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="icon" className="pointer-fine:size-8" aria-label={t('cloudflare.shortcut.more')}>
@@ -141,17 +142,18 @@ export function CloudflareShortcuts({ site }: { site: Site }) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem disabled={system.isPending} onSelect={fixDns}>
-                <Wrench />
-                {t('cloudflare.shortcut.dnsFix')}
+              {zone && dns === 'ok' && (
+                <DropdownMenuItem disabled={system.isPending} onSelect={fixDns}>
+                  <Wrench />
+                  {t('cloudflare.shortcut.dnsFix')}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={openAll}>
+                <ChevronRight />
+                {t('cloudflare.shortcut.all')}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        )}
-        {status && (
-          <Button type="button" variant="ghost" size="icon" className="pointer-fine:size-8" aria-label={t('cloudflare.shortcut.all')} onClick={openAll}>
-            <ChevronRight aria-hidden="true" />
-          </Button>
         )}
       </div>
       <CloudflareDnsFix
