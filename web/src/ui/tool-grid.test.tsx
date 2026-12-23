@@ -27,3 +27,10 @@ it('keeps the hint out of the way of clicks', () => {
   expect(hint).toHaveTextContent('Change addresses and SSL')
   expect(hint).toHaveClass('pointer-events-none')
 })
+
+it('never cuts the title; a long value gives way instead', () => {
+  renderCell()
+  const title = screen.getByText('Domains')
+  expect(title).not.toHaveClass('truncate')
+  expect(screen.getByText('Expires in 3 days')).toHaveClass('truncate')
+})

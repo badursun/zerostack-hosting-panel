@@ -52,11 +52,12 @@ export function ToolCell({
         className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-start outline-none focus-visible:ring-[3px] focus-visible:ring-inset pointer-coarse:min-h-14"
       >
         <Icon aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        {/* The title is never cut: it may wrap, the value gives way first. */}
+        <span className="min-w-0 flex-1 text-sm font-medium break-words">{title}</span>
         {/* A space, so a screen reader reads the title and the value as two words. */}
         {value && ' '}
         {value && (
-          <span className={cn('text-muted-foreground inline-flex max-w-[60%] min-w-0 items-center gap-1.5 text-[13px]', valueKind && valueTone[valueKind])}>
+          <span className={cn('text-muted-foreground inline-flex max-w-[45%] min-w-0 shrink-0 items-center gap-1.5 text-[13px]', valueKind && valueTone[valueKind])}>
             {valueKind && <span aria-hidden="true" className="size-1.5 shrink-0 bg-[var(--dot)]" />}
             <span className="truncate">{value}</span>
           </span>

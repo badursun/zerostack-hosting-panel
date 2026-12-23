@@ -4,18 +4,20 @@ import type { MessageKey } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 
 // Status colours come from CSS variables so the colour-blind-safe palette can replace them.
+// Quiet by rule (ADR-0026): no filled pill, a small dot and a word; only a warning or a problem
+// colours its word, good news stays in the muted text colour.
 const tone = {
-  ok: 'bg-[color-mix(in_oklab,var(--status-ok)_13%,transparent)] text-[var(--status-ok-fg)] [--dot:var(--status-ok)]',
-  warn: 'bg-[color-mix(in_oklab,var(--status-warn)_16%,transparent)] text-[var(--status-warn-fg)] [--dot:var(--status-warn)]',
-  bad: 'bg-[color-mix(in_oklab,var(--status-bad)_13%,transparent)] text-[var(--status-bad-fg)] [--dot:var(--status-bad)]',
-  info: 'bg-primary/10 text-primary [--dot:var(--primary)]',
-  muted: 'bg-muted text-muted-foreground [--dot:var(--muted-foreground)]',
+  ok: 'text-muted-foreground [--dot:var(--status-ok)]',
+  warn: 'text-[var(--status-warn-fg)] [--dot:var(--status-warn)]',
+  bad: 'text-[var(--status-bad-fg)] [--dot:var(--status-bad)]',
+  info: 'text-muted-foreground [--dot:var(--primary)]',
+  muted: 'text-muted-foreground [--dot:var(--muted-foreground)]',
 } as const
 
-/** A soft status badge with a coloured dot. */
+/** A status: a coloured dot and a word, no background. */
 export function Status({ kind, children, className }: { kind: keyof typeof tone; children: React.ReactNode; className?: string }) {
   return (
-    <span className={cn('inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs font-medium whitespace-nowrap', tone[kind], className)}>
+    <span className={cn('inline-flex h-6 items-center gap-1.5 text-xs font-medium whitespace-nowrap', tone[kind], className)}>
       <span aria-hidden="true" className="size-1.5 shrink-0 bg-[var(--dot)]" />
       {children}
     </span>

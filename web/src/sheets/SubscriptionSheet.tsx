@@ -93,36 +93,38 @@ function Subscription({ site }: { site: Site }) {
       <Reminders site={site} />
 
       <Section title={t('subscription.status')}>
-        <Action
-          title={active ? t('site.suspend') : maintenance ? t('site.maintenance.end') : t('site.resume')}
-          text={active ? t('site.suspend.desc') : maintenance ? t('site.maintenance.endDesc') : t('site.resume.desc')}
-          button={
-            <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => setDialog('state')}>
-              <Power aria-hidden="true" />
-              {active ? t('site.suspend') : maintenance ? t('site.maintenance.end') : t('site.resume')}
-            </Button>
-          }
-        />
-        <Action
-          title={t('site.holding.title')}
-          text={t('site.holding.tileDesc')}
-          button={
-            <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => open({ panel: 'holding' })}>
-              <FileText aria-hidden="true" />
-              {t('site.holding.open')}
-            </Button>
-          }
-        />
-        <Action
-          title={t('site.delete')}
-          text={t('site.delete.desc')}
-          button={
-            <Button variant="outline" size="sm" className="text-destructive max-sm:w-full" onClick={() => setDialog('delete')}>
-              <Trash2 aria-hidden="true" />
-              {t('site.delete')}
-            </Button>
-          }
-        />
+        <div className="divide-y border-y">
+          <Action
+            title={active ? t('site.suspend') : maintenance ? t('site.maintenance.end') : t('site.resume')}
+            text={active ? t('site.suspend.desc') : maintenance ? t('site.maintenance.endDesc') : t('site.resume.desc')}
+            button={
+              <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => setDialog('state')}>
+                <Power aria-hidden="true" />
+                {active ? t('site.suspend') : maintenance ? t('site.maintenance.end') : t('site.resume')}
+              </Button>
+            }
+          />
+          <Action
+            title={t('site.holding.title')}
+            text={t('site.holding.tileDesc')}
+            button={
+              <Button variant="outline" size="sm" className="max-sm:w-full" onClick={() => open({ panel: 'holding' })}>
+                <FileText aria-hidden="true" />
+                {t('site.holding.open')}
+              </Button>
+            }
+          />
+          <Action
+            title={t('site.delete')}
+            text={t('site.delete.desc')}
+            button={
+              <Button variant="outline" size="sm" className="text-destructive max-sm:w-full" onClick={() => setDialog('delete')}>
+                <Trash2 aria-hidden="true" />
+                {t('site.delete')}
+              </Button>
+            }
+          />
+        </div>
       </Section>
     </div>
   )
@@ -172,7 +174,7 @@ function Reminders({ site }: { site: Site }) {
 
 function Action({ title, text, button }: { title: string; text: string; button: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0 flex-1 basis-48">
         <p className="text-sm font-medium">{title}</p>
         <p className="text-muted-foreground text-xs">{text}</p>

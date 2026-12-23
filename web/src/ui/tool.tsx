@@ -10,6 +10,11 @@ const plain = 'text-muted-foreground'
 const tints = { blue: plain, violet: plain, emerald: plain, amber: plain } as const
 export type Tint = keyof typeof tints
 
+/** Tool rows as one plain list (ADR-0026): hairlines between rows instead of a box per row. */
+export function ToolList({ children }: { children: React.ReactNode }) {
+  return <div className="grid grid-cols-[minmax(0,1fr)] border-t [&>button]:border-x-0 [&>button]:border-t-0">{children}</div>
+}
+
 export function ToolRow({
   icon: Icon,
   tint,
@@ -31,8 +36,8 @@ export function ToolRow({
       onClick={onClick}
       className="group hover:bg-accent/60 focus-visible:ring-ring/50 flex w-full items-center gap-4 border p-4 text-start outline-none focus-visible:ring-[3px]"
     >
-      <span className={cn('flex size-12 shrink-0 items-center justify-center', tints[tint])}>
-        <Icon aria-hidden="true" className="size-6" />
+      <span className={cn('flex size-9 shrink-0 items-center justify-center', tints[tint])}>
+        <Icon aria-hidden="true" className="size-5" />
       </span>
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5">
         <span className="grid min-w-0 flex-1 basis-44 gap-0.5">

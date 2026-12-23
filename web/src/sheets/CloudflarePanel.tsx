@@ -83,7 +83,7 @@ export function CloudflareSitePanel({ siteId, status }: { siteId: string; status
       ))}
       <CloudflareCertificate siteId={siteId} status={status} />
       {showControls && (
-        <div className="grid gap-3 border p-3">
+        <div className="grid gap-3 border-t pt-3">
           <label className="pointer-coarse:min-h-11 flex cursor-pointer items-start gap-3 text-sm pointer-coarse:items-center">
             <input
               type="checkbox"

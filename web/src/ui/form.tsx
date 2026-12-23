@@ -63,7 +63,7 @@ export function Section({ title, children, action }: { title: string; children: 
   return (
     <section className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-muted-foreground min-w-0 text-xs font-medium tracking-wide uppercase">{title}</h3>
+        <h3 className="text-muted-foreground min-w-0 text-sm font-medium">{title}</h3>
         {action}
       </div>
       {children}

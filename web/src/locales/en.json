@@ -595,6 +595,10 @@
     "other": "{count} days left"
   },
   "site.value.sent": "{count} sent in 30 days",
+  "site.value.sentShort": "{count} sent",
+  "site.value.failed": "{count} failed",
+  "site.value.notSetUp": "Not set up",
+  "site.value.expired": "Expired",
   "site.value.saved": "{bytes} saved",
   "site.value.holdingOn": "On",
   "site.value.holdingOff": "Off",
