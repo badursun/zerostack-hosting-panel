@@ -225,9 +225,10 @@ func Clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	return clone(ctx, src, dir, privPEM, knownHostKey, acct, 0)
 }
 
-// CloneWithLimit is Clone bounded to maxBytes for the transfer and the checked-out tree.
+// CloneWithLimit is Clone bounded to maxBytes for the transfer, the received objects and the
+// checked-out tree, run in a child process with its own memory limit.
 func CloneWithLimit(ctx context.Context, src Source, dir string, privPEM []byte, knownHostKey string, acct *Account, maxBytes int64) (Result, error) {
-	return clone(ctx, src, dir, privPEM, knownHostKey, acct, maxBytes)
+	return cloneIsolated(ctx, src, dir, privPEM, knownHostKey, acct, maxBytes)
 }
 
 func clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHostKey string, acct *Account, maxBytes int64) (Result, error) {
@@ -283,12 +284,26 @@ func clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 		}
 		opts.Auth = auth
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
+	cloneCtx := ctx
+	stopWatch := func() {}
 	if maxBytes > 0 {
 		ctx = context.WithValue(ctx, cloneBudgetKey{}, &cloneBudget{remaining: maxBytes})
+		// What the transfer writes is measured on disk too, whatever the transport (SSH has no
+		// byte counter). The checkout that follows is bounded by validateTree.
+		var cancelCause context.CancelCauseFunc
+		cloneCtx, cancelCause = context.WithCancelCause(ctx)
+		watchCtx, stop := context.WithCancel(cloneCtx)
+		stopWatch = stop
+		go watchDisk(watchCtx, dir, maxBytes, cancelCause)
+		defer cancelCause(nil)
 	}
-	repo, err := git.PlainCloneContext(ctx, dir, false, opts)
+	repo, err := git.PlainCloneContext(cloneCtx, dir, false, opts)
+	stopWatch()
+	if errors.Is(context.Cause(cloneCtx), ErrTooLarge) {
+		return Result{}, ErrTooLarge
+	}
 	if err != nil {
 		if diskfull.IsFull(err) {
 			return Result{}, err
@@ -439,13 +454,15 @@ func ZipTree(dir, subdir, dst string, maxBytes int64) error {
 }
 
 // UseTestTLS trusts a test server's certificate and allows any address (tests only).
+// Clones then run in this process, where the certificate is installed (see UseTestWorker).
 func UseTestTLS(conf *tls.Config) (restore func()) {
-	prev := Allow
+	prev, prevIn := Allow, cloneInWorker
 	Allow = func(netip.Addr) bool { return true }
+	cloneInWorker = false
 	installHTTPS(conf)
 	apiClient = newHTTPClient(conf, 30*time.Second)
 	return func() {
-		Allow = prev
+		Allow, cloneInWorker = prev, prevIn
 		installHTTPS(nil)
 		apiClient = newHTTPClient(nil, 30*time.Second)
 	}
