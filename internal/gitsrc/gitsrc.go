@@ -328,8 +328,10 @@ func clone(ctx context.Context, src Source, dir string, privPEM []byte, knownHos
 	if err != nil {
 		return Result{}, ErrClone
 	}
-	files := tree.Files()
-	if err := validateTree(files, maxBytes); err != nil {
+	if err := validateTree(ctx, tree, maxBytes); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return Result{}, fmt.Errorf("%w: %w", ErrClone, err)
+		}
 		return Result{}, err
 	}
 	wt, err := repo.Worktree()

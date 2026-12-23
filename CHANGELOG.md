@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **Hardening** — tighter retry bounds, resource limits and input validation across background jobs, Git sources, database restore, the installer and Caddy setup.
+- **Git sources** — repositories that name an excessive number of tree entries are refused before checkout, a single folder's entries are bounded, and tree validation stops when the job is cancelled.
 - **Site analysis** — analysis runs in an isolated worker process and lists files it could not read as skipped in the report while the rest of the site is still measured.
 - **Content processing** — minification and image conversion run in isolated child processes with memory, stack and time limits. A page, code file or image that hits a limit is skipped with its own reason instead of affecting the panel or other sites; minify worker failures no longer report a syntax error. JPEG colour range is preserved across conversion; PNG images above the lossless budget are left untouched and reported as too large. Update previews no longer wait for an image conversion, and a site with many image folders keeps all referenced images.
 - **Control memory limit** — the supplied Compose files and the systemd control unit now cap control (including its content workers) at 1 GiB. Existing Docker installations should copy the updated Compose file or apply the 1 GiB limit to their control service before updating; origin is unchanged.

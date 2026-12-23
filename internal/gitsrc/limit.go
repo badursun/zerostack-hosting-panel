@@ -1,12 +1,26 @@
 package gitsrc
 
 import (
+	"context"
 	"io"
 	"net/http"
+	"path"
 	"sync"
 
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+)
+
+const (
+	// maxTreeEntries bounds every entry in one repository (files, folders and submodules).
+	// A repository often holds folders beside the selected Subdir, so the whole-tree cap is
+	// higher than the 20,000 files a published site may contain; the archive still enforces
+	// that file limit on the packed site.
+	maxTreeEntries = 100_000
+	// maxFolderEntries bounds the direct entries of one folder (matching the archive's
+	// 20,000-file limit). go-git's checkout cost grows with the square of a folder's entries,
+	// so a single folder cannot use the whole-repository cap.
+	maxFolderEntries = 20_000
 )
 
 // cloneBudget limits the total bytes read from HTTP responses during one clone.
@@ -64,26 +78,65 @@ func (b *budgetBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// validateTree refuses a commit whose total file size exceeds maxBytes or that contains
-// symbolic links, before anything is written to the working tree.
-func validateTree(files *object.FileIter, maxBytes int64) error {
-	defer files.Close()
+type treeEntryWalker interface {
+	Next() (string, object.TreeEntry, error)
+}
+
+// validateTree refuses a commit with more entries than maxTreeEntries in the repository or
+// maxFolderEntries in one folder, one whose total file size exceeds maxBytes, or one that
+// contains symbolic links, before anything is written to the working tree. Directories and
+// submodules count too: a tree of empty folders can name an enormous number of entries
+// without a single file.
+func validateTree(ctx context.Context, tree *object.Tree, maxBytes int64) error {
+	walker := object.NewTreeWalker(tree, true, nil)
+	defer walker.Close()
+	return validateTreeEntries(ctx, walker, maxBytes, func(entry object.TreeEntry) (int64, error) {
+		f, err := tree.TreeEntryFile(&entry)
+		if err != nil {
+			return 0, err
+		}
+		return f.Size, nil
+	})
+}
+
+func validateTreeEntries(ctx context.Context, walker treeEntryWalker, maxBytes int64, fileSize func(object.TreeEntry) (int64, error)) error {
+	entries := 0
+	folders := map[string]int{}
 	var total int64
 	for {
-		f, err := files.Next()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name, entry, err := walker.Next()
 		if err == io.EOF {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return nil
 		}
 		if err != nil {
 			return ErrClone
 		}
-		if f.Mode == filemode.Symlink {
+		if entry.Mode == filemode.Symlink {
 			return ErrSymlink
 		}
-		if f.Mode == filemode.Dir || f.Mode == filemode.Submodule {
+		entries++
+		if entries > maxTreeEntries {
+			return ErrTooLarge
+		}
+		folder := path.Dir(name)
+		folders[folder]++
+		if folders[folder] > maxFolderEntries {
+			return ErrTooLarge
+		}
+		if entry.Mode == filemode.Dir || entry.Mode == filemode.Submodule {
 			continue
 		}
-		total += f.Size
+		size, err := fileSize(entry)
+		if err != nil {
+			return ErrClone
+		}
+		total += size
 		if maxBytes > 0 && total > maxBytes {
 			return ErrTooLarge
 		}
