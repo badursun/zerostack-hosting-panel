@@ -46,11 +46,20 @@ func TestPreviewHost(t *testing.T) {
 		t.Fatalf("Clear-Site-Data on open: %q", got)
 	}
 	cookie := open.Header().Get("Set-Cookie")
-	for _, attr := range []string{preview.CookieName + "=" + token, "HttpOnly", "Secure", "SameSite=Lax", "Path=/"} {
+	for _, attr := range []string{preview.CookieName + "=cookie.", "Max-Age=3600", "HttpOnly", "Secure", "SameSite=Lax", "Path=/"} {
 		if !strings.Contains(cookie, attr) {
 			t.Fatalf("cookie lacks %q: %s", attr, cookie)
 		}
 	}
+	session := strings.TrimPrefix(strings.Split(cookie, ";")[0], preview.CookieName+"=")
+	// The link works once, and the link itself is no cookie.
+	if rec := f.do("GET", "p.panel.example.com", preview.OpenPath+token); rec.Code != 404 || rec.Header().Get("Set-Cookie") != "" {
+		t.Fatalf("link opened twice: %d", rec.Code)
+	}
+	if rec := f.do("GET", "p.panel.example.com", "/", "Cookie", preview.CookieName+"="+token); rec.Code != 404 {
+		t.Fatalf("link used as a cookie: %d", rec.Code)
+	}
+	token = session
 	rec := f.do("GET", "p.panel.example.com", "/", "Cookie", preview.CookieName+"="+token)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "suspended site") {
 		t.Fatalf("preview: %d %q", rec.Code, rec.Body.String())

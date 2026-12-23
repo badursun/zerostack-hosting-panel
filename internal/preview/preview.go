@@ -14,8 +14,12 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 )
 
-// TTL is how long a preview link and its cookie stay valid.
+// TTL is how long a preview stays open in the browser (its cookie) and a thumbnail token lives.
 const TTL = time.Hour
+
+// LinkTTL is how long a link that opens a preview can be used; it works once (origin keeps the
+// used ones), and the cookie it sets lasts TTL.
+const LinkTTL = 2 * time.Minute
 
 // CookieName is the preview cookie on the preview host.
 const CookieName = "zs_preview"
@@ -28,8 +32,9 @@ const ThumbPath = "/_zs/thumb/"
 
 // Token purposes keep preview links and thumbnail tokens from being interchangeable.
 const (
-	PurposePreview = "preview"
+	PurposePreview = "preview" // the link that opens a preview
 	PurposeThumb   = "thumb"
+	PurposeCookie  = "cookie" // the preview cookie origin sets after a link was opened
 )
 
 func mac(key []byte, payload string) string {
