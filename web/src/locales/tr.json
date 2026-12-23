@@ -585,6 +585,20 @@
   "site.thumbnail": "Sitenin canlı görünümü",
   "site.thumbnail.open": "Önizlemeyi yeni sekmede aç",
   "site.rename": "Siteyi yeniden adlandır",
+  "site.more": "Bu site için diğer işlemler",
+  "site.value.domains": {
+    "one": "{count} adres",
+    "other": "{count} adres"
+  },
+  "site.value.daysLeft": {
+    "one": "{count} gün kaldı",
+    "other": "{count} gün kaldı"
+  },
+  "site.value.sent": "30 günde {count} gönderildi",
+  "site.value.saved": "{bytes} kazanç",
+  "site.value.holdingOn": "Açık",
+  "site.value.holdingOff": "Kapalı",
+  "cloudflare.shortcut.more": "Diğer Cloudflare işlemleri",
   "site.renameHint": "Ad yalnızca bu panelde görünür.",
   "common.add": "Ekle",
   "domains.title": "Alan adları ve SSL",

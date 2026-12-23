@@ -137,7 +137,7 @@ test('performance: analysis findings, optimize and load test', async ({ page }, 
   const site = page.getByRole('dialog', { name })
   await expect(site).toBeInViewport()
   const entry = site.getByRole('button', { name: /^Performance & optimization/ })
-  await expect(entry).toContainText('Not analyzed yet.')
+  await expect(entry).toHaveAccessibleDescription('Not analyzed yet.')
   await page.screenshot({ path: info.outputPath('01-site-performance-summary.png') })
 
   await entry.click()

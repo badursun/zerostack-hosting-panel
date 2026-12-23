@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter } from 'react-router'
+import { LucideProvider } from 'lucide-react'
 import { App } from './App'
 import { SessionProvider } from './auth/session'
 import { SheetStackProvider } from './components/sheets'
@@ -29,9 +30,12 @@ createRoot(document.getElementById('root')!).render(
           <SessionProvider>
             <ToastProvider>
               <TooltipProvider delayDuration={300}>
-                <SheetStackProvider>
-                  <App />
-                </SheetStackProvider>
+                {/* Thin icons everywhere (ADR-0026); an icon may still set its own width. */}
+                <LucideProvider strokeWidth={1.5}>
+                  <SheetStackProvider>
+                    <App />
+                  </SheetStackProvider>
+                </LucideProvider>
               </TooltipProvider>
             </ToastProvider>
           </SessionProvider>
