@@ -20,7 +20,7 @@ type site struct {
 	gen         int64
 	index       *content.Index              // nil if no valid generation could be loaded
 	redirects   map[string]content.Redirect // by content.RedirectKey
-	queryRules  bool                        // some rule has a query in its old address
+	queryPaths  map[string]bool             // lowercased paths of rules with a query; nil when none
 	folded      func() *content.Folded      // built when a path is first not found as it is written
 	maintenance *manifest.Maintenance
 	holding     *holding.Page // nil: use the installation default
@@ -73,9 +73,9 @@ func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log
 	for id, ms := range m.Sites {
 		s := &site{id: id, state: ms.State, gen: ms.Index, maintenance: ms.Maintenance, holding: ms.Holding}
 		if old, ok := previous[id]; ok && old.gen == ms.Index && old.index != nil {
-			s.index, s.redirects, s.queryRules, s.folded = old.index, old.redirects, old.queryRules, old.folded
+			s.index, s.redirects, s.queryPaths, s.folded = old.index, old.redirects, old.queryPaths, old.folded
 		} else if ix, err := loader.LoadIndex(id, ms.Index); err == nil {
-			s.index, s.redirects, s.queryRules = ix, redirectMap(ix), hasQueryRules(ix)
+			s.index, s.redirects, s.queryPaths = ix, redirectMap(ix), queryPaths(ix)
 			s.folded = sync.OnceValue(func() *content.Folded { return content.Fold(ix) })
 		} else {
 			log.Error("site index unavailable", "site", id, "generation", ms.Index, "error", err)
@@ -153,11 +153,17 @@ func redirectMap(ix *content.Index) map[string]content.Redirect {
 	return m
 }
 
-func hasQueryRules(ix *content.Index) bool {
+// queryPaths lists the paths (lowercased) that have a rule for an old address with a query, so
+// that a request with a query costs one map lookup unless its path has such a rule.
+func queryPaths(ix *content.Index) map[string]bool {
+	var m map[string]bool
 	for _, r := range ix.Redirects {
-		if strings.Contains(r.From, "?") {
-			return true
+		if path, _, ok := strings.Cut(r.From, "?"); ok {
+			if m == nil {
+				m = map[string]bool{}
+			}
+			m[strings.ToLower(path)] = true
 		}
 	}
-	return false
+	return m
 }

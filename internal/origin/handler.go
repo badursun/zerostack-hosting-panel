@@ -172,8 +172,10 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 		return
 	}
 	// A rule for this query (an old page.asp?id=5, parameters in any order) goes before the rules
-	// for the path. Sites without such rules, and requests without a query, skip it.
-	if s.queryRules && r.URL.RawQuery != "" {
+	// for the path. Only a path that has such a rule builds the key: other requests with a query
+	// cost one map lookup, requests without one nothing.
+	queryRule := r.URL.RawQuery != "" && s.queryPaths != nil && s.queryPaths[strings.ToLower(p)]
+	if queryRule {
 		if rule, ok := s.redirects[p+"?"+content.SortQuery(r.URL.RawQuery)]; ok {
 			follow(w, r, rule)
 			return
@@ -201,7 +203,7 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 	}
 	// Not there as it is written. Addresses from a Windows server often differ in upper and lower case.
 	folded := s.folded()
-	if s.queryRules && r.URL.RawQuery != "" {
+	if queryRule {
 		if rule, ok := s.redirects[folded.Redirect(p+"?"+content.SortQuery(r.URL.RawQuery))]; ok {
 			follow(w, r, rule)
 			return
