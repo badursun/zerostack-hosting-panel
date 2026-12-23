@@ -284,7 +284,8 @@ func TestMCPReadToolsKeepToTheTokensSites(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"job_status", "list_files", "list_releases", "list_sites", "read_file", "search", "site_report", "site_status"}
+	// A read-only token lists the read tools only.
+	want := []string{"confirmation_status", "holding_get", "job_status", "list_files", "list_releases", "list_sites", "read_file", "redirects_get", "search", "site_report", "site_status"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
@@ -363,9 +364,9 @@ func TestMCPToolNeedsItsScope(t *testing.T) {
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	tok := createMCPToken(t, e, cookie, csrf, `{"name":"Reader","scopes":["read"]}`)
-	server := e.s.mcpServer()
+	server := e.s.mcpServer(mcpScopes)
 	ran := false
-	addMCPTool(e.s, server, mcpTool[mcpSiteIn]{
+	addMCPTool(e.s, mcpToolset{server: server, scopes: mcpScopes}, mcpTool[mcpSiteIn]{
 		name: "probe_write", scope: scopeContent,
 		run: func(context.Context, *mcpPrincipal, mcpSiteIn) (any, error) { ran = true; return map[string]any{}, nil },
 	})

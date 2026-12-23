@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
@@ -71,6 +73,12 @@ type Server struct {
 	zoneFetches map[string]*cfZoneFetch // one listing in flight per account and token
 	// mcpLimits holds the per-token rate and concurrency of /mcp.
 	mcpLimits mcpLimiter
+	// mcpRunners runs a confirmed MCP call from its stored arguments, by tool name.
+	mcpRunnersMu sync.Mutex
+	mcpRunners   map[string]mcpRunner
+	// mcpServers are the MCP servers by set of scopes; a token lists only its tools.
+	mcpServersMu sync.Mutex
+	mcpServers   map[string]*mcp.Server
 	// domainNSLookup is a test hook for the DNS NS delegation check of Cloudflare zones;
 	// nil uses the configured/system resolver.
 	domainNSLookup func(ctx context.Context, domain string) ([]string, error)
@@ -398,6 +406,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.healthRoutes()...)
 	s.routes = append(s.routes, s.dashboardRoutes()...)
 	s.routes = append(s.routes, s.mcpTokenRoutes()...)
+	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
 	keepTempLock = true
 	return s, nil
 }

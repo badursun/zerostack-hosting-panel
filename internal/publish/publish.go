@@ -288,6 +288,19 @@ func (p *Publisher) derive(ctx context.Context, site string, files map[string]*c
 
 // change is one publication: the files of the new generation and, optionally, new redirect
 // rules and database changes that must commit atomically with it.
+type actorKey struct{}
+
+// WithActor marks releases made under ctx as made by actor (for example "mcp:Laptop"); the
+// release list shows it before the release's own source.
+func WithActor(ctx context.Context, actor string) context.Context {
+	return context.WithValue(ctx, actorKey{}, actor)
+}
+
+func actorFrom(ctx context.Context) string {
+	a, _ := ctx.Value(actorKey{}).(string)
+	return a
+}
+
 type change struct {
 	files     map[string]*content.Entry
 	dirs      []string
@@ -318,6 +331,10 @@ func (p *Publisher) commit(ctx context.Context, site string, prevGen int64, c ch
 		bytes += e.Size
 	}
 	source := c.source
+	if actor := actorFrom(ctx); actor != "" {
+		// A release made by an MCP client says so in the release list (ADR-0027).
+		source = strings.TrimSuffix(actor+" · "+source, " · ")
+	}
 	if len(source) > 300 {
 		source = source[:300]
 	}
