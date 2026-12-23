@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"mime"
 	"net"
@@ -78,13 +79,26 @@ func (c *smtpConn) wrap(conn net.Conn) {
 	c.w = bufio.NewWriter(conn)
 }
 
+// A server's reply is short: RFC 5321 allows 512 octets per line. Longer lines and replies are
+// refused instead of read into memory, before and after TLS alike.
+const (
+	maxReplyLine = 4 << 10
+	maxReply     = 64 << 10
+)
+
+var errReplyTooLong = errors.New("server reply too long")
+
 func (c *smtpConn) read(ctx context.Context, p *SMTPProvider) (int, []string, error) {
 	_ = c.conn.SetDeadline(p.deadline(ctx))
 	var lines []string
+	total := 0
 	for {
-		line, err := c.r.ReadString('\n')
+		line, err := c.readLine()
 		if err != nil {
 			return 0, lines, err
+		}
+		if total += len(line); total > maxReply {
+			return 0, lines, errReplyTooLong
 		}
 		line = strings.TrimRight(line, "\r\n")
 		if len(line) < 3 {
@@ -98,6 +112,22 @@ func (c *smtpConn) read(ctx context.Context, p *SMTPProvider) (int, []string, er
 		if len(line) == 3 || line[3] == ' ' {
 			return code, lines, nil
 		}
+	}
+}
+
+// readLine reads one line of at most maxReplyLine bytes.
+func (c *smtpConn) readLine() (string, error) {
+	var b []byte
+	for {
+		part, err := c.r.ReadSlice('\n')
+		if len(b)+len(part) > maxReplyLine {
+			return "", errReplyTooLong
+		}
+		b = append(b, part...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		return string(b), err
 	}
 }
 
