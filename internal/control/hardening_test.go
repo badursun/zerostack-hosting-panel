@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -234,5 +235,26 @@ func TestAnonymousDenialOverflowUsesNeutralTargetAndAddress(t *testing.T) {
 	}
 	if firstOverflowIP != 0 {
 		t.Fatalf("first overflow address was attached to %d rows", firstOverflowIP)
+	}
+}
+
+func TestAuthenticatedRequestsRefuseNonSameOriginFetchSite(t *testing.T) {
+	e := newEnv(t)
+	cookie, _ := e.login()
+	for _, site := range []string{"same-site", "cross-site"} {
+		rec := e.do(req{method: "GET", path: "/api/audit", cookie: cookie, headers: map[string]string{"Sec-Fetch-Site": site}})
+		if rec.Code != http.StatusForbidden || errCode(t, rec) != "request.origin" {
+			t.Errorf("Sec-Fetch-Site %s: %d %s", site, rec.Code, rec.Body.String())
+		}
+	}
+	for _, site := range []string{"", "same-origin", "none"} {
+		headers := map[string]string{}
+		if site != "" {
+			headers["Sec-Fetch-Site"] = site
+		}
+		rec := e.do(req{method: "GET", path: "/api/audit", cookie: cookie, headers: headers})
+		if rec.Code != http.StatusOK {
+			t.Errorf("Sec-Fetch-Site %q: %d %s", site, rec.Code, rec.Body.String())
+		}
 	}
 }
