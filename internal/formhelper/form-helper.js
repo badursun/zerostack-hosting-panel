@@ -13,8 +13,10 @@
   var SEND_URL = '/_zerostack/form'
   var TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
   var texts = {
-    en: { sent: 'Thank you. Your message has been sent.', failed: 'Your message could not be sent. Please try again.' },
-    tr: { sent: 'Teşekkürler. Mesajınız gönderildi.', failed: 'Mesajınız gönderilemedi. Lütfen yeniden deneyin.' }
+    en: { sent: 'Thank you. Your message has been sent.', failed: 'Your message could not be sent. Please try again.',
+      unavailable: 'Your message could not be accepted right now and was not sent. Please try again a little later.' },
+    tr: { sent: 'Teşekkürler. Mesajınız gönderildi.', failed: 'Mesajınız gönderilemedi. Lütfen yeniden deneyin.',
+      unavailable: 'Mesajınız şu anda kabul edilemedi ve gönderilmedi. Lütfen biraz sonra yeniden deneyin.' }
   }
   var states = new WeakMap()
   var turnstilePromise = null
@@ -264,7 +266,9 @@
 
     function showFailure(code) {
       resetTurnstile(state)
-      setStatus(form, errorText)
+      var message = errorText
+      if (!form.hasAttribute('data-error') && code === 'form.unavailable') message = words.unavailable
+      setStatus(form, message)
       form.dispatchEvent(new CustomEvent('zerostack:failed', { bubbles: true, detail: { code: code || 'form.unavailable' } }))
     }
 

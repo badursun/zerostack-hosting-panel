@@ -2,12 +2,14 @@ package origin
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +131,48 @@ func TestSelfTest(t *testing.T) {
 	}
 	if err := f.newServer().SelfTest(); err != nil {
 		t.Fatalf("nothing published: %v", err)
+	}
+}
+
+func TestSelfTestIgnoresOneUnavailableSite(t *testing.T) {
+	f := newFixture(t, testsite.Options{})
+	snap := f.srv.h.snap.Load()
+	removeStartPage := func(site string) {
+		t.Helper()
+		ix := snap.siteByID[site].index
+		e := ix.Files["/index.html"]
+		if e == nil {
+			t.Fatalf("%s has no start page", site)
+		}
+		if err := os.Remove(filepath.Join(f.dir, "content", "sites", site, "objects", e.SHA256)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeStartPage(testsite.Beta)
+	if err := f.newServer().SelfTest(); err != nil {
+		t.Fatalf("one other site can still be served, but SelfTest failed: %v", err)
+	}
+	removeStartPage(testsite.Alpha)
+	if err := f.newServer().SelfTest(); err == nil {
+		t.Fatal("no active site can be served, but SelfTest passed")
+	}
+}
+
+func TestSelfTestDoesNotBufferLargeStartPage(t *testing.T) {
+	f := newFixture(t, testsite.Options{})
+	page := bytes.Repeat([]byte("a"), 8<<20)
+	page[0] = '<'
+	f.publish(testsite.Alpha, map[string][]byte{"/index.html": page})
+	srv := f.newServer()
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if err := srv.SelfTest(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 3<<20 {
+		t.Fatalf("SelfTest allocated %d MiB for an 8 MiB start page", alloc>>20)
 	}
 }
 

@@ -156,6 +156,7 @@ func newUpdateEnv(t *testing.T, u *updateServer, keys update.Keys) *env {
 	})
 	e.s.updateKeys = keys
 	e.s.updateVersion = "v0.1.0"
+	e.s.imageVersion = "v0.1.0"
 	e.s.updatePlatform = "linux/amd64"
 	e.s.updateHTTP = u.srv.Client()
 	e.s.updateFreeDisk = func(string) (int64, error) { return 1 << 40, nil }
@@ -1126,5 +1127,18 @@ func TestUpdateChannelURLAlreadyEndingInChannelIsNotDoubled(t *testing.T) {
 				t.Fatalf("legacy channel URL warnings: %d in %s", got, e.logs.String())
 			}
 		})
+	}
+}
+
+func TestUpdateViewReportsImageVersion(t *testing.T) {
+	u := newUpdateServer(t)
+	k := newTestKey(t)
+	e := newUpdateEnv(t, u, k.keys)
+	e.s.updateVersion = "v0.3.0"
+	e.s.imageVersion = "v0.1.0-rc.1"
+	cookie, _ := e.login()
+	v := decodeBody(t, e.getJSON(cookie, "/api/update"))
+	if v["version"] != "v0.3.0" || v["image_version"] != "v0.1.0-rc.1" {
+		t.Fatalf("update view versions: %v", v)
 	}
 }

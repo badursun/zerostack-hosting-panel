@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/andybalholm/brotli"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/textenc"
+	"github.com/badursun/zerostack-hosting-panel/internal/workerproc"
 )
 
 // Code minification (ADR-0020): HTML, CSS and JavaScript get a smaller served copy. Source
@@ -32,6 +34,8 @@ import (
 const (
 	// maxMinifyBytes leaves larger files as they are.
 	maxMinifyBytes = 5 << 20
+	// maxCodeNesting keeps the minifiers from recursing without a bound on deeply nested code.
+	maxCodeNesting = 1000
 )
 
 // Reasons a code file is left as it is.
@@ -40,6 +44,7 @@ const (
 	MinifySyntax     = "syntax"      // the minifier could not parse it
 	MinifyEncoding   = "encoding"    // not UTF-8, as old sites can be: the minifier would damage its letters
 	MinifyTooLarge   = "too_large"   // over 5 MB
+	MinifyFailed     = "failed"      // the worker ran out of memory, time or crashed
 	MinifyNotSmaller = "not_smaller" // no smaller after Brotli at quality 11
 	MinifyChosen     = "chosen"      // left out by the person
 )
@@ -128,8 +133,111 @@ func brotliSize(data []byte, quality int) int64 {
 	return int64(out.Len())
 }
 
-// minifyCode minifies one file. No bundling, no target lowering, no name changes at top level.
+// codeNestingTooDeep reports whether brackets nest deeper than the minifiers should parse.
+// The count is deliberately conservative; a page with this much nesting is left as it is.
+func codeNestingTooDeep(src []byte) bool {
+	depth := 0
+	for _, c := range src {
+		switch c {
+		case '[', '{', '(':
+			depth++
+			if depth > maxCodeNesting {
+				return true
+			}
+		case ']', '}', ')':
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	return false
+}
+
+const (
+	minifyWorkerMemory  = 256 << 20
+	minifyWorkerTimeout = 60 * time.Second
+	minifyWorkerOutput  = 16 << 20
+)
+
+var (
+	errMinifySyntax = errors.New("minify syntax")
+	errMinifyFailed = errors.New("minify worker failed")
+)
+
+func init() {
+	workerproc.Configure("minify", 2)
+	workerproc.Main("minify", maxMinifyBytes, minifyWorkerMemory, func(arg string, src []byte) ([]byte, error) {
+		kind, err := minifyKind(arg)
+		if err != nil {
+			return nil, err
+		}
+		return minifyLocal(kind, src)
+	})
+}
+
+func minifyKind(arg string) (textKind, error) {
+	switch arg {
+	case "js":
+		return kindJS, nil
+	case "css":
+		return kindCSS, nil
+	case "html":
+		return kindHTML, nil
+	}
+	return kindNone, fmt.Errorf("not a code file: %q", arg)
+}
+
+func minifyKindArg(kind textKind) (string, error) {
+	switch kind {
+	case kindJS:
+		return "js", nil
+	case kindCSS:
+		return "css", nil
+	case kindHTML:
+		return "html", nil
+	}
+	return "", errors.New("not a code file")
+}
+
+// minifyCode minifies one file in a child process. No bundling, no target lowering, no name
+// changes at top level. A crash or limit in the child leaves only this file unchanged.
 func minifyCode(kind textKind, src []byte) (out []byte, err error) {
+	return minifyCodeContext(context.Background(), kind, src)
+}
+
+func minifyCodeContext(ctx context.Context, kind textKind, src []byte) (out []byte, err error) {
+	if len(src) > maxMinifyBytes {
+		return nil, fmt.Errorf("%w: code is too large", errMinifySyntax)
+	}
+	arg, err := minifyKindArg(kind)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errMinifySyntax, err)
+	}
+	if codeNestingTooDeep(src) {
+		return nil, fmt.Errorf("%w: code is nested too deeply", errMinifySyntax)
+	}
+	out, err = workerproc.Run(ctx, workerproc.Request{
+		Mode: "minify", Arg: arg, Timeout: minifyWorkerTimeout,
+		InputLimit: maxMinifyBytes, OutputLimit: minifyWorkerOutput, MemoryBytes: minifyWorkerMemory,
+	}, src)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var exitErr *workerproc.WorkerExitError
+		if errors.As(err, &exitErr) && exitErr.Code == 1 {
+			return nil, fmt.Errorf("%w: %s", errMinifySyntax, exitErr.Stderr)
+		}
+		return nil, fmt.Errorf("%w: %v", errMinifyFailed, err)
+	}
+	return out, nil
+}
+
+// minifyLocal is the in-process minifier used only inside the worker child.
+func minifyLocal(kind textKind, src []byte) (out []byte, err error) {
+	if codeNestingTooDeep(src) {
+		return nil, errors.New("code is nested too deeply")
+	}
 	switch kind {
 	case kindJS:
 		res := api.Transform(string(src), api.TransformOptions{
@@ -180,13 +288,20 @@ func minifyCode(kind textKind, src []byte) (out []byte, err error) {
 // evaluateMinify returns the smaller copy and the Brotli sizes of source and result, or
 // why the file is left alone. Only files that are smaller after Brotli are minified.
 func evaluateMinify(kind textKind, contentType string, src []byte, quality int) (out []byte, reason string, beforeBr, afterBr int64) {
+	return evaluateMinifyContext(context.Background(), kind, contentType, src, quality)
+}
+
+func evaluateMinifyContext(ctx context.Context, kind textKind, contentType string, src []byte, quality int) (out []byte, reason string, beforeBr, afterBr int64) {
 	// A page in another encoding can be plain ASCII, with letters as &#351;: the minifiers write UTF-8.
 	if charset := textenc.CharsetFromType(contentType); charset != "" && charset != "utf-8" || !utf8.Valid(src) {
 		return nil, MinifyEncoding, 0, 0
 	}
-	out, err := minifyCode(kind, src)
+	out, err := minifyCodeContext(ctx, kind, src)
 	if err != nil {
-		return nil, MinifySyntax, 0, 0
+		if errors.Is(err, errMinifySyntax) {
+			return nil, MinifySyntax, 0, 0
+		}
+		return nil, MinifyFailed, 0, 0
 	}
 	beforeBr = brotliSize(src, quality)
 	afterBr = brotliSize(out, quality)
@@ -287,7 +402,10 @@ func (p *Publisher) PlanMinify(ctx context.Context, site string) (MinifyPlan, er
 		if err != nil {
 			return plan, err
 		}
-		out, reason, beforeBr, afterBr := evaluateMinify(kind, e.Type, src, OptimizeBrotliQuality)
+		out, reason, beforeBr, afterBr := evaluateMinifyContext(ctx, kind, e.Type, src, OptimizeBrotliQuality)
+		if err := ctx.Err(); err != nil {
+			return plan, err
+		}
 		if reason != "" {
 			file.Reason = reason
 			file.Before, file.After = int64(len(src)), int64(len(src))
@@ -461,7 +579,10 @@ func (p *Publisher) SetMinify(ctx context.Context, site string, generation int64
 			if rerr != nil {
 				return res, rerr
 			}
-			out, reason, beforeBr, afterBr := evaluateMinify(minifyCandidate(path), e.Type, src, OptimizeBrotliQuality)
+			out, reason, beforeBr, afterBr := evaluateMinifyContext(ctx, minifyCandidate(path), e.Type, src, OptimizeBrotliQuality)
+			if err := ctx.Err(); err != nil {
+				return res, err
+			}
 			if reason == "" {
 				file := filepath.Join(tmp, fmt.Sprintf("%d", i))
 				if werr := os.WriteFile(file, out, 0o600); werr != nil {
@@ -587,7 +708,7 @@ func (p *Publisher) minifyChangedEntries(ctx context.Context, site string, files
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				served[i], errs[i] = p.minifyEntry(reader, site, minifyCandidate(paths[i]), files[paths[i]])
+				served[i], errs[i] = p.minifyEntry(ctx, reader, site, minifyCandidate(paths[i]), files[paths[i]])
 			}
 		}()
 	}
@@ -613,12 +734,12 @@ func (p *Publisher) minifyChangedEntries(ctx context.Context, site string, files
 }
 
 // minifyEntry stores the smaller copy of one file; nil when there is none.
-func (p *Publisher) minifyEntry(reader *content.Reader, site string, kind textKind, e *content.Entry) (*content.Serve, error) {
+func (p *Publisher) minifyEntry(ctx context.Context, reader *content.Reader, site string, kind textKind, e *content.Entry) (*content.Serve, error) {
 	src, err := readIndexObject(reader, site, e, maxMinifyBytes+1)
 	if err != nil {
 		return nil, err
 	}
-	out, reason, _, _ := evaluateMinify(kind, e.Type, src, p.BrotliQuality)
+	out, reason, _, _ := evaluateMinifyContext(ctx, kind, e.Type, src, p.BrotliQuality)
 	if reason != "" {
 		return nil, nil
 	}

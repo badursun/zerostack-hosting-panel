@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
@@ -54,6 +55,34 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	if code, done := useInstalledRelease(cfg, append([]string{"restore"}, args...), stderr); done {
+		return code
+	}
+	now := time.Now()
+	if active, last, err := control.CheckControlLease(context.Background(), control.DBPath(cfg.DataDir), now); err != nil {
+		return fail(fmt.Errorf("read control activity lease: %w", err))
+	} else if active {
+		wait := int((control.ControlLeaseRemaining(last, now) + time.Second - 1) / time.Second)
+		return fail(fmt.Errorf("control is running (activity lease updated %s); if control just stopped, retry within %d seconds; stop control and origin first",
+			last.UTC().Format(time.RFC3339), wait))
+	}
+	if !fslock.Supported {
+		return fail(fmt.Errorf("this platform cannot lock the data directory; stop control and origin and verify they are not running"))
+	}
+	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		return fail(err)
+	}
+	// Hold the temp directory exclusively while this restore runs: a control starting meanwhile
+	// waits until the restore is finished, and a running control makes this fail closed.
+	tempLock, ok, err := fslock.TryExclusivePath(tmpDir)
+	if err != nil {
+		return fail(fmt.Errorf("lock temporary directory: %w", err))
+	}
+	if !ok {
+		return fail(fmt.Errorf("control or another restore command is running; stop control and origin first"))
+	}
+	defer tempLock.Close()
 	if !cfg.Backups() {
 		return fail(fmt.Errorf("ZEROSTACK_S3_ENDPOINT is not set (storage connected in the panel was stored in the lost database; set the same values here)"))
 	}
@@ -64,17 +93,6 @@ func restore(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log := logging.New(stderr, "text", cfg.LogLevel)
-	tmpDir := filepath.Join(cfg.DataDir, "control", "tmp")
-	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-		return fail(err)
-	}
-	// Hold the temp directory shared while this restore runs: a control starting meanwhile
-	// sees the lock and keeps its leftover files; once this process exits, the next start cleans.
-	tempLock, err := fslock.LockShared(tmpDir)
-	if err != nil {
-		return fail(fmt.Errorf("lock temporary directory: %w", err))
-	}
-	defer tempLock.Close()
 	m := backup.New(control.BackupStore(cfg), cfg.S3Prefix, nil, nil, tmpDir, key, log)
 	if *list {
 		ids, err := m.SnapshotIDs(ctx)
@@ -115,6 +133,9 @@ func restore(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Restore point %s: %d of %d sites restored. Nothing was finished: run the same command again, choose another\n"+
 			"restore point (--list), or add --partial to start without the failed sites and restore them in the panel later.\n", rec.Snapshot, len(rec.Sites)-failed, len(rec.Sites))
 		return 1
+	}
+	if err := db.DeleteSetting(ctx, control.DBPath(cfg.DataDir), control.ControlLeaseKey); err != nil {
+		return fail(fmt.Errorf("clear control activity lease: %w", err))
 	}
 	fmt.Fprintf(stdout, "Restore point %s: %d of %d sites restored. Start control and origin now.\n", rec.Snapshot, len(rec.Sites)-failed, len(rec.Sites))
 	return 0

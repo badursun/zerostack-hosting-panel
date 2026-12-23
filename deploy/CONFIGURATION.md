@@ -4,6 +4,8 @@
 
 ZeroStack reads `ZEROSTACK_*` variables from the process environment and an optional env file (`--config FILE`); values in the process environment take precedence. Required entries depend on the mode (`control`, `origin`, `admin`). A variable marked secret also accepts `<NAME>_FILE=/path/to/file` in place of the value.
 
+The supplied Compose files and the systemd control unit limit control (including its content workers) to 1 GiB of memory. The image worker is capped at 640 MiB, each minification worker at 256 MiB and the analysis worker at 256 MiB; all share a worker admission budget of 896 MiB (one minification worker fits beside an image conversion, two when no image conversion runs; one analysis worker and one image worker fill the budget exactly, so minification waits). On Linux the worker memory limit uses RLIMIT_DATA; on other systems the worker keeps its stack, GOMEMLIMIT and time limits.
+
 | Variable | Default | Required | Description |
 | --- | --- | --- | --- |
 | `ZEROSTACK_DATA_DIR` | — | control, origin, admin | Directory holding the database, content store and releases. |
@@ -15,7 +17,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_ORIGIN_ADMIN_URL` | — | — | Base URL of origin's internal health/metrics listener as reachable from control (e.g. http://zerostack-origin:8091). Empty: http://<ZEROSTACK_ORIGIN_ADMIN_ADDR>. |
 | `ZEROSTACK_ORIGIN_RELOAD` | `1s` | — | How often origin checks the publication manifest for changes. |
 | `ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE` | `0` | — | Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged. |
-| `ZEROSTACK_SECRET_KEY` | — | control | 32-byte base64 key encrypting stored secrets and backups. Keep an offline copy. (secret; `ZEROSTACK_SECRET_KEY_FILE` is also accepted) |
+| `ZEROSTACK_SECRET_KEY` | — | control | 32-byte base64 key encrypting stored secrets and the database backup. Keep an offline copy. (secret; `ZEROSTACK_SECRET_KEY_FILE` is also accepted) |
 | `ZEROSTACK_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | — | Comma-separated CIDRs, addresses or host names (for example the Docker container/service name) of reverse proxies whose X-Forwarded-* headers are trusted; host names are resolved periodically. |
 | `ZEROSTACK_SESSION_IDLE` | `2h` | — | Panel session idle timeout. |
 | `ZEROSTACK_SESSION_MAX` | `12h` | — | Panel session absolute lifetime. |
@@ -29,7 +31,7 @@ ZeroStack reads `ZEROSTACK_*` variables from the process environment and an opti
 | `ZEROSTACK_PROXY` | `none` | — | Reverse proxy integration: caddy, traefik or none (routes managed by hand). |
 | `ZEROSTACK_ORIGIN_UPSTREAM` | `http://127.0.0.1:8081` | — | Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081. |
 | `ZEROSTACK_FORMS_UPSTREAM` | — | — | Forms listener address as the reverse proxy reaches it, e.g. http://zerostack-control:8082. Empty: derived from ZEROSTACK_ORIGIN_UPSTREAM (origin -> control, port 8082); off removes the /_zerostack/ path route. |
-| `ZEROSTACK_CADDY_ADMIN` | — | — | Caddy Admin API URL on a private network, e.g. http://caddy:2019. |
+| `ZEROSTACK_CADDY_ADMIN` | — | — | Caddy Admin API URL on the dedicated internal admin network, e.g. http://caddy-admin:2019. |
 | `ZEROSTACK_CADDY_SERVER` | `srv0` | — | Name of the Caddy HTTP server (the one listening on :443) that gets ZeroStack's routes. |
 | `ZEROSTACK_TRAEFIK_DIR` | — | — | Directory watched by Traefik's file provider (shared with ZeroStack). |
 | `ZEROSTACK_TRAEFIK_ENTRYPOINTS` | `websecure` | — | Comma-separated Traefik entry points for site routers. |

@@ -176,6 +176,10 @@ func (s *Server) convertSiteImages(w http.ResponseWriter, r *http.Request) {
 		writeConflict(w, plan)
 		return
 	}
+	if err := s.clearQuarantine(r.Context(), JobImages, id); err != nil {
+		s.writeInternal(w, r, err)
+		return
+	}
 	_, err = s.jobs.EnqueueExclusive(r.Context(), JobImages, "images:"+id, imagesPayload{SiteID: id, Choice: choice}, time.Time{})
 	if err != nil {
 		if errors.Is(err, jobs.ErrDuplicate) {

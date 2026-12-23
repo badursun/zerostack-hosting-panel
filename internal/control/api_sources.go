@@ -528,6 +528,9 @@ func (s *Server) newWebhookSecret(w http.ResponseWriter, r *http.Request) {
 
 // deployGit clones the configured branch and publishes it as a release.
 func (s *Server) deployGit(ctx context.Context, id string) (publish.Report, error) {
+	if _, err := s.pub.Get(ctx, id); err != nil {
+		return publish.Report{}, err
+	}
 	src, err := s.loadSource(ctx, id)
 	if err != nil {
 		return publish.Report{}, err
@@ -579,7 +582,7 @@ func (s *Server) fetchGit(ctx context.Context, src gitsrc.Source, key []byte, ho
 		return "", gitsrc.Result{}, err
 	}
 	defer os.RemoveAll(work)
-	res, err := gitsrc.Clone(ctx, src, filepath.Join(work, "repo"), key, hostKey, acct)
+	res, err := gitsrc.CloneWithLimit(ctx, src, filepath.Join(work, "repo"), key, hostKey, acct, s.cfg.MaxUpload)
 	if err == nil {
 		err = gitsrc.ZipTree(filepath.Join(work, "repo"), src.Subdir, zipPath, s.cfg.MaxUpload)
 	}
@@ -658,8 +661,12 @@ const (
 
 func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	// Unknown sites and sites without a Git source are refused before the body is read (or
-	// buffered), so unauthenticated requests cannot spend panel memory there.
+	// Unknown/deleted sites and sites without a Git source are refused before the body is read
+	// (or buffered), so unauthenticated requests cannot spend panel memory there.
+	if _, err := s.pub.Get(r.Context(), id); err != nil {
+		writeError(w, http.StatusNotFound, "request.not_found", nil)
+		return
+	}
 	src, err := s.loadSource(r.Context(), id)
 	secret, serr := s.secrets.Get(r.Context(), hookSecret(id))
 	if err != nil || src == nil || serr != nil {
@@ -721,7 +728,8 @@ func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) webhookDenied(w http.ResponseWriter, r *http.Request, id string) {
-	_ = s.audit.Record(r.Context(), audit.Entry{Actor: "webhook", IP: s.clientIP(r), Action: "site.git_webhook", Target: id, Result: audit.Denied})
+	_ = s.recordThrottledAudit(r.Context(), audit.Entry{At: s.nowTime(), Actor: "webhook", IP: s.clientIP(r),
+		Action: "site.git_webhook", Target: id, Result: audit.Denied}, true)
 	writeError(w, http.StatusForbidden, "webhook.signature", nil)
 }
 

@@ -14,15 +14,17 @@ block from your Caddyfile if you added one. See
 ## Automatic setup with Docker
 
 When Caddy runs in Docker and holds ports 80/443, `deploy/install.sh` can do this setup for
-you. It checks that Caddy's Admin API is reachable on the shared network from another
-container, finds the HTTP server name (`srv0`), the shared network and the Caddy container
-name for `ZEROSTACK_TRUSTED_PROXIES` (the name is resolved periodically, so a restarted proxy
-with a new address stays trusted; the rest of the network is not trusted), and shows what it
-found and what it will do before changing anything. On approval it adds the panel route
-(`@id: zero-panel`, pointing at `zerostack-control:8080`) through the Admin API without
-changing the Caddyfile or restarting Caddy, then creates `/opt/zerostack` and starts ZeroStack.
-If the Admin API is not reachable it prints the exact `admin` block for the Caddyfile, where
-to put it, and that Caddy must be restarted; nothing is installed in that case.
+you. Caddy's Admin API must be reachable only on a dedicated internal Docker network that
+Caddy and ZeroStack's control container share, never on the shared `proxy` network. The
+installer checks both, finds the HTTP server name (`srv0`), the shared network and the Caddy
+container name for `ZEROSTACK_TRUSTED_PROXIES` (the name is resolved periodically, so a
+restarted proxy with a new address stays trusted; the rest of the network is not trusted),
+and shows what it found and what it will do before changing anything. On approval it adds the
+panel route (`@id: zero-panel`, pointing at `zerostack-control:8080`) through the Admin API
+without changing the Caddyfile or restarting Caddy, then creates `/opt/zerostack` and starts
+ZeroStack. If the Admin API is reachable on the shared network or not yet reachable on the
+internal network, it prints the exact network commands and `admin` block for the Caddyfile
+and says Caddy must be restarted; nothing is installed in that case.
 
 ```sh
 sudo bash deploy/install.sh --domain panel.example.com --check   # findings and plan only
@@ -45,18 +47,42 @@ The sites' routes come back by themselves.
 
 ## 1. Caddy prerequisites
 
-- Caddy and ZeroStack share a Docker network (here: `proxy`, created with
+- Caddy and ZeroStack share a Docker network for site traffic (here: `proxy`, created with
   `docker network create proxy`). ZeroStack's containers (`zerostack-control-1` and
   `zerostack-origin-1` with the default project) are reachable on the shared network as
-  `zerostack-control` and `zerostack-origin`, so they do not clash with another project's `control`
-  or `origin` container.
-- The Admin API listens on that network and accepts the host name ZeroStack uses. In a
-  Caddyfile:
+  `zerostack-control` and `zerostack-origin`, so they do not clash with another project's
+  `control` or `origin` container.
+- Caddy's Admin API listens only on a separate **internal** network that only Caddy and
+  ZeroStack's control container join. Create the network once and add it **permanently to
+  Caddy's own Compose file** (keeping Caddy's existing networks); `docker network connect`
+  alone is temporary and is lost when Caddy is recreated by an image update or compose up.
+
+  ```sh
+  docker network create --internal zerostack-caddy-admin
+  ```
+
+  ```yaml
+  services:
+    caddy:
+      networks:
+        zerostack-caddy-admin:
+          aliases: [caddy-admin]
+  networks:
+    zerostack-caddy-admin:
+      external: true
+  ```
+
+  For a Caddy started with `docker run`, keep its existing network and add the internal one
+  with its own alias every time it starts (or in its service definition):
+  `--network proxy --network name=zerostack-caddy-admin,alias=caddy-admin`. `--network-alias`
+  alone applies to the first network and can expose the admin API on `proxy`.
+
+  In the Caddyfile point the admin address at that network alias, never `0.0.0.0`:
 
   ```caddyfile
   {
-      admin 0.0.0.0:2019 {
-          origins caddy:2019
+      admin caddy-admin:2019 {
+          origins caddy-admin:2019
       }
   }
 
@@ -65,11 +91,16 @@ The sites' routes come back by themselves.
   }
   ```
 
-  Never publish port 2019 to the internet: anyone reaching the Admin API controls Caddy.
+  Never publish port 2019 or expose the Admin API on the shared network: anyone reaching it
+  controls Caddy. Set `ZEROSTACK_CADDY_ADMIN_NETWORK` if the internal network has another name
+  (default `zerostack-caddy-admin`) and `ZEROSTACK_CADDY_ADMIN` if the alias differs (default
+  `http://caddy-admin:2019`).
 - Run Caddy with `--resume` (or keep autosave on) so routes survive a Caddy restart.
   ZeroStack also re-applies its routes every 10 minutes and at startup.
 - The HTTP server that listens on `:443` is called `srv0` when Caddy is configured from a
-  Caddyfile; set `ZEROSTACK_CADDY_SERVER` if yours differs (`curl caddy:2019/config/apps/http/servers`).
+  Caddyfile; set `ZEROSTACK_CADDY_SERVER` if yours differs. Inspect it from the internal
+  network, e.g. `docker run --rm --network zerostack-caddy-admin --entrypoint /usr/bin/curl
+  caddy:2.10 -s http://caddy-admin:2019/config/apps/http/servers`.
 
 ## 2. Start ZeroStack
 

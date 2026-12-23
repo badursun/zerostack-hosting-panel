@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
@@ -50,6 +49,7 @@ type updateJobView struct {
 type updateView struct {
 	Mode            string             `json:"mode"`
 	Version         string             `json:"version"`
+	ImageVersion    string             `json:"image_version,omitempty"`
 	Platform        string             `json:"platform"`
 	Supported       bool               `json:"supported"`
 	Reason          string             `json:"reason"`
@@ -87,11 +87,12 @@ func updateReason(err error) string {
 
 func (s *Server) updateView(ctx context.Context) (updateView, error) {
 	v := updateView{
-		Mode:        s.updateMode(),
-		Version:     s.updateVersion,
-		Platform:    s.updatePlatform,
-		Prereleases: false,
-		Blocked:     []string{},
+		Mode:         s.updateMode(),
+		Version:      s.updateVersion,
+		ImageVersion: s.imageVersion,
+		Platform:     s.updatePlatform,
+		Prereleases:  false,
+		Blocked:      []string{},
 	}
 	v.Supported, v.Reason = s.updateSupport()
 	pre, err := s.prereleases(ctx)
@@ -294,14 +295,14 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if ok, wait := s.limiter.Allow(ip); !ok {
-		secs := int(wait.Round(time.Second).Seconds())
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeError(w, http.StatusTooManyRequests, "auth.rate_limited", map[string]any{"retry_after": secs})
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	if !ok {
+		writeRateLimited(w, wait)
 		return
 	}
 	a, err := s.auth.GetAdmin(r.Context())
 	if err != nil {
+		attempt.Cancel()
 		s.writeInternal(w, r, err)
 		return
 	}
@@ -309,12 +310,13 @@ func (s *Server) applyUpdate(w http.ResponseWriter, r *http.Request) {
 		if !errors.Is(err, auth.ErrBadCredentials) {
 			s.log.Error("authentication error", "error", err)
 		}
-		s.limiter.Failure(ip)
+		attempt.Fail()
 		s.record(r, "update.apply", "", audit.Failed, map[string]any{"reason": "invalid_password"})
 		writeError(w, http.StatusUnprocessableEntity, "update.invalid_password", nil)
 		return
 	}
-	s.limiter.Success(ip)
+	attempt.Succeed()
+	s.syncLimiterPassword(r.Context())
 
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()

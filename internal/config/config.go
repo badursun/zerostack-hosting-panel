@@ -66,7 +66,7 @@ type Config struct {
 	OriginAdminURL         string        `env:"ZEROSTACK_ORIGIN_ADMIN_URL" help:"Base URL of origin's internal health/metrics listener as reachable from control (e.g. http://zerostack-origin:8091). Empty: http://<ZEROSTACK_ORIGIN_ADMIN_ADDR>."`
 	OriginReload           time.Duration `env:"ZEROSTACK_ORIGIN_RELOAD" default:"1s" help:"How often origin checks the publication manifest for changes."`
 	OriginAccessLogSample  float64       `env:"ZEROSTACK_ORIGIN_ACCESS_LOG_SAMPLE" default:"0" help:"Fraction of origin requests to log (0 = none, 1 = all). No query strings or cookies are logged."`
-	SecretKey              Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and backups. Keep an offline copy."`
+	SecretKey              Secret        `env:"ZEROSTACK_SECRET_KEY" secret:"true" required:"control" help:"32-byte base64 key encrypting stored secrets and the database backup. Keep an offline copy."`
 	TrustedProxies         string        `env:"ZEROSTACK_TRUSTED_PROXIES" default:"127.0.0.1/32,::1/128" help:"Comma-separated CIDRs, addresses or host names (for example the Docker container/service name) of reverse proxies whose X-Forwarded-* headers are trusted; host names are resolved periodically."`
 	SessionIdle            time.Duration `env:"ZEROSTACK_SESSION_IDLE" default:"2h" help:"Panel session idle timeout."`
 	SessionMax             time.Duration `env:"ZEROSTACK_SESSION_MAX" default:"12h" help:"Panel session absolute lifetime."`
@@ -80,7 +80,7 @@ type Config struct {
 	Proxy                  string        `env:"ZEROSTACK_PROXY" default:"none" help:"Reverse proxy integration: caddy, traefik or none (routes managed by hand)."`
 	OriginUpstream         string        `env:"ZEROSTACK_ORIGIN_UPSTREAM" default:"http://127.0.0.1:8081" help:"Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081."`
 	FormsUpstream          string        `env:"ZEROSTACK_FORMS_UPSTREAM" help:"Forms listener address as the reverse proxy reaches it, e.g. http://zerostack-control:8082. Empty: derived from ZEROSTACK_ORIGIN_UPSTREAM (origin -> control, port 8082); off removes the /_zerostack/ path route."`
-	CaddyAdmin             string        `env:"ZEROSTACK_CADDY_ADMIN" help:"Caddy Admin API URL on a private network, e.g. http://caddy:2019."`
+	CaddyAdmin             string        `env:"ZEROSTACK_CADDY_ADMIN" help:"Caddy Admin API URL on the dedicated internal admin network, e.g. http://caddy-admin:2019."`
 	CaddyServer            string        `env:"ZEROSTACK_CADDY_SERVER" default:"srv0" help:"Name of the Caddy HTTP server (the one listening on :443) that gets ZeroStack's routes."`
 	TraefikDir             string        `env:"ZEROSTACK_TRAEFIK_DIR" help:"Directory watched by Traefik's file provider (shared with ZeroStack)."`
 	TraefikEntryPoints     string        `env:"ZEROSTACK_TRAEFIK_ENTRYPOINTS" default:"websecure" help:"Comma-separated Traefik entry points for site routers."`

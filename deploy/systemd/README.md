@@ -24,6 +24,8 @@ Both processes share `/var/lib/zerostack`:
 Both units still run unprivileged: no capabilities, a read-only root filesystem
 (`ProtectSystem=strict`), and origin is given `/var/lib/zerostack` as `ReadOnlyPaths` only.
 Control gets write access to `/var/lib/zerostack` through `StateDirectory=`/`ReadWritePaths=`.
+The control unit is capped at 1 GiB (`MemoryMax=1G`) including its content workers and uses
+`OOMPolicy=continue`, so a worker killed by the kernel does not stop the service.
 
 ### Install
 
@@ -51,7 +53,7 @@ ZEROSTACK_PROXY=none
 ```
 
 If `ZEROSTACK_PROXY=caddy`, point `ZEROSTACK_CADDY_ADMIN` at Caddy's admin address on
-localhost or a private network. If `ZEROSTACK_PROXY=traefik`, put
+localhost or a dedicated internal network (not the shared site network). If `ZEROSTACK_PROXY=traefik`, put
 `ZEROSTACK_TRAEFIK_DIR` inside `/var/lib/zerostack` (e.g. `/var/lib/zerostack/traefik`) or
 add a drop-in with `ReadWritePaths=/path/to/dir`:
 
@@ -89,9 +91,11 @@ host or the preview host, and forward the real client address (`X-Forwarded-For`
   serving the old version when control is stopped or when a trial fails.
 - Manual rollback with the panel down: stop both services first, run the rollback as the
   `zerostack` user (so it can write the data directory), then start them again. The command
-  refuses while control is running. The services come back on the binary installed in the
-  package/image when the previous release was that binary; if the previous release was an
-  installed release under `releases/`, the launcher picks it up.
+  refuses while control is running and, like the other admin commands and `restore`, first
+  hands over to the newest healthy installed release when it is newer than the binary called.
+  The services come back on the binary installed in the package/image when the previous
+  release was that binary; if the previous release was an installed release under `releases/`,
+  the launcher picks it up.
   ```sh
   sudo systemctl stop zerostack-control.service zerostack-origin.service
   sudo -u zerostack /usr/local/bin/zerostack admin rollback --config /etc/zerostack/zerostack.env

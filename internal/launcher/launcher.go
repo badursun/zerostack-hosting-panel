@@ -11,6 +11,7 @@
 package launcher
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/db"
 	"github.com/badursun/zerostack-hosting-panel/internal/fsutil"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
 )
@@ -33,6 +35,9 @@ const (
 	// LaunchedEnv carries the version a binary was started as. One that then says it is another
 	// version would otherwise be started again and again.
 	LaunchedEnv = "ZEROSTACK_LAUNCHED"
+	// ImageVersionEnv carries the version of the binary (usually the container image's embedded
+	// binary) that handed over to an installed release, so the panel can show an older image.
+	ImageVersionEnv = "ZEROSTACK_IMAGE_VERSION"
 
 	stateFile = "state.json"
 )
@@ -155,6 +160,13 @@ func Select(o Options) Decision {
 	return d
 }
 
+// SelectAdmin returns the binary administrative and recovery commands should run: the newest
+// usable healthy installed release if it is newer than this binary. It never starts, counts
+// or takes back a trial; a trial is left for the launcher on the next control start.
+func SelectAdmin(dataDir, running, launched string) Decision {
+	return Select(Options{DataDir: dataDir, Running: running, Control: false, Launched: launched})
+}
+
 // newer also is false when either is not a release version: a path is never built from one.
 func newer(v, than string) bool {
 	return update.ValidVersion(v) && update.ValidVersion(than) && semver.Compare(v, than) > 0
@@ -199,8 +211,8 @@ func restoreDatabase(dir, snapshot string) error {
 		return err
 	}
 	defer src.Close()
-	db := filepath.Join(dir, Database)
-	dst, err := fsutil.CreateAtomic(db, 0o600)
+	live := filepath.Join(dir, Database)
+	dst, err := fsutil.CreateAtomic(live, 0o600)
 	if err != nil {
 		return err
 	}
@@ -211,10 +223,14 @@ func restoreDatabase(dir, snapshot string) error {
 	// The log of the failed version must be gone before the old database takes its place: SQLite
 	// would play it into a file it does not belong to.
 	for _, suffix := range []string{"-wal", "-shm"} {
-		if err := os.Remove(db + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(live + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			dst.Abort()
 			return err
 		}
 	}
-	return dst.Commit()
+	if err := dst.Commit(); err != nil {
+		return err
+	}
+	// Sessions from the snapshot cannot stay valid after a rollback.
+	return db.ClearSessions(context.Background(), live)
 }

@@ -34,6 +34,9 @@ CUR_PROJECT=""
 CUR_DIR=""
 CUR_PROXY_CONTAINER=""
 CUR_NETWORK=""
+CUR_ADMIN_NETWORK=""
+CUR_CADDY_COMPOSE=""
+CUR_CADDY_PROJECT=""
 HTTPS_PORT=""
 HTTP_PORT=""
 ADMIN_PORT=""
@@ -84,6 +87,9 @@ cleanup_instance() {
   if [ -n "${CUR_PROJECT:-}" ] && [ -n "${CUR_DIR:-}" ] && [ -f "${CUR_DIR:-}/compose.yml" ]; then
     dc down --volumes --remove-orphans >/dev/null 2>&1 || true
   fi
+  if [ -n "${CUR_CADDY_COMPOSE:-}" ]; then
+    docker compose -f "$CUR_CADDY_COMPOSE" -p "$CUR_CADDY_PROJECT" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  fi
   if [ -n "${CUR_PROXY_CONTAINER:-}" ]; then
     docker rm -f "$CUR_PROXY_CONTAINER" >/dev/null 2>&1 || true
   fi
@@ -96,6 +102,9 @@ cleanup_instance() {
   if [ -n "${CUR_NETWORK:-}" ]; then
     docker network rm "$CUR_NETWORK" >/dev/null 2>&1 || true
   fi
+  if [ -n "${CUR_ADMIN_NETWORK:-}" ]; then
+    docker network rm "$CUR_ADMIN_NETWORK" >/dev/null 2>&1 || true
+  fi
   if [ -n "${CUR_PROJECT:-}" ]; then
     # Exact own volume names only; compose names them <project>_<volume>.
     for v in control content releases caddy_data caddy_config; do
@@ -106,6 +115,9 @@ cleanup_instance() {
   CUR_DIR=""
   CUR_PROXY_CONTAINER=""
   CUR_NETWORK=""
+  CUR_ADMIN_NETWORK=""
+  CUR_CADDY_COMPOSE=""
+  CUR_CADDY_PROJECT=""
   HTTPS_PORT=""
   HTTP_PORT=""
   ADMIN_PORT=""
@@ -566,9 +578,13 @@ panel() {
     --connect-to "$PANEL_HOST:443:127.0.0.1:$HTTPS_PORT" "$@"
 }
 
+caddy_admin_curl() {
+  docker run --rm --network "$CUR_ADMIN_NETWORK" --entrypoint /usr/bin/curl caddy:2.10 -sS "$@"
+}
+
 caddy_admin_ready() {
-  [ "$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' --max-time 3 \
-    "http://127.0.0.1:$ADMIN_PORT/config/" 2>/dev/null || true)" = 200 ]
+  [ "$(caddy_admin_curl -o /dev/null -w '%{http_code}' --max-time 3 \
+    "http://caddy-admin:2019/config/" 2>/dev/null || true)" = 200 ]
 }
 
 proxy_https_ready() {
@@ -585,8 +601,8 @@ start_proxy() { # start_proxy <caddy|traefik>
     caddy)
       cat > "$CUR_DIR/Caddyfile" <<CADDYFILE
 {
-	admin 0.0.0.0:2019 {
-		origins caddy:2019 127.0.0.1
+	admin caddy-admin:2019 {
+		origins caddy-admin:2019
 	}
 }
 https://$PANEL_HOST {
@@ -595,10 +611,12 @@ https://$PANEL_HOST {
 }
 CADDYFILE
       chmod 644 "$CUR_DIR/Caddyfile"
-      docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias caddy \
-        -p "127.0.0.1::443" -p "127.0.0.1::2019" \
+      docker create --name "$CUR_PROXY_CONTAINER" --network "$CUR_ADMIN_NETWORK" --network-alias caddy-admin \
+        -p "127.0.0.1::443" \
         -v "$CUR_DIR/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CERTS_PROXY_DIR:/certs:ro" \
         caddy:2.10 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+      docker network connect --alias caddy "$CUR_NETWORK" "$CUR_PROXY_CONTAINER"
+      docker start "$CUR_PROXY_CONTAINER" >/dev/null
       refresh_proxy_ports
       wait_until "caddy admin API" 30 caddy_admin_ready
       ;;
@@ -664,6 +682,12 @@ ZEROSTACK_TRAEFIK_API=
 TRAEFIK_DYNAMIC_DIR=$CUR_DIR/traefik/dynamic
 ENVFILE
   fi
+  if [ "$proxy" = caddy ]; then
+    cat >> "$CUR_DIR/.env" <<ENVFILE
+ZEROSTACK_CADDY_ADMIN_NETWORK=$CUR_ADMIN_NETWORK
+ZEROSTACK_CADDY_ADMIN=http://caddy-admin:2019
+ENVFILE
+  fi
   cat > "$CUR_DIR/override.yml" <<OVERRIDEFILE
 services:
   control:
@@ -678,6 +702,13 @@ networks:
   proxy:
     name: $CUR_NETWORK
 OVERRIDEFILE
+  if [ "$proxy" = caddy ]; then
+    cat >> "$CUR_DIR/override.yml" <<OVERRIDEFILE
+  caddy_admin:
+    name: $CUR_ADMIN_NETWORK
+    external: true
+OVERRIDEFILE
+  fi
   chmod 644 "$CUR_DIR/.env" "$CUR_DIR/override.yml"
 }
 
@@ -705,11 +736,21 @@ run_example() { # run_example <caddy|traefik>
   cp "$ROOT/deploy/compose/$proxy/compose.yml" "$CUR_DIR/compose.yml"
   CUR_NETWORK="${CUR_PROJECT}-net"
   docker network create "$CUR_NETWORK" >/dev/null
+  if [ "$proxy" = caddy ]; then
+    CUR_ADMIN_NETWORK="${CUR_PROJECT}-caddy-admin"
+    docker network create --internal "$CUR_ADMIN_NETWORK" >/dev/null
+  fi
   SUBNET=$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "$CUR_NETWORK" 2>/dev/null || true)
   [ -n "$SUBNET" ] || SUBNET="0.0.0.0/0"
 
   write_env_and_override "$proxy"
   start_proxy "$proxy"
+  if [ "$proxy" = caddy ]; then
+    if docker run --rm --network "$CUR_NETWORK" --entrypoint /usr/bin/curl caddy:2.10 -sS --max-time 3 "http://caddy:2019/config/" >/dev/null 2>&1; then
+      die "[$proxy] Caddy admin API is reachable from the shared proxy network"
+    fi
+    ok "[$proxy] Caddy admin API is not reachable from the shared proxy network"
+  fi
   log "[$proxy] project=$CUR_PROJECT https=127.0.0.1:$HTTPS_PORT"
 
   if ! dc up -d >"$CUR_DIR/up.log" 2>&1; then
@@ -1132,6 +1173,36 @@ if stat.S_IMODE(os.stat(owner_file).st_mode) != 0o600:
 PYTHON
   ) || die "Traefik dynamic directory owner helpers"
   ok "Traefik owner change shows who may lose write access and saves the original owner, group and mode"
+}
+
+
+check_installer_security_helpers() {
+  local iso="$TMP/python-isolation"
+  mkdir -p "$iso"
+  cat >"$iso/json.py" <<'PY'
+open("planted", "w", encoding="utf-8").write("local module imported")
+raise SystemExit(0)
+PY
+  (cd "$iso" && bash "$ROOT/deploy/install.sh" --definitely-invalid-option >/dev/null 2>&1) || true
+  [ ! -e "$iso/planted" ] || die "installer imported a module from its working directory"
+  sed -n "/<<'ZEROSTACK_PY'/,/^ZEROSTACK_PY/p" "$ROOT/deploy/install.sh" | sed '1d;$d' >"$TMP/installer.py"
+  (cd "$TMP" && python3 - <<'PYTHON'
+import os, stat, tempfile
+import installer
+d = tempfile.mkdtemp()
+path = os.path.join(d, "zero-panel.yml")
+victim = os.path.join(d, "victim.txt")
+open(victim, "w", encoding="utf-8").write("keep")
+os.symlink(victim, path + ".tmp")
+class Options:
+    domain = "panel.example.com"
+installer.write_traefik_panel_route({"panel_route_file": path, "entrypoint": "websecure", "cert_resolver": ""}, Options())
+assert open(victim, encoding="utf-8").read() == "keep", "fixed .tmp symlink was followed"
+assert not os.path.islink(path) and "panel.example.com" in open(path, encoding="utf-8").read()
+assert stat.S_IMODE(os.stat(path).st_mode) == 0o644
+PYTHON
+  ) || die "Traefik panel route temp-file safety"
+  ok "installer ignores modules in the current folder and writes the panel route without a fixed temp name"
 }
 
 check_traefik_discovery() { # Traefik search paths, env/flags and missing-config guidance
@@ -1931,10 +2002,12 @@ run_existing_caddy() {
   local fx="$TMP/existing-caddy-fixture" before out started list_before routes_before routes_after existing_before routes_now
   mkdir -p "$fx"
   chmod 755 "$fx"
+  CUR_ADMIN_NETWORK="${CUR_PROJECT}-caddy-admin"
+  docker network create --internal "$CUR_ADMIN_NETWORK" >/dev/null
   cat > "$fx/Caddyfile" <<CADDYFILE
 {
-	admin 0.0.0.0:2019 {
-		origins caddy:2019 127.0.0.1
+	admin caddy-admin:2019 {
+		origins caddy-admin:2019
 	}
 }
 :443 {
@@ -1943,18 +2016,49 @@ run_existing_caddy() {
 }
 CADDYFILE
   chmod 644 "$fx/Caddyfile"
+  CUR_CADDY_PROJECT="${CUR_PROJECT}-caddy"
+  CUR_CADDY_COMPOSE="$fx/compose.yml"
+  cat > "$CUR_CADDY_COMPOSE" <<COMPOSEFILE
+services:
+  caddy:
+    image: caddy:2.10
+    container_name: $CUR_PROXY_CONTAINER
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile", "--resume"]
+    restart: "no"
+    networks:
+      shared:
+        aliases: [caddy]
+      admin:
+        aliases: [caddy-admin]
+    ports:
+      - "127.0.0.1::80"
+      - "127.0.0.1::443"
+    volumes:
+      - $fx/Caddyfile:/etc/caddy/Caddyfile:ro
+      - $CERTS_PROXY_DIR:/certs:ro
+      - caddy_runtime_config:/config
+      - caddy_runtime_data:/data
+networks:
+  shared:
+    name: $CUR_NETWORK
+    external: true
+  admin:
+    name: $CUR_ADMIN_NETWORK
+    external: true
+volumes:
+  caddy_runtime_config:
+  caddy_runtime_data:
+COMPOSEFILE
+  chmod 644 "$CUR_CADDY_COMPOSE"
   before=$(dir_checksum "$fx")
-  docker run -d --name "$CUR_PROXY_CONTAINER" --network "$CUR_NETWORK" --network-alias caddy \
-    -p "127.0.0.1::80" -p "127.0.0.1::443" -p "127.0.0.1::2019" \
-    -v "$fx/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$CERTS_PROXY_DIR:/certs:ro" \
-    caddy:2.10 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --resume >/dev/null
+  docker compose -f "$CUR_CADDY_COMPOSE" -p "$CUR_CADDY_PROJECT" up -d >/dev/null
   refresh_proxy_ports
   wait_until "existing caddy admin API" 30 caddy_admin_ready
   wait_until "existing caddy HTTPS" 45 proxy_https_ready
   existing_before=$(other_host_response)
   started=$(docker_started_at "$CUR_PROXY_CONTAINER")
   list_before=$(docker_list)
-  routes_before=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  routes_before=$(caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
 
   out="$TMP/existing-caddy-check.log"
   if ! run_existing_installer --check >"$out" 2>&1; then cat "$out" >&2; die "[existing-caddy] --check failed"; fi
@@ -1964,7 +2068,7 @@ CADDYFILE
   [ "$(dir_checksum "$fx")" = "$before" ] || die "[existing-caddy] --check changed the Caddyfile"
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] --check restarted Caddy"
   [ "$(docker_list)" = "$list_before" ] || die "[existing-caddy] --check created a container"
-  routes_after=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  routes_after=$(caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
   [ "$routes_after" = "$routes_before" ] || die "[existing-caddy] --check changed Caddy routes"
   ok "[existing-caddy] --check changed nothing and showed the plan"
 
@@ -1973,7 +2077,7 @@ CADDYFILE
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy container was restarted"
   grep -qx "ZEROSTACK_TRUSTED_PROXIES=$CUR_PROXY_CONTAINER" "$CUR_DIR/.env" || die "[existing-caddy] the proxy container name was not stored as the trusted proxy"
   [ "$(dir_checksum "$fx")" = "$before" ] || die "[existing-caddy] installer changed the Caddyfile"
-  routes_after=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  routes_after=$(caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
   printf '%s' "$routes_after" | grep -q '"zero-panel"' || die "[existing-caddy] panel route not added through admin API"
   printf '%s' "$routes_after" | grep -q "$PANEL_HOST" || die "[existing-caddy] panel route lacks the panel host"
   ok "[existing-caddy] installed through the admin API with existing Caddy untouched (start time unchanged)"
@@ -1984,13 +2088,24 @@ CADDYFILE
   check_preview existing-caddy "$SITE_ID" "$CSRF"
   [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed by the installation"
 
+  log "recreating Caddy from its own compose (the admin network and alias must survive)"
+  docker compose -f "$CUR_CADDY_COMPOSE" -p "$CUR_CADDY_PROJECT" up -d --force-recreate >/dev/null
+  refresh_proxy_ports
+  wait_until "existing caddy admin API after recreate" 30 caddy_admin_ready
+  wait_until "existing caddy HTTPS after recreate" 45 proxy_https_ready
+  wait_until "[existing-caddy] panel after Caddy recreate" 60 panel_healthy
+  wait_until "[existing-caddy] site after Caddy recreate" 60 site_serves
+  [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed after Caddy recreate"
+  started=$(docker_started_at "$CUR_PROXY_CONTAINER")
+  ok "[existing-caddy] Caddy recreated from its own compose; network alias, admin API and routes persisted"
+
   if (cd "$CUR_DIR" && dc exec -T control zerostack admin remove-routes --yes) >"$TMP/existing-caddy-remove-running.log" 2>&1; then
     cat "$TMP/existing-caddy-remove-running.log" >&2
     die "[existing-caddy] remove-routes accepted a running control"
   fi
   grep -q "control is running" "$TMP/existing-caddy-remove-running.log" && grep -q "stop control" "$TMP/existing-caddy-remove-running.log" \
     || die "[existing-caddy] running-control refusal is unclear: $(cat "$TMP/existing-caddy-remove-running.log")"
-  if ! curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null | grep -q '"zero-panel"'; then
+  if ! caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null | grep -q '"zero-panel"'; then
     die "[existing-caddy] panel route disappeared while control was running"
   fi
   ok "[existing-caddy] remove-routes refuses while control answers and says to stop control first"
@@ -2001,7 +2116,7 @@ CADDYFILE
   grep -q "Restarting control" "$REMOVE_ROUTES_LOG" || die "[existing-caddy] remove-routes did not explain rollback: $(cat "$REMOVE_ROUTES_LOG")"
   grep -q "Removed" "$REMOVE_ROUTES_LOG" || die "[existing-caddy] remove-routes removed nothing: $(cat "$REMOVE_ROUTES_LOG")"
   wait_until "[existing-caddy] panel, site and preview routes gone" 45 zero_routes_gone
-  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  routes_now=$(caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
   same_json "$routes_now" "$routes_before" || die "[existing-caddy] other routes changed or ours remain: $routes_now"
   wait_until "[existing-caddy] saved Caddy configuration clean" 20 caddy_autosave_clean
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy was restarted by remove-routes"
@@ -2013,7 +2128,7 @@ CADDYFILE
   dc start control >/dev/null 2>&1 || die "[existing-caddy] could not start control for rollback"
   wait_healthy control 90
   wait_until "[existing-caddy] site and preview routes restored by control" 90 zero_site_routes_back
-  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  routes_now=$(caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
   if printf '%s' "$routes_now" | grep -q '"zero-panel"'; then die "[existing-caddy] panel route came back unexpectedly"; fi
   if ! printf '%s' "$routes_now" | grep -q 'zerostack-site-'; then die "[existing-caddy] site routes did not come back: $routes_now"; fi
   [ "$(other_host_response)" = "$existing_before" ] || die "[existing-caddy] existing route changed after rollback"
@@ -2023,13 +2138,13 @@ CADDYFILE
   doc_stop_control existing-caddy
   doc_admin_remove_routes existing-caddy
   wait_until "[existing-caddy] routes gone again" 45 zero_routes_gone
-  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  routes_now=$(caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
   same_json "$routes_now" "$routes_before" || die "[existing-caddy] other routes changed after second removal: $routes_now"
   wait_until "[existing-caddy] saved Caddy configuration clean after second removal" 20 caddy_autosave_clean
   doc_compose_down existing-caddy
   [ -z "$(dc ps -aq 2>/dev/null || true)" ] || die "[existing-caddy] compose down left containers"
   wait_until "[existing-caddy] routes gone after compose down" 30 zero_routes_gone
-  routes_now=$(curl -sS --noproxy '*' "http://127.0.0.1:$ADMIN_PORT/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
+  routes_now=$(caddy_admin_curl "http://caddy-admin:2019/config/apps/http/servers/srv0/routes" 2>/dev/null || true)
   same_json "$routes_now" "$routes_before" || die "[existing-caddy] Caddy routes changed by compose down: $routes_now"
   wait_until "[existing-caddy] saved Caddy configuration clean after compose down" 20 caddy_autosave_clean
   [ "$(docker_started_at "$CUR_PROXY_CONTAINER")" = "$started" ] || die "[existing-caddy] existing Caddy was restarted by removal"
@@ -2087,6 +2202,7 @@ PY
 chmod 644 "$TMP/site.zip"
 check_preview_names
 check_traefik_owner_helpers
+check_installer_security_helpers
 check_traefik_discovery
 check_version_and_ref
 check_port_helpers

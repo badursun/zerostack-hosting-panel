@@ -27,7 +27,7 @@ the route is gone when Caddy loads that file again. `docker compose logs control
 
 | What | Why |
 |---|---|
-| `ZEROSTACK_SECRET_KEY` from `.env` | Backups and stored passwords can only be read with it. Nobody can recover it. |
+| `ZEROSTACK_SECRET_KEY` from `.env` | Stored secrets and the database backup can only be read with it. Nobody can recover it. |
 | Address, bucket and keys of the backup storage | A new server needs them to get the backups. |
 
 Do not change the key of a running installation: what was stored with the old one cannot be read any more.
@@ -49,13 +49,30 @@ When the new version does not work, the old one comes back by itself, with the d
 failed version is not offered again. Changes made in the panel during that test are lost in this case.
 Sites stay online all the time.
 
-**With the image.** Set `ZEROSTACK_UPDATE_MODE=image` to be told about new versions only, and update with
+**With the image.** Set `ZEROSTACK_UPDATE_MODE=image` to be told about new versions only. The installer pins
+`ZEROSTACK_IMAGE` in `.env` to the release digest, so `docker compose pull` alone does not change the image.
+Update it to a release with:
 
 ```sh
-docker compose pull && docker compose up -d
+TAG=v0.1.0-rc.4
+digest=$(curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")
+case "$digest" in sha256:*) ;; *) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
+hex=${digest#sha256:}
+case "$hex" in ""|*[!0-9a-f]*) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
+[ "${#hex}" -eq 64 ] || { echo "invalid IMAGE_DIGEST" >&2; exit 1; }
+cp .env .env.bak
+sed -i "s|^ZEROSTACK_IMAGE=.*|ZEROSTACK_IMAGE=ghcr.io/badursun/zerostack@$digest|" .env
+docker compose pull control origin
+docker compose up -d control origin
 ```
 
-`ZEROSTACK_UPDATE_MODE=off` makes no requests for updates at all.
+The digest is the release's `IMAGE_DIGEST` asset, over the same HTTPS release trust anchor as the installer.
+`docker compose up -d` recreates the changed containers. `ZEROSTACK_UPDATE_MODE=off` makes no requests for
+updates at all.
+
+An in-app update installs a newer release under `releases/` while the container image stays as it was. Settings >
+Update shows the image version when it differs from the running version; update the image as above when
+convenient so `docker compose run control …` and the panel run the same release.
 
 **Back to the version before**, also when the panel does not start. Run the commands in this order:
 
@@ -66,15 +83,27 @@ docker compose up -d
 ```
 
 `docker compose up -d` alone does not restart a container that is already running, and `admin rollback` refuses
-while control is still running, so stop control and origin first. This undoes an update made from the panel and
-records the rollback in the audit log; the rolled-back version is offered again, while a version blocked by a
-failed trial stays blocked. When the new version changed the structure of the database, the command says so and
-needs `--restore-database`, which loses what was changed since the update.
+while control is still running, so stop control and origin first. The command checks both the data-directory lock
+and the activity lease control refreshes in the database; `restore` refuses a running control the same way. This
+undoes an update made from the panel and records the rollback in the audit log; the rolled-back version is offered
+again, while a version blocked by a failed trial stays blocked. When the new version changed the structure of the
+database, the command says so and needs `--restore-database`, which loses what was changed since the update.
+
+**Images older than the running release:** `docker compose run … control admin …` starts the binary embedded in
+the image. `admin` and `restore` switch to the active installed release when it is newer, but an image from before
+this guard contains an old binary that knows neither the lock nor the activity lease and can modify the database
+while control is running. Update the image first (see **With the image**), or do not run its admin or restore
+commands against a running control.
 
 ## Backups
 
 Connect the storage in Settings > Backups (Cloudflare R2, Amazon S3, MinIO and others). A backup is made every
 night; the newest three restore points are kept. Single sites are restored in the panel.
+
+**What is encrypted in the bucket.** Keep these storage details and `ZEROSTACK_SECRET_KEY` in a safe place outside
+this server. Site files and the site list are stored unencrypted in backups (the site list includes the site owners'
+e-mail addresses). Secrets (passwords and keys in settings) and the database backup are encrypted; they cannot be
+read without `ZEROSTACK_SECRET_KEY`. Keep the bucket to yourself.
 
 **Messages from contact forms are not in the backups.** They are personal and are deleted after the time set for the
 site, which a copy elsewhere would undo. Those already sent are in the mailbox of the receiver; those still waiting or

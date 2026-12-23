@@ -22,6 +22,9 @@ peer affect the panel, other sites or the host.
 Out of scope: vulnerabilities in the static websites you host, in your reverse proxy or in
 third-party services (S3/R2, SMTP, Resend) themselves.
 
+In this release, publish only site content and Git repositories prepared by people you trust; additional limits
+for untrusted content will arrive in later releases.
+
 ## Release integrity
 
 Release binaries and their update manifest are signed by the project's release key; container

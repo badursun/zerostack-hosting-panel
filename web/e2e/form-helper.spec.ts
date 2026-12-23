@@ -308,6 +308,20 @@ test('a button that the site switched off can be pressed again after a failure',
   await expect(button).toBeEnabled()
 })
 
+test('a form without its own error text shows the localized unavailable message', async ({ page }) => {
+  const cases = [
+    { lang: 'en', text: 'Your message could not be accepted right now and was not sent. Please try again a little later.' },
+    { lang: 'tr', text: 'Mesajınız şu anda kabul edilemedi ve gönderilmedi. Lütfen biraz sonra yeniden deneyin.' },
+  ]
+  for (const c of cases) {
+    await page.goto(`${fake.url}?lang=${c.lang}&plain=1`)
+    fake.state.queue.push({ status: 503, body: { error: { code: 'form.unavailable' } } })
+    await fillForm(page)
+    await page.getByRole('button', { name: 'Send' }).click()
+    await expect(page.getByRole('status')).toHaveText(c.text)
+  }
+})
+
 test('people do not meet the trap, programs that fill in everything do', async ({ page }) => {
   await page.goto(fake.url)
   const trap = page.locator('input[name="_zs_trap"]')

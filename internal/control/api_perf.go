@@ -90,6 +90,10 @@ func (s *Server) analyzeSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
+	if err := s.clearQuarantine(r.Context(), JobAnalyze, id); err != nil {
+		s.writeInternal(w, r, err)
+		return
+	}
 	_, err := s.jobs.Enqueue(r.Context(), JobAnalyze, "analyze:"+id, perfPayload{SiteID: id}, time.Time{})
 	if err != nil && !errors.Is(err, jobs.ErrDuplicate) {
 		s.audited(r, "site.analyze", id, err, nil)
@@ -130,6 +134,8 @@ func (s *Server) analyzeDueJob(ctx context.Context, _ json.RawMessage) error {
 	rows, err := s.db.R.QueryContext(ctx, `SELECT s.id FROM sites s LEFT JOIN site_analysis a ON a.site_id = s.id
 		WHERE s.deleted_at IS NULL AND s.current_generation > 0
 		  AND (a.result IS NULL OR coalesce(json_extract(a.result, '$.generation'), 0) <> s.current_generation)
+		  AND NOT EXISTS (SELECT 1 FROM job_quarantine q WHERE q.kind = 'analyze' AND q.site_id = s.id
+			AND q.quarantined_at IS NOT NULL AND q.generation = s.current_generation)
 		ORDER BY s.updated_at DESC LIMIT 20`)
 	if err != nil {
 		return err
@@ -158,6 +164,10 @@ func (s *Server) optimizeSite(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.pub.Get(r.Context(), id); err != nil {
 		s.writeDomainError(w, r, err)
+		return
+	}
+	if err := s.clearQuarantine(r.Context(), JobOptimize, id); err != nil {
+		s.writeInternal(w, r, err)
 		return
 	}
 	_, err := s.jobs.Enqueue(r.Context(), JobOptimize, "optimize:"+id, perfPayload{SiteID: id}, time.Time{})
@@ -257,6 +267,10 @@ func (s *Server) loadtestSite(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.audited(r, "site.loadtest", id, err, nil)
 		s.writePerfError(w, r, err)
+		return
+	}
+	if err := s.clearQuarantine(r.Context(), JobLoadtest, id); err != nil {
+		s.writeInternal(w, r, err)
 		return
 	}
 	nowMs := time.Now().UnixMilli()
@@ -467,7 +481,8 @@ type performanceView struct {
 	MinifyEnabled bool              `json:"minify_enabled"`
 	Pending       map[string]bool   `json:"pending"`
 	// Failed: the last run of the job gave up, so an older result shown beside it is not its answer.
-	Failed map[string]bool `json:"failed"`
+	Failed      map[string]bool `json:"failed"`
+	Quarantined map[string]bool `json:"quarantined"`
 }
 
 type minifyView struct {
@@ -510,7 +525,7 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	view := performanceView{Pending: map[string]bool{}, Failed: map[string]bool{}}
+	view := performanceView{Pending: map[string]bool{}, Failed: map[string]bool{}, Quarantined: map[string]bool{}}
 	// The jobs before their results: one that ends in between then shows as running, and the panel asks
 	// again. The other way round it would show neither.
 	needle := `%"site_id":"` + id + `"%`
@@ -523,6 +538,12 @@ func (s *Server) getSitePerformance(w http.ResponseWriter, r *http.Request) {
 		}
 		view.Pending[kind] = state == "queued" || state == "running"
 		view.Failed[kind] = state == "failed"
+	}
+	var qerr error
+	view.Quarantined, qerr = s.quarantinedKinds(ctx, id)
+	if qerr != nil {
+		s.writeDomainError(w, r, qerr)
+		return
 	}
 	var at int64
 	var raw string

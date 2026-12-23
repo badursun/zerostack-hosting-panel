@@ -517,6 +517,10 @@ export type PerformanceAnalysis = {
   mixed_content: { from: string; url: string }[]
   absolute_links: { from: string; url: string; host: string; self: boolean }[]
   asp_links: { from: string; target: string; path: string }[]
+  references_scanned?: number
+  reference_scan_limited?: boolean
+  /** Files whose content could not be parsed and were left out of the findings. */
+  skipped?: { path: string; reason: string }[]
 }
 
 export type PerformanceOptimization = {
@@ -660,6 +664,8 @@ export type SitePerformance = {
   pending: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
   /** The last run gave up: an older result is not its answer. */
   failed?: { analyze: boolean; optimize: boolean; loadtest: boolean; images?: boolean; minify?: boolean }
+  /** Jobs waiting for new content or a manual retry after repeated crashes. */
+  quarantined?: { analyze?: boolean; optimize?: boolean; loadtest?: boolean; images?: boolean; minify?: boolean }
 }
 
 export type UpdateRelease = {
@@ -678,6 +684,8 @@ export type UpdateJob = { id: number; state: 'queued' | 'running' | 'done' | 'fa
 export type UpdateInfo = {
   mode: 'in-app' | 'image' | 'off' | string
   version: string
+  /** Version of the container image/base binary, when it differs from the running release. */
+  image_version?: string
   platform: string
   supported: boolean
   reason: string

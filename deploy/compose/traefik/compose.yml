@@ -21,6 +21,8 @@ services:
         aliases: [zerostack-control]
       private:
     environment:
+      # Keep the Go heap inside the 1 GiB container limit; content workers have their own caps.
+      GOMEMLIMIT: 450MiB
       ZEROSTACK_PROXY: traefik
       ZEROSTACK_TRAEFIK_DIR: /traefik
       ZEROSTACK_TRAEFIK_ENTRYPOINTS: ${ZEROSTACK_TRAEFIK_ENTRYPOINTS:-websecure}
@@ -37,7 +39,7 @@ services:
       - ${TRAEFIK_DYNAMIC_DIR:?set TRAEFIK_DYNAMIC_DIR}:/traefik
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 512M}
+        limits: {cpus: "1.0", memory: 1G}
     healthcheck:
       test: ["CMD", "/usr/local/bin/zerostack", "healthcheck", "control"]
       interval: 30s
@@ -54,6 +56,7 @@ services:
       private:
         aliases: [origin-admin]
     environment:
+      GOMEMLIMIT: 900MiB
       # The counters of origin. The name is only known in the private network, so origin listens there and not
       # in the network that it shares with the web server and others.
       ZEROSTACK_ORIGIN_ADMIN_ADDR: origin-admin:8091

@@ -8,7 +8,7 @@ import { I18nProvider } from '@/i18n/provider'
 import { formatDateTime } from '@/lib/format'
 import { ToastProvider } from '@/ui/toast'
 import { AVAILABLE, updateInfo, updateRelease } from '@/test/update-fixtures'
-import { UPDATE_IMAGE_COMMAND } from '@/lib/update'
+import { updateImageCommand } from '@/lib/update'
 import { UpdatePage } from './UpdatePage'
 
 let info: UpdateInfo
@@ -142,7 +142,7 @@ it('image mode shows only the image update command', async () => {
   info = updateInfo({ mode: 'image', can_apply: false, available: true, available_reason: '' })
   renderPage()
   expect(await screen.findByText('Command on the server')).toBeInTheDocument()
-  expect(screen.getByText(UPDATE_IMAGE_COMMAND)).toBeInTheDocument()
+  expect(screen.getByText(/TAG=v0\.2\.0/).textContent).toBe(updateImageCommand('v0.2.0'))
   expect(screen.queryByRole('button', { name: /Update to v0\.2\.0/ })).toBeNull()
   expect(screen.getByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
 })
@@ -176,6 +176,15 @@ it('shows a transient message while an update channel is being replaced', async 
   ).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
+})
+
+it('shows the image version when the running release was installed in-app', async () => {
+  info = updateInfo({ version: 'v0.3.0', image_version: 'v0.1.0-rc.1' })
+  renderPage()
+  expect(await screen.findByText('v0.3.0')).toBeInTheDocument()
+  expect(screen.getByText('Image version')).toBeInTheDocument()
+  expect(screen.getByText('v0.1.0-rc.1')).toBeInTheDocument()
+  expect(screen.getByText(/The image\/base binary is still v0.1.0-rc.1/)).toBeInTheDocument()
 })
 
 it('explains when the selected update channel has no published release yet', async () => {

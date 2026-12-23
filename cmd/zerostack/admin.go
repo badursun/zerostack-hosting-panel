@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
@@ -49,6 +50,9 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+		if code, done := useInstalledRelease(cfg, append([]string{"admin"}, args...), stderr); done {
+			return code
+		}
 		key, err := secrets.ParseKey(cfg.SecretKey.Reveal())
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -78,6 +82,9 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err)
 		return 1
+	}
+	if code, done := useInstalledRelease(cfg, append([]string{"admin"}, args...), stderr); done {
+		return code
 	}
 	password, err := readPassword(stdin, stderr, *fromStdin)
 	if err != nil {
@@ -159,9 +166,22 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err)
 		return 1
 	}
+	if code, done := useInstalledRelease(cfg, append([]string{"admin", "rollback"}, args...), stderr); done {
+		return code
+	}
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "zerostack admin rollback: "+format+"\n", a...)
 		return 1
+	}
+	ctx := context.Background()
+	dbPath := filepath.Join(cfg.DataDir, "control", launcher.Database)
+	now := time.Now()
+	if active, last, err := control.CheckControlLease(ctx, dbPath, now); err != nil {
+		return fail("read control activity lease: %v", err)
+	} else if active {
+		wait := int((control.ControlLeaseRemaining(last, now) + time.Second - 1) / time.Second)
+		return fail("control is running (activity lease updated %s); if control just stopped, retry within %d seconds; stop control and origin first, then run admin rollback while they are stopped:\n%s",
+			last.UTC().Format(time.RFC3339), wait, rollbackSteps)
 	}
 	// control holds this directory shared for its whole life (before it opens the database).
 	// Taking it exclusively proves no control process is using the database; refuse before
@@ -191,8 +211,6 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 	if st.Healthy == nil {
 		return fail("no installed release is healthy; the embedded binary is already running")
 	}
-	ctx := context.Background()
-	dbPath := filepath.Join(cfg.DataDir, "control", launcher.Database)
 	raw, found, err := db.ReadSetting(ctx, dbPath, launcher.RollbackSettingKey)
 	if err != nil {
 		return fail("cannot read the rollback record: %v", err)
@@ -227,6 +245,9 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 		if err := db.RecordUpdateRollback(ctx, dbPath, rec.ToVersion, rec.FromVersion, true); err != nil {
 			return fail("record rollback outcome: %v", err)
 		}
+		if err := db.DeleteSetting(ctx, dbPath, control.ControlLeaseKey); err != nil {
+			return fail("clear control activity lease: %v", err)
+		}
 	}
 	next := st
 	next.Trial = nil
@@ -260,6 +281,9 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 		if err := db.RecordUpdateRollback(ctx, dbPath, rec.ToVersion, rec.FromVersion, false); err != nil {
 			return fail("record rollback outcome: %v", err)
 		}
+		if err := db.DeleteSetting(ctx, dbPath, control.ControlLeaseKey); err != nil {
+			return fail("clear control activity lease: %v", err)
+		}
 	}
 	fmt.Fprintf(stdout, "rolled back from %s", st.Healthy.Version)
 	if next.Healthy != nil {
@@ -270,6 +294,7 @@ func adminRollback(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout)
 	if doRestore {
 		fmt.Fprintf(stdout, "database restored from %s\n", rec.Snapshot)
+		fmt.Fprintln(stdout, "password reverted to the one in the restored database; all sessions ended")
 	} else {
 		fmt.Fprintln(stdout, "database kept (schema compatible)")
 	}

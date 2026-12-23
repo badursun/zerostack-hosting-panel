@@ -47,8 +47,8 @@ NS/SOA records): `panel-preview.example.com` for `panel.example.com`, `p.example
 `--preview-host` or turn previews off. If the zone cannot be found, the installer keeps
 `p.<panel address>` and warns; pass `--preview-host NAME` one level below the zone.
 
-**Keep a copy of `/opt/zerostack/.env` in a safe place.** Without the secret key in it, backups and
-stored passwords cannot be read.
+**Keep a copy of `/opt/zerostack/.env` in a safe place.** Without the secret key in it, stored
+secrets and the database backup cannot be read.
 
 ## By hand
 

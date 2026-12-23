@@ -54,8 +54,13 @@ func (p *Publisher) GC(ctx context.Context, grace time.Duration, pinned func(sit
 		if deletedAt != nil {
 			if time.UnixMilli(*deletedAt).Before(cutoff) {
 				unlock := p.lock(id)
-				if os.RemoveAll(filepath.Join(p.contentDir, "sites", id)) == nil {
-					st.Sites++
+				// A restore may have brought the site back while this waited for the lock.
+				var stillDeleted *int64
+				err := p.db.W.QueryRowContext(ctx, `SELECT deleted_at FROM sites WHERE id = ?`, id).Scan(&stillDeleted)
+				if err == nil && stillDeleted != nil && time.UnixMilli(*stillDeleted).Before(cutoff) {
+					if os.RemoveAll(filepath.Join(p.contentDir, "sites", id)) == nil {
+						st.Sites++
+					}
 				}
 				unlock()
 			}

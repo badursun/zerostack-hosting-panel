@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-rc.4] - 2026-12-23
+
+### Security
+
+- **Sign-in and contact form limits** — contact forms refuse a message visibly when they cannot store it and show a clear localized message saying it was not sent; when quarantine storage is full it keeps a sender's only waiting message and only makes room from senders with more than one queued message. Sign-in attempts reserve their limit before checking a password, distributed failures slow unknown networks instead of locking the administrator out, a password reset clears throttling, and repeated denied sign-ins and webhooks are recorded as summarized counts per target, result and address.
+- **Panel links and mail batches** — a combined form e-mail rejected by the mail service is retried one message at a time so one refused message does not hold back the others; panel links encode the site identifier and reject a site answer for a different site; authenticated panel API requests refuse cross-site or same-site browser fetch metadata.
+
+### Fixed
+
+- **Hardening** — tighter retry bounds, resource limits and input validation across background jobs, Git sources, database restore, the installer and Caddy setup.
+- **Git sources** — repositories that name an excessive number of tree entries are refused before checkout, a single folder's entries are bounded, and tree validation stops when the job is cancelled.
+- **Site analysis** — analysis runs in an isolated worker process and lists files it could not read as skipped in the report while the rest of the site is still measured.
+- **Content processing** — minification and image conversion run in isolated child processes with memory, stack and time limits. A page, code file or image that hits a limit is skipped with its own reason instead of affecting the panel or other sites; minify worker failures no longer report a syntax error. JPEG colour range is preserved across conversion; PNG images above the lossless budget are left untouched and reported as too large. Update previews no longer wait for an image conversion, and a site with many image folders keeps all referenced images.
+- **Control memory limit** — the supplied Compose files and the systemd control unit now cap control (including its content workers) at 1 GiB. Existing Docker installations should copy the updated Compose file or apply the 1 GiB limit to their control service before updating; origin is unchanged.
+- **Existing Docker Caddy installations** must add a dedicated internal network (external in Caddy's own Compose file, alias `caddy-admin`) and move the Caddy admin address to `caddy-admin:2019` before updating; `docker network connect` alone does not survive Caddy being recreated. See `deploy/compose/caddy/README.md`.
+
 ## [0.1.0-rc.3] - 2026-12-22
 
 ### Fixed
@@ -13,6 +29,7 @@ All notable changes to this project are documented here. The format follows
 - **Backup health before the first backup** — a newly connected backup storage no longer reports *Backup is older than 2 days* before any backup has run. The storage gets 48 hours for its first backup; after that the reason is *No backup yet*, with the daily backup time and *Back up now* under *Settings > Backups*.
 - **Update notes since the installed version** — *Changes* shows only the changelog sections for versions newer than the running one. `release.json` carries the sections after the oldest direct-update version, so skipped releases are not lost.
 - **Fixed update channels and manual rollback** — signed release descriptions are published to fixed `channel-stable` and `channel-prerelease` locations; the panel tells a channel with no release yet apart from an unreachable server, reports a channel being replaced as transient, and retries on the next check. Installations running rc.2 or older still read `releases/latest/download`; to update one to a pre-release directly, set `ZEROSTACK_UPDATE_URL=https://github.com/badursun/zerostack-hosting-panel/releases/download/channel-prerelease` for that update. After updating, delete that line from `.env` and recreate control (`docker compose up -d --force-recreate control`); the new version recognizes a URL that already ends with a channel, does not append the channel twice and logs a warning instead (or reinstall the new release). `zerostack admin rollback` refuses while control runs, records the rollback in the audit log, and offers the rolled-back release again; stop control and origin, run the rollback, then start them again with `docker compose up -d`.
+- **Admin commands use the installed release** — `admin` subcommands and `restore` from an older image hand over to the newest healthy installed release (verified against its signed install record) before touching state. Rollback and restore also refuse a fresh database activity lease as well as the data-directory lock. In-app updated installations show the older image version in Settings > Update; the image-mode update command in the panel and `deploy/OPERATIONS.md` now give the digest-pinned image update steps. Images older than this release do not know the guard, so update the image before running their admin commands.
 
 ## [0.1.0-rc.2] - 2026-12-22
 
