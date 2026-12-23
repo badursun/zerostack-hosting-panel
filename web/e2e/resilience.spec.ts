@@ -29,12 +29,20 @@ test('closing the new-site sheet during publishing asks, cancels the creation an
   const stamp = Date.now()
   const domain = `cancel-create-${stamp}.example.com`
   const name = `Cancel create ${stamp}`
-  // Thousands of distinct files keep the server publishing long enough to cancel it.
   const files: Record<string, Uint8Array> = { 'index.html': strToU8('<!doctype html><title>Cancel</title>') }
-  for (let i = 0; i < 3000; i++) files[`pages/p${String(i).padStart(4, '0')}.html`] = strToU8(`<!doctype html><title>Page ${i}</title><p>page ${i}</p>`)
+  for (let i = 0; i < 50; i++) files[`pages/p${String(i).padStart(4, '0')}.html`] = strToU8(`<!doctype html><title>Page ${i}</title><p>page ${i}</p>`)
   const big = Buffer.from(zipSync(files))
 
   await signIn(page)
+  // The test server (ZEROSTACK_TEST_HOLDS) keeps this publish waiting after its first stored file
+  // until the browser cancels, so the cancel always arrives during publishing, before the commit.
+  // Only this first request is held; the retry below publishes normally.
+  let held = false
+  await page.route('**/api/sites', async (route) => {
+    if (held || route.request().method() !== 'POST') return route.continue()
+    held = true
+    await route.continue({ headers: { ...route.request().headers(), 'x-zerostack-test-hold': 'publish' } })
+  })
   await page.getByRole('button', { name: 'New site' }).first().click()
   const sheet = page.getByRole('dialog', { name: 'New site' })
   await sheet.getByLabel('Site name').fill(name)
