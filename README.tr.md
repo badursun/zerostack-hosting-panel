@@ -107,7 +107,7 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 **control** süreci yönetim panelini çalıştırır ve bir yayın manifesti yazar. **origin** süreci yalnızca bu manifesti ve site dosyalarını okur; `GET`/`HEAD` isteklerini yanıtlar. Site trafiği veritabanına veya panele hiç dokunmaz.
 
-## Yeni: yapay zekâ erişimi, iki aşamalı giriş, birçok site birden
+## Yapay zekâ erişimi, iki aşamalı giriş, birçok site birden
 
 - **Yapay zekâ erişimi (MCP)** — Claude Code, Claude Desktop, Cursor ya da başka bir MCP istemcisini Ayarlar →
   Yapay zekâ erişimi (MCP) bölümünde tek tıkla bağlayın ve gösterilen satırı yapıştırın. İstemci, token'ın izin verdiği

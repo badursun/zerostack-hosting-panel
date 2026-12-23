@@ -107,7 +107,7 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 The **control** process runs the admin panel and writes a publication manifest. The **origin** process only reads that manifest and the site files and answers `GET`/`HEAD`. Public traffic never touches the database or the panel.
 
-## New: AI access, two-factor sign-in, many sites at once
+## AI access, two-factor sign-in, many sites at once
 
 - **AI access (MCP)** — Connect Claude Code, Claude Desktop, Cursor or another MCP client in one click under
   Settings → AI access (MCP), and paste the line it shows. The client can read your sites and files, change them, publish,
