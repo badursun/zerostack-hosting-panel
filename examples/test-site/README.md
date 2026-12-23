@@ -12,7 +12,7 @@ addresses use `example.com` and every image is credited in [`CREDITS.md`](CREDIT
 
 ### Try it
 
-1. Download **`test-site.zip`** from the assets of release `v0.1.0-rc.5` or later (it is covered by the release's `SHA256SUMS`), or
+1. Download **`test-site.zip`** from the assets of release `v0.1.0` or later (it is covered by the release's `SHA256SUMS`), or
    build it from this folder with `git archive --format=zip HEAD:examples/test-site`.
 2. In ZeroStack open **Sites → New site**, enter a name (for example `Örnek Atölye`) and a test domain
    (for example `test-site.example.com`), attach `test-site.zip` and create the site.
@@ -87,7 +87,7 @@ The only optional fix is the `/hakkimizda.asp` redirect above.
 
 ### Deneyin
 
-1. `v0.1.0-rc.5` veya sonraki bir sürümün varlıklarından **`test-site.zip`** dosyasını indirin (sürümün `SHA256SUMS` dosyasında
+1. `v0.1.0` veya sonraki bir sürümün varlıklarından **`test-site.zip`** dosyasını indirin (sürümün `SHA256SUMS` dosyasında
    vardır) ya da bu klasörden `git archive --format=zip HEAD:examples/test-site` ile üretin.
 2. ZeroStack'te **Siteler → Yeni site** bölümünü açın; bir ad (örneğin `Örnek Atölye`) ve deneme alan adı (örneğin
    `test-site.example.com`) yazıp `test-site.zip` dosyasını ekleyin ve siteyi oluşturun.

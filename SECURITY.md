@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-ZeroStack is pre-release. Until `v1.0.0`, only the latest release receives security fixes.
+Until `v1.0.0`, only the latest release receives security fixes.
 
 ## Reporting a vulnerability
 

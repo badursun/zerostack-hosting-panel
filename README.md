@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml"><img alt="CI status on develop" src="https://github.com/badursun/zerostack-hosting-panel/actions/workflows/ci.yml/badge.svg?branch=develop"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg"></a>
-  <img alt="Project status: release candidate" src="https://img.shields.io/badge/status-release--candidate-orange.svg">
+  <img alt="Project status: stable" src="https://img.shields.io/badge/status-stable-brightgreen.svg">
 </p>
 
 <p align="center"><strong>English</strong> · <a href="README.tr.md">Türkçe</a></p>
@@ -26,17 +26,19 @@
 <p align="center"><sub>The ZeroStack panel — Overview with the side menu (sample data).</sub></p>
 
 > [!IMPORTANT]
-> ZeroStack is a release candidate ahead of `v0.1.0`: the `v0.1.0` release candidate is published and being tried on a
-> real server. It is not ready for production use yet; the first stable release will be `v0.1.0`, and the screenshots
-> here show the current build.
+> `v0.1.0` is the first stable release of ZeroStack. This list says what has been tried outside our own tests and what
+> has not, so you can judge it for your own sites.
 >
-> Tried on a real server so far: installation behind Traefik; signed updates from the panel (rc.1 → rc.2 and
-> rc.1 → rc.3, including the pre-release channel); writing a proxied A record in Cloudflare DNS; checking a Cloudflare
-> edge certificate; contact-form delivery over SMTP; a Cloudflare API token and Turnstile widget set-up; and a backup
-> to Cloudflare R2 with a single-site restore.
+> Tried on a real server or with a real account: installation behind Traefik; signed updates from the panel between
+> the release candidates (rc.1 to rc.4) and going back to the version before by hand; publishing from Git; writing a
+> proxied A record in Cloudflare DNS and checking the Cloudflare edge certificate; contact-form delivery over SMTP and
+> the Turnstile check of a visitor; WebP conversion, redirects of old `.asp` addresses and pages in old Turkish
+> encodings; and a backup to Cloudflare R2 with a single-site restore.
 >
-> Not tried yet: Resend delivery, creating and installing a Cloudflare origin certificate, Turnstile visitor
-> verification, and the stable release.
+> Not tried yet: a benchmark on a rented server, so there are no speed or capacity figures; bringing everything back
+> from R2 on a clean server; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
+> Cloudflare cache and switching on Under attack mode or bot protection; and installation on a server of its own or
+> behind Caddy outside our automated container tests.
 
 ## What is ZeroStack?
 
@@ -92,7 +94,7 @@ Name a site, enter its domain, attach a ZIP archive and publish. ZeroStack valid
 
 ## Try it
 
-Upload [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases) from release `v0.1.0-rc.5` or later (source: [`examples/test-site`](examples/test-site/)) to try every feature in one go.
+Upload [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases) from release `v0.1.0` or later (source: [`examples/test-site`](examples/test-site/)) to try every feature in one go.
 
 ## How it works
 
@@ -105,7 +107,7 @@ The **control** process runs the admin panel and writes a publication manifest. 
 
 ## What is in the v0.1 scope
 
-The first stable release will be `v0.1.0`; its scope includes:
+The first stable release, `v0.1.0`, includes:
 
 - **Publish from a ZIP, URL or Git** — by hand or on every push; validated archives (Zip Slip, zip bombs, unsafe files), staged atomic releases, a browser file manager and code editor.
 - **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
@@ -146,24 +148,30 @@ The first stable release will be `v0.1.0`; its scope includes:
 | P3 | Site lifecycle (ZIP publish, files, redirects, suspend, expiry) | ✅ Done |
 | P4 | Caddy and Traefik providers | ✅ Done |
 | P5 | Admin panel UI | ✅ Done |
-| P6 | E-mail and renewal reminders | 🚧 In progress |
-| P7 | Backup and restore | 🚧 In progress |
-| P8 | Performance analysis and optimization | 🚧 In progress |
-| P9 | Build pipeline and in-app updates | 🚧 In progress |
-| P10 | Hardening, documentation and `v0.1.0` release | ⬜ Planned |
-| P11 | Cloudflare integration | 🚧 In progress |
-| P12 | Contact forms by e-mail, notices to site owners | 🚧 In progress |
-| P13 | Help for moving old sites, health of all sites, dashboard | 🚧 In progress |
+| P6 | E-mail and renewal reminders | ✅ Done (v0.1.0) |
+| P7 | Backup and restore | ✅ Done (v0.1.0) |
+| P8 | Performance analysis and optimization | ✅ Done (v0.1.0) |
+| P9 | Build pipeline and in-app updates | ✅ Done (v0.1.0) |
+| P10 | Hardening, documentation and `v0.1.0` release | ✅ Done (v0.1.0) |
+| P11 | Cloudflare integration | ✅ Done (v0.1.0) |
+| P12 | Contact forms by e-mail, notices to site owners | ✅ Done (v0.1.0) |
+| P13 | Help for moving old sites, health of all sites, dashboard | ✅ Done (v0.1.0) |
+| Next | Benchmark on a rented server, recovery from R2 on a clean server, security hardening (`v0.1.x`) | ⬜ Planned |
 
 ## Install
 
-The installer takes only the latest stable release by default; the first stable release will be `v0.1.0`. Until then, install the current release candidate by naming its version:
-
-On a Linux server with Docker:
+On a Linux server with Docker, this installs the latest stable release:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
-  | sudo bash -s -- --version 0.1.0-rc.4
+  | sudo bash
+```
+
+The installer never chooses a pre-release by itself. To try one, name its version:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/badursun/zerostack-hosting-panel/main/deploy/install.sh \
+  | sudo bash -s -- --version X.Y.Z-rc.N
 ```
 
 The installer downloads the compose files and image from the chosen GitHub release, checks every file against that release's `SHA256SUMS` and pulls the image by the digest in `IMAGE_DIGEST`. Optional independent check: `gh attestation verify zerostack_linux_amd64 --repo badursun/zerostack-hosting-panel` for the binary and `docker buildx imagetools inspect ghcr.io/badursun/zerostack@sha256:<digest> --format '{{ json .Provenance.SLSA }}'` for the image.
@@ -176,7 +184,7 @@ Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deplo
 
 ### Is ZeroStack ready for production?
 
-No — ZeroStack is not ready for production use yet. It is a release candidate ahead of `v0.1.0`: the release candidate is published and being tried on a real server, but the stable `v0.1.0` release has not been published yet. The screenshots and feature list describe the current build and v0.1 scope. Star or watch the repository to follow progress. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases.
+`v0.1.0` is the first stable release: you can use it for your own static websites, with its limits in mind. It has one administrator account and no customer accounts. It is a young project that has run on few real servers; the list at the top of this page says what has not been tried yet. Until `v1.0.0`, only the latest release receives security fixes, so keep it up to date, and connect a backup before you rely on it. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases. More: [Running ZeroStack](deploy/OPERATIONS.md) and [SECURITY.md](SECURITY.md).
 
 ### Do contact forms work on a static site?
 
