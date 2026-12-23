@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zipSync } from 'fflate'
-import { signIn } from './helpers'
+import { originGet, signIn } from './helpers'
 import { startSMTP } from './smtp'
 
 const formsPort = Number(process.env.E2E_FORMS_PORT ?? 18582)
@@ -55,7 +55,8 @@ test('a visitor sends the example site’s contact form', async ({ page, browser
   test.setTimeout(90_000)
   const smtp = await startSMTP()
   const domain = `visitor-${info.project.name}-${Date.now()}.example.com`
-  const address = { desktop: '203.0.113.41', webkit: '203.0.113.42', firefox: '203.0.113.43' }[info.project.name] ?? '203.0.113.49'
+  // A visitor address of its own per run: an address may send only a few messages at once.
+  const address = `198.51.100.${10 + Math.floor(Math.random() * 240)}`
   const headers = async () => {
     const session = (await (await page.request.get('/api/session')).json()) as { csrf_token: string }
     return { 'X-CSRF-Token': session.csrf_token, Origin: new URL(page.url()).origin }
@@ -79,6 +80,8 @@ test('a visitor sends the example site’s contact form', async ({ page, browser
     res = await page.request.put(`/api/sites/${id}/forms`, { headers: await headers(), data: { enabled: true, version: forms.version } })
     expect(res.status(), await res.text()).toBe(200)
 
+    // Origin picks up a new site within a moment; the visitor comes once it is served.
+    await expect.poll(async () => (await originGet(domain, '/iletisim/')).status, { timeout: 15_000 }).toBe(200)
     const visitor = await browser.newPage()
     try {
       const posts: { status: number; site: string | null }[] = []
@@ -100,6 +103,10 @@ test('a visitor sends the example site’s contact form', async ({ page, browser
     const parts = smtp.mails[0]!.split(/\r\n\r\n/).map((p) => Buffer.from(p.split('\r\n--')[0]!.replace(/\s/g, ''), 'base64').toString('utf8'))
     expect(parts.join('\n')).toContain(`Merhaba from ${info.project.name}`)
   } finally {
+    // The server is shared with the other tests, which expect no e-mail service.
+    const current = (await (await page.request.get('/api/mail/settings')).json()) as { version?: string }
+    const removed = await page.request.delete('/api/mail/services/smtp', { headers: await headers(), data: { version: current.version ?? '' } })
+    expect.soft(removed.status()).toBe(200)
     web.stop()
     smtp.stop()
   }

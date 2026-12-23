@@ -54,4 +54,3 @@ func TestBodySlotsHavePerSiteAndSubnetCaps(t *testing.T) {
 		release()
 	}
 }
-
