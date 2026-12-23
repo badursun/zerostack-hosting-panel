@@ -8,6 +8,9 @@ trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 export ZEROSTACK_DATA_DIR="$WORK/data"
 export ZEROSTACK_PANEL_HOST=localhost
 export ZEROSTACK_DEV=true
+# Lets a browser test pause a new site's publish (X-Zerostack-Test-Hold), so a cancel lands
+# during publishing every time. Refused outside development mode.
+export ZEROSTACK_TEST_HOLDS=true
 export ZEROSTACK_SECRET_KEY=ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=
 export ZEROSTACK_CONTROL_ADDR=127.0.0.1:${E2E_CONTROL_PORT:-18580}
 export ZEROSTACK_ORIGIN_ADDR=127.0.0.1:${E2E_ORIGIN_PORT:-18581}
