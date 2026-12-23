@@ -88,6 +88,10 @@ Tablo her ürünün tipik rolünü ve statik web siteleri için ZeroStack'in bun
 
 Siteye bir ad verin, alan adını girin, ZIP arşivini ekleyin ve yayınlayın. ZeroStack arşivi doğrular, yeni bir sürüm olarak yayınlar ve statik origin üzerinden sunar.
 
+## Deneyin
+
+Her özelliği tek seferde denemek için [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases) dosyasını `v0.1.0-rc.5` veya sonraki bir sürümden yükleyin (kaynak: [`examples/test-site`](examples/test-site/)).
+
 ## Nasıl çalışır?
 
 ```text

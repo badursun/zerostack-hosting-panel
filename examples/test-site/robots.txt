@@ -1,0 +1,5 @@
+# Örnek Atölye — ZeroStack deneme sitesi
+User-agent: *
+Allow: /
+
+Sitemap: https://example.com/sitemap.xml
