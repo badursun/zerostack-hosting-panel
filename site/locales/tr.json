@@ -1,0 +1,189 @@
+{
+  "lang": "tr",
+  "meta": {
+    "title": "ZeroStack: kendi sunucunuzda statik site barındırma paneli",
+    "description": "Çok sayıda statik siteyi kendi sunucunuzda, kullandığınız Caddy veya Traefik arkasında barındırmak için küçük, açık kaynaklı bir panel. Web ajansları için yapıldı."
+  },
+  "skip": "İçeriğe geç",
+  "bar": { "text": "ZeroStack {version} yayında.", "link": "Neler değişti?" },
+  "nav": {
+    "label": "Ana menü",
+    "features": "Özellikler",
+    "panel": "Panel",
+    "install": "Kurulum",
+    "compare": "Karşılaştırma",
+    "faq": "Sorular",
+    "menu": "Menü",
+    "close": "Menüyü kapat",
+    "other": "English",
+    "github": "GitHub"
+  },
+  "motion": { "pause": "Hareketi durdur", "play": "Hareketi başlat" },
+  "hero": {
+    "title": ["Statik barındırma,", "fazlalıklar olmadan."],
+    "text": "Web ajansları için küçük bir panel. Müşterilerinizin bütün statik sitelerini kendi sunucunuzda yayınlayın ve yönetin.",
+    "install": "Kurun",
+    "code": "Koda bakın",
+    "note": "AGPL-3.0 lisanslı açık kaynak. Caddy veya Traefik arkasında çalışır.",
+    "again": "Yeniden üst üste diz",
+    "alt": "Üst üste duran turuncu, mavi ve sarı üç blok: control, origin ve SQLite."
+  },
+  "slabs": {
+    "control": "Control",
+    "origin": "Origin",
+    "data": "SQLite",
+    "extra": ["PHP", "Veritabanı sunucusu", "Posta sunucusu", "FTP", "Node ortamı"]
+  },
+  "parts": {
+    "title": "Geriye üç parça kalır.",
+    "items": [
+      { "name": "Control", "text": "İşinizi yaptığınız panel. ZIP, URL veya Git push’unu alır, dosyaları denetler ve bir sürüm olarak yayınlar." },
+      { "name": "Origin", "text": "Ziyaretçinin ulaştığı parça. Yalnızca yayınlanmış dosyaları okur, veritabanına ve panele dokunmaz. Panel kapalıyken de sunmaya devam eder." },
+      { "name": "SQLite", "text": "Siteler, alan adları, yenileme tarihleri ve ayarlar tek dosyada durur. Kurulacak ya da güncellenecek bir veritabanı sunucusu yoktur." }
+    ]
+  },
+  "say": "Bazı siteler yılda iki kez değişir ama her ziyarette PHP ve veritabanı çalıştırır. Dinamik olmaları hiç gerekmiyordu. Burada yalnızca birer dosyalar.",
+  "features": {
+    "title": "Yayına çıktıktan sonra bir müşteri sitesine ne lazımsa",
+    "publish": {
+      "title": "ZIP, URL veya Git’ten yayınlayın",
+      "text": "Her arşiv önce denetlenir, sonra tek adımda yayına girer. Ziyaretçi yarım kalmış bir yükleme görmez.",
+      "window": "Yeni site",
+      "tabs": ["ZIP dosyası", "URL", "Git"],
+      "busy": "Kontrol ediliyor ve yayına alınıyor…",
+      "done": "48 dosya yayına alındı (6,1 MB).",
+      "live": "Yayında"
+    },
+    "releases": {
+      "title": "Tek tıkla geri dönün",
+      "text": "Her yayın bir sürüm olur. Eski birini seçin, yeniden yayına girsin.",
+      "window": "Sürümler",
+      "live": "Yayında",
+      "button": "Geri dön",
+      "rows": ["İçerik değiştirildi (ZIP)", "Yönlendirmeler değişti", "İlk sürüm"],
+      "toast": "#13 sürümü yeniden yayında."
+    },
+    "alive": {
+      "title": "Paneli durdurun, siteler açık kalır",
+      "text": "Siteleri ayrı ve salt okunur bir süreç sunar. Anahtarı deneyin.",
+      "switch": "Panel",
+      "on": "Çalışıyor",
+      "off": "Durdu",
+      "log": "Sitelerinize gelen istekler"
+    },
+    "proxy": {
+      "title": "Proxy’nizin yanına yerleşir",
+      "text": "ZeroStack, Caddy veya Traefik’e yalnızca kendi sitelerinin yollarını ekler. Diğer uygulamalarınızın yolları olduğu gibi kalır.",
+      "proxy": "Caddy veya Traefik",
+      "origin": "ZeroStack origin",
+      "other": "Diğer uygulamalar"
+    },
+    "forms": {
+      "title": "PHP’siz iletişim formu",
+      "text": "Bir satır betik ve bir öznitelik ekleyin. Mesaj denetlenir ve site sahibine e-postayla gider.",
+      "name": "Ad",
+      "message": "Mesaj",
+      "typedName": "Deniz",
+      "typedMessage": "Pazar günü teslimat var mı?",
+      "send": "Gönder",
+      "mail": "Yeni mesaj",
+      "mailFrom": "Harbor Bakery"
+    },
+    "legacy": {
+      "title": "Artık statik, bağlantılar aynı",
+      "text": "Dinamik olması gerekmeyen siteyi buraya taşıyın. Yönlendirmeler .php, .aspx veya .jsp adreslerini çalışır tutar, eski kodlamadaki sayfalar okunur kalır.",
+      "redirect": "Yönlendirme",
+      "case": "Büyük/küçük harf",
+      "encoding": "windows-1254"
+    },
+    "renewals": {
+      "title": "Yenileme tarihi gözden kaçmaz",
+      "text": "Barındırma süresi bitmeden 30, 7 ve 1 gün önce haber alırsınız. Tek tık bir yıl ekler.",
+      "window": "Abonelik",
+      "left": "Kalan gün",
+      "button": "1 yıl uzat"
+    },
+    "backups": {
+      "title": "Yedekler kendi bucket’ınızda",
+      "text": "Cloudflare R2, MinIO veya AWS S3. Yalnızca değişenler yüklenir, tek bir siteyi de geri getirebilirsiniz.",
+      "window": "Geri yükleme noktaları",
+      "sites": ["Harbor Bakery", "Cedar Gallery", "Meadow Portfolio", "Örnek Atölye"],
+      "legend": "o gün yüklendi"
+    },
+    "more": {
+      "title": "Panelde bunlar da var",
+      "items": [
+        "Tarayıcıda dosya yöneticisi ve kod düzenleyici",
+        "DNS yönlenmeden önce imzalı önizleme bağlantısı",
+        "Gerçek 503 yanıtlı bakım ve askı sayfaları",
+        "Kırık bağlantı taraması, görselleri WebP’ye çevirme",
+        "Cloudflare DNS değişikliğini yapılmadan önce gösterme",
+        "Çalışmazsa kendini geri alan imzalı güncellemeler",
+        "Tamamen klavyeyle kullanım, Türkçe ve İngilizce"
+      ]
+    }
+  },
+  "panel": {
+    "title": "İçine bir bakın",
+    "text": "Panelin gerçek ekranları, örnek verilerle.",
+    "label": "Panel ekranları",
+    "tabs": [
+      { "name": "Genel bakış", "image": "overview", "text": "Bütün siteler, trafikleri ve sırada bitecekler.", "alt": "Site sayıları, trafik grafiği, sunucu yükü ve en yoğun siteleri gösteren Genel bakış sayfası" },
+      { "name": "Tek site", "image": "site-summary", "text": "Bir sitenin alan adları, formları, sürümleri ve dosyaları tek yerde.", "alt": "Önizleme, alan adı, Cloudflare, abonelik, formlar, dosyalar ve sürümlerle bir sitenin özeti" },
+      { "name": "Dosyalar", "image": "file-manager", "text": "FTP olmadan gezin, düzenleyin, yükleyin.", "alt": "Bir sitenin klasör ve dosyalarını listeleyen dosya yöneticisi" },
+      { "name": "Turnstile", "image": "forms-turnstile", "text": "Cloudflare’de ne değişecek, değişmeden önce görün.", "alt": "Widget’ı ve alan adını önce ve sonra haliyle gösteren Turnstile koruması ekranı" }
+    ]
+  },
+  "install": {
+    "title": "Tek komut. Bir şeyi değiştirmeden önce sorar.",
+    "text": "Kurucu önce Linux sunucunuza bakar. Orada Docker içinde Caddy veya Traefik çalışıyorsa ZeroStack onun yanına kurulur ve proxy yeniden başlatılmaz.",
+    "label": "Sunucunuz",
+    "tabs": ["Boş sunucu", "Traefik’in yanına", "Caddy’nin yanına"],
+    "copy": "Komutu kopyala",
+    "copied": "Kopyalandı",
+    "check": "Yalnızca bakmak mı istiyorsunuz? Bu komut planı gösterir, hiçbir şeyi değiştirmez:",
+    "short": "Kurucunun kısaltılmış çıktısı (kurucu İngilizcedir).",
+    "byhand": "Elle kurulum (İngilizce):",
+    "guides": ["Kendi sunucusunda", "Caddy", "Traefik", "Docker olmadan"]
+  },
+  "compare": {
+    "title": "Şu an kullandığınızın yanında",
+    "text": "İfadeler geneldir: bir ürünün sundukları sürüme, plana ve kuruluma bağlıdır.",
+    "label": "Ürünler",
+    "heads": ["Statik siteler için genellikle yaptığı", "ZeroStack’in yaptığı", "ZeroStack’in bilerek yapmadığı"]
+  },
+  "status": {
+    "title": "Neler denendi, neler denenmedi",
+    "text": "ZeroStack genç bir proje. Bu liste projenin README’sinden gelir ve onunla birlikte değişir.",
+    "tried": "Gerçek bir sunucuda veya gerçek bir hesapla denenenler",
+    "untried": "Henüz denenmeyenler"
+  },
+  "faq": {
+    "title": "Sorular",
+    "items": [
+      { "q": "Üretim için hazır mı?", "a": "Kararlı bir sürümü var ve sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği yukarıdaki listede yazar. `v1.0.0`’a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır. Şimdilik yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın." },
+      { "q": "cPanel’in yerini tutar mı?", "a": "Statik siteler için evet. PHP, MySQL, posta kutusu, DNS barındırma, bayi hesabı veya faturalama gerekiyorsa cPanel, Plesk ya da başka bir geleneksel panel kullanın. ZeroStack bunları bilerek dışarıda bırakır." },
+      { "q": "Caddy veya Traefik’in yerini mi alır?", "a": "Hayır. Zaten çalıştırdığınız proxy’yi kullanır, HTTPS de o proxy’de kalır. Sunucuda proxy yoksa kurucu kendi Caddy’sini getirir." },
+      { "q": "PHP veya Node.js çalıştırır mı?", "a": "Hayır. Düz HTML, CSS ve JavaScript dosyalarını sunar. Astro, Hugo veya başka bir üreticinin çıktısını yayınlayabilirsiniz: çıktıyı bir Git deposunda, dalda veya klasörde tutun, her push yayına girsin." },
+      { "q": "WordPress veya başka bir dinamik siteyi buraya taşıyabilir miyim?", "a": "Yalnızca sayfa gösteriyorsa evet. Önce bir dışa aktarma aracıyla statik kopyasını çıkarın ve onu yayınlayın; ZeroStack siteyi sizin yerinize dönüştürmez. Yönlendirmeler eski adresleri çalışır tutar, iletişim formları yeniden bağlanabilir. Mağaza, üye girişi ve yorumlar sunucuda çalışan bir program ister; o siteleri olduğu yerde bırakın." },
+      { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı denetler ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
+      { "q": "Müşterilerim giriş yapabilir mi?", "a": "Hayır. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Açarsanız müşteriler kendi siteleriyle ilgili bildirimleri e-postayla alır." },
+      { "q": "Güncelleme nasıl işler?", "a": "Panel imzalı sürümleri denetler ve neyin değiştiğini gösterir. Ne zaman kuracağınıza siz karar verirsiniz. Yeni sürüm düzgün açılmazsa eskisi kendiliğinden geri gelir." },
+      { "q": "Ücreti ne kadar?", "a": "Ücretsiz. AGPL-3.0 lisanslı açık kaynaktır. Değiştirilmiş bir sürümünü ağ hizmeti olarak sunarsanız değişikliklerinizi yayınlamanız gerekir." }
+    ]
+  },
+  "end": {
+    "title": "Varsayılan olarak statik.",
+    "text": "Her sürüm örnek bir siteyle gelir; bir müşteriyi taşımadan önce hepsini deneyebilirsiniz.",
+    "install": "Kurun",
+    "example": "Örnek siteyi indirin"
+  },
+  "footer": {
+    "privacy": "Bu sayfa çerez bırakmaz ve başka sunuculardan hiçbir şey yüklemez.",
+    "groups": [
+      { "title": "Proje", "links": [["Kaynak kod", ""], ["Sürümler", "/releases"], ["Değişiklikler", "/blob/main/CHANGELOG.md"], ["Lisans", "/blob/main/LICENSE"]] },
+      { "title": "Rehberler", "links": [["ZeroStack’i işletmek (İngilizce)", "/blob/main/deploy/OPERATIONS.md"], ["Bütün ayarlar (İngilizce)", "/blob/main/deploy/CONFIGURATION.md"], ["İletişim formları", "/blob/main/deploy/guides/contact-form.tr.md"], ["R2’ye yedek", "/blob/main/deploy/guides/r2-backups.tr.md"], ["Cloudflare token’ı", "/blob/main/deploy/guides/cloudflare-token.tr.md"]] },
+      { "title": "Yardım", "links": [["Sorun bildirin", "/issues"], ["Güvenlik açığı bildirin", "/blob/main/SECURITY.md"], ["Katkıda bulunun", "/blob/main/CONTRIBUTING.md"]] }
+    ]
+  }
+}

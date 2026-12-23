@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Project page** — `site/` holds the public page of ZeroStack in English and Turkish, built without dependencies and published with GitHub Pages from `main`.
+
 ## [0.1.0] - 2026-12-23
 
 The first stable release; it includes everything from the release candidates since `v0.1.0-rc.1`, and the changes listed here.

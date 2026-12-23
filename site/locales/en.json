@@ -1,0 +1,189 @@
+{
+  "lang": "en",
+  "meta": {
+    "title": "ZeroStack: self-hosted static website hosting panel",
+    "description": "A small open-source panel for hosting many static websites on your own server, behind the Caddy or Traefik you already run. Built for web agencies."
+  },
+  "skip": "Skip to content",
+  "bar": { "text": "ZeroStack {version} is out.", "link": "Read what changed" },
+  "nav": {
+    "label": "Main",
+    "features": "Features",
+    "panel": "The panel",
+    "install": "Install",
+    "compare": "Compare",
+    "faq": "Questions",
+    "menu": "Menu",
+    "close": "Close menu",
+    "other": "Türkçe",
+    "github": "GitHub"
+  },
+  "motion": { "pause": "Pause motion", "play": "Play motion" },
+  "hero": {
+    "title": ["Static hosting,", "minus the stack."],
+    "text": "A small panel for web agencies. Publish and look after all your clients’ static sites, on your own server.",
+    "install": "Install it",
+    "code": "See the code",
+    "note": "Open source under AGPL-3.0. Runs behind Caddy or Traefik.",
+    "again": "Stack it up again",
+    "alt": "Three stacked blocks, orange, blue and yellow: control, origin and SQLite."
+  },
+  "slabs": {
+    "control": "Control",
+    "origin": "Origin",
+    "data": "SQLite",
+    "extra": ["PHP", "Database server", "Mail server", "FTP", "Node runtime"]
+  },
+  "parts": {
+    "title": "Three parts are left.",
+    "items": [
+      { "name": "Control", "text": "The panel you work in. It takes a ZIP, a URL or a Git push, checks the files and publishes them as a release." },
+      { "name": "Origin", "text": "The part your visitors reach. It only reads published files, never the database or the panel, and it keeps serving while the panel is down." },
+      { "name": "SQLite", "text": "One file holds your sites, domains, renewal dates and settings. There is no database server to install or patch." }
+    ]
+  },
+  "say": "Some sites change twice a year and still run PHP and a database for every visit. They never needed to be dynamic. Here they are just files.",
+  "features": {
+    "title": "What a client site needs after launch day",
+    "publish": {
+      "title": "Publish from a ZIP, a URL or Git",
+      "text": "Every archive is checked first and goes live in one step. Visitors never see a half-finished upload.",
+      "window": "New site",
+      "tabs": ["ZIP file", "URL", "Git"],
+      "busy": "Checking and publishing…",
+      "done": "48 files published (6.1 MB).",
+      "live": "Live"
+    },
+    "releases": {
+      "title": "Roll back in one click",
+      "text": "Each publish becomes a release. Pick an earlier one and it is live again.",
+      "window": "Releases",
+      "live": "Live",
+      "button": "Roll back",
+      "rows": ["Content replaced (ZIP)", "Redirects changed", "First release"],
+      "toast": "Release #13 is live again."
+    },
+    "alive": {
+      "title": "Stop the panel. The sites stay up.",
+      "text": "A separate, read-only process serves your sites. Try the switch.",
+      "switch": "Panel",
+      "on": "Running",
+      "off": "Stopped",
+      "log": "Requests to your sites"
+    },
+    "proxy": {
+      "title": "It moves in beside your proxy",
+      "text": "ZeroStack adds routes for its own sites to Caddy or Traefik. The routes of your other apps stay as they are.",
+      "proxy": "Caddy or Traefik",
+      "origin": "ZeroStack origin",
+      "other": "Your other apps"
+    },
+    "forms": {
+      "title": "Contact forms without PHP",
+      "text": "Add one script line and one attribute. The message is checked and mailed to the owner of the site.",
+      "name": "Name",
+      "message": "Message",
+      "typedName": "Deniz",
+      "typedMessage": "Do you deliver on Sundays?",
+      "send": "Send",
+      "mail": "New message",
+      "mailFrom": "Harbor Bakery"
+    },
+    "legacy": {
+      "title": "Static now, same links",
+      "text": "Bring a site that never needed to be dynamic. Redirects keep its .php, .aspx or .jsp addresses working, and pages in old encodings stay readable.",
+      "redirect": "Redirect",
+      "case": "Letter case",
+      "encoding": "windows-1254"
+    },
+    "renewals": {
+      "title": "No renewal slips by",
+      "text": "You hear 30, 7 and 1 day before a site’s hosting ends. One click adds a year.",
+      "window": "Subscription",
+      "left": "Days left",
+      "button": "Extend by 1 year"
+    },
+    "backups": {
+      "title": "Backups in your own bucket",
+      "text": "Cloudflare R2, MinIO or AWS S3. Only what changed is uploaded, and you can bring back a single site.",
+      "window": "Restore points",
+      "sites": ["Harbor Bakery", "Cedar Gallery", "Meadow Portfolio", "Örnek Atölye"],
+      "legend": "uploaded that day"
+    },
+    "more": {
+      "title": "Also in the panel",
+      "items": [
+        "File manager and code editor in the browser",
+        "Signed preview links before DNS points to you",
+        "Maintenance and suspended pages with a real 503",
+        "Broken links found, images converted to WebP",
+        "Cloudflare DNS changes shown before they are made",
+        "Signed updates that undo themselves when they fail",
+        "Full keyboard use, in English and Turkish"
+      ]
+    }
+  },
+  "panel": {
+    "title": "Have a look around",
+    "text": "Real screens of the panel, with sample data.",
+    "label": "Screens of the panel",
+    "tabs": [
+      { "name": "Overview", "image": "overview", "text": "All sites, their traffic and what ends next.", "alt": "Overview page with site counts, a traffic chart, server load and the busiest sites" },
+      { "name": "One site", "image": "site-summary", "text": "Domains, forms, releases and files of a site in one sheet.", "alt": "Summary of one site with its preview, domain, Cloudflare, subscription, forms, files and releases" },
+      { "name": "Files", "image": "file-manager", "text": "Browse, edit and upload without FTP.", "alt": "File manager listing the folders and files of a site" },
+      { "name": "Turnstile", "image": "forms-turnstile", "text": "What will change at Cloudflare, before it changes.", "alt": "Turnstile protection sheet showing the widget and its domain before and after" }
+    ]
+  },
+  "install": {
+    "title": "One command. It asks before it changes anything.",
+    "text": "The installer looks at your Linux server first. If Caddy or Traefik already runs there in Docker, ZeroStack is set up beside it and the proxy is not restarted.",
+    "label": "Your server",
+    "tabs": ["Empty server", "Beside Traefik", "Beside Caddy"],
+    "copy": "Copy the command",
+    "copied": "Copied",
+    "check": "Only want to look? This shows the plan and changes nothing:",
+    "short": "Shortened output of the installer.",
+    "byhand": "By hand:",
+    "guides": ["A server of its own", "Caddy", "Traefik", "Without Docker"]
+  },
+  "compare": {
+    "title": "Next to what you use now",
+    "text": "In general terms: what a product offers depends on its version, plan and setup.",
+    "label": "Products",
+    "heads": ["What it commonly does for static sites", "What ZeroStack does", "What ZeroStack leaves out on purpose"]
+  },
+  "status": {
+    "title": "What has been tried, and what hasn’t",
+    "text": "ZeroStack is young. This list comes from the project’s README and changes with it.",
+    "tried": "Tried on a real server or with a real account",
+    "untried": "Not tried yet"
+  },
+  "faq": {
+    "title": "Questions",
+    "items": [
+      { "q": "Is it ready for production?", "a": "There is a stable release, and you can use it for your own static sites with its limits in mind. It is a young project that has run on few real servers; the list above says what has not been tried yet. Until `v1.0.0` only the latest release gets security fixes. For now, publish only site content and Git repositories prepared by people you trust." },
+      { "q": "Is it a cPanel alternative?", "a": "For static websites, yes. If you need PHP, MySQL, mailboxes, DNS hosting, resellers or billing, use cPanel, Plesk or another traditional panel. ZeroStack leaves those out on purpose." },
+      { "q": "Does it replace my Caddy or Traefik?", "a": "No. It uses the proxy you already run, and HTTPS stays with that proxy. On a server without one, the installer brings its own Caddy." },
+      { "q": "Can it run PHP or Node.js?", "a": "No. It serves plain HTML, CSS and JavaScript files. You can publish what Astro, Hugo or another generator has built: keep the output in a Git repository, branch or folder and each push goes live." },
+      { "q": "Can I move a WordPress or other dynamic site here?", "a": "Yes, if it only shows pages. Make a static copy with an export tool first and publish that; ZeroStack does not convert the site for you. Redirects keep the old addresses working and contact forms can be connected again. Shops, logins and comments need a program on the server, so keep those sites where they are." },
+      { "q": "How do contact forms work without a backend?", "a": "The page stays plain HTML. The form posts to your own server, which checks the message and mails it to the site’s owner through your SMTP or Resend account. No outside form service sees it." },
+      { "q": "Can my clients log in?", "a": "No. There is one administrator account and no customer accounts. Clients can get e-mail notices about their own site if you turn them on." },
+      { "q": "How do updates work?", "a": "The panel checks for signed releases and shows what changed. You decide when to install. If the new version does not start properly, the old one comes back by itself." },
+      { "q": "What does it cost?", "a": "Nothing. It is open source under AGPL-3.0. If you offer a modified version as a network service, you must publish your changes." }
+    ]
+  },
+  "end": {
+    "title": "Static by default.",
+    "text": "Every release comes with an example site, so you can try all of it before you move a client.",
+    "install": "Install it",
+    "example": "Get the example site"
+  },
+  "footer": {
+    "privacy": "This page sets no cookies and loads nothing from other servers.",
+    "groups": [
+      { "title": "Project", "links": [["Source code", ""], ["Releases", "/releases"], ["Changelog", "/blob/main/CHANGELOG.md"], ["License", "/blob/main/LICENSE"]] },
+      { "title": "Guides", "links": [["Running ZeroStack", "/blob/main/deploy/OPERATIONS.md"], ["All settings", "/blob/main/deploy/CONFIGURATION.md"], ["Contact forms", "/blob/main/deploy/guides/contact-form.md"], ["Backups to R2", "/blob/main/deploy/guides/r2-backups.md"], ["Cloudflare token", "/blob/main/deploy/guides/cloudflare-token.md"]] },
+      { "title": "Help", "links": [["Report a problem", "/issues"], ["Report a vulnerability", "/blob/main/SECURITY.md"], ["Contribute", "/blob/main/CONTRIBUTING.md"]] }
+    ]
+  }
+}

@@ -18,6 +18,8 @@
   <img alt="Proje durumu: kararlı" src="https://img.shields.io/badge/status-stable-brightgreen.svg">
 </p>
 
+<p align="center"><a href="https://badursun.github.io/zerostack-hosting-panel/tr/"><strong>Tanıtım sayfasına bakın</strong></a></p>
+
 <p align="center"><a href="README.md">English</a> · <strong>Türkçe</strong></p>
 
 <p align="center">
@@ -32,7 +34,7 @@
 > Gerçek bir sunucuda veya gerçek bir hesapla denenenler: Traefik arkasında kurulum; sürüm adayları arasında (rc.1'den
 > rc.4'e) panelden imzalı güncelleme ve önceki sürüme elle dönüş; Git'ten yayınlama; Cloudflare DNS'e proxy'li A kaydı
 > yazma ve Cloudflare kenar sertifikası kontrolü; SMTP üzerinden iletişim formu e-postası ve ziyaretçinin Turnstile
-> doğrulaması; WebP'ye çevirme, eski `.asp` adreslerinin yönlendirilmesi ve eski Türkçe kodlamalardaki sayfalar;
+> doğrulaması; WebP'ye çevirme, eski dinamik sayfa adreslerinin yönlendirilmesi ve eski Türkçe kodlamalardaki sayfalar;
 > Cloudflare R2'ye yedek ve tek site geri yükleme.
 >
 > Henüz denenmeyenler: kiralık bir sunucuda performans ölçümü (bu yüzden hız ve kapasite rakamı vermiyoruz); temiz bir
