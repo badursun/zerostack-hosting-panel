@@ -82,10 +82,11 @@ type treeEntryWalker interface {
 	Next() (string, object.TreeEntry, error)
 }
 
-// validateTree refuses a commit with more entries than an archive may hold, one whose total
-// file size exceeds maxBytes, or one that contains symbolic links, before anything is written
-// to the working tree. Directories and submodules count too: a tree of empty folders can name
-// an enormous number of entries without a single file.
+// validateTree refuses a commit with more entries than maxTreeEntries in the repository or
+// maxFolderEntries in one folder, one whose total file size exceeds maxBytes, or one that
+// contains symbolic links, before anything is written to the working tree. Directories and
+// submodules count too: a tree of empty folders can name an enormous number of entries
+// without a single file.
 func validateTree(ctx context.Context, tree *object.Tree, maxBytes int64) error {
 	walker := object.NewTreeWalker(tree, true, nil)
 	defer walker.Close()
