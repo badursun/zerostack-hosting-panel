@@ -119,7 +119,7 @@ type Server struct {
 	reserve            *spaceReserve
 	tempLock           *os.File // shared lock on control/tmp while this process runs
 	progress           uploadProgressStore
-	webhookSlots       chan struct{} // bounds simultaneous unauthenticated webhook processing
+	webhookSlots       webhookSlots // bounds simultaneous unauthenticated webhook processing
 	// Test seams: when set, Run serves on these open listeners instead of binding
 	// ControlAddr / FormsAddr, so tests never pick and release a port.
 	controlListener net.Listener
@@ -278,7 +278,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		healthCheckSpacing: 200 * time.Millisecond,
 		restart:            make(chan struct{}),
 		now:                time.Now,
-		webhookSlots:       make(chan struct{}, maxWebhookConcurrent),
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
 	s.jobs.OnCrash = s.crashQuarantine
