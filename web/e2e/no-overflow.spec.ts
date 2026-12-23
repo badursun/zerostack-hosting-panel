@@ -371,7 +371,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
       }
       await closeSub(sub, title)
     }
-    await forms.getByRole('button', { name: /^Mesajlar Giden/ }).click()
+    await forms.getByRole('button', { name: /^Mesajlar( |$)/ }).click()
     const messages = page.getByRole('dialog', { name: 'Mesajlar', exact: true })
     await expect(messages).toBeVisible()
     const firstMessage = messages.getByRole('list', { name: 'Mesajlar' }).getByRole('button').first()
