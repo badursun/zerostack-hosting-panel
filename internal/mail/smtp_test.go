@@ -429,3 +429,51 @@ func TestSMTPHeaderInjectionIsNeutralized(t *testing.T) {
 		t.Fatalf("injected recipient not refused: %+v", res)
 	}
 }
+
+// A server that answers with an endless greeting line, or endless continuation lines, is
+// refused after a few kilobytes instead of filling the memory of control.
+func TestSMTPEndlessReplyIsRefused(t *testing.T) {
+	for name, greet := range map[string]func(net.Conn){
+		"one endless line": func(c net.Conn) {
+			_, _ = c.Write([]byte("220 "))
+			chunk := []byte(strings.Repeat("x", 64<<10))
+			for i := 0; i < 64; i++ { // 4 MB, far beyond the limit
+				if _, err := c.Write(chunk); err != nil {
+					return
+				}
+			}
+		},
+		"endless continuation lines": func(c net.Conn) {
+			line := []byte("220-" + strings.Repeat("y", 1000) + "\r\n")
+			for i := 0; i < 4096; i++ {
+				if _, err := c.Write(line); err != nil {
+					return
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer c.Close()
+				greet(c)
+			}()
+			p := NewSMTPProvider(SMTPConfig{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, TLS: TLSNone, From: "ZeroStack <no-reply@example.com>"})
+			res, err := p.Send(context.Background(), testMessage(), "key")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Outcome == Accepted || !strings.Contains(res.Error, "too long") {
+				t.Fatalf("outcome %v, error %q", res.Outcome, res.Error)
+			}
+		})
+	}
+}
