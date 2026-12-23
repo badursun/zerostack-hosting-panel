@@ -3,6 +3,7 @@ package origin
 import (
 	"encoding/hex"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,10 @@ func TestPreviewHost(t *testing.T) {
 	if open.Code != http.StatusFound || open.Header().Get("Location") != "/" {
 		t.Fatalf("open: %d %v", open.Code, open.Header())
 	}
+	// Opening a preview clears what the previously previewed site left on this origin.
+	if got := open.Header().Get("Clear-Site-Data"); got != `"cache", "storage", "executionContexts"` {
+		t.Fatalf("Clear-Site-Data on open: %q", got)
+	}
 	cookie := open.Header().Get("Set-Cookie")
 	for _, attr := range []string{preview.CookieName + "=" + token, "HttpOnly", "Secure", "SameSite=Lax", "Path=/"} {
 		if !strings.Contains(cookie, attr) {
@@ -60,6 +65,15 @@ func TestPreviewHost(t *testing.T) {
 	// The public domain of the suspended site still answers 503.
 	if rec := f.do("GET", testsite.OffHost, "/"); rec.Code != 503 {
 		t.Fatalf("public domain: %d", rec.Code)
+	}
+	// Only opening a link clears; the pages of the preview and of public sites never do.
+	for _, rec := range []*httptest.ResponseRecorder{
+		f.do("GET", "p.panel.example.com", "/index.html", "Cookie", preview.CookieName+"="+token),
+		f.do("GET", testsite.OffHost, "/"),
+	} {
+		if got := rec.Header().Get("Clear-Site-Data"); got != "" {
+			t.Fatalf("Clear-Site-Data outside the opening link: %q", got)
+		}
 	}
 	// A cookie signed with another key is useless.
 	other := preview.Sign([]byte("another key 0123456789abcdef0123"), testsite.Alpha, preview.PurposePreview, time.Now().Add(time.Hour))
