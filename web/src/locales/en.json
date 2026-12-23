@@ -763,7 +763,7 @@
   "keyBackup.item.cloudflare": "Cloudflare account",
   "keyBackup.item.git": "Git account",
   "keyBackup.item.turnstile": "Turnstile key of a site",
-  "keyBackup.item.deploy": "Git deploy key of a site",
+  "keyBackup.item.deploy": "Deploy key or webhook secret of a site",
   "keyBackup.item.origin": "Origin certificate key",
   "keyBackup.item.other": "Other ({name})",
   "keyBackup.otherKeyNotice": {

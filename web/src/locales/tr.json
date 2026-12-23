@@ -763,7 +763,7 @@
   "keyBackup.item.cloudflare": "Cloudflare hesabı",
   "keyBackup.item.git": "Git hesabı",
   "keyBackup.item.turnstile": "Bir sitenin Turnstile anahtarı",
-  "keyBackup.item.deploy": "Bir sitenin Git dağıtım anahtarı",
+  "keyBackup.item.deploy": "Bir sitenin deploy key ya da webhook secret değeri",
   "keyBackup.item.origin": "Kaynak sertifikası anahtarı",
   "keyBackup.item.other": "Diğer ({name})",
   "keyBackup.otherKeyNotice": {
