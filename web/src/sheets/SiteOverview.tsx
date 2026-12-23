@@ -93,13 +93,13 @@ export function SiteOverview({ site }: { site: Site }) {
       <RenameDialog site={site} open={renaming} onOpenChange={setRenaming} />
       {/* What the site looks like and how it is; its name and address are the sheet's title. */}
       <div className="grid items-start gap-5 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
-        <div className="max-w-60">
+        <div>
           <SiteThumbnail site={site} onOpen={() => void openPreview()} />
         </div>
         <div className="grid min-w-0 gap-3.5">
           <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
             <StatusText kind={state}>{t(stateKey[site.state])}</StatusText>
-            {domain && <StatusText kind={domain.kind === 'ok' ? 'muted' : domain.kind}>{t(domain.key)}</StatusText>}
+            {domain && <StatusText kind={domain.kind}>{t(domain.key)}</StatusText>}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {primary && (
