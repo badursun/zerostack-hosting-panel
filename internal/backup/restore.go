@@ -205,9 +205,14 @@ func (m *Manager) recoverDB(ctx context.Context, a Archive, dbPath string) error
 		return err
 	}
 	defer packed.Close()
-	// Older restore points hold the database in the older format; both open.
-	if _, err := decryptFor(packed, in, m.master, PurposeDatabase, objectName(a.Key)); err != nil {
+	// Older restore points hold the database in the older format; both open, but where the
+	// signed manifest says the copy was written in the bound format, the older one is refused.
+	legacy, err := decryptFor(packed, in, m.master, PurposeDatabase, objectName(a.Key))
+	if err != nil {
 		return err
+	}
+	if legacy && a.Format == FormatBound {
+		return &publish.Error{Code: "restore.archive_damaged", Params: map[string]any{"detail": "format"}}
 	}
 	if _, err := packed.Seek(0, io.SeekStart); err != nil {
 		return err

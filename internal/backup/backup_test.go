@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -664,5 +666,31 @@ func TestRestorePointsInBothFormatsRecover(t *testing.T) {
 		if err != nil || rec == nil || len(rec.Sites) == 0 {
 			t.Fatalf("restore point %d (%s): %+v %v", i, id, rec, err)
 		}
+	}
+}
+
+// A restore point whose signed manifest says the database copy is in the bound format does not
+// accept an older-format copy in its place, even one with matching checksum and size.
+func TestBoundRestorePointRefusesOlderCopy(t *testing.T) {
+	f := newFx(t)
+	f.site("a.example.com", "A1")
+	f.backup()
+	ids, _ := f.m.SnapshotIDs(ctx)
+	snap, err := f.m.Snapshot(ctx, ids[0])
+	if err != nil || snap.Control.Format != FormatBound {
+		t.Fatalf("manifest format %q %v", snap.Control.Format, err)
+	}
+	// An older-format copy put in its place, with the checksum and size the manifest would need.
+	var old bytes.Buffer
+	w, _ := encrypt(&old, f.m.key)
+	w.Write([]byte("an older database copy"))
+	w.Close()
+	f.s3.Objects[snap.Control.Key] = old.Bytes()
+	sum := sha256.Sum256(old.Bytes())
+	a := snap.Control
+	a.SHA256, a.Size = hex.EncodeToString(sum[:]), int64(old.Len())
+	err = f.m.recoverDB(ctx, a, filepath.Join(t.TempDir(), "zerostack.db"))
+	if code(err) != "restore.archive_damaged" {
+		t.Fatalf("older copy in a bound restore point: %v", err)
 	}
 }

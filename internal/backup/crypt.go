@@ -54,6 +54,9 @@ func encrypt(w io.Writer, key []byte) (io.WriteCloser, error) {
 // Purposes of the encrypted files: each has its own key, so a file of one kind never opens as
 // the other, and the object name is bound to it, so a file moved to another name does not open.
 const (
+	// FormatBound is how a manifest records a file in the bound format.
+	FormatBound = "bound"
+
 	PurposeDatabase = "database" // the control database in a restore point
 	PurposeAudit    = "audit"    // an archived month of the audit log
 )
