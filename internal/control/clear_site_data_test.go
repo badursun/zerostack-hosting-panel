@@ -18,6 +18,7 @@ func previewEnv(t *testing.T) *env {
 }
 
 func TestPanelNeverSendsClearSiteData(t *testing.T) {
+	t.Parallel()
 	e := previewEnv(t)
 	c, csrf := e.login()
 	id := e.createSite(c, csrf, "Cedar", "cedar.example.com")
@@ -39,6 +40,7 @@ func TestPanelNeverSendsClearSiteData(t *testing.T) {
 
 // A preview link is short-lived (it opens once on the preview host); the thumbnail lives longer.
 func TestPreviewLinkIsShortLived(t *testing.T) {
+	t.Parallel()
 	e := previewEnv(t)
 	c, csrf := e.login()
 	id := e.createSite(c, csrf, "Cedar", "cedar.example.com")

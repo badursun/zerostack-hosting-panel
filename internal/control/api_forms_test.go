@@ -11,6 +11,7 @@ import (
 )
 
 func TestFormsPanelAPIAndTestMessage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	authed := func(method, path, body string) req {

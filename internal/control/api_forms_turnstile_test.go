@@ -250,6 +250,7 @@ func setupCFAccount(t *testing.T, e *env, cfg string) {
 }
 
 func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -435,6 +436,7 @@ func TestFormsTurnstileSharedWidgetFlow(t *testing.T) {
 }
 
 func TestWidgetNames(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ domains, want string }{
 		{"www.example.com example.com", "example.com"},
 		{"www.example.com shop.example.com", "shop.example.com www.example.com"},
@@ -450,6 +452,7 @@ func TestWidgetNames(t *testing.T) {
 
 // Two installations on one Cloudflare account call their widgets the same. Each touches only its own.
 func TestFormsTurnstileLeavesWidgetsOfAnotherInstallation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	fake.addWidget(fakeTurnstileWidget{Sitekey: "0xOTHER", Secret: "other", Name: "ZeroStack 1", Mode: "managed", Domains: []string{"shop.example.com"}})
@@ -479,6 +482,7 @@ func setUpTurnstile(t *testing.T, e *env, cookie *http.Cookie, csrf, site, widge
 
 // Visitors on a domain that the widget does not know cannot send the form. The panel says so until it does.
 func TestFormsTurnstileShowsDomainsThatCloudflareDoesNotKnow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -524,6 +528,7 @@ func TestFormsTurnstileShowsDomainsThatCloudflareDoesNotKnow(t *testing.T) {
 }
 
 func TestFormsTurnstileLimitsAndNonZeroStackWidgetsUntouched(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	// Fill the account with 20 widgets that are not ZeroStack's: nothing may be touched or created.
@@ -574,6 +579,7 @@ func TestFormsTurnstileLimitsAndNonZeroStackWidgetsUntouched(t *testing.T) {
 }
 
 func TestFormsTurnstileManualKeysTestAndWarning(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	authed := func(method, path, body string) req {
@@ -660,6 +666,7 @@ func TestFormsTurnstileManualKeysTestAndWarning(t *testing.T) {
 }
 
 func TestFormsTurnstilePermissionDenied(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	fake.deny = true
@@ -676,6 +683,7 @@ func TestFormsTurnstilePermissionDenied(t *testing.T) {
 }
 
 func TestCloudflareTurnstilePermissionCheck(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -698,6 +706,7 @@ func TestCloudflareTurnstilePermissionCheck(t *testing.T) {
 }
 
 func TestFormsTurnstilePersistsIntentBeforeCreateAndRecoversLostAnswer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -793,6 +802,7 @@ func TestFormsTurnstilePersistsIntentBeforeCreateAndRecoversLostAnswer(t *testin
 }
 
 func TestFormsTurnstileRecoversAfterOwnershipSaveFailure(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -858,6 +868,7 @@ func TestFormsTurnstileRecoversAfterOwnershipSaveFailure(t *testing.T) {
 }
 
 func TestFormsTurnstileDoesNotAdoptWidgetsThatDoNotMatchIntent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -901,6 +912,7 @@ func TestFormsTurnstileDoesNotAdoptWidgetsThatDoNotMatchIntent(t *testing.T) {
 }
 
 func TestFormsTurnstileRotatesSecretWhenGetOmitsIt(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -938,6 +950,7 @@ func TestFormsTurnstileRotatesSecretWhenGetOmitsIt(t *testing.T) {
 }
 
 func TestTurnstileCreateRejectedClassification(t *testing.T) {
+	t.Parallel()
 	definite := []*cloudflare.Error{
 		{Code: cloudflare.CodeMissingPermission, Params: map[string]any{"permission": "turnstile_edit"}},
 		{Code: cloudflare.CodeTokenInvalid},
@@ -966,6 +979,7 @@ func TestTurnstileCreateRejectedClassification(t *testing.T) {
 }
 
 func TestFormsTurnstileDefiniteRejectionClearsIntent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -1002,6 +1016,7 @@ func TestFormsTurnstileDefiniteRejectionClearsIntent(t *testing.T) {
 }
 
 func TestFormsTurnstileAmbiguousTimeoutKeepsIntentThenExpires(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)
@@ -1058,6 +1073,7 @@ func TestFormsTurnstileAmbiguousTimeoutKeepsIntentThenExpires(t *testing.T) {
 }
 
 func TestFormsTurnstileManualKeysClearIntent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	site := createZipSite(t, e, cookie, csrf, "ManualClear", "manualclear.example.com", map[string]string{"index.html": "<h1>x</h1>"})
@@ -1085,6 +1101,7 @@ func TestFormsTurnstileManualKeysClearIntent(t *testing.T) {
 }
 
 func TestFormsTurnstileForADomainThatIsNotAtCloudflare(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	fake, srv := newFakeTurnstileCF(t)
 	setupCFAccount(t, e, srv.URL)

@@ -25,6 +25,7 @@ func createFastAdmin(t *testing.T, e *env) {
 }
 
 func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	const n = 100
@@ -51,6 +52,7 @@ func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
 }
 
 func TestForeignFailuresDoNotLockOutAdministrator(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	for i := 0; i < 100; i++ {
@@ -68,6 +70,7 @@ func TestForeignFailuresDoNotLockOutAdministrator(t *testing.T) {
 }
 
 func TestPasswordResetFromShellClearsLockout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	if _, err := e.s.db.W.Exec(`UPDATE admin SET password_changed_at = ? WHERE id = 1`, time.Now().Add(-time.Hour).UnixMilli()); err != nil {
@@ -98,6 +101,7 @@ func TestPasswordResetFromShellClearsLockout(t *testing.T) {
 }
 
 func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	for i := 0; i < 300; i++ {
@@ -130,6 +134,7 @@ func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
 }
 
 func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	e.s.limiter.GlobalDelay = 0
@@ -147,6 +152,7 @@ func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
 }
 
 func TestWebhookDenialsShareOneRowPerTarget(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, target := range []string{"s_a", "s_b"} {
 		for i := 0; i < 50; i++ {
@@ -179,6 +185,7 @@ func TestWebhookDenialsShareOneRowPerTarget(t *testing.T) {
 }
 
 func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	path := filepath.Join(t.TempDir(), "reserve")
@@ -205,6 +212,7 @@ func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
 }
 
 func TestAnonymousDenialOverflowUsesNeutralTargetAndAddress(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := e.s.nowTime()
 	for i := 0; i < auditAnonRowCap+25; i++ {
@@ -239,6 +247,7 @@ func TestAnonymousDenialOverflowUsesNeutralTargetAndAddress(t *testing.T) {
 }
 
 func TestAuthenticatedRequestsRefuseNonSameOriginFetchSite(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, _ := e.login()
 	for _, site := range []string{"same-site", "cross-site"} {

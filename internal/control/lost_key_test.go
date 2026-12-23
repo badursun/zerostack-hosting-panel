@@ -12,6 +12,7 @@ import (
 // When the key is lost and a new one is configured, control still starts: what was stored
 // under the old key reads as not set, so it can be entered again in the panel.
 func TestControlStartsWithSecretsUnderALostKey(t *testing.T) {
+	t.Parallel()
 	first := newEnv(t)
 	dir := first.s.cfg.DataDir
 	ctx := context.Background()

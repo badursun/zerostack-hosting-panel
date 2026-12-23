@@ -38,12 +38,16 @@ dev: ## Run control on 127.0.0.1:8080 (run `pnpm --dir web dev` alongside for th
 	ZEROSTACK_SECRET_KEY=$${ZEROSTACK_SECRET_KEY:-ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=} ZEROSTACK_LOG_FORMAT=text ZEROSTACK_DEV=true \
 	go run ./cmd/zerostack control
 
+# Parallel tests per package: enough to finish the control tests well within the package timeout,
+# few enough to leave a shared machine usable.
+TEST_PARALLEL ?= 4
+
 .PHONY: go-check
 go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	go vet ./...
 	go tool staticcheck ./...
-	go test -race -tags nodynamic -count=1 ./...
+	go test -race -tags nodynamic -count=1 -parallel $(TEST_PARALLEL) ./...
 	go tool govulncheck ./...
 
 .PHONY: web-check

@@ -14,6 +14,7 @@ import (
 // the same session, Origin and CSRF checks as every other route. The concrete paths also prove
 // that the routes are registered: an unknown /api/ path would answer 404 before the guard.
 func TestNewMutatingEndpointsRequireOriginAndCSRF(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	otherCookie, otherCSRF := e.login()
@@ -60,6 +61,7 @@ func TestNewMutatingEndpointsRequireOriginAndCSRF(t *testing.T) {
 // check or the scheme. Trusted peers may only refine the client address through the right-most
 // untrusted X-Forwarded-For hop.
 func TestForwardedHeaderSpoofingTrustedAndUntrusted(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	e := newEnv(t)
 	const trusted = "10.0.0.5:443"
 	const untrusted = "198.51.100.7:9999"
@@ -154,6 +156,7 @@ func TestForwardedHeaderSpoofingTrustedAndUntrusted(t *testing.T) {
 // panel page. Every GET route (including update, onboarding, images and Cloudflare protection)
 // is requested so a new endpoint that echoes a secret is caught at once.
 func TestCanarySecretsNeverInLogsOrResponses(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	const canary = "canary-secret-7f3a9c"
 	e := newEnvWith(t, func(c *config.Config) {
 		c.S3SecretKey = config.NewSecret(canary)
@@ -236,6 +239,7 @@ func TestCanarySecretsNeverInLogsOrResponses(t *testing.T) {
 }
 
 func TestWideTrustedProxySettingWarns(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, func(c *config.Config) { c.TrustedProxies = "10.0.0.0/8" })
 	if !strings.Contains(e.logs.String(), "trusts a whole network") {
 		t.Fatalf("a whole-network trusted proxy setting did not warn: %s", e.logs.String())

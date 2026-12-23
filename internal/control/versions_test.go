@@ -68,6 +68,7 @@ func expectConflict(t *testing.T, rec *httptest.ResponseRecorder) map[string]any
 }
 
 func TestVersionConflictSiteDetails(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "V", "version.example.com", map[string]string{"index.html": "<h1>x</h1>"})
@@ -103,6 +104,7 @@ func TestVersionConflictSiteDetails(t *testing.T) {
 }
 
 func TestVersionConflictRedirects(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "R", "redirects.example.com", map[string]string{"index.html": "<h1>x</h1>"})
@@ -131,6 +133,7 @@ func TestVersionConflictRedirects(t *testing.T) {
 }
 
 func TestVersionConflictForms(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "F", "forms-version.example.com", map[string]string{"index.html": "<h1>x</h1>"})
@@ -162,6 +165,7 @@ func TestVersionConflictForms(t *testing.T) {
 }
 
 func TestVersionConflictSiteHolding(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "H", "holding-version.example.com", map[string]string{"index.html": "<h1>x</h1>"})
@@ -192,6 +196,7 @@ func TestVersionConflictSiteHolding(t *testing.T) {
 }
 
 func TestVersionConflictSettings(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	version := e.settingsVersion(t, cookie)
@@ -222,6 +227,7 @@ func TestVersionConflictSettings(t *testing.T) {
 const testMailBody = `{"primary":"","fallback_enabled":false,"digest_enabled":DIGEST,"recipients":[],"retention_days":180,"language":"auto","form_mails_per_hour":60,"form_mails_per_day":500,"smtp":{"host":"","port":587,"username":"","tls":"starttls","from":"","password":""},"resend":{"from":"","api_key":""}}`
 
 func TestVersionConflictMail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	version := e.mailVersion(t, cookie)
@@ -256,6 +262,7 @@ func TestVersionConflictMail(t *testing.T) {
 }
 
 func TestVersionConflictBackupStorage(t *testing.T) {
+	t.Parallel()
 	s3 := s3fake.New(t, time.Now)
 	e := newEnv(t)
 	cookie, csrf := e.login()
@@ -293,6 +300,7 @@ func TestVersionConflictBackupStorage(t *testing.T) {
 }
 
 func TestVersionConflictGitSource(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := e.createSite(cookie, csrf, "G", "git-version.example.com")
@@ -330,6 +338,7 @@ func TestVersionConflictGitSource(t *testing.T) {
 }
 
 func TestVersionConflictMinifyAndImages(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -384,6 +393,7 @@ func jsonInt(n int64) string {
 }
 
 func TestVersionConflictStorageDeleteCurrent(t *testing.T) {
+	t.Parallel()
 	s3 := s3fake.New(t, time.Now)
 	e := newEnv(t)
 	cookie, csrf := e.login()
@@ -400,6 +410,7 @@ func TestVersionConflictStorageDeleteCurrent(t *testing.T) {
 }
 
 func TestVersionConflictFormsSecret(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "Secret", "secret-version.example.com", map[string]string{"index.html": "<h1>x</h1>"})
@@ -436,6 +447,7 @@ func TestVersionConflictFormsSecret(t *testing.T) {
 }
 
 func TestFormsSecretFailureRollsBackSettings(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "Rollback", "rollback-version.example.com", map[string]string{"index.html": "<h1>x</h1>"})
@@ -465,6 +477,7 @@ func TestFormsSecretFailureRollsBackSettings(t *testing.T) {
 }
 
 func TestBackupStorageSecretFailureRollsBack(t *testing.T) {
+	t.Parallel()
 	s3 := s3fake.New(t, time.Now)
 	e := newEnv(t)
 	cookie, csrf := e.login()
@@ -490,6 +503,7 @@ func TestBackupStorageSecretFailureRollsBack(t *testing.T) {
 }
 
 func TestVersionConflictMailPasswordOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	body := func(password string) string {
@@ -515,6 +529,7 @@ func TestVersionConflictMailPasswordOnly(t *testing.T) {
 }
 
 func TestVersionConflictBackupStorageSecretOnly(t *testing.T) {
+	t.Parallel()
 	s3 := s3fake.New(t, time.Now)
 	e := newEnv(t)
 	cookie, csrf := e.login()
@@ -541,6 +556,7 @@ func TestVersionConflictBackupStorageSecretOnly(t *testing.T) {
 }
 
 func TestVersionConflictGitSecrets(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := e.createSite(cookie, csrf, "G", "git-secrets-version.example.com")

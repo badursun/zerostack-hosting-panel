@@ -14,6 +14,7 @@ import (
 )
 
 func TestBackupAPI(t *testing.T) {
+	t.Parallel()
 	s3 := s3fake.New(t, time.Now)
 	const secret = "s3-canary-secret"
 	e := newEnvWith(t, func(c *config.Config) {
@@ -94,6 +95,7 @@ func TestBackupAPI(t *testing.T) {
 }
 
 func TestConnectStorageInPanel(t *testing.T) {
+	t.Parallel()
 	s3 := s3fake.New(t, time.Now)
 	e := newEnv(t)
 	cookie, csrf := e.login()
@@ -154,6 +156,7 @@ func TestConnectStorageInPanel(t *testing.T) {
 }
 
 func TestBackupsNotConfigured(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	if rec := e.do(req{method: "GET", path: "/api/backups", cookie: cookie}); !strings.Contains(rec.Body.String(), `"configured":false`) {
@@ -165,6 +168,7 @@ func TestBackupsNotConfigured(t *testing.T) {
 }
 
 func TestBackupRunHistory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
 	e.s.now = func() time.Time { return now }

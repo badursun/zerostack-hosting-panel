@@ -94,6 +94,7 @@ func TestMCPStdioBridgeAgainstThePanel(t *testing.T) {
 // any other Host is refused, by the host lock of every route (404) and by the MCP endpoint
 // itself (403) should it ever be reached otherwise.
 func TestMCPHostIsThePanelHost(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	tok := createMCPToken(t, e, cookie, csrf, `{"name":"Host","scopes":["read"]}`)

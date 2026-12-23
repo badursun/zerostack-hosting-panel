@@ -86,6 +86,7 @@ func mailSettingsBody(port int, password string) string {
 }
 
 func TestMailSettingsAPIMasksSecretsAndValidates(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	authed := func(method, path, body string) req {
@@ -164,6 +165,7 @@ func TestMailSettingsAPIMasksSecretsAndValidates(t *testing.T) {
 }
 
 func TestMailTestEndpointAndRateLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	port, messages := startPlainSMTP(t)
@@ -210,6 +212,7 @@ func TestMailTestEndpointAndRateLimit(t *testing.T) {
 }
 
 func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
 	e.s.now = func() time.Time { return now }
@@ -366,6 +369,7 @@ func TestMailLogAndSiteNotificationsEndpoints(t *testing.T) {
 }
 
 func TestSiteNotificationDaysAtClockBoundaries(t *testing.T) {
+	t.Parallel()
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)

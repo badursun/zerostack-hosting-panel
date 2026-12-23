@@ -19,6 +19,7 @@ import (
 // full. It is skipped in ordinary unit runs; a Linux container starts it with
 // ZEROSTACK_DISK_FULL_TEST_DIR pointing at a directory on that tmpfs.
 func TestDiskFullDeleteSiteThenGcFreesSpace(t *testing.T) {
+	t.Parallel()
 	dataDir := os.Getenv("ZEROSTACK_DISK_FULL_TEST_DIR")
 	if dataDir == "" {
 		t.Skip("set ZEROSTACK_DISK_FULL_TEST_DIR to a directory on a small limited disk")

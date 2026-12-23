@@ -647,6 +647,7 @@ func cfPost(e *env, cookie *http.Cookie, csrf, path, body string) *httptest.Resp
 }
 
 func TestCloudflareAccountsConnectVerifyDelete(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -726,6 +727,7 @@ func TestCloudflareAccountsConnectVerifyDelete(t *testing.T) {
 }
 
 func TestCloudflareSiteStatusZonesSSLProxied(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{
@@ -796,6 +798,7 @@ func cbHas(list []string, want string) bool {
 }
 
 func TestCloudflareMissingPermissionsAreReported(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-limited", &fakeCFAccount{
 		zones:   []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -838,6 +841,7 @@ func TestCloudflareMissingPermissionsAreReported(t *testing.T) {
 }
 
 func TestCloudflareManualPurgeOnlyOwnHosts(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}, {ID: "z2", Name: "other.org"}},
@@ -943,6 +947,7 @@ func makeCFPurgeJobsReady(t *testing.T, e *env) {
 }
 
 func TestCloudflareAutoPurgeDelayDomainChangeSuspendDelete(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -1052,6 +1057,7 @@ func TestCloudflareAutoPurgeDelayDomainChangeSuspendDelete(t *testing.T) {
 }
 
 func TestCloudflareDownDoesNotBlockPublicationAndRetries(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -1107,6 +1113,7 @@ func TestCloudflareDownDoesNotBlockPublicationAndRetries(t *testing.T) {
 }
 
 func TestCloudflareAccountsFallbackDeleteMissingAuditAndSecretRollback(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
 	fake.add("tok-verify-fail", &fakeCFAccount{status: "verify_denied", zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
@@ -1365,6 +1372,7 @@ func TestCloudflarePurgeCoalescingDebounceAndPreserveAutoPurge(t *testing.T) {
 }
 
 func TestCloudflareFailedPurgeRemembersRemovedHosts(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -1425,6 +1433,7 @@ func TestCloudflareFailedPurgeRemembersRemovedHosts(t *testing.T) {
 }
 
 func TestCloudflareAccountProblemsDoNotBreakStatusOrPurge(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	ctx := context.Background()
 	fake.add("tok-valid", &fakeCFAccount{
@@ -1513,6 +1522,7 @@ func TestCloudflareAccountProblemsDoNotBreakStatusOrPurge(t *testing.T) {
 }
 
 func TestCloudflarePurgeDebounceCap30s(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones:     []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -1559,6 +1569,7 @@ func TestCloudflarePurgeDebounceCap30s(t *testing.T) {
 }
 
 func TestCloudflareFreeZones(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-one", &fakeCFAccount{zones: []cloudflare.Zone{
 		{ID: "z1", Name: "used.example"}, {ID: "z2", Name: "www-used.example"}, {ID: "z3", Name: "free.example", Status: "active"}, {ID: "z4", Name: "Another.example", Status: "pending"},
@@ -1603,6 +1614,7 @@ func TestCloudflareFreeZones(t *testing.T) {
 // The panel reads every list of these answers. A missing one (null) once left a blank page: with a
 // token that lacks nothing, there was no list of missing permissions.
 func TestCloudflareAnswersHaveNoMissingLists(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}, sslModes: map[string]string{"z1": "full"},
 		bot: map[string]map[string]any{"z1": {"fight_mode": false}}})
@@ -1663,6 +1675,7 @@ func TestCloudflareAnswersHaveNoMissingLists(t *testing.T) {
 }
 
 func TestCloudflareTokenCheck(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	zones := []cloudflare.Zone{{ID: "z0", Name: "waiting.example", Status: "pending"}, {ID: "z1", Name: "example.com", Status: "active"}}
 	acct := &fakeCFAccount{zones: zones, sslModes: map[string]string{"z1": "full"}, missing: map[string]bool{"dns_write": true}}

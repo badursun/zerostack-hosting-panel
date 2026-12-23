@@ -132,6 +132,7 @@ func (e *env) login() (*http.Cookie, string) {
 }
 
 func TestHostLock(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cases := []struct {
 		host, remote string
@@ -173,6 +174,7 @@ func TestHostLock(t *testing.T) {
 }
 
 func TestSetupFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if m := decodeBody(t, e.do(req{method: "GET", path: "/api/session"})); m["setup_required"] != true {
 		t.Fatalf("fresh install must require setup: %v", m)
@@ -221,6 +223,7 @@ func TestSetupFlow(t *testing.T) {
 }
 
 func TestSetupSavesPanelLanguageAsPublicLanguage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	token := e.s.setup.Value()
 	body := func(lang string) string {
@@ -258,6 +261,7 @@ func TestSetupSavesPanelLanguageAsPublicLanguage(t *testing.T) {
 }
 
 func TestLoginCookieAndLogout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.s.auth.CreateAdmin(context.Background(), "admin", password)
 	stale := &http.Cookie{Name: sessionCookie, Value: "attacker-chosen-id"}
@@ -293,6 +297,7 @@ func TestLoginCookieAndLogout(t *testing.T) {
 
 // TestEveryRouteIsProtected enumerates the route table so new routes are covered automatically.
 func TestEveryRouteIsProtected(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	otherCookie, otherCSRF := e.login()
@@ -335,6 +340,7 @@ func TestEveryRouteIsProtected(t *testing.T) {
 }
 
 func TestNoCORSAndSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	rec := e.do(req{method: "GET", path: "/api/session", origin: "https://evil.example"})
 	for k := range rec.Header() {
@@ -353,6 +359,7 @@ func TestNoCORSAndSecurityHeaders(t *testing.T) {
 }
 
 func TestBruteForceLockout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.s.auth.CreateAdmin(context.Background(), "admin", password)
 	var last *httptest.ResponseRecorder
@@ -375,6 +382,7 @@ func TestBruteForceLockout(t *testing.T) {
 }
 
 func TestPasswordChangeEndsSessions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c1, csrf1 := e.login()
 	c2, _ := e.login()
@@ -404,6 +412,7 @@ func TestPasswordChangeEndsSessions(t *testing.T) {
 }
 
 func TestPasswordChangeWrongCurrentKeepsLimiterAndAudit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, csrf := e.login()
 	wrong := `{"current_password":"wrong password 1","new_password":"another long password"}`
@@ -430,6 +439,7 @@ func TestPasswordChangeWrongCurrentKeepsLimiterAndAudit(t *testing.T) {
 }
 
 func TestRequestValidation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cases := []struct {
 		body, ctype string
@@ -458,6 +468,7 @@ func TestRequestValidation(t *testing.T) {
 }
 
 func TestSecretsAndPasswordsNeverLeak(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	if err := e.s.secrets.Set(ctx, "smtp.password", "canary-secret-value-123"); err != nil {
@@ -499,6 +510,7 @@ func TestSecretsAndPasswordsNeverLeak(t *testing.T) {
 // Panel paths addressed to a site host or a bare IP must never reach the panel, directly or
 // through a trusted proxy's X-Forwarded-Host.
 func TestPanelPathsNotReachableOnSiteHosts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	paths := []string{
 		"/api/health", "/api/session", "/api/sites", "/api/audit", "/api/update", "/api/update/check",

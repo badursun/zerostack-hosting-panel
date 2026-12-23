@@ -43,6 +43,7 @@ func connectDNSAccount(t *testing.T, e *env, cookie *http.Cookie, csrf, token st
 }
 
 func TestCloudflareDNSPreviewCreateApplyIsolation(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -184,6 +185,7 @@ func TestCloudflareDNSPreviewCreateApplyIsolation(t *testing.T) {
 }
 
 func TestCloudflareDNSUpdateDeletePreservesOthers(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -257,6 +259,7 @@ func TestCloudflareDNSUpdateDeletePreservesOthers(t *testing.T) {
 }
 
 func TestCloudflareDNSReplacesCNAMEWithoutTouchingOthers(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -314,6 +317,7 @@ func TestCloudflareDNSReplacesCNAMEWithoutTouchingOthers(t *testing.T) {
 }
 
 func TestCloudflareDNSStalePreviewAndPartialFailure(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -406,6 +410,7 @@ func TestCloudflareDNSStalePreviewAndPartialFailure(t *testing.T) {
 }
 
 func TestCloudflareDNSErrorsAndPermissions(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
 	fake.add("tok-noread", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}, missing: map[string]bool{"dns_read": true}})
@@ -511,6 +516,7 @@ func TestCloudflareDNSErrorsAndPermissions(t *testing.T) {
 }
 
 func TestCloudflareDNSRestoresCNAMEOnCreateFailure(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -570,6 +576,7 @@ func TestCloudflareDNSRestoresCNAMEOnCreateFailure(t *testing.T) {
 }
 
 func TestCloudflareDNSRestoreFailureReported(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -600,6 +607,7 @@ func TestCloudflareDNSRestoreFailureReported(t *testing.T) {
 }
 
 func TestCloudflareDNSNewRecordsFollowProxyAndParameter(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -685,6 +693,7 @@ func TestCloudflareDNSNewRecordsFollowProxyAndParameter(t *testing.T) {
 }
 
 func TestCloudflareDNSApplyIgnoresRequestCancellation(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
 	e := newCFEnv(t, fake)
@@ -706,6 +715,7 @@ func TestCloudflareDNSApplyIgnoresRequestCancellation(t *testing.T) {
 }
 
 func TestCloudflareDNSApprovedBeforeTheSiteExists(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}})
 	e := newCFEnv(t, fake)

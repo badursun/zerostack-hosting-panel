@@ -13,6 +13,7 @@ import (
 )
 
 func TestControlStartsWhenFormsDatabaseIsNewer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	st, err := forms.Open(ctx, FormsDBPath(dir))

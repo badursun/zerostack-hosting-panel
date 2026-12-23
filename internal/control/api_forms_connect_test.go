@@ -9,6 +9,7 @@ import (
 )
 
 func TestConnectFormsAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "Forms", "forms.example.com", map[string]string{

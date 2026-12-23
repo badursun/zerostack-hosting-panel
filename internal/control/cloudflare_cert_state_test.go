@@ -26,6 +26,7 @@ func tlsHandlerServer(t *testing.T, cert tls.Certificate, handler http.Handler) 
 }
 
 func TestOnboardingProxiedCloudflareChecks(t *testing.T) {
+	t.Parallel()
 	edgeCert, edgeCA := tlstest.ServerCertificate(t, "panel.example.com", "zerostack.example.com.tr")
 	edge := tlsHandlerServer(t, edgeCert, http.NotFoundHandler())
 	originCert, originCA := tlstest.ServerCertificate(t, "other.example")
@@ -104,6 +105,7 @@ func TestOnboardingProxiedCloudflareChecks(t *testing.T) {
 }
 
 func TestDomainCheckStoresCloudflareEdgeState(t *testing.T) {
+	t.Parallel()
 	edgeCert, edgeCA := tlstest.ServerCertificate(t, "cf.example.com")
 	edge := tlsHandlerServer(t, edgeCert, http.NotFoundHandler())
 	originCert, originCA := tlstest.ServerCertificate(t, "other.example")

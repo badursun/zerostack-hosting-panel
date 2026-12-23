@@ -44,6 +44,7 @@ func auditGet(t *testing.T, e *env, cookie *http.Cookie, path string) (*httptest
 }
 
 func TestAuditListFiltersAndCursor(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, _ := e.login() // adds one auth.login entry at "now"
 	t1 := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
@@ -133,6 +134,7 @@ func TestAuditListFiltersAndCursor(t *testing.T) {
 }
 
 func TestAuditListLimitCap(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, _ := e.login()
 	for i := 0; i < 110; i++ {
@@ -149,6 +151,7 @@ func TestAuditListLimitCap(t *testing.T) {
 }
 
 func TestAuditSettingsImpactAndEnvOverride(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	_, m := auditGet(t, e, cookie, "/api/audit/settings")
@@ -243,6 +246,7 @@ func storageEnv(t *testing.T) (*env, *s3fake.Server) {
 }
 
 func TestAuditRetentionArchivesAndDownload(t *testing.T) {
+	t.Parallel()
 	e, store := storageEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -398,6 +402,7 @@ func TestAuditRetentionArchivesAndDownload(t *testing.T) {
 }
 
 func TestAuditRetentionArchivesLateOldRowInTimeOrder(t *testing.T) {
+	t.Parallel()
 	e, store := storageEnv(t)
 	_, _ = e.login()
 	ctx := context.Background()
@@ -429,6 +434,7 @@ func TestAuditRetentionArchivesLateOldRowInTimeOrder(t *testing.T) {
 }
 
 func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	e, store := storageEnv(t)
 	_, _ = e.login()
 	ctx := context.Background()
@@ -525,6 +531,7 @@ func TestAuditRetentionFailedUploadOrVerifyDeletesNothing(t *testing.T) {
 }
 
 func TestAuditRetentionWithoutStorageKeepAndDelete(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -573,6 +580,7 @@ func TestAuditRetentionWithoutStorageKeepAndDelete(t *testing.T) {
 }
 
 func TestAuditArchiveCrashBetweenUploadAndDeleteIsIdempotent(t *testing.T) {
+	t.Parallel()
 	e, store := storageEnv(t)
 	_, _ = e.login()
 	ctx := context.Background()
@@ -609,6 +617,7 @@ func TestAuditArchiveCrashBetweenUploadAndDeleteIsIdempotent(t *testing.T) {
 }
 
 func TestAuditRetentionDailyOnlyFullyExpiredMonths(t *testing.T) {
+	t.Parallel()
 	e, store := storageEnv(t)
 	now := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
 	e.s.now = func() time.Time { return now }

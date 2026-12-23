@@ -59,6 +59,7 @@ func checkSiteDomains(t *testing.T, e *env, cookie *http.Cookie, csrf, siteID st
 }
 
 func TestCloudflareDNSRecordIsSourceOfTruth(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	modified := time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
 	for _, tc := range []struct {
 		name       string
@@ -156,6 +157,7 @@ func TestCloudflareDNSRecordIsSourceOfTruth(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			fake := newFakeCloudflare(t)
 			fake.add("tok-valid", &fakeCFAccount{
 				zones:   []cloudflare.Zone{activeTestZone()},
@@ -206,6 +208,7 @@ func TestCloudflareDNSRecordIsSourceOfTruth(t *testing.T) {
 }
 
 func TestCloudflareDNSTruthFallsBackWhenAPICannotBeRead(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones:   []cloudflare.Zone{activeTestZone()},
@@ -229,6 +232,7 @@ func TestCloudflareDNSTruthFallsBackWhenAPICannotBeRead(t *testing.T) {
 }
 
 func TestCloudflareDNSTruthSkipsInactiveOrUndelegatedZones(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	for _, tc := range []struct {
 		name      string
 		zone      cloudflare.Zone
@@ -247,6 +251,7 @@ func TestCloudflareDNSTruthSkipsInactiveOrUndelegatedZones(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			fake := newFakeCloudflare(t)
 			fake.add("tok-valid", &fakeCFAccount{
 				zones:   []cloudflare.Zone{tc.zone},
@@ -272,6 +277,7 @@ func TestCloudflareDNSTruthSkipsInactiveOrUndelegatedZones(t *testing.T) {
 }
 
 func TestCloudflareDNSRecordWildcardMatchesSubdomain(t *testing.T) {
+	t.Parallel()
 	modified := time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
@@ -299,6 +305,7 @@ func TestCloudflareDNSRecordWildcardMatchesSubdomain(t *testing.T) {
 }
 
 func TestRestartCertificateRefusesWhileDNSPropagates(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	modified := time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
@@ -374,6 +381,7 @@ func TestSlowCloudflareAPIStillUsesPublicDNSResult(t *testing.T) {
 }
 
 func TestCloudflareDNSFirstSeenTracksMissingModifiedOn(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 12, 22, 9, 30, 0, 0, time.UTC)
 	now := base
 	publicMatches := true
@@ -449,6 +457,7 @@ func TestCloudflareDNSFirstSeenTracksMissingModifiedOn(t *testing.T) {
 }
 
 func TestCloudflareDNSWildcardDoesNotCoverExactNonAddressName(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-valid", &fakeCFAccount{
 		zones: []cloudflare.Zone{activeTestZone()},

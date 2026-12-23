@@ -18,6 +18,7 @@ import (
 )
 
 func TestUploadProgressStore(t *testing.T) {
+	t.Parallel()
 	var s uploadProgressStore
 	entry, progress := s.start("abc-123")
 	progress(3, 10)
@@ -43,6 +44,7 @@ func TestUploadProgressStore(t *testing.T) {
 }
 
 func TestUploadProgressEndpointAndHeaderWiring(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := "11111111-2222-3333-4444-555555555555"
@@ -86,6 +88,7 @@ func TestUploadProgressEndpointAndHeaderWiring(t *testing.T) {
 }
 
 func TestUploadProgressFromURLHeaderWiring(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	zipSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

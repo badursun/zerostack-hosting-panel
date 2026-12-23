@@ -13,6 +13,7 @@ import (
 )
 
 func TestControlLeaseFreshStaleAndOwnership(t *testing.T) {
+	t.Parallel()
 	if ControlLeaseEvery != 30*time.Second || ControlLeaseStaleAfter != 90*time.Second {
 		t.Fatalf("lease timings: every=%s stale=%s", ControlLeaseEvery, ControlLeaseStaleAfter)
 	}
