@@ -115,6 +115,7 @@ func Build(dir string, opt Options) (*Store, error) {
 		{Alpha, alpha, manifest.StateActive, []content.Redirect{
 			{From: "/hakkimizda.asp", To: "/hakkimizda.html", Code: 301},
 			{From: "/haber.asp?id=7", To: "/hakkimizda.html", Code: 301},
+			{From: "/urun.asp?lang=tr&id=3", To: "/about/", Code: 301},
 			{From: "/old/", To: "/about/", Code: 301},
 			{From: "/external", To: "https://www.example.org/x", Code: 308},
 		}},

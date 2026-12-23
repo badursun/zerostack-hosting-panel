@@ -46,6 +46,16 @@ func TestRedirectValidate(t *testing.T) {
 	}
 }
 
+func TestRedirectKeySortsTheQuery(t *testing.T) {
+	for in, want := range map[string]string{
+		"/a": "/a", "/a?id=7": "/a?id=7", "/a?lang=tr&id=7": "/a?id=7&lang=tr", "/a?b=2&a=1&a=0": "/a?a=0&a=1&b=2",
+	} {
+		if got := RedirectKey(in); got != want {
+			t.Errorf("RedirectKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestStoreRoundTripAndImmutability(t *testing.T) {
 	dir := t.TempDir()
 	st := Store{Root: dir}

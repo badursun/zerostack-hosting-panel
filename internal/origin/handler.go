@@ -171,9 +171,10 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 		redirect(w, r, withQuery(canonical, r.URL.RawQuery), http.StatusMovedPermanently)
 		return
 	}
-	// A rule for this exact query (an old page.asp?id=5) goes before the rules for the path.
-	if r.URL.RawQuery != "" {
-		if rule, ok := s.redirects[p+"?"+r.URL.RawQuery]; ok {
+	// A rule for this query (an old page.asp?id=5, parameters in any order) goes before the rules
+	// for the path. Sites without such rules, and requests without a query, skip it.
+	if s.queryRules && r.URL.RawQuery != "" {
+		if rule, ok := s.redirects[p+"?"+content.SortQuery(r.URL.RawQuery)]; ok {
 			follow(w, r, rule)
 			return
 		}
@@ -200,8 +201,8 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 	}
 	// Not there as it is written. Addresses from a Windows server often differ in upper and lower case.
 	folded := s.folded()
-	if r.URL.RawQuery != "" {
-		if rule, ok := s.redirects[folded.Redirect(p+"?"+r.URL.RawQuery)]; ok {
+	if s.queryRules && r.URL.RawQuery != "" {
+		if rule, ok := s.redirects[folded.Redirect(p+"?"+content.SortQuery(r.URL.RawQuery))]; ok {
 			follow(w, r, rule)
 			return
 		}

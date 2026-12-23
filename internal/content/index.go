@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -201,6 +202,27 @@ func (ix *Index) Validate(site string, generation int64) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// RedirectKey is the lookup key of a rule's old address: the path, and for an address with a
+// query its parameters in sorted order, so that "?id=7&lang=tr" and "?lang=tr&id=7" are the same
+// old address. Values are compared as they are written (not decoded).
+func RedirectKey(from string) string {
+	path, query, ok := strings.Cut(from, "?")
+	if !ok {
+		return from
+	}
+	return path + "?" + SortQuery(query)
+}
+
+// SortQuery puts the parameters of a raw query in sorted order.
+func SortQuery(query string) string {
+	if !strings.Contains(query, "&") {
+		return query
+	}
+	params := strings.Split(query, "&")
+	slices.Sort(params)
+	return strings.Join(params, "&")
 }
 
 // Validate checks a redirect rule for safe use in a Location header.

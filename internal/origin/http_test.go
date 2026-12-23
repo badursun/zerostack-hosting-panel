@@ -405,6 +405,12 @@ func benchmarkRequest(b *testing.B, path string, headers ...string) {
 }
 
 func BenchmarkIdentity200(b *testing.B) { benchmarkRequest(b, "/index.html") }
+
+// A request with a query on a site that has rules for old addresses with a query: the query is
+// sorted and looked up once before the file is served.
+func BenchmarkIdentity200Query(b *testing.B) {
+	benchmarkRequest(b, "/index.html?utm_source=news&utm_medium=mail&id=3")
+}
 func BenchmarkBrotli200(b *testing.B) {
 	benchmarkRequest(b, "/index.html", "Accept-Encoding", "br, gzip")
 }
