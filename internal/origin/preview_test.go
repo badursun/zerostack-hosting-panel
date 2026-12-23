@@ -29,13 +29,13 @@ func TestPreviewHost(t *testing.T) {
 	if rec := f.do("GET", "p.panel.example.com", preview.OpenPath+"s_off.1.x"); rec.Code != 404 || rec.Header().Get("Set-Cookie") != "" {
 		t.Fatalf("bad token: %d", rec.Code)
 	}
-	expired := preview.Sign(key, testsite.Off, time.Now().Add(-time.Minute))
+	expired := preview.Sign(key, testsite.Off, preview.PurposePreview, time.Now().Add(-time.Minute))
 	if rec := f.do("GET", "p.panel.example.com", preview.OpenPath+expired); rec.Code != 404 {
 		t.Fatalf("expired token: %d", rec.Code)
 	}
 
 	// The suspended site can be previewed: link → cookie → site, private and not indexed.
-	token := preview.Sign(key, testsite.Off, time.Now().Add(preview.TTL))
+	token := preview.Sign(key, testsite.Off, preview.PurposePreview, time.Now().Add(preview.TTL))
 	open := f.do("GET", "p.panel.example.com", preview.OpenPath+token)
 	if open.Code != http.StatusFound || open.Header().Get("Location") != "/" {
 		t.Fatalf("open: %d %v", open.Code, open.Header())
@@ -62,8 +62,22 @@ func TestPreviewHost(t *testing.T) {
 		t.Fatalf("public domain: %d", rec.Code)
 	}
 	// A cookie signed with another key is useless.
-	other := preview.Sign([]byte("another key 0123456789abcdef0123"), testsite.Alpha, time.Now().Add(time.Hour))
+	other := preview.Sign([]byte("another key 0123456789abcdef0123"), testsite.Alpha, preview.PurposePreview, time.Now().Add(time.Hour))
 	if rec := f.do("GET", "p.panel.example.com", "/", "Cookie", preview.CookieName+"="+other); rec.Code != 404 {
 		t.Fatalf("foreign cookie: %d", rec.Code)
+	}
+	// No file of a site, not even one that exists, is served as a service worker script on the
+	// shared preview origin, even with a valid preview cookie.
+	sw := f.do("GET", "p.panel.example.com", "/", "Cookie", preview.CookieName+"="+token, "Service-Worker", "script")
+	if sw.Code == http.StatusOK {
+		t.Fatalf("service worker script served on preview host: %d", sw.Code)
+	}
+	// A thumbnail token and a preview token are not interchangeable.
+	thumb := preview.Sign(key, testsite.Off, preview.PurposeThumb, time.Now().Add(time.Hour))
+	if rec := f.do("GET", "p.panel.example.com", preview.OpenPath+thumb); rec.Code != 404 {
+		t.Fatalf("thumbnail token opened preview: %d", rec.Code)
+	}
+	if rec := f.do("GET", "p.panel.example.com", preview.ThumbPath+token+"/"); rec.Code != 404 {
+		t.Fatalf("preview token served thumbnail: %d", rec.Code)
 	}
 }

@@ -378,13 +378,21 @@ func etagMatches(header, etag string) bool {
 // state, never cached and never indexed. Without a valid cookie nothing is served.
 func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *snapshot) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Service-Worker")), "script") {
+		// Sites share the preview origin, so a worker registered by one site would see every
+		// later previewed site. Preview pages and their files may not be worker scripts.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, preview.ThumbPath); ok {
 		h.serveThumbnail(w, r, snap, rest)
 		return
 	}
 	now := time.Now()
 	if token, ok := strings.CutPrefix(r.URL.Path, preview.OpenPath); ok {
-		site, exp, valid := preview.Verify(snap.previewKey, token, now)
+		site, exp, valid := preview.Verify(snap.previewKey, token, preview.PurposePreview, now)
 		if !valid || snap.siteByID[site] == nil {
 			h.pages.write(w, r, pageNotFound, snap.publicLang)
 			return
@@ -406,7 +414,7 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *sna
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return
 	}
-	id, _, valid := preview.Verify(snap.previewKey, c.Value, now)
+	id, _, valid := preview.Verify(snap.previewKey, c.Value, preview.PurposePreview, now)
 	s := snap.siteByID[id]
 	if !valid || s == nil {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
