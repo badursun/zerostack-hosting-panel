@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Example test site** — `examples/test-site/` is a small fictional static site with nested pages, a custom 404 page, fingerprinted and plain assets, a working contact form and a broken one, legacy redirect traces, non-UTF-8 Turkish pages, SEO files and credited photos; every release adds `test-site.zip` to its assets and checksums so the panel can be tried end to end in one upload.
+
 ## [0.1.0-rc.4] - 2026-12-23
 
 ### Security

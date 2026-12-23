@@ -88,6 +88,10 @@ The table describes the common role of each product and what ZeroStack does for 
 
 Name a site, enter its domain, attach a ZIP archive and publish. ZeroStack validates the archive, publishes it as a new release and serves it from the static origin.
 
+## Try it
+
+Upload [`test-site.zip`](https://github.com/badursun/zerostack-hosting-panel/releases/latest) from any release (source: [`examples/test-site`](examples/test-site/)) to try every feature in one go.
+
 ## How it works
 
 ```text

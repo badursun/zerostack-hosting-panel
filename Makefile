@@ -143,6 +143,7 @@ release-files: web ## Release binaries, checksums and unsigned description in di
 	cp deploy/compose/caddy/compose.yml dist/compose-caddy.yml
 	cp deploy/compose/traefik/compose.yml dist/compose-traefik.yml
 	cp deploy/compose/standalone/Caddyfile dist/Caddyfile
+	git archive --format=zip HEAD:examples/test-site > dist/test-site.zip
 	go run ./tools/releasesign describe -version $(VERSION) -url $(RELEASE_URL) -dir dist
 
 .PHONY: image

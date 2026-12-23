@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>İletişim · Örnek Atölye</title>
+  <meta name="description" content="ZeroStack form yardımcısıyla çalışan kurgusal iletişim formu.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="/assets/app.3f2a1c7e.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/site.js" defer></script>
+  <noscript><style>.nav-toggle{display:none}.nav{display:flex!important;position:static;flex-direction:row;flex-wrap:wrap;box-shadow:none;border:0;padding:0;background:none}</style></noscript>
+</head>
+<body>
+  <a class="skip-link" href="#main">İçeriğe geç</a>
+  <header class="site-header" data-site-header>
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="Örnek Atölye ana sayfa">
+        <img src="/assets/logo.svg" width="44" height="44" alt="">
+        <span><strong>Örnek Atölye</strong><small>deneme sitesi</small></span>
+      </a>
+      <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav">Menü</button>
+      <nav id="site-nav" class="nav" aria-label="Ana menü">
+        <a href="/">Ana sayfa</a>
+        <a href="/hakkimizda.html">Hakkımızda</a>
+        <a href="/hizmetler/">Hizmetler</a>
+        <a href="/galeri/">Galeri</a>
+        <a href="/rehber/baslangic.html">Rehber</a>
+        <a href="/iletisim/" aria-current="page">İletişim</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <div class="wrap">
+      <header class="page-header">
+        <nav aria-label="Sayfa yolu">
+          <ol class="breadcrumbs"><li><a href="/">Ana sayfa</a></li><li>İletişim</li></ol>
+        </nav>
+        <p class="eyebrow">İletişim</p>
+        <h1>Bir merhaba <em>yeter.</em></h1>
+        <p class="lead">Bu form ZeroStack form yardımcısıyla çalışır. Panelde formlar ve e-posta açıksa mesajlar güvenli biçimde kaydedilir ve e-postayla iletilir; gizli alanlar yardımcı tarafından eklenir.</p>
+      </header>
+
+      <section class="section two-col" aria-label="İletişim bilgileri ve form">
+        <article class="panel prose">
+          <h2>Kurgusal atölye</h2>
+          <p>Örnek Atölye bir test sitesidir; buradaki adres ve form yalnızca deneme içindir. Gerçek bir mesaj göndermeyin, gerçek kişisel bilgi yazmayın.</p>
+          <p><strong>E-posta:</strong> <a href="mailto:merhaba@example.com">merhaba@example.com</a></p>
+          <p><strong>Konum:</strong> Örnek Mahalle, Örnek Cadde No: 1, 00000</p>
+          <div class="callout teal">
+            <strong>Turnstile alanı</strong>
+            <p>Formun içindeki boş kutu, panelde Cloudflare Turnstile anahtarı tanımlıysa otomatik olarak doldurulur. Anahtar yoksa görünmez kalır.</p>
+          </div>
+        </article>
+
+        <article class="panel">
+          <h2>Mesaj bırakın</h2>
+          <form data-zerostack-form action="/_zerostack/form" method="post" accept-charset="utf-8">
+            <div class="form-grid">
+              <div class="field">
+                <label for="ad">Adınız</label>
+                <input id="ad" name="ad" type="text" autocomplete="name" required>
+              </div>
+              <div class="field">
+                <label for="email">E-posta adresiniz</label>
+                <input id="email" name="email" type="email" autocomplete="email" required>
+              </div>
+              <div class="field">
+                <label for="mesaj">Mesajınız</label>
+                <textarea id="mesaj" name="mesaj" required></textarea>
+              </div>
+              <div data-zerostack-turnstile></div>
+              <button class="btn" type="submit">Mesajı gönder</button>
+              <p class="form-hint">Dosya eklenemez. Alanlar e-posta iletisinde etiket olarak görünür.</p>
+              <p class="form-status" data-form-status role="status" aria-live="polite"></p>
+            </div>
+          </form>
+        </article>
+      </section>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div>
+        <a class="brand" href="/" aria-label="Örnek Atölye ana sayfa">
+          <img src="/assets/logo.svg" width="44" height="44" alt="">
+          <span><strong>Örnek Atölye</strong><small>deneme sitesi</small></span>
+        </a>
+        <p>Bu sayfalar bir ZeroStack deneme sitesidir. Gerçek bir işletme, kişi ya da hizmet sunmaz; amaç panelin sayfa, form, görsel, kodlama ve analiz özelliklerini birlikte denemektir.</p>
+      </div>
+      <div>
+        <h2>Sayfalar</h2>
+        <ul>
+          <li><a href="/hakkimizda.html">Hakkımızda</a></li>
+          <li><a href="/hizmetler/">Hizmetler</a></li>
+          <li><a href="/galeri/">Galeri</a></li>
+          <li><a href="/rehber/baslangic.html">Rehber</a></li>
+          <li><a href="/iletisim/">İletişim</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Denemeler</h2>
+        <ul>
+          <li><a href="/denemeler/">Bilerek bırakılan izler</a></li>
+          <li><a href="/arsiv/windows-1254.html">Windows-1254 sayfası</a></li>
+          <li><a href="/arsiv/iso-8859-9.html">ISO-8859-9 sayfası</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>İletişim</h2>
+        <p><a href="mailto:merhaba@example.com">merhaba@example.com</a></p>
+        <p>Örnek adresler yalnızca belge ve form denemeleri içindir.</p>
+      </div>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>© <span data-year>2026</span> Örnek Atölye</span>
+      <span>Statik HTML · CSS · biraz merak</span>
+    </div>
+  </footer>
+  <script src="/_zerostack/form-helper.js" defer></script>
+</body>
+</html>

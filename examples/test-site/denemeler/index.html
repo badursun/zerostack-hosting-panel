@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Denemeler · Örnek Atölye</title>
+  <meta name="description" content="Panel analizi ve form bağlama için bilerek bırakılmış eski site izleri.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="/assets/app.3f2a1c7e.css">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/site.js" defer></script>
+  <noscript><style>.nav-toggle{display:none}.nav{display:flex!important;position:static;flex-direction:row;flex-wrap:wrap;box-shadow:none;border:0;padding:0;background:none}</style></noscript>
+</head>
+<body>
+  <a class="skip-link" href="#main">İçeriğe geç</a>
+  <header class="site-header" data-site-header>
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="Örnek Atölye ana sayfa">
+        <img src="/assets/logo.svg" width="44" height="44" alt="">
+        <span><strong>Örnek Atölye</strong><small>deneme sitesi</small></span>
+      </a>
+      <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="site-nav">Menü</button>
+      <nav id="site-nav" class="nav" aria-label="Ana menü">
+        <a href="/">Ana sayfa</a>
+        <a href="/hakkimizda.html">Hakkımızda</a>
+        <a href="/hizmetler/">Hizmetler</a>
+        <a href="/galeri/">Galeri</a>
+        <a href="/rehber/baslangic.html">Rehber</a>
+        <a href="/iletisim/">İletişim</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <div class="wrap">
+      <header class="page-header">
+        <nav aria-label="Sayfa yolu">
+          <ol class="breadcrumbs"><li><a href="/">Ana sayfa</a></li><li>Denemeler</li></ol>
+        </nav>
+        <p class="eyebrow">Bilerek bırakılan izler</p>
+        <h1>Panelin bulması için <em>birkaç iz.</em></h1>
+        <p class="lead">Bu sayfadaki bağlantıların ve formun bir kısmı bilerek eski ya da bozuk bırakıldı. Amaç, ZeroStack'in eski site yardımını, analiz bulgularını ve form bağlamayı göstermektir.</p>
+      </header>
+
+      <section class="section two-col" aria-label="Eski site izleri">
+        <article class="panel prose">
+          <h2>Eski site izleri</h2>
+          <p>Aşağıdaki bağlantılar farklı davranışları dener:</p>
+          <ul class="legacy-list">
+            <li><a href="/hakkimizda.asp">Hakkımızda sayfası (eski <code>.asp</code> bağlantısı)</a> — yönlendirme kuralı eklenince <code>/hakkimizda.html</code> sayfasına gider.</li>
+            <li><a href="/Hizmetler/Tasarim.html">Tasarım sayfası (büyük harfli yol)</a> — dosya aslında <code>/hizmetler/tasarim.html</code>.</li>
+            <li><a href="/Rehber/Baslangic.html">Rehber sayfası (büyük harfli yol)</a> — dosya aslında <code>/rehber/baslangic.html</code>.</li>
+            <li><a href="/eski-sayfa.html">Eski sayfa (kırık bağlantı)</a> — bilerek var olmayan bir adres; 404 sayfasına gider.</li>
+          </ul>
+          <div class="callout">
+            <strong>Hedef ayarı</strong>
+            <p>Panelde <em>Yönlendirmeler</em> bölümüne <code>/hakkimizda.asp</code> → <code>/hakkimizda.html</code> kuralı ekleyin. Analizdeki <code>.asp</code> bağlantısı kaybolur ve eski adres çalışır.</p>
+          </div>
+        </article>
+
+        <article class="panel prose legacy-card">
+          <h2>Eksik görsel</h2>
+          <p>Bu görsel dosyası pakette yoktur; analizin “eksik başvurular” listesinde görünmesi beklenir.</p>
+          <img src="/img/olmayan-fotograf.jpg" width="800" height="450" alt="Eksik görsel denemesi için boş alan" loading="lazy">
+          <p class="form-hint"><code>/img/olmayan-fotograf.jpg</code> — bilerek eklenmedi.</p>
+        </article>
+      </section>
+
+      <section class="section two-col" aria-label="Kodlama ve form denemeleri">
+        <article class="panel prose">
+          <h2>Eski kodlamalı sayfalar</h2>
+          <p>İki Türkçe sayfa UTF-8 dışındaki kodlamalarla kaydedildi; tarayıcı ve sunucu doğru harfleri göstermeli, analiz de bunları ayrı bir başlıkta listelemeli.</p>
+          <ul class="legacy-list">
+            <li><a href="/arsiv/windows-1254.html">Windows-1254 sayfası</a></li>
+            <li><a href="/arsiv/iso-8859-9.html">ISO-8859-9 sayfası</a></li>
+          </ul>
+          <p>Bu sayfalar küçültme planında kodlama nedeniyle güvenle atlanır; Türkçe harfler bozulmaz.</p>
+        </article>
+
+        <article class="panel prose">
+          <h2>Bilerek bozuk form</h2>
+          <p>Aşağıdaki form eski bir betiğe gönderiyor ve var olmayan bir hedefe gidiyor. <em>Formlar ve e-posta → Formları bağla</em> bu formu bulup önermelidir.</p>
+          <form action="/cgi-bin/teklif.php" method="post">
+            <div class="form-grid">
+              <div class="field">
+                <label for="eski-ad">Adınız</label>
+                <input id="eski-ad" name="ad" type="text">
+              </div>
+              <div class="field">
+                <label for="eski-email">E-posta adresiniz</label>
+                <input id="eski-email" name="email" type="email">
+              </div>
+              <div class="field">
+                <label for="eski-mesaj">Mesajınız</label>
+                <textarea id="eski-mesaj" name="mesaj"></textarea>
+              </div>
+              <button class="btn" type="submit">Eski forma gönder</button>
+            </div>
+          </form>
+          <p class="form-hint">Bu formun bir gönderim betiği yok; bağlandığında ZeroStack formuna dönüşür.</p>
+        </article>
+      </section>
+
+      <section class="section" aria-labelledby="daha-fazla">
+        <div class="panel prose">
+          <h2 id="daha-fazla">Diğer deneme sayfaları</h2>
+          <div class="demo-grid">
+            <a class="demo-tile" href="/arsiv/windows-1254.html"><strong>Windows-1254</strong><span>Türkçe karakterlerin eski kodlamayla okunuşu</span></a>
+            <a class="demo-tile" href="/arsiv/iso-8859-9.html"><strong>ISO-8859-9</strong><span>İkinci eski kodlama denemesi</span></a>
+            <a class="demo-tile" href="/hizmetler/web/detay.html"><strong>İç içe klasör</strong><span><code>/hizmetler/web/detay.html</code></span></a>
+            <a class="demo-tile" href="/rehber/baslangic.html"><strong>Index'siz klasör</strong><span><code>/rehber/baslangic.html</code></span></a>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div>
+        <a class="brand" href="/" aria-label="Örnek Atölye ana sayfa">
+          <img src="/assets/logo.svg" width="44" height="44" alt="">
+          <span><strong>Örnek Atölye</strong><small>deneme sitesi</small></span>
+        </a>
+        <p>Bu sayfalar bir ZeroStack deneme sitesidir. Gerçek bir işletme, kişi ya da hizmet sunmaz; amaç panelin sayfa, form, görsel, kodlama ve analiz özelliklerini birlikte denemektir.</p>
+      </div>
+      <div>
+        <h2>Sayfalar</h2>
+        <ul>
+          <li><a href="/hakkimizda.html">Hakkımızda</a></li>
+          <li><a href="/hizmetler/">Hizmetler</a></li>
+          <li><a href="/galeri/">Galeri</a></li>
+          <li><a href="/rehber/baslangic.html">Rehber</a></li>
+          <li><a href="/iletisim/">İletişim</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Denemeler</h2>
+        <ul>
+          <li><a href="/denemeler/">Bilerek bırakılan izler</a></li>
+          <li><a href="/arsiv/windows-1254.html">Windows-1254 sayfası</a></li>
+          <li><a href="/arsiv/iso-8859-9.html">ISO-8859-9 sayfası</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>İletişim</h2>
+        <p><a href="mailto:merhaba@example.com">merhaba@example.com</a></p>
+        <p>Örnek adresler yalnızca belge ve form denemeleri içindir.</p>
+      </div>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>© <span data-year>2026</span> Örnek Atölye</span>
+      <span>Statik HTML · CSS · biraz merak</span>
+    </div>
+  </footer>
+</body>
+</html>
