@@ -31,6 +31,7 @@ const maxNotFoundPage = 512 << 10
 
 // Handler serves every site from the current snapshot.
 type Handler struct {
+	used   usedLinks // preview links already opened (each works once)
 	snap   atomic.Pointer[snapshot]
 	files  *content.Reader
 	pages  *pages
@@ -397,20 +398,22 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *sna
 	now := time.Now()
 	if token, ok := strings.CutPrefix(r.URL.Path, preview.OpenPath); ok {
 		site, exp, valid := preview.Verify(snap.previewKey, token, preview.PurposePreview, now)
-		if !valid || snap.siteByID[site] == nil {
+		if !valid || snap.siteByID[site] == nil || !h.used.first(token, exp, now) {
 			h.pages.write(w, r, pageNotFound, snap.publicLang)
 			return
 		}
+		// The link is spent; the browser keeps its own cookie for the length of a preview.
+		cookie := preview.Sign(snap.previewKey, site, preview.PurposeCookie, now.Add(preview.TTL))
 		host, _ := normalizeHost(r.Host)
 		// A new preview starts clean: what the previous site left on the shared preview origin
 		// (storage, caches) is removed and its open tabs are reloaded, so they cannot read the
 		// site opened now. Sent on the preview host only, never by the panel.
 		w.Header().Set("Clear-Site-Data", previewClearSiteData)
 		http.SetCookie(w, &http.Cookie{
-			Name: preview.CookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			Name: preview.CookieName, Value: cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 			// Secure everywhere except a plain-HTTP *.localhost development setup.
 			Secure: !(r.TLS == nil && strings.HasSuffix(host, ".localhost")),
-			MaxAge: int(time.Until(exp).Seconds()),
+			MaxAge: int(preview.TTL.Seconds()),
 		})
 		w.Header().Set("Location", "/")
 		w.Header().Set("Cache-Control", "no-store")
@@ -422,7 +425,7 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *sna
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return
 	}
-	id, _, valid := preview.Verify(snap.previewKey, c.Value, preview.PurposePreview, now)
+	id, _, valid := preview.Verify(snap.previewKey, c.Value, preview.PurposeCookie, now)
 	s := snap.siteByID[id]
 	if !valid || s == nil {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
