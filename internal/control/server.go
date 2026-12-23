@@ -404,6 +404,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.formsRoutes()...)
 	s.routes = append(s.routes, s.healthRoutes()...)
 	s.routes = append(s.routes, s.dashboardRoutes()...)
+	s.routes = append(s.routes, s.twoFactorRoutes()...)
 	s.routes = append(s.routes, s.mcpTokenRoutes()...)
 	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
 	keepTempLock = true

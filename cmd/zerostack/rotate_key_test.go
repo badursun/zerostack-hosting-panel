@@ -34,7 +34,7 @@ func newRotateFixture(t *testing.T) rotateFixture {
 		t.Fatal(err)
 	}
 	box := secrets.NewBox(old, d.W, d.R)
-	for name, v := range map[string]string{"smtp.password": "canary-smtp", "s3.secret_key": "canary-s3"} {
+	for name, v := range map[string]string{"smtp.password": "canary-smtp", "s3.secret_key": "canary-s3", "auth.totp": "CANARYTOTPSECRET"} {
 		if err := box.Set(ctx, name, v); err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +141,7 @@ func TestAdminRotateKey(t *testing.T) {
 			t.Fatalf("rotate: %d %s", code, errOut)
 		}
 		oldID, newID := keyIDOf(t, f.oldKey), keyIDOf(t, f.newKey)
-		for _, want := range []string{oldID, newID, "secrets: 2 re-encrypted", "form messages: 1 re-encrypted", "Take a backup now", "open only with the old key"} {
+		for _, want := range []string{oldID, newID, "secrets: 3 re-encrypted", "form messages: 1 re-encrypted", "Take a backup now", "open only with the old key"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("output lacks %q:\n%s", want, out)
 			}
@@ -158,16 +158,19 @@ func TestAdminRotateKey(t *testing.T) {
 		newRaw, _ := secrets.ParseKey(f.newKey)
 		d, _ := db.Open(context.Background(), control.DBPath(f.dir))
 		v, err := secrets.NewBox(newRaw, d.W, d.R).Get(context.Background(), "smtp.password")
+		// The two-factor secret is a stored secret too: after the rotation the second sign-in
+		// step still works.
+		totp, terr := secrets.NewBox(newRaw, d.W, d.R).Get(context.Background(), "auth.totp")
 		d.Close()
-		if err != nil || v != "canary-smtp" {
-			t.Fatalf("new key reads %q %v", v, err)
+		if err != nil || v != "canary-smtp" || terr != nil || totp != "CANARYTOTPSECRET" {
+			t.Fatalf("new key reads %q %v, totp %q %v", v, err, totp, terr)
 		}
 	})
 
 	t.Run("dry run changes nothing", func(t *testing.T) {
 		f := newRotateFixture(t)
 		code, out, errOut := f.run(t, f.newKey+"\n", "--dry-run")
-		if code != 0 || !strings.Contains(out, "dry run") || !strings.Contains(out, "secrets: 2 re-encrypted") {
+		if code != 0 || !strings.Contains(out, "dry run") || !strings.Contains(out, "secrets: 3 re-encrypted") {
 			t.Fatalf("dry run: %d %s %s", code, out, errOut)
 		}
 		keys, msg, sessions, confirmed, audits := f.state(t)

@@ -229,6 +229,20 @@ arrives from the CDN's servers. Add the CDN's address ranges to `ZEROSTACK_TRUST
 proxy), so the limits above count the visitor's address from `X-Forwarded-For` and not the CDN's. Without this,
 anyone using the same CDN servers shares your limits.
 
+## Lost authenticator app
+
+When two-factor sign-in is on, a recovery code (saved when it was turned on) signs in instead of the
+app's code; each code works once. If the phone and the recovery codes are both lost:
+
+```sh
+docker compose exec control zerostack admin disable-2fa
+```
+
+It turns two-factor sign-in off, forgets its key and recovery codes and signs out everyone; the password
+stays. Turn it on again in Settings → Security. The app's key is stored encrypted under
+`ZEROSTACK_SECRET_KEY` and moves with `admin rotate-key`; after restoring with another key only a recovery
+code or this command gets in.
+
 ## When something is wrong
 
 ```sh
