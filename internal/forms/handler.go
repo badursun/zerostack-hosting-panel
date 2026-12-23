@@ -517,10 +517,17 @@ func (s *Service) serveSubmit(w http.ResponseWriter, r *http.Request, site SiteI
 	// rest of the body first, and a slow sender is held instead of refused.
 	w.Header().Set("Connection", "close")
 
-	// 2. Origin (headers only, before anything reads a body).
+	// 2. Origin (headers only, before anything reads a body). Without a usable origin, a browser
+	// that says the post comes from another site is refused: a sandboxed frame hides its origin
+	// as "null". A site's own form under a no-referrer policy also sends "null", but as
+	// same-origin; a page of another domain of the same site names that domain as its origin.
 	noBrowser := false
 	originHeader := strings.TrimSpace(r.Header.Get("Origin"))
 	if originHeader == "" || strings.EqualFold(originHeader, "null") {
+		if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+			s.writeError(w, r, site, http.StatusForbidden, "form.origin")
+			return
+		}
 		noBrowser = true
 	} else {
 		u, err := url.Parse(originHeader)
