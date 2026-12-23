@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-
 )
 
 // The read tools of M1. Each answers with the JSON of the panel handler it calls.
