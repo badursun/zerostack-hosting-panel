@@ -30,6 +30,8 @@ export default defineConfig({
     { name: 'phone-390', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, userAgent: android } },
     { name: 'phone-360', use: { ...devices['Galaxy S9+'], viewport: { width: 360, height: 740 }, userAgent: android } },
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 }, userAgent: linux } },
+    // Firefox only checks that a real visitor's form post is accepted; the panel is tested elsewhere.
+    { name: 'firefox', testMatch: /forms-browsers\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 800 } } },
   ],
   webServer: {
     command: '../scripts/e2e-server.sh',

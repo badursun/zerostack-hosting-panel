@@ -122,7 +122,7 @@ jobs:
           - part: phone
             projects: phone-390 phone-360
           - part: webkit
-            projects: webkit
+            projects: webkit firefox
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -157,7 +157,7 @@ jobs:
         id: install-browsers
         timeout-minutes: 6
         continue-on-error: true
-        run: pnpm --dir web exec playwright install --with-deps chromium webkit
+        run: pnpm --dir web exec playwright install --with-deps chromium webkit firefox
       - name: Install browsers (retry)
         if: steps.install-browsers.outcome == 'failure'
         timeout-minutes: 6
@@ -165,7 +165,7 @@ jobs:
           # A timed-out first attempt can leave apt processes holding the dpkg lock.
           sudo pkill -KILL -x 'apt-get|dpkg' || true
           sudo dpkg --configure -a || true
-          pnpm --dir web exec playwright install --with-deps chromium webkit
+          pnpm --dir web exec playwright install --with-deps chromium webkit firefox
       - name: No project is left out
         run: scripts/check-e2e-parts.sh
       - name: Browser tests
