@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-rc.4] - 2026-12-23
+
 ### Security
 
 - **Sign-in and contact form limits** — contact forms refuse a message visibly when they cannot store it and show a clear localized message saying it was not sent; when quarantine storage is full it keeps a sender's only waiting message and only makes room from senders with more than one queued message. Sign-in attempts reserve their limit before checking a password, distributed failures slow unknown networks instead of locking the administrator out, a password reset clears throttling, and repeated denied sign-ins and webhooks are recorded as summarized counts per target, result and address.
