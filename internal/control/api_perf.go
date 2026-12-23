@@ -116,15 +116,19 @@ func (s *Server) analyzeJob(ctx context.Context, raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
+	return s.saveAnalysis(ctx, p.SiteID, res)
+}
+
+// saveAnalysis stores the latest analysis of a site. The job is marked done only after it returns, so
+// the result is there before the job stops showing as running.
+func (s *Server) saveAnalysis(ctx context.Context, siteID string, res publish.Analysis) error {
 	b, err := json.Marshal(res)
 	if err != nil {
 		return err
 	}
 	_, err = s.db.W.ExecContext(ctx, `INSERT INTO site_analysis (site_id, analyzed_at, result) VALUES (?, ?, ?)
 		ON CONFLICT(site_id) DO UPDATE SET analyzed_at = excluded.analyzed_at, result = excluded.result`,
-		p.SiteID, time.Now().UnixMilli(), string(b))
-	if err == nil {
-	}
+		siteID, time.Now().UnixMilli(), string(b))
 	return err
 }
 
