@@ -46,7 +46,7 @@ export function demand({ t, version }) {
 
 <section class="mcp wrap">
   <div class="mcp-text" data-rise>${nextTag(t)}<h2>${escape(d.mcp.title)}</h2><p>${escape(d.mcp.text)}</p><p>${escape(d.mcp.rule)}</p></div>
-  <div class="mcp-app" data-rise>${windowOf(d.mcp.window, `<ol>${d.mcp.chat.map(([who, text], i) => `<li class="by-${who}" style="--i:${i}">${escape(text)}</li>`).join('')}</ol>`, 'chat')}</div>
+  <div class="mcp-app" data-rise>${windowOf(d.mcp.window, `<ol>${d.mcp.chat.map(([who, text], i) => `<li class="by-${who}" style="--i:${i}">${escape(text)}</li>`).join('')}</ol><div class="may"><p>${escape(d.mcp.may)}</p><ul>${d.mcp.rights.map(([name, on]) => `<li${on ? '' : ' class="not"'}>${escape(name)}${on ? '' : `<span class="sr">: ${escape(d.mcp.off)}</span>`}</li>`).join('')}</ul></div>`, 'chat')}</div>
 </section>
 
 <section class="limits-of wrap">

@@ -89,11 +89,15 @@ html:not(.js) :is(.job:not(:first-child), .verdict .actions, .asks button::after
 .chat { background: var(--raised); color: var(--text); } .chat .win-bar { border-color: var(--line); } .chat .win-bar i { background: #4a413b; } .chat .win-bar b { color: var(--soft); }
 .chat .win-body { padding: 26px clamp(16px, 2.4vw, 30px) 32px; font-size: 1.0625rem; line-height: 1.5; }
 .chat ol { display: grid; gap: 12px; }
-.chat li { max-width: 88%; } .by-you { justify-self: end; padding: 11px 17px 12px; background: #3a332e; }
+.chat ol li { max-width: 88%; } .by-you { justify-self: end; padding: 11px 17px 12px; background: #3a332e; }
 .by-tool { justify-self: start; display: flex; align-items: center; gap: 12px; margin-top: 8px; font: 500 .9375rem/1.4 var(--mono); color: #ff9a73; } .by-tool::before { content: ""; width: 20px; height: 15px; flex: none; background: var(--orange); clip-path: polygon(0 0, 100% 0, 100% 50%, 68% 100%, 0 100%); }
 .by-app + .by-you { margin-top: 16px; }
-.js .mcp-app .chat li { opacity: 0; } .js .mcp-app.is-in .chat li { animation: rise .6s var(--out) calc(.35s + var(--i) * .55s) both; opacity: 1; }
-.calm .chat li { opacity: 1 !important; }
+.js .mcp-app .chat ol li { opacity: 0; } .js .mcp-app.is-in .chat ol li { animation: rise .6s var(--out) calc(.35s + var(--i) * .55s) both; opacity: 1; }
+.calm .chat ol li { opacity: 1 !important; }
+/* What the token of this app may do: a filled corner block for a right it has, an empty one for a right it has not. */
+.may { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 22px; margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); font-size: .9375rem; } .may p { color: var(--soft); } .may ul { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.may li { display: flex; align-items: center; gap: 9px; } .may li::before { content: ""; width: 13px; height: 13px; flex: none; background: var(--orange); clip-path: polygon(0 0, 100% 0, 100% 55%, 55% 100%, 0 100%); } .may .not { color: var(--soft); text-decoration: line-through; } .may .not::before { background: #4a413b; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---- what it will not do ---- */
 .limits-of { padding-block: clamp(50px, 8vh, 90px) clamp(70px, 11vh, 130px); }
@@ -101,7 +105,7 @@ html:not(.js) :is(.job:not(:first-child), .verdict .actions, .asks button::after
 .limits-of dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 clamp(28px, 4vw, 60px); margin-top: clamp(32px, 5vh, 56px); }
 .limits-of dl > div { padding: 24px 0 34px; border-top: 1px solid var(--line); } .limits-of dt { font-size: 1.25rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.25; } .limits-of dd { margin-top: 10px; color: #d9d1cb; }
 
-@media (prefers-reduced-motion: reduce) { .js .chat li { opacity: 1 !important; } }
+@media (prefers-reduced-motion: reduce) { .js .chat ol li { opacity: 1 !important; } }
 @media (max-width: 1080px) { .limits-of dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
   .room-in, .mcp { grid-template-columns: minmax(0, 1fr); } .room-in { grid-template-rows: none; }
@@ -111,5 +115,5 @@ html:not(.js) :is(.job:not(:first-child), .verdict .actions, .asks button::after
   .room { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 40px), calc(100% - 40px) 100%, 0 100%); }
   .asks button { font-size: 1.125rem; } .limits-of dl { grid-template-columns: minmax(0, 1fr); } .limits-of dl > div { padding-bottom: 26px; }
   .page-bar { padding-left: 14px; } .page-bar code span { display: none; } .page-in { min-height: 372px; } .page h4 { font-size: 1.5rem; }
-  .diff { width: calc(100% - 10px); margin-left: 0; font-size: .8438rem; } .chat li { max-width: 94%; }
+  .diff { width: calc(100% - 10px); margin-left: 0; font-size: .8438rem; } .chat ol li { max-width: 94%; }
 }

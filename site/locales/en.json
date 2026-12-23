@@ -205,28 +205,31 @@
     ],
     "mcp": {
       "title": "Or ask from the tool you already use",
-      "text": "MCP is an open standard that connects AI apps to other programs. ZeroStack will speak it, so your own assistant can look up your sites and prepare drafts for them.",
-      "rule": "The same rule holds there: only you publish, in the panel.",
+      "text": "MCP is an open standard that connects AI apps to other programs. ZeroStack will support it, so your own assistant can run your sites: change their content, publish, go back to an earlier release, suspend a site and bring it back online.",
+      "rule": "In the panel you choose what each token may do and for which sites, and you can take it back. Deleting a site, the settings and stored keys stay with you.",
       "window": "Your own AI app",
       "chat": [
         ["you", "Which sites run out this month?"],
         ["tool", "ZeroStack: list of sites"],
         ["app", "Two of them: Harbor Bakery in 12 days and Cedar Gallery in 19."],
-        ["you", "Tell the visitors of Cedar Gallery that it is closed on the 1st."],
-        ["tool", "ZeroStack: new draft"],
-        ["app", "Draft #9 is ready. You can look at it and publish it in your panel."]
-      ]
+        ["you", "Tell the visitors of Cedar Gallery that it is closed on the 1st, and publish it."],
+        ["tool", "ZeroStack: content changed, #9 published"],
+        ["app", "It is live as #9. If you do not like it, I can go back to #8."]
+      ],
+      "may": "This token may",
+      "rights": [["Read", true], ["Change content", true], ["Publish", true], ["Suspend", false]],
+      "off": "off"
     },
     "rules": {
-      "title": "Its limits are set from the start",
+      "title": "The limits are set from the start",
       "text": "These are the rules of the plan. Details can still change until the feature is released.",
       "items": [
         { "name": "Never in a visitor’s way", "text": "Origin goes on doing what it does today: it sends files. No visit waits for a model." },
-        { "name": "Nothing goes live by itself", "text": "Each change is a draft first. You see what changed and how it looks, then you publish it or throw it away." },
-        { "name": "One site at a time", "text": "A request reaches only the files of the site you chose. It cannot run commands on your server." },
-        { "name": "Secrets stay out", "text": "Stored keys, form messages and visitor data are never sent to the model." },
-        { "name": "Your key, your budget", "text": "It works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
-        { "name": "One click back", "text": "A published change is an ordinary release, so you can go back to the one before. The audit log keeps what was asked." }
+        { "name": "Nothing goes live by itself", "text": "The agent only makes drafts, and you publish them or throw them away. An app on MCP can publish only with a token that you gave this right." },
+        { "name": "Only the sites you choose", "text": "The agent reaches only the files of the site you chose. A token can be limited to some of your sites. Neither runs commands on your server." },
+        { "name": "Secrets stay out", "text": "Stored keys and form messages are never sent to the model or given out over MCP." },
+        { "name": "Your key, your budget", "text": "The agent works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
+        { "name": "One click back", "text": "A published change is an ordinary release, so you can go back to the one before. The audit log keeps every action." }
       ]
     }
   },
@@ -262,7 +265,7 @@
       { "q": "Does it replace my Caddy or Traefik?", "a": "No. It uses the proxy you already run, and HTTPS stays with that proxy. On a server without one, the installer brings its own Caddy." },
       { "q": "Can it run PHP or Node.js?", "a": "No. It serves plain HTML, CSS and JavaScript files. You can publish what Astro, Hugo or another generator has built: keep the output in a Git repository, branch or folder and each push goes live." },
       { "q": "Does ZeroStack use AI?", "a": "Not in `{version}`: there is no AI in the panel, and your sites are plain files. An optional agent is the next stage. It will work with your own API key, only prepare drafts and stay off until you add a key." },
-      { "q": "What will the MCP support do?", "a": "MCP is an open standard that connects AI apps to other programs. With it, the assistant you already use will be able to look up your sites and prepare drafts in ZeroStack. It is planned next to the agent and is not in `{version}` yet." },
+      { "q": "What will the MCP support do?", "a": "MCP is an open standard that connects AI apps to other programs. With it, the assistant you already use will be able to run your sites in ZeroStack: change content, publish, go back, suspend a site and bring it back online. You choose what each token may do, and every action is in the audit log. Deleting sites, the settings and stored keys stay out of its reach. It is planned next to the agent and is not in `{version}` yet." },
       { "q": "Can I move a WordPress or other dynamic site here?", "a": "Yes, if it only shows pages. Make a static copy with an export tool first and publish that; ZeroStack does not convert the site for you. Redirects keep the old addresses working and contact forms can be connected again. Shops, logins and comments need a program on the server, so keep those sites where they are." },
       { "q": "How do contact forms work without a backend?", "a": "The page stays plain HTML. The form posts to your own server, which checks the message and mails it to the site’s owner through your SMTP or Resend account. No outside form service sees it." },
       { "q": "Can my clients log in?", "a": "No. There is one administrator account and no customer accounts. Clients can get e-mail notices about their own site if you turn them on." },

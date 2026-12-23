@@ -205,28 +205,31 @@
     ],
     "mcp": {
       "title": "Ya da zaten kullandığınız araçtan isteyin",
-      "text": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. ZeroStack de MCP’yi destekleyecek; böylece kendi asistanınız sitelerinizi görebilecek ve onlar için taslak hazırlayabilecek.",
-      "rule": "Orada da kural aynı: yayınlayan yalnızca sizsiniz, panelden.",
+      "text": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. ZeroStack de MCP’yi destekleyecek; böylece kendi asistanınız sitelerinizi yönetebilecek: içeriği değiştirecek, yayınlayacak, önceki sürüme dönecek, siteyi askıya alıp yeniden yayına alacak.",
+      "rule": "Her token’ın ne yapabileceğini ve hangi sitelere ulaşacağını panelden siz seçersiniz, istediğinizde iptal edersiniz. Site silme, ayarlar ve kayıtlı anahtarlar sizde kalır.",
       "window": "Kendi yapay zekâ uygulamanız",
       "chat": [
         ["you", "Bu ay hangi sitelerin süresi doluyor?"],
         ["tool", "ZeroStack: site listesi"],
         ["app", "İkisinin: Harbor Bakery 12 gün, Cedar Gallery 19 gün sonra."],
-        ["you", "Cedar Gallery’nin ziyaretçilerine ayın 1’inde kapalı olduğunu yaz."],
-        ["tool", "ZeroStack: yeni taslak"],
-        ["app", "#9 taslağı hazır. Panelinizden bakıp yayınlayabilirsiniz."]
-      ]
+        ["you", "Cedar Gallery’nin sitesine ayın 1’inde kapalı olduğunu yaz ve yayınla."],
+        ["tool", "ZeroStack: içerik değişti, #9 yayınlandı"],
+        ["app", "#9 yayında. Beğenmezseniz #8’e geri dönebilirim."]
+      ],
+      "may": "Bu token’ın yetkileri",
+      "rights": [["Okuma", true], ["İçerik değiştirme", true], ["Yayınlama", true], ["Askıya alma", false]],
+      "off": "kapalı"
     },
     "rules": {
       "title": "Sınırları baştan belli",
       "text": "Bunlar planın kuralları. Özellik yayınlanana kadar ayrıntılar değişebilir.",
       "items": [
         { "name": "Ziyaretçinin karşısına çıkmaz", "text": "Origin bugün ne yapıyorsa onu yapar: dosya gönderir. Hiçbir ziyaret bir modeli beklemez." },
-        { "name": "Kendiliğinden yayına girmez", "text": "Her değişiklik önce taslaktır. Neyin değiştiğini ve nasıl göründüğünü görür, yayınlar ya da vazgeçersiniz." },
-        { "name": "Her seferinde tek site", "text": "İstek yalnızca seçtiğiniz sitenin dosyalarına ulaşır. Sunucunuzda komut çalıştıramaz." },
-        { "name": "Gizli bilgiler dışarıda kalır", "text": "Kayıtlı anahtarlar, form mesajları ve ziyaretçi verileri modele hiç gönderilmez." },
-        { "name": "Anahtar da bütçe de sizin", "text": "Kendi API anahtarınızla çalışır. İstek başına ve günlük harcama sınırını siz belirlersiniz. Anahtar yoksa kapalıdır." },
-        { "name": "Tek tıkla geri", "text": "Yayınlanan değişiklik sıradan bir sürümdür, bir öncekine dönebilirsiniz. Ne istendiği denetim kaydında kalır." }
+        { "name": "Kendiliğinden yayına girmez", "text": "Ajan yalnızca taslak hazırlar; yayınlamak ya da vazgeçmek size kalır. MCP ile bağlanan bir uygulama ancak bu yetkiyi verdiğiniz bir token’la yayınlayabilir." },
+        { "name": "Yalnızca seçtiğiniz siteler", "text": "Ajan yalnızca seçtiğiniz sitenin dosyalarına ulaşır. Token’ı da belirli sitelerle sınırlayabilirsiniz. İkisi de sunucunuzda komut çalıştıramaz." },
+        { "name": "Gizli bilgiler dışarıda kalır", "text": "Kayıtlı anahtarlar ve form mesajları modele gönderilmez, MCP üzerinden de verilmez." },
+        { "name": "Anahtar da bütçe de sizin", "text": "Ajan kendi API anahtarınızla çalışır. İstek başına ve günlük harcama sınırını siz belirlersiniz. Anahtar yoksa kapalıdır." },
+        { "name": "Tek tıkla geri", "text": "Yayınlanan değişiklik sıradan bir sürümdür, bir öncekine dönebilirsiniz. Yapılan her işlem denetim kaydında kalır." }
       ]
     }
   },
@@ -262,7 +265,7 @@
       { "q": "Caddy veya Traefik’in yerini mi alır?", "a": "Hayır. Zaten çalıştırdığınız proxy’yi kullanır, HTTPS de o proxy’de kalır. Sunucuda proxy yoksa kurulum aracı Caddy’yi de kurar." },
       { "q": "PHP veya Node.js çalıştırır mı?", "a": "Hayır. Düz HTML, CSS ve JavaScript dosyalarını sunar. Astro, Hugo veya başka bir statik site oluşturucunun çıktısını yayınlayabilirsiniz: çıktıyı bir Git deposunda, dalda veya klasörde tutun, her push yayına girsin." },
       { "q": "ZeroStack yapay zekâ kullanıyor mu?", "a": "`{version}` sürümünde hayır: panelde yapay zekâ yoktur, siteleriniz düz dosyalardır. Sıradaki aşamada isteğe bağlı bir ajan geliyor. Kendi API anahtarınızla çalışacak, yalnızca taslak hazırlayacak ve siz anahtar girene kadar kapalı duracak." },
-      { "q": "MCP desteği ne işe yarayacak?", "a": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Bu destekle, zaten kullandığınız asistan ZeroStack’teki sitelerinizi görebilecek ve onlar için taslak hazırlayabilecek. Ajanla birlikte planlanıyor, `{version}` sürümünde henüz yok." },
+      { "q": "MCP desteği ne işe yarayacak?", "a": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Bu destekle, zaten kullandığınız asistan ZeroStack’teki sitelerinizi yönetebilecek: içeriği değiştirecek, yayınlayacak, önceki sürüme dönecek, siteyi askıya alıp yeniden yayına alacak. Her token’ın yetkisini siz seçersiniz ve her işlem denetim kaydına yazılır. Site silme, ayarlar ve kayıtlı anahtarlar erişiminin dışında kalır. Ajanla birlikte planlanıyor, `{version}` sürümünde henüz yok." },
       { "q": "WordPress veya başka bir dinamik siteyi buraya taşıyabilir miyim?", "a": "Yalnızca sayfa gösteriyorsa evet. Önce bir dışa aktarma aracıyla statik kopyasını çıkarın ve onu yayınlayın; ZeroStack siteyi sizin yerinize dönüştürmez. Yönlendirmeler eski adresleri çalışır tutar, iletişim formları yeniden bağlanabilir. Mağaza, üye girişi ve yorumlar sunucuda çalışan bir program ister; o siteleri olduğu yerde bırakın." },
       { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı denetler ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
       { "q": "Müşterilerim giriş yapabilir mi?", "a": "Hayır. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Açarsanız müşteriler kendi siteleriyle ilgili bildirimleri e-postayla alır." },
