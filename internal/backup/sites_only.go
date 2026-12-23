@@ -22,7 +22,7 @@ func (m *Manager) LatestSnapshotID(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(ids) == 0 {
+	if ids = m.notAhead(ids); len(ids) == 0 {
 		return "", errors.New("there is no restore point in storage")
 	}
 	return ids[0], nil
