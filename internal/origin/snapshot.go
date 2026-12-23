@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
@@ -17,9 +18,10 @@ type site struct {
 	id          string
 	state       string
 	gen         int64
-	index       *content.Index // nil if no valid generation could be loaded
-	redirects   map[string]content.Redirect
-	folded      func() *content.Folded // built when a path is first not found as it is written
+	index       *content.Index              // nil if no valid generation could be loaded
+	redirects   map[string]content.Redirect // by content.RedirectKey
+	queryPaths  map[string]bool             // lowercased paths of rules with a query; nil when none
+	folded      func() *content.Folded      // built when a path is first not found as it is written
 	maintenance *manifest.Maintenance
 	holding     *holding.Page // nil: use the installation default
 	traffic     *traffic
@@ -71,9 +73,9 @@ func buildSnapshot(prev *snapshot, m *manifest.Manifest, loader indexLoader, log
 	for id, ms := range m.Sites {
 		s := &site{id: id, state: ms.State, gen: ms.Index, maintenance: ms.Maintenance, holding: ms.Holding}
 		if old, ok := previous[id]; ok && old.gen == ms.Index && old.index != nil {
-			s.index, s.redirects, s.folded = old.index, old.redirects, old.folded
+			s.index, s.redirects, s.queryPaths, s.folded = old.index, old.redirects, old.queryPaths, old.folded
 		} else if ix, err := loader.LoadIndex(id, ms.Index); err == nil {
-			s.index, s.redirects = ix, redirectMap(ix)
+			s.index, s.redirects, s.queryPaths = ix, redirectMap(ix), queryPaths(ix)
 			s.folded = sync.OnceValue(func() *content.Folded { return content.Fold(ix) })
 		} else {
 			log.Error("site index unavailable", "site", id, "generation", ms.Index, "error", err)
@@ -143,8 +145,24 @@ func redirectMap(ix *content.Index) map[string]content.Redirect {
 	}
 	m := make(map[string]content.Redirect, len(ix.Redirects))
 	for _, r := range ix.Redirects {
-		if _, dup := m[r.From]; !dup {
-			m[r.From] = r
+		key := content.RedirectKey(r.From)
+		if _, dup := m[key]; !dup {
+			m[key] = r
+		}
+	}
+	return m
+}
+
+// queryPaths lists the paths (lowercased) that have a rule for an old address with a query, so
+// that a request with a query costs one map lookup unless its path has such a rule.
+func queryPaths(ix *content.Index) map[string]bool {
+	var m map[string]bool
+	for _, r := range ix.Redirects {
+		if path, _, ok := strings.Cut(r.From, "?"); ok {
+			if m == nil {
+				m = map[string]bool{}
+			}
+			m[strings.ToLower(path)] = true
 		}
 	}
 	return m

@@ -33,6 +33,7 @@ const adminUsage = `Usage:
   zerostack admin rotate-key [--dry-run] < new.key             re-encrypt stored secrets under a new key (stop control first)
   zerostack admin rollback [--restore-database]                return to the release before the last update
   zerostack admin remove-routes [--yes]                       remove ZeroStack's routes from the existing proxy (stop control first)
+  zerostack admin import-sites [--dry-run] <folder|zip>        add one site per ZIP, with the export tool's site.json (stop control first)
 `
 
 func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
@@ -65,6 +66,8 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		return adminRollback(rest, stdout, stderr)
 	case "rotate-key":
 		return adminRotateKey(rest, stdin, stdout, stderr)
+	case "import-sites":
+		return adminImportSites(rest, stdout, stderr)
 	case "remove-routes":
 		return adminRemoveRoutes(rest, stdin, stdout, stderr)
 	case "create", "reset-password":

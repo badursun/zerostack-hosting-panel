@@ -290,6 +290,10 @@ func TestRedirectsStateDatesDelete(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// The same query in another order is the same old address.
+	if err := f.p.SetRedirects(ctx, s.ID, []content.Redirect{{From: "/p.asp?a=1&b=2", To: "/x"}, {From: "/p.asp?b=2&a=1", To: "/y"}}, false); code(err) != "redirect.duplicate" {
+		t.Errorf("reordered query: %v", err)
+	}
 	if got, _ := f.p.Redirects(ctx, s.ID); len(got) != 1 {
 		t.Fatalf("refused rules replaced the stored ones: %v", got)
 	}
