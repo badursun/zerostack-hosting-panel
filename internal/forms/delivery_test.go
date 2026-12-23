@@ -21,11 +21,12 @@ type capturedMail struct {
 }
 
 type fakeSMTP struct {
-	ln       net.Listener
-	mu       sync.Mutex
-	msgs     []capturedMail
-	mode     func(attempt int) string // accept | transient | unknown
-	attempts int
+	ln           net.Listener
+	mu           sync.Mutex
+	msgs         []capturedMail
+	mode         func(attempt int) string // accept | transient | unknown | reject-marker
+	attempts     int
+	rejectMarker string
 }
 
 func startFakeSMTP(t *testing.T, mode func(attempt int) string) *fakeSMTP {
@@ -102,6 +103,13 @@ func (s *fakeSMTP) handle(conn net.Conn) {
 					break
 				}
 				data.WriteString(l)
+			}
+			if mode == "reject-marker" {
+				text, _ := decodeMailParts(data.String())
+				if s.rejectMarker != "" && strings.Contains(text, s.rejectMarker) {
+					wr("554 5.7.1 message content rejected")
+					return
+				}
 			}
 			if mode == "unknown" {
 				// Handed over but no reply: the client cannot know whether it was accepted.
@@ -537,5 +545,43 @@ func TestQuarantineReportOnceADay(t *testing.T) {
 	}
 	if len(smtp.snapshot()) != 1 {
 		t.Fatalf("reported twice: mails = %d", len(smtp.snapshot()))
+	}
+}
+
+func TestRejectedCombinedMailIsRetriedPerMessage(t *testing.T) {
+	f := newFx(t)
+	_, smtp := f.withMail(t, func(int) string { return "reject-marker" })
+	smtp.rejectMarker = "POISON"
+	poison := f.addWaiting(t, []Field{{Name: "message", Value: "buy now POISON"}})
+	good1 := f.addWaiting(t, []Field{{Name: "message", Value: "question one"}})
+	good2 := f.addWaiting(t, []Field{{Name: "message", Value: "question two"}})
+	ctx := context.Background()
+	if n, err := f.svc.DeliverDue(ctx); err != nil || n != 0 {
+		t.Fatalf("combined attempt: sent=%d err=%v", n, err)
+	}
+	if len(smtp.snapshot()) != 0 {
+		t.Fatal("combined rejected mail was accepted")
+	}
+	for range len(retryDelays) + 2 {
+		f.advance(13 * time.Hour)
+		if _, err := f.svc.DeliverDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []int64{good1, good2} {
+		if state, _, _, lastErr := f.msgState(id); state != StateSent {
+			t.Errorf("genuine message %d state=%s last_error=%q", id, state, lastErr)
+		}
+	}
+	if state, _, _, _ := f.msgState(poison); state != StateFailed {
+		t.Errorf("rejected message state=%s, want failed", state)
+	}
+	accepted := ""
+	for _, m := range smtp.snapshot() {
+		text, _ := decodeMailParts(m.data)
+		accepted += text + "\n"
+	}
+	if !strings.Contains(accepted, "question one") || !strings.Contains(accepted, "question two") || strings.Contains(accepted, "POISON") {
+		t.Fatalf("accepted mails: %q", accepted)
 	}
 }
