@@ -87,6 +87,8 @@ export function SiteOverview({ site }: { site: Site }) {
       if (tab) {
         tab.opener = null
         tab.location.href = url
+        // Previews share one origin: opening this one resets the other preview tabs.
+        toast(t('site.previewOpened'))
       } else window.location.assign(url)
     } catch (e) {
       tab?.close()

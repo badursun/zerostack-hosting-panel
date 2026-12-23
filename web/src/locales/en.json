@@ -2361,5 +2361,6 @@
   "audit.action.site.job_quarantined": "Job quarantined after a crash",
   "audit.detail.kind": "Kind",
   "audit.detail.crashes": "Crashes",
-  "audit.detail.generation": "Generation"
+  "audit.detail.generation": "Generation",
+  "site.previewOpened": "Preview opened in a new tab. Other open preview tabs reload and show this site."
 }

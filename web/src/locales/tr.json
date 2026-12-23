@@ -2353,5 +2353,6 @@
   "audit.action.site.job_quarantined": "İş çökme nedeniyle karantinaya alındı",
   "audit.detail.kind": "Tür",
   "audit.detail.crashes": "Çökme sayısı",
-  "audit.detail.generation": "Üretim"
+  "audit.detail.generation": "Üretim",
+  "site.previewOpened": "Önizleme yeni sekmede açıldı. Açık olan diğer önizleme sekmeleri yenilenir ve bu siteyi gösterir."
 }
