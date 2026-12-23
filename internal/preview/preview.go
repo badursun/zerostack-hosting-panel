@@ -26,35 +26,41 @@ const OpenPath = "/_zs/preview/"
 // ThumbPath is the prefix of the live picture shown in the panel: ThumbPath + token + path.
 const ThumbPath = "/_zs/thumb/"
 
+// Token purposes keep preview links and thumbnail tokens from being interchangeable.
+const (
+	PurposePreview = "preview"
+	PurposeThumb   = "thumb"
+)
+
 func mac(key []byte, payload string) string {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(payload))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:18])
 }
 
-// Sign returns a token for site valid until exp.
-func Sign(key []byte, site string, exp time.Time) string {
-	payload := site + "." + strconv.FormatInt(exp.Unix(), 10)
+// Sign returns a token for site and purpose valid until exp.
+func Sign(key []byte, site, purpose string, exp time.Time) string {
+	payload := purpose + "." + site + "." + strconv.FormatInt(exp.Unix(), 10)
 	return payload + "." + mac(key, payload)
 }
 
-// Verify checks a token and returns its site and expiry.
-func Verify(key []byte, token string, now time.Time) (string, time.Time, bool) {
-	if len(key) == 0 || len(token) > 200 {
+// Verify checks a token for purpose and returns its site and expiry.
+func Verify(key []byte, token, purpose string, now time.Time) (string, time.Time, bool) {
+	if len(key) == 0 || len(token) > 200 || purpose == "" {
 		return "", time.Time{}, false
 	}
 	parts := strings.Split(token, ".")
-	if len(parts) != 3 || !content.ValidSiteID(parts[0]) {
+	if len(parts) != 4 || parts[0] != purpose || !content.ValidSiteID(parts[1]) {
 		return "", time.Time{}, false
 	}
-	sec, err := strconv.ParseInt(parts[1], 10, 64)
+	sec, err := strconv.ParseInt(parts[2], 10, 64)
 	if err != nil {
 		return "", time.Time{}, false
 	}
 	exp := time.Unix(sec, 0)
-	want := mac(key, parts[0]+"."+parts[1])
-	if !hmac.Equal([]byte(want), []byte(parts[2])) || !now.Before(exp) {
+	want := mac(key, parts[0]+"."+parts[1]+"."+parts[2])
+	if !hmac.Equal([]byte(want), []byte(parts[3])) || !now.Before(exp) {
 		return "", time.Time{}, false
 	}
-	return parts[0], exp, true
+	return parts[1], exp, true
 }
