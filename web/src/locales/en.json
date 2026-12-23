@@ -2427,5 +2427,17 @@
   "errors.mcp.token.expiry_invalid": "Choose an expiry between 1 and 365 days, or never.",
   "errors.mcp.token.site_not_found": "A chosen site no longer exists.",
   "errors.mcp.token.limit": "You can have at most {max} tokens. Revoke one first.",
-  "errors.mcp.token.not_found": "This token no longer exists."
+  "errors.mcp.token.not_found": "This token no longer exists.",
+  "audit.filter.mcp": "AI access (MCP)",
+  "audit.action.mcp.token_created": "Create MCP token",
+  "audit.action.mcp.token_revoked": "Revoke MCP token",
+  "audit.action.mcp.auth": "MCP sign-in with a token",
+  "audit.action.mcp:list_sites": "MCP: list sites",
+  "audit.action.mcp:site_status": "MCP: site status",
+  "audit.action.mcp:list_files": "MCP: list files",
+  "audit.action.mcp:read_file": "MCP: read a file",
+  "audit.action.mcp:search": "MCP: search files",
+  "audit.action.mcp:list_releases": "MCP: list releases",
+  "audit.action.mcp:job_status": "MCP: job status",
+  "audit.action.mcp:site_report": "MCP: site report"
 }

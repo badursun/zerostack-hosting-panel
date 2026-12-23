@@ -74,6 +74,23 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
   { key: 'mail', label: 'audit.filter.mail', actions: ['mail.test'] },
   { key: 'update', label: 'audit.filter.update', actions: ['update.check', 'update.apply', 'update.settings'] },
   { key: 'audit', label: 'audit.filter.audit', actions: ['audit.archive_download'] },
+  {
+    key: 'mcp',
+    label: 'audit.filter.mcp',
+    actions: [
+      'mcp.token_created',
+      'mcp.token_revoked',
+      'mcp.auth',
+      'mcp:list_sites',
+      'mcp:site_status',
+      'mcp:list_files',
+      'mcp:read_file',
+      'mcp:search',
+      'mcp:list_releases',
+      'mcp:job_status',
+      'mcp:site_report',
+    ],
+  },
 ]
 
 export const auditResults = ['', 'ok', 'failed', 'denied'] as const

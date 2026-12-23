@@ -2419,5 +2419,17 @@
   "errors.mcp.token.expiry_invalid": "1 ile 365 gün arasında bir süre ya da süresiz seçin.",
   "errors.mcp.token.site_not_found": "Seçilen sitelerden biri artık yok.",
   "errors.mcp.token.limit": "En fazla {max} token olabilir. Önce birini iptal edin.",
-  "errors.mcp.token.not_found": "Bu token artık yok."
+  "errors.mcp.token.not_found": "Bu token artık yok.",
+  "audit.filter.mcp": "Yapay zekâ erişimi (MCP)",
+  "audit.action.mcp.token_created": "MCP token'ı oluşturma",
+  "audit.action.mcp.token_revoked": "MCP token'ı iptal etme",
+  "audit.action.mcp.auth": "Token ile MCP girişi",
+  "audit.action.mcp:list_sites": "MCP: siteleri listeleme",
+  "audit.action.mcp:site_status": "MCP: site durumu",
+  "audit.action.mcp:list_files": "MCP: dosyaları listeleme",
+  "audit.action.mcp:read_file": "MCP: dosya okuma",
+  "audit.action.mcp:search": "MCP: dosyalarda arama",
+  "audit.action.mcp:list_releases": "MCP: sürümleri listeleme",
+  "audit.action.mcp:job_status": "MCP: iş durumu",
+  "audit.action.mcp:site_report": "MCP: site raporu"
 }
