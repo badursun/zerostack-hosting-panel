@@ -8,6 +8,7 @@ import (
 )
 
 func TestKeyBackupConfirmation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := secrets.KeyID(e.s.key)

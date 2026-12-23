@@ -57,6 +57,7 @@ func fakeRuleExpressions(acct *fakeCFAccount, zone string) []string {
 }
 
 func TestCloudflareAttackEnableDisableLifecycle(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{
 		zones:          []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -167,6 +168,7 @@ func TestCloudflareAttackEnableDisableLifecycle(t *testing.T) {
 }
 
 func TestCloudflareAttackKeepsUserRulesAndCreatesMissingRuleset(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{
 		zones:          []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -244,6 +246,7 @@ func TestCloudflareAttackKeepsUserRulesAndCreatesMissingRuleset(t *testing.T) {
 }
 
 func TestCloudflareAttackProxyOffIsIneffectiveAndManualDeleteShowsOff(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{
 		zones:          []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -295,6 +298,7 @@ func TestCloudflareAttackProxyOffIsIneffectiveAndManualDeleteShowsOff(t *testing
 }
 
 func TestCloudflareAttackSyncOnDomainChangeAndSiteDelete(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{
 		zones:          []cloudflare.Zone{{ID: "z1", Name: "example.com"}, {ID: "z2", Name: "other.test"}},
@@ -383,6 +387,7 @@ func TestCloudflareAttackSyncOnDomainChangeAndSiteDelete(t *testing.T) {
 }
 
 func TestCloudflareAttackPermissionMissingAndValidation(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-limited", &fakeCFAccount{
 		zones:          []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -422,6 +427,7 @@ func TestCloudflareAttackPermissionMissingAndValidation(t *testing.T) {
 
 // An account that does not answer must not look like a site that left its zone.
 func TestCloudflareAttackStaysWhileCloudflareIsAway(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}}}
 	fake.add("tok-valid", acct)

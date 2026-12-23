@@ -8,6 +8,7 @@ import (
 )
 
 func TestSiteOwnerEmailAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	create := func(domain, email, notice string) *struct {

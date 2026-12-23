@@ -14,6 +14,7 @@ import (
 // 23:59:59 belongs to that day, 00:00:01 already belongs to the next one. The panel gets the
 // zone from the session so its "today" and "Last 7 days" use the same day as the server.
 func TestDateFiltersUseBusinessDayInclusive(t *testing.T) {
+	t.Parallel()
 	ist, err := time.LoadLocation("Europe/Istanbul")
 	if err != nil {
 		t.Fatal(err)

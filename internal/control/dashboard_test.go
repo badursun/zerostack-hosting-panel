@@ -17,6 +17,7 @@ import (
 )
 
 func TestTrafficIsAddedOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx, now := context.Background(), time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
 	answer := func(run string, n int64) originserver.Traffic {
@@ -42,6 +43,7 @@ func TestTrafficIsAddedOnce(t *testing.T) {
 }
 
 func TestHostLoad(t *testing.T) {
+	t.Parallel()
 	a, ok := parseCPU("cpu  100 0 100 700 100 0 0 0 50 0\ncpu0 1 1 1 1 1 1\n")
 	b, ok2 := parseCPU("cpu  150 0 150 750 150 0 0 0 90 0\n")
 	if !ok || !ok2 || b.percentSince(a) != 50 || a.percentSince(cpuTimes{}) != -1 {
@@ -92,6 +94,7 @@ func seedDashboard(tb testing.TB, s *Server, n int, now time.Time) {
 }
 
 func TestDashboard(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +109,10 @@ func TestDashboard(t *testing.T) {
 		{"Berlin spring forward", berlin, time.Date(2026, 3, 29, 0, 59, 59, 0, time.UTC).In(berlin)},
 		{"Berlin fall back", berlin, time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC).In(berlin)},
 	} {
-		t.Run(tc.name, func(t *testing.T) { testDashboardAt(t, tc.loc, tc.now) })
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testDashboardAt(t, tc.loc, tc.now)
+		})
 	}
 }
 
@@ -220,6 +226,7 @@ func TestHostLoadOnLinux(t *testing.T) {
 // A running backup holds the single writer connection for VACUUM INTO. Read-only GET
 // endpoints must answer from the reader pool while it is busy.
 func TestDashboardQueryPlansDoNotUseTempSort(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	explain := func(query string, args ...any) string {
 		t.Helper()
@@ -283,6 +290,7 @@ func TestDashboardAndListsDoNotWaitForWriter(t *testing.T) {
 }
 
 func TestTrafficHeatZonesAndDST(t *testing.T) {
+	t.Parallel()
 	insert := func(t *testing.T, e *env, at time.Time, n int64) {
 		t.Helper()
 		if _, err := e.s.db.W.Exec(`INSERT INTO traffic_hours VALUES (?, 's_a', ?, 0, 0, 0, 0, 0)`, at.Unix()/3600, n); err != nil {
@@ -368,6 +376,7 @@ func TestTrafficHeatZonesAndDST(t *testing.T) {
 }
 
 func TestTrafficHeatAndConnections(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	zone, err := time.LoadLocation("Europe/Istanbul")

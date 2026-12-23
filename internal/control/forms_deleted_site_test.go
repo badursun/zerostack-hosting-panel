@@ -10,6 +10,7 @@ import (
 
 // D11: deleting a site removes its form messages and its Turnstile secret at once.
 func TestDeletingASiteRemovesItsFormData(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := e.createSite(cookie, csrf, "Gone", "gone.example.com")

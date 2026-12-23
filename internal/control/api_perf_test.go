@@ -105,6 +105,7 @@ func getPerformance(t *testing.T, e *env, cookie *http.Cookie, siteID string) pe
 }
 
 func TestPerfAnalyzeFixture(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -276,6 +277,7 @@ func TestPerfAnalyzeFixture(t *testing.T) {
 }
 
 func TestPerfOptimizeKeepsSourceAndImprovesDerivatives(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -399,6 +401,7 @@ func startTestOrigin(t *testing.T, e *env) (*httptest.Server, *httptest.Server) 
 }
 
 func TestPerfLoadtestRealOriginAndCaps(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, func(c *config.Config) { c.OriginReload = time.Second })
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -527,6 +530,7 @@ func decodePerfBody(t *testing.T, enc string, body []byte) []byte {
 }
 
 func TestPerfOriginContentLengthAfterOptimizeAndRollback(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, func(c *config.Config) { c.OriginReload = time.Hour })
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -616,6 +620,7 @@ func TestPerfOriginContentLengthAfterOptimizeAndRollback(t *testing.T) {
 }
 
 func TestPerfLoadtestInterruptedRecoveredOnStartup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	siteID := createZipSite(t, e, cookie, csrf, "Recover", "recover-loadtest.invalid", map[string]string{
@@ -655,6 +660,7 @@ func TestPerfLoadtestInterruptedRecoveredOnStartup(t *testing.T) {
 }
 
 func TestPerfShowsThatTheLastRunGaveUp(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	site := e.createSite(cookie, csrf, "Perf", "perf.example.com")

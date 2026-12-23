@@ -120,6 +120,7 @@ func auditRows(t *testing.T, e *env, prefix string) []auditRow {
 }
 
 func TestMCPTokenAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	siteID := e.createSite(cookie, csrf, "Tokens", "tokens.example.com")
@@ -194,6 +195,7 @@ func TestMCPTokenAPI(t *testing.T) {
 }
 
 func TestMCPRefusesWithoutAValidToken(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ok := createMCPToken(t, e, cookie, csrf, `{"name":"Valid","scopes":["read"]}`)
@@ -263,6 +265,7 @@ func TestMCPRefusesWithoutAValidToken(t *testing.T) {
 }
 
 func TestMCPReadToolsKeepToTheTokensSites(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	mine := createZipSite(t, e, cookie, csrf, "Mine", "mine.example.com", map[string]string{
@@ -361,6 +364,7 @@ func TestMCPReadToolsKeepToTheTokensSites(t *testing.T) {
 
 // A tool that needs a scope the token lacks is refused before it runs.
 func TestMCPToolNeedsItsScope(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	tok := createMCPToken(t, e, cookie, csrf, `{"name":"Reader","scopes":["read"]}`)
@@ -390,6 +394,7 @@ func TestMCPToolNeedsItsScope(t *testing.T) {
 }
 
 func TestMCPRateLimit(t *testing.T) {
+	t.Parallel()
 	var l mcpLimiter
 	now := time.Unix(1_800_000_000, 0)
 	var held []func()
@@ -425,6 +430,7 @@ func TestMCPRateLimit(t *testing.T) {
 }
 
 func TestMCPRateLimitAnswers429(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	tok := createMCPToken(t, e, cookie, csrf, `{"name":"Busy","scopes":["read"]}`)
@@ -441,6 +447,7 @@ func TestMCPRateLimitAnswers429(t *testing.T) {
 }
 
 func TestMCPAnswersCarryNoSecrets(t *testing.T) {
+	t.Parallel()
 	in := map[string]any{
 		"site": map[string]any{"name": "x", "webhook_secret": "s1", "source": map[string]any{"deploy_token": "t", "branch": "main"}},
 		"list": []any{map[string]any{"password": "p", "api_key": "k", "access_key_id": "a", "path": "/x"}},
@@ -457,6 +464,7 @@ func TestMCPAnswersCarryNoSecrets(t *testing.T) {
 }
 
 func TestMCPRefusesALargeRequest(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	tok := createMCPToken(t, e, cookie, csrf, `{"name":"Large","scopes":["read"]}`)

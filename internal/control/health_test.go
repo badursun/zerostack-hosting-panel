@@ -22,6 +22,7 @@ import (
 func healthPtr(v int64) *int64 { return &v }
 
 func TestEvaluateSiteHealth(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC).UnixMilli()
 	ready := func(expires int64) []healthDomain {
 		return []healthDomain{{ProxyState: "applied", DNSState: "ok", TLSState: "ready", TLSExpires: healthPtr(expires), CheckedAt: healthPtr(now)}}
@@ -95,6 +96,7 @@ func setDomainHealth(t *testing.T, e *env, siteID, proxyState, dnsState, tlsStat
 }
 
 func TestHealthAPISummaryFiltersPagingAndAuth(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := time.Now().UnixMilli()
 	insertHealthSite(t, e, "s_fine", "Fine", "active")
@@ -323,6 +325,7 @@ func startCaptureSMTP(t *testing.T) (int, func() []string) {
 }
 
 func TestHealthDailyMailOnlyWhenWorseAndOffByDefault(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
@@ -474,6 +477,7 @@ func TestHealth200SitesResponseTime(t *testing.T) {
 }
 
 func TestHealthProxiedEdgeReadyOriginMismatchIsFine(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := time.Now().UnixMilli()
 	insertHealthSite(t, e, "s_cf", "Cloudflare site", "active")
@@ -507,6 +511,7 @@ func TestHealthProxiedEdgeReadyOriginMismatchIsFine(t *testing.T) {
 }
 
 func TestHealthBackupReasons(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	nowMs := now.UnixMilli()
 	cases := []struct {

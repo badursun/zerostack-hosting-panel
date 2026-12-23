@@ -39,6 +39,7 @@ import (
 // panel, with a fake SMTP server behind the delivery loop. Each proxy gets its own containers
 // and its own temporary installation.
 func TestFormsAcceptanceRealProxies(t *testing.T) {
+	t.Parallel()
 	accRequireDocker(t)
 	for _, kind := range []string{"caddy", "traefik"} {
 		kind := kind

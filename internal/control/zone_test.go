@@ -93,6 +93,7 @@ func fakeZoneResolver(t *testing.T, nsZones, soaZones map[string]bool) string {
 }
 
 func TestZoneForHostUsesCloudflareThenDNSThenStatic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// A zone from a connected Cloudflare account wins, even when it is a sub-zone the static
@@ -133,6 +134,7 @@ func TestZoneForHostUsesCloudflareThenDNSThenStatic(t *testing.T) {
 }
 
 func TestZoneSuggestionMatchesPreviewRule(t *testing.T) {
+	t.Parallel()
 	// The suggestion the API returns comes from previewhost.PreviewFor, the same rule the
 	// installer and control use for the default preview host:
 	// panel one level below the zone -> <first label>-preview.<zone>; panel == zone -> p.<zone>.
@@ -153,6 +155,7 @@ func TestZoneSuggestionMatchesPreviewRule(t *testing.T) {
 }
 
 func TestZoneForHostCachesCloudflareZonesAndInvalidates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-one", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "team.example.com"}}})

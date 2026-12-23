@@ -15,6 +15,7 @@ import (
 )
 
 func TestReconcileWithTraefikFiles(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	dir := t.TempDir()
 	e := newEnvWith(t, func(c *config.Config) {
 		c.Proxy, c.TraefikDir, c.TraefikEntryPoints, c.OriginUpstream = "traefik", dir, "websecure", "http://zerostack-origin:8081"
@@ -92,6 +93,7 @@ func TestReconcileWithTraefikFiles(t *testing.T) {
 }
 
 func TestReconcileProviderDownKeepsContent(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, func(c *config.Config) {
 		c.Proxy, c.CaddyAdmin, c.CaddyServer, c.OriginUpstream = "caddy", "http://127.0.0.1:1", "srv0", "http://zerostack-origin:8081"
 	})
@@ -141,6 +143,7 @@ func answerDNS(conn net.PacketConn) {
 }
 
 func TestCheckerUsesConfiguredDNSServer(t *testing.T) {
+	t.Parallel()
 	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +164,7 @@ func TestCheckerUsesConfiguredDNSServer(t *testing.T) {
 }
 
 func TestReconcileAppliesRoutesWithoutWaitingForDNS(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, nil)
 	fp := &fakeProxy{}
 	e.s.provider = fp
@@ -187,6 +191,7 @@ func TestReconcileAppliesRoutesWithoutWaitingForDNS(t *testing.T) {
 }
 
 func TestReconcileFollowUpWhileRunningAppliesNewSite(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, nil)
 	fp := &fakeProxy{}
 	e.s.provider = fp
@@ -215,6 +220,7 @@ func TestReconcileFollowUpWhileRunningAppliesNewSite(t *testing.T) {
 }
 
 func TestObserveFollowUpWhileRunningSeesNewDomain(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, nil)
 	fp := &fakeProxy{}
 	e.s.provider = fp

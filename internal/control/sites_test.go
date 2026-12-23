@@ -45,6 +45,7 @@ func (e *env) multipart(method, path string, cookie *http.Cookie, csrf string, f
 }
 
 func TestSiteAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	site := zipBytes(t, map[string]string{"index.html": "<h1>hi</h1>", "x.asp": "<%%>"})
@@ -133,6 +134,7 @@ func TestSiteAPI(t *testing.T) {
 }
 
 func TestUploadLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.s.cfg.MaxUpload = 1024
 	cookie, csrf := e.login()
@@ -145,6 +147,7 @@ func TestUploadLimit(t *testing.T) {
 }
 
 func TestSettingsPublicLanguage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"public_pages_language":"xx"}`}); rec.Code != 422 {
@@ -160,6 +163,7 @@ func TestSettingsPublicLanguage(t *testing.T) {
 
 // Empty lists are JSON arrays, never null (the UI relies on it).
 func TestEmptyListsAreArrays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, _ := e.login()
 	for _, path := range []string{"/api/sites", "/api/account/sessions", "/api/audit?action=nothing."} {

@@ -17,6 +17,7 @@ import (
 // analysis itself: the job here stores an empty analysis through the same saveAnalysis, without the
 // worker process a real analysis starts (about 1.7 s each under -race, 60 times).
 func TestPerformanceNeverMissesTheEndOfAJob(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Lease: 2 * time.Minute, Handler: func(ctx context.Context, raw json.RawMessage) error {
 		var p perfPayload

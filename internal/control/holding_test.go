@@ -17,6 +17,7 @@ func pngHoldingLogo(n int) []byte {
 }
 
 func TestHoldingSettingsLogoAndPreview(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 
@@ -93,6 +94,7 @@ func TestHoldingSettingsLogoAndPreview(t *testing.T) {
 }
 
 func TestSiteHoldingAndMaintenanceAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "Alpha", "alpha.example.com", map[string]string{"index.html": "<h1>a</h1>"})

@@ -48,6 +48,7 @@ func releaseSources(t *testing.T, e *env, cookie *http.Cookie, site string) []st
 }
 
 func TestMCPTokensListOnlyTheirTools(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	editor := createMCPToken(t, e, cookie, csrf, `{"name":"Editor","scopes":["content"]}`)
@@ -77,6 +78,7 @@ func TestMCPTokensListOnlyTheirTools(t *testing.T) {
 }
 
 func TestMCPWriteToolsPublishReleases(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	site := createZipSite(t, e, cookie, csrf, "Shop", "shop.example.com", map[string]string{"index.html": "<p>old</p>"})
@@ -187,6 +189,7 @@ func TestMCPWriteToolsPublishReleases(t *testing.T) {
 }
 
 func TestMCPConfirmBeforePublish(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	site := createZipSite(t, e, cookie, csrf, "Careful", "careful.example.com", map[string]string{"index.html": "<p>v1</p>"})

@@ -7,6 +7,7 @@ import (
 )
 
 func TestSpaceReserveReleasesAndRearmsWhenDiskIsTight(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), spaceReserveFile)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
@@ -40,6 +41,7 @@ func TestSpaceReserveReleasesAndRearmsWhenDiskIsTight(t *testing.T) {
 }
 
 func TestReserveTargetFollowsManifestSize(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dataDir, "control"), 0o700); err != nil {
 		t.Fatal(err)

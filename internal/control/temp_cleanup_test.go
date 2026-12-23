@@ -9,6 +9,7 @@ import (
 )
 
 func TestCleanupTempOrphans(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	tmp := filepath.Join(dataDir, "control", "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
@@ -81,6 +82,7 @@ func TestCleanupTempOrphans(t *testing.T) {
 }
 
 func TestCleanupTempOrphansRespectsLiveTempLock(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	tmp := filepath.Join(dataDir, "control", "tmp")
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
@@ -120,6 +122,7 @@ func TestCleanupTempOrphansRespectsLiveTempLock(t *testing.T) {
 }
 
 func TestCleanupTempOrphansDoesNotFollowTmpSymlink(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	real := filepath.Join(t.TempDir(), "real")
 	if err := os.MkdirAll(real, 0o700); err != nil {
@@ -145,6 +148,7 @@ func TestCleanupTempOrphansDoesNotFollowTmpSymlink(t *testing.T) {
 }
 
 func TestControlHoldsDataDirectoryLock(t *testing.T) {
+	t.Parallel()
 	if !fslock.Supported {
 		t.Skip("advisory file locks are not supported on this platform")
 	}

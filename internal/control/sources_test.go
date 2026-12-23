@@ -37,6 +37,7 @@ func (e *env) createSite(cookie *http.Cookie, csrf, name, domain string) string 
 }
 
 func TestFromURL(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	zipSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -186,6 +187,7 @@ func (f failingBody) Read([]byte) (int, error) {
 }
 
 func TestWebhookUnknownOrSourcelessSiteDoesNotReadBody(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	siteID := e.createSite(cookie, csrf, "NoSource", "nosource.example.com")
