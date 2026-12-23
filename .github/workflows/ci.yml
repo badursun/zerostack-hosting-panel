@@ -117,16 +117,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # browsers: only what the part's projects run (each part installs its own).
+          # The picker tests run in the desktop part, with every project of their own config.
           - part: desktop
             projects: desktop tablet
-            browsers: chromium
+            pickers: true
           - part: phone
             projects: phone-390 phone-360
-            browsers: chromium
+            pickers: false
           - part: webkit
             projects: webkit firefox
-            browsers: webkit firefox
+            pickers: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -150,10 +150,16 @@ jobs:
       # version, the part's browsers and the runner image; a miss downloads them once and saves
       # them at once (not at the end of the job, so a failing test does not lose the cache).
       # The system packages were the slow, flaky part: 100+ MB from the Ubuntu mirror per run.
+      # The browsers this part needs come from the Playwright configs, not from a list here.
       - name: Cache keys
         id: keys
+        env:
+          PROJECTS: ${{ matrix.projects }}
+          PICKERS: ${{ matrix.pickers }}
         run: |
-          slug="$(echo "${{ matrix.browsers }}" | tr ' ' '-')"
+          browsers="$(cd web && node scripts/e2e-browsers.mjs $([ "$PICKERS" = true ] && echo --pickers) $PROJECTS)"
+          echo "list=$browsers" >> "$GITHUB_OUTPUT"
+          slug="$(echo "$browsers" | tr ' ' '-')"
           echo "browsers=playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-$slug" >> "$GITHUB_OUTPUT"
           echo "apt=playwright-apt-$ImageOS-$ImageVersion-${{ steps.playwright.outputs.version }}-$slug" >> "$GITHUB_OUTPUT"
       - name: Restore Playwright browsers
@@ -178,7 +184,7 @@ jobs:
         id: install-browsers
         timeout-minutes: 6
         continue-on-error: true
-        run: scripts/ci-install-browsers.sh ${{ matrix.browsers }}
+        run: scripts/ci-install-browsers.sh ${{ steps.keys.outputs.list }}
       - name: Install browsers (retry)
         if: steps.install-browsers.outcome == 'failure'
         timeout-minutes: 6
@@ -186,7 +192,7 @@ jobs:
           # A timed-out first attempt can leave apt processes holding the dpkg lock.
           sudo pkill -KILL -x 'apt-get|dpkg' || true
           sudo dpkg --configure -a || true
-          scripts/ci-install-browsers.sh ${{ matrix.browsers }}
+          scripts/ci-install-browsers.sh ${{ steps.keys.outputs.list }}
       - name: Save Playwright browsers
         if: steps.browsers-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -209,7 +215,7 @@ jobs:
           CI: "1"
           PROJECTS: ${{ matrix.projects }}
       - name: Picker browser tests
-        if: matrix.part == 'desktop'
+        if: matrix.pickers
         run: pnpm --dir web exec playwright test -c playwright.pickers.config.ts
         env:
           CI: "1"
