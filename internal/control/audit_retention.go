@@ -227,7 +227,8 @@ func (s *Server) archiveAuditMonth(ctx context.Context, m *backup.Manager, month
 		return 0, 0, err
 	}
 	h := sha256.New()
-	enc, err := backup.EncryptStream(io.MultiWriter(out, h), s.key)
+	// Sealed for the audit purpose and bound to its month: it never opens as another file.
+	enc, err := backup.EncryptStream(io.MultiWriter(out, h), s.key, backup.PurposeAudit, month)
 	if err != nil {
 		out.Close()
 		return 0, 0, err

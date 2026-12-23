@@ -17,9 +17,10 @@ import (
 // chunk's nonce is prefix ‖ counter ‖ last-flag (the STREAM construction), so reordered,
 // dropped or truncated chunks do not decrypt.
 const (
-	cryptMagic = "ZSBK1\n"
-	chunkSize  = 64 << 10
-	prefixSize = chacha20poly1305.NonceSizeX - 5
+	cryptMagic   = "ZSBK1\n" // one key for every file, nothing bound to the file (older backups)
+	cryptMagicV2 = "ZSBK2\n" // a key per purpose, the purpose and object name bound to every chunk
+	chunkSize    = 64 << 10
+	prefixSize   = chacha20poly1305.NonceSizeX - 5
 )
 
 // ErrDecrypt means the data is damaged or was encrypted with another key.
@@ -38,30 +39,52 @@ func nonce(prefix []byte, n uint32, last bool) []byte {
 type encryptor struct {
 	w      io.Writer
 	aead   cipher.AEAD
+	ad     []byte
 	prefix []byte
 	buf    []byte
 	n      uint32
 }
 
-// encrypt returns a writer sealing everything written to it into w; Close finishes the stream.
+// encrypt returns a writer sealing everything written to it into w in the older, unbound format;
+// only tests and the compatibility checks still write it.
 func encrypt(w io.Writer, key []byte) (io.WriteCloser, error) {
+	return encryptWith(w, key, cryptMagic, []byte(cryptMagic))
+}
+
+// Purposes of the encrypted files: each has its own key, so a file of one kind never opens as
+// the other, and the object name is bound to it, so a file moved to another name does not open.
+const (
+	PurposeDatabase = "database" // the control database in a restore point
+	PurposeAudit    = "audit"    // an archived month of the audit log
+)
+
+func boundAD(purpose, name string) []byte {
+	return []byte(cryptMagicV2 + purpose + "\x00" + name)
+}
+
+// encryptFor seals w for one purpose and object name with a key derived from master.
+func encryptFor(w io.Writer, master []byte, purpose, name string) (io.WriteCloser, error) {
+	return encryptWith(w, secrets.Derive(master, "backup/"+purpose), cryptMagicV2, boundAD(purpose, name))
+}
+
+func encryptWith(w io.Writer, key []byte, magic string, ad []byte) (io.WriteCloser, error) {
 	aead, err := chacha20poly1305.NewX(key)
 	if err != nil {
 		return nil, err
 	}
 	prefix := make([]byte, prefixSize)
 	rand.Read(prefix)
-	if _, err := w.Write(append([]byte(cryptMagic), prefix...)); err != nil {
+	if _, err := w.Write(append([]byte(magic), prefix...)); err != nil {
 		return nil, err
 	}
-	return &encryptor{w: w, aead: aead, prefix: prefix, buf: make([]byte, 0, chunkSize)}, nil
+	return &encryptor{w: w, aead: aead, ad: ad, prefix: prefix, buf: make([]byte, 0, chunkSize)}, nil
 }
 
 func (e *encryptor) seal(last bool) error {
 	if e.n == 1<<32-1 {
 		return errors.New("backup: file too large to encrypt")
 	}
-	_, err := e.w.Write(e.aead.Seal(nil, nonce(e.prefix, e.n, last), e.buf, []byte(cryptMagic)))
+	_, err := e.w.Write(e.aead.Seal(nil, nonce(e.prefix, e.n, last), e.buf, e.ad))
 	e.n++
 	e.buf = e.buf[:0]
 	return err
@@ -84,18 +107,45 @@ func (e *encryptor) Write(p []byte) (int, error) {
 
 func (e *encryptor) Close() error { return e.seal(true) }
 
-// decrypt copies the plaintext of r to w. On error, what was written must be discarded.
+// decrypt copies the plaintext of r, in the older unbound format, to w.
 func decrypt(w io.Writer, r io.Reader, key []byte) error {
+	br := bufio.NewReaderSize(r, chunkSize+chacha20poly1305.Overhead+1)
+	head := make([]byte, len(cryptMagic))
+	if _, err := io.ReadFull(br, head); err != nil || string(head) != cryptMagic {
+		return ErrDecrypt
+	}
+	return decryptBody(w, br, key, []byte(cryptMagic))
+}
+
+// decryptFor copies the plaintext of r to w. A file in the bound format must have been sealed for
+// this purpose and object name; a file in the older format opens with the old shared key, and
+// legacy reports it so the caller can check what it got. On error what was written must be
+// discarded.
+func decryptFor(w io.Writer, r io.Reader, master []byte, purpose, name string) (legacy bool, err error) {
+	br := bufio.NewReaderSize(r, chunkSize+chacha20poly1305.Overhead+1)
+	head := make([]byte, len(cryptMagic))
+	if _, err := io.ReadFull(br, head); err != nil {
+		return false, ErrDecrypt
+	}
+	switch string(head) {
+	case cryptMagicV2:
+		return false, decryptBody(w, br, secrets.Derive(master, "backup/"+purpose), boundAD(purpose, name))
+	case cryptMagic:
+		return true, decryptBody(w, br, secrets.Derive(master, "backup"), []byte(cryptMagic))
+	}
+	return false, ErrDecrypt
+}
+
+// decryptBody reads the nonce prefix and the chunks after the magic.
+func decryptBody(w io.Writer, br *bufio.Reader, key, ad []byte) error {
 	aead, err := chacha20poly1305.NewX(key)
 	if err != nil {
 		return err
 	}
-	br := bufio.NewReaderSize(r, chunkSize+aead.Overhead()+1)
-	head := make([]byte, len(cryptMagic)+prefixSize)
-	if _, err := io.ReadFull(br, head); err != nil || string(head[:len(cryptMagic)]) != cryptMagic {
+	prefix := make([]byte, prefixSize)
+	if _, err := io.ReadFull(br, prefix); err != nil {
 		return ErrDecrypt
 	}
-	prefix := head[len(cryptMagic):]
 	buf := make([]byte, chunkSize+aead.Overhead())
 	for n := uint32(0); ; n++ {
 		size, err := io.ReadFull(br, buf)
@@ -107,7 +157,7 @@ func decrypt(w io.Writer, r io.Reader, key []byte) error {
 		if peekErr != nil && !last {
 			return peekErr
 		}
-		plain, err := aead.Open(nil, nonce(prefix, n, last), buf[:size], []byte(cryptMagic))
+		plain, err := aead.Open(nil, nonce(prefix, n, last), buf[:size], ad)
 		if err != nil {
 			return ErrDecrypt
 		}
@@ -120,14 +170,20 @@ func decrypt(w io.Writer, r io.Reader, key []byte) error {
 	}
 }
 
-// EncryptStream seals everything written to w with the backup key derived from master.
-// It is used by the audit archive so archives share the backup key and stream format.
-func EncryptStream(w io.Writer, master []byte) (io.WriteCloser, error) {
-	return encrypt(w, secrets.Derive(master, "backup"))
+// EncryptStream seals everything written to w for a purpose and an object name (relative to the
+// storage prefix), with a key of its own derived from master.
+func EncryptStream(w io.Writer, master []byte, purpose, name string) (io.WriteCloser, error) {
+	return encryptFor(w, master, purpose, name)
 }
 
-// DecryptStream copies the plaintext of r (encrypted with the backup key derived from
-// master) to w. On error what was written must be discarded.
-func DecryptStream(w io.Writer, r io.Reader, master []byte) error {
-	return decrypt(w, r, secrets.Derive(master, "backup"))
+// DecryptStream copies the plaintext of r to w; see decryptFor. On error what was written must
+// be discarded.
+func DecryptStream(w io.Writer, r io.Reader, master []byte, purpose, name string) (legacy bool, err error) {
+	return decryptFor(w, r, master, purpose, name)
+}
+
+// EncryptStreamOlder writes the older, unbound format. Only tests use it, to check that files
+// written before the bound format still open where they should and nowhere else.
+func EncryptStreamOlder(w io.Writer, master []byte) (io.WriteCloser, error) {
+	return encrypt(w, secrets.Derive(master, "backup"))
 }

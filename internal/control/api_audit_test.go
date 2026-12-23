@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
+	"github.com/badursun/zerostack-hosting-panel/internal/backup"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/s3fake"
 )
@@ -706,5 +707,34 @@ func TestAuditPartialChunkDeleteLeavesNoLossAndCreatesSecondArchive(t *testing.T
 	}
 	if !foundSecond {
 		t.Fatalf("remainder archive not created: %v", keys)
+	}
+}
+
+// An archive written before the bound format still downloads, but an older-format file that is
+// not audit entries (a database copy put in its place in the storage) is not served.
+func TestOlderFormatAuditArchives(t *testing.T) {
+	e, store := storageEnv(t)
+	cookie, _ := e.login()
+	older := func(content []byte) []byte {
+		var gz bytes.Buffer
+		zw := gzip.NewWriter(&gz)
+		zw.Write(content)
+		zw.Close()
+		var out bytes.Buffer
+		w, err := backup.EncryptStreamOlder(&out, e.s.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write(gz.Bytes())
+		w.Close()
+		return out.Bytes()
+	}
+	store.Objects["zs/audit/2020-02-1-2.jsonl.gz.enc"] = older([]byte(`{"id":1,"at":"2020-02-01T10:00:00Z","actor":"admin","action":"site.create"}` + "\n"))
+	store.Objects["zs/audit/2020-03-3-4.jsonl.gz.enc"] = older([]byte("SQLite format 3\x00 a database copy, not audit entries"))
+	if rec := e.do(req{method: "GET", path: "/api/audit/archives/2020-02-1-2.jsonl.gz.enc", cookie: cookie}); rec.Code != 200 {
+		t.Fatalf("older audit archive: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "GET", path: "/api/audit/archives/2020-03-3-4.jsonl.gz.enc", cookie: cookie}); rec.Code != 422 || errCode(t, rec) != "audit.archive_damaged" {
+		t.Fatalf("database copy served as an audit archive: %d %s", rec.Code, rec.Body.String())
 	}
 }

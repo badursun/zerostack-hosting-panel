@@ -631,3 +631,38 @@ func TestSwappedArchiveIsUploadedAgain(t *testing.T) {
 		t.Fatalf("restore after the swap: %+v %v", res, err)
 	}
 }
+
+// Restore points written before the bound format sit beside newer ones: both kinds of database
+// copy open, and a recovery from either works.
+func TestRestorePointsInBothFormatsRecover(t *testing.T) {
+	f := newFx(t)
+	f.site("a.example.com", "A1")
+	f.m.olderFormat = true
+	f.backup()
+	f.m.olderFormat = false
+	f.site("b.example.com", "B1")
+	f.backup()
+	ids, err := f.m.SnapshotIDs(ctx)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("restore points %v %v", ids, err)
+	}
+	magics := map[string]bool{}
+	for k, b := range f.s3.Objects {
+		if strings.Contains(k, "/control/") {
+			magics[string(b[:6])] = true
+		}
+	}
+	if !magics[cryptMagic] || !magics[cryptMagicV2] {
+		t.Fatalf("expected one database copy in each format, got %v", magics)
+	}
+	for i, id := range ids {
+		dir := t.TempDir()
+		m := New(f.m.Store, "zs", nil, nil, filepath.Join(dir, "control", "tmp"), master, quiet)
+		rec, err := m.Recover(ctx, id, filepath.Join(dir, "control", "zerostack.db"), false, quiet, func(d *db.DB) (*publish.Publisher, error) {
+			return publish.New(d, dir, "panel.example.org", time.UTC, quiet)
+		})
+		if err != nil || rec == nil || len(rec.Sites) == 0 {
+			t.Fatalf("restore point %d (%s): %+v %v", i, id, rec, err)
+		}
+	}
+}

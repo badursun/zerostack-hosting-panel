@@ -205,7 +205,8 @@ func (m *Manager) recoverDB(ctx context.Context, a Archive, dbPath string) error
 		return err
 	}
 	defer packed.Close()
-	if err := decrypt(packed, in, m.key); err != nil {
+	// Older restore points hold the database in the older format; both open.
+	if _, err := decryptFor(packed, in, m.master, PurposeDatabase, objectName(a.Key)); err != nil {
 		return err
 	}
 	if _, err := packed.Seek(0, io.SeekStart); err != nil {
