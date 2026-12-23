@@ -126,6 +126,10 @@ func (s *Server) guard(rt route) http.Handler {
 			return
 		}
 		if rt.auth {
+			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+				writeError(w, http.StatusForbidden, "request.origin", nil)
+				return
+			}
 			c, err := r.Cookie(s.cookieName())
 			if err != nil || s.auth.Touch(r.Context(), c.Value) != nil {
 				writeError(w, http.StatusUnauthorized, "auth.required", nil)

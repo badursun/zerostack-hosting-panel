@@ -21,11 +21,14 @@ type capturedMail struct {
 }
 
 type fakeSMTP struct {
-	ln       net.Listener
-	mu       sync.Mutex
-	msgs     []capturedMail
-	mode     func(attempt int) string // accept | transient | unknown
-	attempts int
+	ln            net.Listener
+	mu            sync.Mutex
+	msgs          []capturedMail
+	mode          func(attempt int) string // accept | transient | unknown | reject-marker
+	attempts      int
+	rejectMarker  string
+	mailFromFault bool
+	mailFromCalls int
 }
 
 func startFakeSMTP(t *testing.T, mode func(attempt int) string) *fakeSMTP {
@@ -75,6 +78,14 @@ func (s *fakeSMTP) handle(conn net.Conn) {
 		case strings.HasPrefix(u, "EHLO"):
 			wr("250 fake")
 		case strings.HasPrefix(u, "MAIL FROM"):
+			s.mu.Lock()
+			s.mailFromCalls++
+			fault := s.mailFromFault
+			s.mu.Unlock()
+			if fault {
+				wr("554 5.7.1 account disabled")
+				return
+			}
 			wr("250 ok")
 		case strings.HasPrefix(u, "RCPT TO:"):
 			addr := strings.TrimSpace(strings.TrimPrefix(u, "RCPT TO:"))
@@ -103,6 +114,13 @@ func (s *fakeSMTP) handle(conn net.Conn) {
 				}
 				data.WriteString(l)
 			}
+			if mode == "reject-marker" {
+				text, _ := decodeMailParts(data.String())
+				if s.rejectMarker != "" && strings.Contains(text, s.rejectMarker) {
+					wr("554 5.7.1 message content rejected")
+					return
+				}
+			}
 			if mode == "unknown" {
 				// Handed over but no reply: the client cannot know whether it was accepted.
 				s.mu.Lock()
@@ -121,6 +139,18 @@ func (s *fakeSMTP) handle(conn net.Conn) {
 			wr("500 unknown")
 		}
 	}
+}
+
+func (s *fakeSMTP) setMailFromFault(fault bool) {
+	s.mu.Lock()
+	s.mailFromFault = fault
+	s.mu.Unlock()
+}
+
+func (s *fakeSMTP) mailFromAttempts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mailFromCalls
 }
 
 func (s *fakeSMTP) snapshot() []capturedMail {
@@ -537,5 +567,119 @@ func TestQuarantineReportOnceADay(t *testing.T) {
 	}
 	if len(smtp.snapshot()) != 1 {
 		t.Fatalf("reported twice: mails = %d", len(smtp.snapshot()))
+	}
+}
+
+func TestRejectedCombinedMailIsRetriedPerMessage(t *testing.T) {
+	f := newFx(t)
+	_, smtp := f.withMail(t, func(int) string { return "reject-marker" })
+	smtp.rejectMarker = "POISON"
+	poison := f.addWaiting(t, []Field{{Name: "message", Value: "buy now POISON"}})
+	good1 := f.addWaiting(t, []Field{{Name: "message", Value: "question one"}})
+	good2 := f.addWaiting(t, []Field{{Name: "message", Value: "question two"}})
+	ctx := context.Background()
+	if n, err := f.svc.DeliverDue(ctx); err != nil || n != 0 {
+		t.Fatalf("combined attempt: sent=%d err=%v", n, err)
+	}
+	if len(smtp.snapshot()) != 0 {
+		t.Fatal("combined rejected mail was accepted")
+	}
+	for range len(retryDelays) + 2 {
+		f.advance(13 * time.Hour)
+		if _, err := f.svc.DeliverDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []int64{good1, good2} {
+		if state, _, _, lastErr := f.msgState(id); state != StateSent {
+			t.Errorf("genuine message %d state=%s last_error=%q", id, state, lastErr)
+		}
+	}
+	if state, _, _, _ := f.msgState(poison); state != StateFailed {
+		t.Errorf("rejected message state=%s, want failed", state)
+	}
+	accepted := ""
+	for _, m := range smtp.snapshot() {
+		text, _ := decodeMailParts(m.data)
+		accepted += text + "\n"
+	}
+	if !strings.Contains(accepted, "question one") || !strings.Contains(accepted, "question two") || strings.Contains(accepted, "POISON") {
+		t.Fatalf("accepted mails: %q", accepted)
+	}
+}
+
+func TestProviderFaultKeepsCombinedBatchTogetherThenRepairs(t *testing.T) {
+	f := newFx(t)
+	_, smtp := f.withMail(t, nil)
+	smtp.setMailFromFault(true)
+	ids := make([]int64, 0, batchMaxMessages)
+	for i := 1; i <= batchMaxMessages; i++ {
+		ids = append(ids, f.addWaiting(t, []Field{{Name: "message", Value: fmt.Sprintf("question %d", i)}}))
+	}
+	ctx := context.Background()
+	if n, err := f.svc.DeliverDue(ctx); err != nil || n != 0 {
+		t.Fatalf("faulted combined attempt: sent=%d err=%v", n, err)
+	}
+	if got := smtp.mailFromAttempts(); got != 1 {
+		t.Fatalf("faulted combined attempt used %d mail transactions, want 1", got)
+	}
+	for _, id := range ids {
+		state, attempts, nextAt, _ := f.msgState(id)
+		if state != StateWaiting || attempts != 1 || nextAt == 0 {
+			t.Fatalf("message %d after fault: state=%s attempts=%d next_at=%d", id, state, attempts, nextAt)
+		}
+	}
+	// After the account is repaired the waiting batch goes out as one mail again.
+	smtp.setMailFromFault(false)
+	f.advance(2 * time.Minute)
+	if n, err := f.svc.DeliverDue(ctx); err != nil || n != len(ids) {
+		t.Fatalf("repaired delivery: sent=%d err=%v", n, err)
+	}
+	if got := smtp.mailFromAttempts(); got != 2 {
+		t.Fatalf("repaired delivery used %d mail transactions in total, want 2", got)
+	}
+	if mails := smtp.snapshot(); len(mails) != 1 {
+		t.Fatalf("accepted mails = %d, want 1 combined mail", len(mails))
+	}
+	for _, id := range ids {
+		if state, _, _, lastErr := f.msgState(id); state != StateSent {
+			t.Errorf("message %d state=%s last_error=%q, want sent", id, state, lastErr)
+		}
+	}
+}
+
+func TestProviderFaultOnLastAttemptFailsBatchTogether(t *testing.T) {
+	f := newFx(t)
+	_, smtp := f.withMail(t, nil)
+	smtp.setMailFromFault(true)
+	ids := []int64{
+		f.addWaiting(t, []Field{{Name: "message", Value: "question one"}}),
+		f.addWaiting(t, []Field{{Name: "message", Value: "question two"}}),
+		f.addWaiting(t, []Field{{Name: "message", Value: "question three"}}),
+	}
+	ctx := context.Background()
+	for i := 0; i <= len(retryDelays); i++ {
+		if n, err := f.svc.DeliverDue(ctx); err != nil || n != 0 {
+			t.Fatalf("attempt %d: sent=%d err=%v", i+1, n, err)
+		}
+		if got := smtp.mailFromAttempts(); got != i+1 {
+			t.Fatalf("attempt %d used %d mail transactions, want %d", i+1, got, i+1)
+		}
+		want := StateWaiting
+		if i == len(retryDelays) {
+			want = StateFailed
+		}
+		for _, id := range ids {
+			state, attempts, _, _ := f.msgState(id)
+			if state != want || attempts != i+1 {
+				t.Fatalf("message %d after attempt %d: state=%s attempts=%d, want %s/%d", id, i+1, state, attempts, want, i+1)
+			}
+		}
+		if i < len(retryDelays) {
+			f.advance(retryDelays[i])
+		}
+	}
+	if len(smtp.snapshot()) != 0 {
+		t.Fatalf("accepted mails = %d, want 0", len(smtp.snapshot()))
 	}
 }

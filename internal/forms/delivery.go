@@ -337,6 +337,15 @@ siteLoop:
 				if errText == "" {
 					errText = "delivery failed"
 				}
+				// A combined mail rejected as a whole for its content must not hold back the
+				// other messages in it: retry each message on its own. A provider or account
+				// fault says nothing about the messages, so the group stays together.
+				if len(batch) > 1 && res.Outcome == mail.Rejected && !res.ProviderFault {
+					if err := s.splitBatch(ctx, batch, nowAfter, errText); err != nil {
+						return sentMessages, err
+					}
+					continue siteLoop
+				}
 				// Schedule the next attempt per message using the newest attempt count.
 				if err := s.retryBatch(ctx, site, batch, nowAfter, errText); err != nil {
 					return sentMessages, err
@@ -430,6 +439,26 @@ func (s *Service) updateBatch(ctx context.Context, site SiteInfo, batch []Messag
 					last_error = ? WHERE id = ? AND state = 'sending'`, lastErr, m.ID); err != nil {
 					return err
 				}
+			}
+		}
+		return nil
+	})
+}
+
+// splitBatch puts the messages of a rejected combined mail back in the queue as separate
+// groups: each gets its own next_at (so dueBatch takes one at a time) and a fresh attempt
+// budget, because the combined mail's rejection says nothing about each message alone.
+func (s *Service) splitBatch(ctx context.Context, batch []Message, now time.Time, lastErr string) error {
+	return s.store.Tx(ctx, func(tx *sql.Tx) error {
+		for i, m := range batch {
+			attempts := m.Attempts
+			if attempts < 1 || attempts > len(retryDelays) {
+				attempts = 1
+			}
+			nextAt := now.Add(retryDelays[attempts-1]).UnixMilli() + int64(i)
+			if _, err := tx.ExecContext(ctx, `UPDATE form_messages SET state = 'waiting', attempts = ?, next_at = ?, last_error = ?
+				WHERE id = ? AND state = 'sending'`, attempts, nextAt, lastErr, m.ID); err != nil {
+				return err
 			}
 		}
 		return nil
