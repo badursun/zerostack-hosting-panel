@@ -91,7 +91,7 @@ jobs:
       - name: Check as an installation would
         run: |
           "$RUNNER_TEMP/releasesign" verify dist/release.json
-          for f in compose-standalone.yml compose-caddy.yml compose-traefik.yml Caddyfile; do
+          for f in compose-standalone.yml compose-caddy.yml compose-traefik.yml Caddyfile test-site.zip; do
             test -s "dist/$f" || { echo "::error::$f is missing from the release"; exit 1; }
           done
           (cd dist && sha256sum --check SHA256SUMS)
@@ -192,7 +192,7 @@ jobs:
           # Installations look at the newest release: it appears only once every file is there.
           gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file dist/NOTES.md \
             dist/zerostack_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
-            dist/compose-standalone.yml dist/compose-caddy.yml dist/compose-traefik.yml dist/Caddyfile dist/IMAGE_DIGEST
+            dist/compose-standalone.yml dist/compose-caddy.yml dist/compose-traefik.yml dist/Caddyfile dist/test-site.zip dist/IMAGE_DIGEST
           gh release edit "$VERSION" --draft=false "${kind[@]}"
       - name: Update fixed update channels
         env:

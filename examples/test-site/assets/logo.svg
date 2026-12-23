@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="Örnek Atölye">
+  <rect width="48" height="48" rx="12" fill="#155e5a"/>
+  <circle cx="34.5" cy="14.5" r="5.5" fill="#eba956"/>
+  <path d="M7 35 17 18l7 10.5 5-8L41 35Z" fill="#f7f3ea"/>
+  <path d="m17 18 3.5 5.2-4.7 2.3-2.3 4.2Z" fill="#d7ebe6"/>
+  <rect x="6" y="37" width="36" height="3" rx="1.5" fill="#f7f3ea"/>
+</svg>

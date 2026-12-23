@@ -105,6 +105,10 @@ disk-full-test: ## Full-disk suspend/delete and GC test on a small Linux tmpfs (
 e2e: build ## Browser tests (Playwright) against the real binary
 	$(PNPM) exec playwright test
 
+.PHONY: screenshots
+screenshots: build ## Take the README screenshots again (Playwright, sample data) into assets/screenshots
+	scripts/readme-screenshots.sh
+
 .PHONY: final-check
 final-check: ## Run every check, smoke test, rehearsal and browser project once (FINAL_CHECK_JOBS limits parallelism)
 	scripts/final-check.sh
@@ -143,6 +147,7 @@ release-files: web ## Release binaries, checksums and unsigned description in di
 	cp deploy/compose/caddy/compose.yml dist/compose-caddy.yml
 	cp deploy/compose/traefik/compose.yml dist/compose-traefik.yml
 	cp deploy/compose/standalone/Caddyfile dist/Caddyfile
+	git archive --format=zip HEAD:examples/test-site > dist/test-site.zip
 	go run ./tools/releasesign describe -version $(VERSION) -url $(RELEASE_URL) -dir dist
 
 .PHONY: image

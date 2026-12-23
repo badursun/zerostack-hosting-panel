@@ -21,7 +21,7 @@ func TestDescribe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile"} {
+	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile", "test-site.zip"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("installer file "+name), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestDescribe(t *testing.T) {
 	if !strings.Contains(string(sums), a.SHA256+"  zerostack_linux_arm64\n") {
 		t.Fatalf("sums: %s", sums)
 	}
-	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile"} {
+	for _, name := range []string{"compose-standalone.yml", "compose-caddy.yml", "compose-traefik.yml", "Caddyfile", "test-site.zip"} {
 		sum, _, err := hashFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
