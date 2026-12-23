@@ -108,7 +108,7 @@ func (m *Manager) Recover(ctx context.Context, id, dbPath string, partial bool, 
 		if err != nil {
 			return nil, err
 		}
-		if len(ids) == 0 {
+		if ids = m.notAhead(ids); len(ids) == 0 {
 			return nil, errors.New("there is no restore point in storage")
 		}
 		id = ids[0]

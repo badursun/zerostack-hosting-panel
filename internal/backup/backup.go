@@ -53,8 +53,9 @@ type Manager struct {
 	key           []byte
 	now           func() time.Time
 
-	busy sync.Mutex // one backup or restore at a time
-	pins sync.Map   // site id → generation being archived
+	busy     sync.Mutex // one backup or restore at a time
+	pins     sync.Map   // site id → generation being archived
+	verified sync.Map   // archive key → when its bytes were last checked against the checksum
 }
 
 // New creates a manager; master is ZEROSTACK_SECRET_KEY.
@@ -303,6 +304,34 @@ func (m *Manager) run(ctx context.Context) (Result, error) {
 	return res, nil
 }
 
+// archiveVerifyEvery is how often an archive that is reused unchanged is downloaded and checked
+// against its checksum: the size alone does not show that someone with access to the storage
+// swapped it for other bytes of the same length.
+const archiveVerifyEvery = 7 * 24 * time.Hour
+
+// archiveUnchanged tells whether a reused archive still has its bytes. It downloads it only when
+// it was not checked within archiveVerifyEvery (and once after the panel starts).
+func (m *Manager) archiveUnchanged(ctx context.Context, a Archive, work string) (bool, error) {
+	if at, ok := m.verified.Load(a.Key); ok && m.now().Sub(at.(time.Time)) < archiveVerifyEvery {
+		return true, nil
+	}
+	path := filepath.Join(work, "verify-"+a.SHA256[:16]+".zip")
+	defer os.Remove(path)
+	sum, size, err := m.Store.GetFile(ctx, a.Key, path, a.Size)
+	if errors.Is(err, ErrNoObject) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if sum != a.SHA256 || size != a.Size {
+		m.verified.Delete(a.Key)
+		return false, nil
+	}
+	m.verified.Store(a.Key, m.now())
+	return true, nil
+}
+
 // nextID names a restore point after the current time, but always after the newest one in
 // storage: two runs in one second or a clock that was set back must neither overwrite a
 // restore point nor make the new one look like the oldest.
@@ -312,7 +341,7 @@ func (m *Manager) nextID(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(ids) > 0 {
+	if ids = m.notAhead(ids); len(ids) > 0 {
 		newest, err := time.Parse(snapshotLayout, ids[0])
 		if err != nil {
 			return "", err
@@ -436,8 +465,16 @@ func (m *Manager) backupSite(ctx context.Context, reader *content.Reader, work, 
 	if err == nil {
 		size, err := m.Store.Size(ctx, key)
 		if err == nil && size == known.Size {
-			sb.Archive = known
-			return sb, 0, nil
+			same, verr := m.archiveUnchanged(ctx, known, work)
+			if verr != nil {
+				return sb, 0, verr
+			}
+			if same {
+				sb.Archive = known
+				return sb, 0, nil
+			}
+			// Changed in the storage behind our back: upload it again below.
+			m.Log.Warn("a stored site archive no longer matches its checksum; uploading it again", "site", id)
 		}
 		if err != nil && !errors.Is(err, ErrNoObject) {
 			return sb, 0, err
@@ -452,6 +489,7 @@ func (m *Manager) backupSite(ctx context.Context, reader *content.Reader, work, 
 	if sb.Archive, err = m.put(ctx, key, path, sum); err != nil {
 		return sb, 0, err
 	}
+	m.verified.Store(key, m.now()) // just written: its bytes are the ones we checked
 	_, err = m.DB.W.ExecContext(ctx, `INSERT INTO backup_archives (site_id, fingerprint, sha256, size) VALUES (?, ?, ?, ?)
 		ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, size = excluded.size`, id, sb.Fingerprint, sum, sb.Archive.Size)
 	return sb, sb.Archive.Size, err
