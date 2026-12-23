@@ -102,3 +102,35 @@ func (s *Server) uploadProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, v)
 }
+
+// testOnlyHoldHeader lets the browser tests pause a new site's publish. It is honoured only when
+// ZEROSTACK_TEST_HOLDS is set, which configuration refuses outside development mode; without it
+// the header is ignored. After the first file is stored the request waits until its client goes
+// away or testOnlyHoldLimit passes, so a cancel arrives during publishing every time instead of
+// racing the end of a fast publish.
+const testOnlyHoldHeader = "X-Zerostack-Test-Hold"
+
+var testOnlyHoldLimit = 10 * time.Second
+
+func (s *Server) testOnlyPublishHold(r *http.Request, next publish.Progress) publish.Progress {
+	if !s.cfg.TestHolds || r.Header.Get(testOnlyHoldHeader) != "publish" {
+		return next
+	}
+	var once sync.Once
+	return func(done, total int) {
+		if next != nil {
+			next(done, total)
+		}
+		if done < 1 {
+			return
+		}
+		once.Do(func() {
+			t := time.NewTimer(testOnlyHoldLimit)
+			defer t.Stop()
+			select {
+			case <-r.Context().Done():
+			case <-t.C:
+			}
+		})
+	}
+}

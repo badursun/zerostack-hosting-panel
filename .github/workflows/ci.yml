@@ -1,4 +1,7 @@
 # Tests only. Nothing is built for distribution here: images are built on `main` (build.yml).
+# A pull request that changes only documentation or the project site (scripts/ci-changes.sh)
+# skips the install, integration and browser tests; hygiene and check always run, and so does
+# everything on a push to develop.
 name: CI
 
 on:
@@ -22,6 +25,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Scan for private data
         run: scripts/scan-private.sh
+      - name: Documentation-only rule
+        run: scripts/ci-changes-test.sh
+
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      heavy: ${{ steps.paths.outputs.heavy }}
+    steps:
+      # A pull request is checked out as its merge commit: the first parent is the target branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Changed paths
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # When the list cannot be read, everything runs.
+          if ! paths="$(git diff --name-only HEAD^1 HEAD)"; then
+            echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          printf '%s\n' "$paths"
+          printf '%s\n' "$paths" | scripts/ci-changes.sh >> "$GITHUB_OUTPUT"
 
   check:
     name: check
@@ -46,6 +76,8 @@ jobs:
 
   integration:
     name: integration
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,6 +97,8 @@ jobs:
 
   install:
     name: install
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,6 +109,8 @@ jobs:
   # exactly one part; the first step fails when one is missing.
   e2e:
     name: e2e (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:

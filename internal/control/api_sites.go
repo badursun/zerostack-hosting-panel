@@ -214,6 +214,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
 	finishProgress, onProgress := s.beginUploadProgress(r)
 	defer finishProgress()
+	onProgress = s.testOnlyPublishHold(r, onProgress)
 	fields, zipPath, err := s.readZipForm(w, r)
 	if err != nil {
 		s.writeDomainError(w, r, err)
