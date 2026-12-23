@@ -8,13 +8,34 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Project page** — `site/` holds the public page of ZeroStack in English and Turkish, built without dependencies and published with GitHub Pages from `main`.
-- **Architecture page** — the project page explains how control and origin work together, what is prepared at publish time and where common attacks stop, with animated pictures and with answers recorded from the program itself.
-- **The next stage on the project page** — "Static by default. Intelligent on demand." shows with an example how the planned agent will work: it prepares drafts, and only a person publishes them. The planned MCP support, with rights chosen for each token, is described below it. It is marked as planned and is not part of this version.
+- **AI access (MCP)** — AI clients such as Claude Code, Claude Desktop or Cursor can work with the panel over the Model Context Protocol (`POST /mcp` on the panel host). Settings → AI access (MCP) connects a client in one click and shows the line to paste for each client; tokens have rights (read, content, publish, suspend and resume), an optional site list and an expiry, and can be revoked at once. Clients can read sites, files, releases, jobs and reports, write and publish files, replace a site from a ZIP, a URL or Git, set redirects and the holding page, roll back, purge the Cloudflare cache, start analysis and optimization, and suspend or resume a site. Every change is a normal release that names the token and can be rolled back; every call is in the audit log. With "Confirm before publishing", what a client would publish waits until you publish it in the panel. Deleting sites, settings, credentials and form messages are not reachable.
+- **MCP for clients that start a local program** — `zerostack mcp --url … --token-file …` and the small `zerostack-mcp` program (macOS, Windows and Linux, in every release) connect such a client to the panel with the same token and rights.
+- **Two-factor sign-in** — the administrator can turn on codes from an authenticator app (TOTP) in Settings → Security, with ten one-time recovery codes; `zerostack admin disable-2fa` turns it off from the server if the phone is lost.
+- **Changing the secret key** — `zerostack admin rotate-key` re-encrypts every stored secret and the form messages under a new `ZEROSTACK_SECRET_KEY` (control stopped; `--dry-run` first; an interrupted run is finished by running it again).
+- **A copy of the key** — the first steps after setup and Settings → Security ask you to keep a copy of the secret key and show its ID; the overview reminds you until you confirm it. Secrets saved under a key that is no longer in use are listed and can be entered again.
+- **Sites back without the key** — `zerostack restore --sites-only` brings the sites of a restore point (files, names, domains, dates, redirects) into a new installation when the old key is lost.
+- **Many sites at once** — `zerostack admin import-sites <folder>` creates one site per ZIP (control stopped). The separate site export tool (`tools/siteexport`) turns an old site into a ZIP with a manifest of its name, domain and redirects from the old addresses, which the import reads.
+- **Redirects for old addresses with a query** — a rule's old address can carry a query (`/news.asp?id=7`); it matches that query, with its parameters in any order.
 
 ### Changed
 
-- **Turkish texts** — the panel, the e-mails, the README, the guides and the project page now use the same word for the same thing, and words that were translated too literally are gone. A test keeps the shared word list.
+- **Simpler panel** — one neutral palette and one accent colour for the main action of a screen; status as a small dot and a word; tools of a site in a plain two-column list with one live value each; fewer boxes. Every function stays.
+- **Turkish texts** — the panel, the e-mails, the README, the guides and the project page now use the same word for the same thing, and words that were translated too literally are gone. A test keeps the shared word list, and another fails on Turkish texts left in English.
+- **Project page** — `site/` holds the public page of ZeroStack in English and Turkish, with an architecture page and the planned "Intelligent on demand" stage marked as planned.
+
+### Security
+
+- **Previews** — previewed sites cannot install service workers on the preview host; a new preview clears what the previous site left in the browser; preview links open once and are valid for two minutes; preview, thumbnail and cookie tokens are signed for their own purpose. The default preview host is never derived from a public suffix.
+- **Contact forms** — limits per IPv6 network, a deadline for message bodies and body places per site; a used form token stays used in every spelling; posts the browser marks as coming from another site are refused. Deleting a site removes its form messages and Turnstile secret at once; the last part of the day's form mails is kept for quiet sites.
+- **Sign-in** — failed sign-ins are also counted per address range, while an address that signed in recently is not locked out by its neighbours.
+- **Git** — deploys clone in a separate process with memory, disk and transfer limits, for HTTPS and SSH; webhooks have places per site and a deadline.
+- **Backups** — the database copy and the audit archives use a key for each purpose bound to the file's name; storage listings have size, time and count limits; a restore point named far in the future no longer decides the next one; reused site archives are checked against their checksum every week.
+- **Uploads and mail** — every entry of an uploaded ZIP, folders included, is counted before it is opened; an SMTP server's reply is limited in length.
+
+### Fixed
+
+- **Cloudflare zones** — listing an account's zones no longer stops at a short check's time limit, asks for the pages together and no longer remembers a timeout as a failure.
+- **Turkish screens** — the repository list said "Private" and "Public" in English.
 
 ## [0.1.0] - 2026-12-23
 

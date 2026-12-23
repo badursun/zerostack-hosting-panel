@@ -62,7 +62,7 @@ try {
     await expect(dialog(main.name)).toBeVisible()
     await shoot('site-summary')
 
-    await dialog(main.name).getByRole('button', { name: t('site.files.desc') }).click()
+    await dialog(main.name).getByRole('button', { name: t('site.files'), exact: true }).click()
     await expect(dialog(t('site.files')).getByText('index.html')).toBeVisible()
     await shoot('file-manager')
 
