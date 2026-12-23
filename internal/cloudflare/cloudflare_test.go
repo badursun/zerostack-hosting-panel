@@ -358,3 +358,49 @@ func TestTimeoutAndSanitization(t *testing.T) {
 		t.Fatalf("echoed token leaked: %v", err)
 	}
 }
+
+// A slow API with many zone pages: after the first page the rest are asked for a few at a time, the
+// zones come back in page order, and one failed page fails the whole list.
+func TestListZonesAsksForPagesTogether(t *testing.T) {
+	const pages, delay = 9, 80 * time.Millisecond
+	var inFlight, most atomic.Int32
+	failPage := ""
+	_, srv := newClientFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(delay)
+		page := r.URL.Query().Get("page")
+		if page == failPage {
+			writeCF(w, 500, false, []map[string]any{{"code": 10000, "message": "internal"}}, nil)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": []Zone{{ID: "z" + page, Name: page + ".example.com"}},
+			"result_info": map[string]any{"total_pages": pages}})
+	}))
+	c := NewClient(srv.URL, srv.Client())
+	start := time.Now()
+	zones, err := c.ListZones(context.Background(), "tok")
+	took := time.Since(start)
+	if err != nil || len(zones) != pages {
+		t.Fatalf("zones=%d err=%v", len(zones), err)
+	}
+	for i, z := range zones {
+		if z.ID != fmt.Sprintf("z%d", i+1) {
+			t.Fatalf("zone %d = %s, want page order", i, z.ID)
+		}
+	}
+	if m := most.Load(); m < 2 || m > zonePageWorkers {
+		t.Fatalf("pages asked for at once = %d, want 2..%d", m, zonePageWorkers)
+	}
+	// One page, then eight in two rounds of four; one after the other it would be nine.
+	if took >= time.Duration(pages)*delay {
+		t.Fatalf("listing took %v, as long as every page in a row", took)
+	}
+	failPage = "5"
+	if _, err := c.ListZones(context.Background(), "tok"); CodeOf(err) != CodeAPI {
+		t.Fatalf("failed page: err=%v code=%q", err, CodeOf(err))
+	}
+}
