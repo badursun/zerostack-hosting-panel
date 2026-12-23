@@ -81,7 +81,10 @@ func (l *mcpLimiter) take(id string, now time.Time) (done func(), retry time.Dur
 // mcpHandler is POST /mcp: same-origin rules, bearer token, limits, then the MCP server.
 func (s *Server) mcpHandler() http.Handler {
 	inner := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return s.mcpServer(mcpPrincipalFrom(r.Context()).Scopes) },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+		// The SDK's own DNS rebinding guard refuses any Host other than localhost on a loopback
+		// listener, which is exactly how control runs behind a local Caddy or Traefik. The panel
+		// already accepts only its own host and checks Origin and Sec-Fetch-Site below.
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// No cookie is read here, so no CSRF; a browser page elsewhere still must not reach it.
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
