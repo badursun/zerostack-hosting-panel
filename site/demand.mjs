@@ -1,6 +1,7 @@
 // "Static by default. Intelligent on demand.": the next stage, on the first page. The room is dark and
-// still until somebody asks for something. It is an example of the plan, so everything here says so;
-// when the feature is released, "Next" goes away and the example has to match the real panel.
+// still until somebody asks for something. The agent is an example of the plan, so the page says so; when
+// it is released, "Next" goes away and the example has to match the real panel. MCP below it is
+// released: its text and the names of its rights follow the panel (`mcp.*` in web/src/locales).
 import { escape, inline } from './readme.mjs'
 import { button, windowOf } from './shell.mjs'
 
@@ -45,7 +46,7 @@ export function demand({ t, version }) {
 </section>
 
 <section class="mcp wrap">
-  <div class="mcp-text" data-rise>${nextTag(t)}<h2>${escape(d.mcp.title)}</h2><p>${escape(d.mcp.text)}</p><p>${escape(d.mcp.rule)}</p></div>
+  <div class="mcp-text" data-rise><h2>${escape(d.mcp.title)}</h2><p>${escape(d.mcp.text)}</p><p>${escape(d.mcp.rule)}</p></div>
   <div class="mcp-app" data-rise>${windowOf(d.mcp.window, `<ol>${d.mcp.chat.map(([who, text], i) => `<li class="by-${who}" style="--i:${i}">${escape(text)}</li>`).join('')}</ol><div class="may"><p>${escape(d.mcp.may)}</p><ul>${d.mcp.rights.map(([name, on]) => `<li${on ? '' : ' class="not"'}>${escape(name)}${on ? '' : `<span class="sr">: ${escape(d.mcp.off)}</span>`}</li>`).join('')}</ul></div>`, 'chat')}</div>
 </section>
 

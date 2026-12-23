@@ -14,7 +14,7 @@ make site-preview  # builds it and serves it on http://127.0.0.1:8790/
 | `locales/en.json`, `locales/tr.json` | Every text on the page. Both files need the same keys. |
 | `shell.mjs` | Head, menu and footer of every page |
 | `template.mjs`, `architecture.mjs` | The HTML of the two pages |
-| `demand.mjs`, `assets/demand.js`, `assets/demand.css` | "Static by default. Intelligent on demand." on the first page: an example of the planned agent and MCP support |
+| `demand.mjs`, `assets/demand.js`, `assets/demand.css` | "Static by default. Intelligent on demand." on the first page: an example of the planned agent, and what MCP does today |
 | `readme.mjs` | Reads the version from `CHANGELOG.md`, and the comparison and the tried/not tried lists from the READMEs, so the page cannot say something else |
 | `facts.mjs` | Reads the container rights from `deploy/compose/*/compose.yml`; the build stops when one is gone |
 | `answers.json`, `record.py` | The answers of the program on the architecture page, and the script that records them |
@@ -30,7 +30,8 @@ make site-preview  # builds it and serves it on http://127.0.0.1:8790/
 - Every movement stops with the system's "reduce motion" setting and with the button at the bottom of the page.
 - Without JavaScript the page still shows all of its text.
 - What is planned and not released carries the sign "Next" (`next` in the locale files), and the text says that it is not in the
-  current version. When the agent or the MCP support is released, take the sign away and make the example match the real panel.
+  current version. When the agent is released, take the sign away and make the example match the real panel.
+  The MCP part is released and follows the panel.
 - No speed or capacity figures as long as there is no benchmark on an isolated server.
 - The architecture page shows only recorded answers. Run `record.py` again when the program answers differently, and
   never write an answer by hand. What ZeroStack does not protect from stays on the page.
