@@ -126,3 +126,45 @@ func TestQuarantineFullOfSiteLimitRefusesNoTokenVisitorVisibly(t *testing.T) {
 		t.Fatalf("no-token visitor message was stored silently: %d", stored)
 	}
 }
+
+// D11: a deleted site keeps no form data until the general retention passes; its messages, mail
+// log, counts and Turnstile secret go at the next prune (the panel also removes them when the
+// site is deleted).
+func TestDeletedSiteFormDataAndSecretAreRemoved(t *testing.T) {
+	f := newFx(t)
+	f.settings(`{"retention_days":7}`)
+	rec := f.do(http.MethodPost, pathForm, formBody("message", "personal"), nil)
+	if rec.Code != http.StatusOK && rec.Code != http.StatusSeeOther {
+		t.Fatalf("form post: %d %s", rec.Code, rec.Body.String())
+	}
+	ctx := context.Background()
+	if err := f.box.Set(ctx, TurnstileSecretName(testSite), "secret"); err != nil {
+		t.Fatal(err)
+	}
+	var before int
+	if err := f.store.R.QueryRow(`SELECT count(*) FROM form_messages WHERE site_id = ?`, testSite).Scan(&before); err != nil || before == 0 {
+		t.Fatalf("no message stored: %d %v", before, err)
+	}
+	if _, err := f.main.W.Exec(`UPDATE sites SET deleted_at = ? WHERE id = ?`, f.now.UnixMilli(), testSite); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.svc.Prune(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"form_messages", "form_mail_log", "form_trap_counts", "form_turnstile_health"} {
+		var left int
+		if err := f.store.R.QueryRow(`SELECT count(*) FROM `+table+` WHERE site_id = ?`, testSite).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if left != 0 {
+			t.Fatalf("deleted site kept %d rows in %s", left, table)
+		}
+	}
+	if st.Deleted < int64(before) {
+		t.Fatalf("prune counted %d deleted, want %d", st.Deleted, before)
+	}
+	if _, err := f.box.Get(ctx, TurnstileSecretName(testSite)); err == nil {
+		t.Fatal("deleted site kept its Turnstile secret")
+	}
+}
