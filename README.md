@@ -147,14 +147,15 @@ The first stable release, `v0.1.0`, includes:
 | P3 | Site lifecycle (ZIP publish, files, redirects, suspend, expiry) | ✅ Done |
 | P4 | Caddy and Traefik providers | ✅ Done |
 | P5 | Admin panel UI | ✅ Done |
-| P6 | E-mail and renewal reminders | 🚧 In progress |
-| P7 | Backup and restore | 🚧 In progress |
-| P8 | Performance analysis and optimization | 🚧 In progress |
-| P9 | Build pipeline and in-app updates | 🚧 In progress |
-| P10 | Hardening, documentation and `v0.1.0` release | 🚧 In progress |
-| P11 | Cloudflare integration | 🚧 In progress |
-| P12 | Contact forms by e-mail, notices to site owners | 🚧 In progress |
-| P13 | Help for moving old sites, health of all sites, dashboard | 🚧 In progress |
+| P6 | E-mail and renewal reminders | ✅ Done (v0.1.0) |
+| P7 | Backup and restore | ✅ Done (v0.1.0) |
+| P8 | Performance analysis and optimization | ✅ Done (v0.1.0) |
+| P9 | Build pipeline and in-app updates | ✅ Done (v0.1.0) |
+| P10 | Hardening, documentation and `v0.1.0` release | ✅ Done (v0.1.0) |
+| P11 | Cloudflare integration | ✅ Done (v0.1.0) |
+| P12 | Contact forms by e-mail, notices to site owners | ✅ Done (v0.1.0) |
+| P13 | Help for moving old sites, health of all sites, dashboard | ✅ Done (v0.1.0) |
+| Next | Benchmark on a rented server, recovery from R2 on a clean server, security hardening (`v0.1.x`) | ⬜ Planned |
 
 ## Install
 

@@ -147,14 +147,15 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 | P3 | Site yaşam döngüsü (ZIP yayını, dosyalar, yönlendirmeler, askıya alma, bitiş) | ✅ Tamamlandı |
 | P4 | Caddy ve Traefik sağlayıcıları | ✅ Tamamlandı |
 | P5 | Yönetim paneli arayüzü | ✅ Tamamlandı |
-| P6 | E-posta ve yenileme hatırlatmaları | 🚧 Devam ediyor |
-| P7 | Yedekleme ve geri yükleme | 🚧 Devam ediyor |
-| P8 | Performans analizi ve iyileştirme | 🚧 Devam ediyor |
-| P9 | Derleme hattı ve panel içi güncellemeler | 🚧 Devam ediyor |
-| P10 | Sıkılaştırma, dokümantasyon ve `v0.1.0` sürümü | 🚧 Devam ediyor |
-| P11 | Cloudflare entegrasyonu | 🚧 Devam ediyor |
-| P12 | E-postayla iletişim formları, site sahibine bildirim | 🚧 Devam ediyor |
-| P13 | Eski siteleri taşımaya yardım, bütün sitelerin durumu, dashboard | 🚧 Devam ediyor |
+| P6 | E-posta ve yenileme hatırlatmaları | ✅ Tamamlandı (v0.1.0) |
+| P7 | Yedekleme ve geri yükleme | ✅ Tamamlandı (v0.1.0) |
+| P8 | Performans analizi ve iyileştirme | ✅ Tamamlandı (v0.1.0) |
+| P9 | Derleme hattı ve panel içi güncellemeler | ✅ Tamamlandı (v0.1.0) |
+| P10 | Sıkılaştırma, dokümantasyon ve `v0.1.0` sürümü | ✅ Tamamlandı (v0.1.0) |
+| P11 | Cloudflare entegrasyonu | ✅ Tamamlandı (v0.1.0) |
+| P12 | E-postayla iletişim formları, site sahibine bildirim | ✅ Tamamlandı (v0.1.0) |
+| P13 | Eski siteleri taşımaya yardım, bütün sitelerin durumu, dashboard | ✅ Tamamlandı (v0.1.0) |
+| Sıradaki | Kiralık bir sunucuda performans ölçümü, temiz bir sunucuda R2'den kurtarma, güvenlik sıkılaştırmaları (`v0.1.x`) | ⬜ Planlandı |
 
 ## Kurulum
 
