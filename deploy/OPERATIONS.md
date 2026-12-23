@@ -229,6 +229,20 @@ arrives from the CDN's servers. Add the CDN's address ranges to `ZEROSTACK_TRUST
 proxy), so the limits above count the visitor's address from `X-Forwarded-For` and not the CDN's. Without this,
 anyone using the same CDN servers shares your limits.
 
+## Lost authenticator app
+
+When two-factor sign-in is on, a recovery code (saved when it was turned on) signs in instead of the
+app's code; each code works once. If the phone and the recovery codes are both lost:
+
+```sh
+docker compose exec control zerostack admin disable-2fa
+```
+
+It turns two-factor sign-in off, forgets its key and recovery codes and signs out everyone; the password
+stays. Turn it on again in Settings → Security. The app's key is stored encrypted under
+`ZEROSTACK_SECRET_KEY` and moves with `admin rotate-key`; after restoring with another key only a recovery
+code or this command gets in.
+
 ## When something is wrong
 
 ```sh
@@ -246,6 +260,11 @@ docker compose logs --tail 100 origin     # the sites
   makes a new code until there is an administrator.
 - **A domain has no certificate:** the site's "Domains and SSL" says what is missing. Most often its DNS does
   not point to this server yet.
+- **The panel answers "431 Request Header Fields Too Large":** the browser sends too many cookies. A previewed
+  site can set cookies for the whole domain (`example.com`) that the panel and the preview host share, and the
+  browser then sends them to the panel too. Delete the cookies of that domain in the browser's site settings and
+  reload. To rule it out, put previews under a domain of their own: set `ZEROSTACK_PREVIEW_HOST` to a name of
+  another registered domain (for example `preview.example.net`, with its DNS record and certificate) and restart.
 - **Everything else:** Settings > Server > "Open the setup steps" checks storage, web server, DNS and
   certificate of the panel.
 
