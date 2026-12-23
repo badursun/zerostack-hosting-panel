@@ -63,7 +63,7 @@ const shots = [
 
   // The site sheet and everything opened from it.
   { name: 'site', title: 'Site sheet', url: site, steps: (h) => h.sheet() },
-  { name: 'site-rename', title: 'Site: rename', url: site, steps: (h) => h.press('site.rename') },
+  { name: 'site-rename', title: 'Site: rename', url: site, steps: (h) => h.press('site.more', { item: 'site.rename' }) },
   { name: 'site-domains', title: 'Domains and SSL', url: () => panel('domains'), steps: (h) => h.sheet() },
   { name: 'site-domains-add', title: 'Domains: add an address', url: () => panel('domains'), steps: (h) => h.press('domains.add') },
   { name: 'site-domains-change', title: 'Domains: change domain', url: () => panel('domains'), steps: (h) => h.press('domains.change') },
@@ -169,7 +169,8 @@ function helpers(page, t) {
       await settle()
     },
     /** Clicks the button (or row) whose name starts with the text of `key`, in the top sheet if one is open. */
-    press: async (key, { then, last } = {}) => {
+    // `then` clicks the first item of a menu that opens; `item` the menu item named by that key.
+    press: async (key, { then, item, last } = {}) => {
       await settle()
       const before = await dialogs.count()
       const scope = before > 0 ? top : page
@@ -177,9 +178,8 @@ function helpers(page, t) {
       const target = last ? buttons.last() : buttons.first()
       await target.scrollIntoViewIfNeeded()
       await target.click()
-      if (then) {
-        await page.getByRole(then).first().click()
-      }
+      if (then) await page.getByRole(then).first().click()
+      if (item) await page.getByRole('menuitem', { name: t(item), exact: true }).click()
       await expect.poll(() => dialogs.count(), { timeout: 5_000 }).toBeGreaterThan(before)
       await h.sheet()
     },

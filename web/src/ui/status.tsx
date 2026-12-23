@@ -117,17 +117,13 @@ export function domainDetail(t: ReturnType<typeof useI18n>['t'], d: Domain): str
   return ''
 }
 
-/** A site's initial in a tinted square, stable per site. */
+/** A site's initial in a quiet square (ADR-0026: no tinted tiles). */
 export function SiteAvatar({ site, size = 'md' }: { site: Pick<Site, 'id' | 'name'>; size?: 'md' | 'lg' }) {
-  const palette = ['bg-blue-500/12 text-blue-700 dark:text-blue-300', 'bg-violet-500/12 text-violet-700 dark:text-violet-300', 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300', 'bg-amber-500/15 text-amber-700 dark:text-amber-300', 'bg-rose-500/12 text-rose-700 dark:text-rose-300', 'bg-cyan-500/12 text-cyan-700 dark:text-cyan-300']
-  let h = 0
-  for (const c of site.id) h = (h * 31 + c.charCodeAt(0)) >>> 0
   return (
     <span
       aria-hidden="true"
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-lg font-semibold uppercase',
-        palette[h % palette.length],
+        'bg-muted text-muted-foreground flex shrink-0 items-center justify-center rounded-lg font-semibold uppercase',
         size === 'lg' ? 'size-12 text-lg' : 'size-8 text-sm',
       )}
     >

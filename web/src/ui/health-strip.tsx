@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { Check, Minus, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
@@ -11,24 +11,20 @@ import { useI18n } from '@/i18n/provider'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/ui/toast'
 
+// A small dot in the status colour (ADR-0026): a word beside it always says what it means.
 const signs = {
-  ok: { Icon: Check, box: 'bg-[var(--status-ok)] text-white' },
-  red: { Icon: X, box: 'bg-[var(--status-bad)] text-white' },
-  yellow: { Icon: TriangleAlert, box: 'bg-[var(--status-warn)] text-white' },
-  grey: { Icon: Minus, box: 'bg-muted-foreground/25 text-foreground' },
+  ok: 'bg-[var(--status-ok)]',
+  red: 'bg-[var(--status-bad)]',
+  yellow: 'bg-[var(--status-warn)]',
+  grey: 'bg-muted-foreground/60',
 } as const
 
 type HealthFilter = 'fine' | 'attention' | 'paused' | 'unchecked' | 'neutral'
 type HealthSegment = Exclude<HealthFilter, 'neutral'>
 
-/** The small sign a site carries in the list: shape and colour say how it is. */
+/** The small sign a site carries in the list: its colour says how it is, the text beside it why. */
 export function HealthSign({ status, className }: { status: SiteHealthStatus; className?: string }) {
-  const { Icon, box } = signs[status]
-  return (
-    <span aria-hidden="true" className={cn('flex size-3.5 shrink-0 items-center justify-center', box, className)}>
-      <Icon className="size-2.5" strokeWidth={3.5} />
-    </span>
-  )
+  return <span aria-hidden="true" className={cn('size-1.5 shrink-0', signs[status], className)} />
 }
 
 /** One short reason for a site's sign, translated from the API's code. */
@@ -40,13 +36,21 @@ export function healthReason(t: Translate, health: SiteHealth | undefined): stri
   return text === key ? t('health.reason.unknown') : text
 }
 
+// Good news and neutral states in the muted text colour; only warnings and problems are coloured.
+const tone: Record<SiteHealthStatus, string> = {
+  ok: 'text-muted-foreground',
+  grey: 'text-muted-foreground',
+  yellow: 'font-medium text-[var(--status-warn-fg)]',
+  red: 'font-medium text-[var(--status-bad-fg)]',
+}
+
 export function HealthLine({ health }: { health?: SiteHealth }) {
   const { t } = useI18n()
   if (!health) return null
   return (
-    <span className="flex min-w-0 items-center gap-1.5" title={healthReason(t, health)}>
+    <span className={cn('flex min-w-0 items-center gap-1.5 text-[13px]', tone[health.status])} title={healthReason(t, health)}>
       <HealthSign status={health.status} />
-      <span className="truncate text-xs">{healthReason(t, health)}</span>
+      <span className="truncate">{healthReason(t, health)}</span>
     </span>
   )
 }
@@ -92,13 +96,13 @@ export function HealthStrip() {
   if (unchecked > 0) segments.push({ key: 'unchecked', sign: 'grey', label: t('sites.health.unchecked', { count: unchecked }) })
   const segment = (selected: boolean) =>
     cn(
-      'pointer-coarse:min-h-11 focus-visible:ring-ring/50 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm outline-none transition-colors focus-visible:ring-2',
-      selected ? 'bg-accent text-accent-foreground font-medium' : 'hover:bg-accent/60',
+      'pointer-coarse:min-h-11 focus-visible:ring-ring/50 inline-flex items-center gap-1.5 px-2 py-1 text-sm outline-none transition-colors focus-visible:ring-2',
+      selected ? 'bg-accent text-accent-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
     )
   return (
     <section
       aria-label={t('sites.health.label')}
-      className="bg-card flex flex-wrap items-center gap-x-2 gap-y-1 border px-2 py-1.5 text-sm"
+      className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b pb-1.5 text-sm"
     >
       {segments.map((seg, i) => (
         <Fragment key={seg.key}>
@@ -107,13 +111,13 @@ export function HealthStrip() {
               ·
             </span>
           )}
-          <button type="button" aria-pressed={active === seg.key} className={segment(active === seg.key)} onClick={() => go(seg.key)}>
+          <button type="button" aria-pressed={active === seg.key} className={cn(segment(active === seg.key), (seg.sign === 'red' || seg.sign === 'yellow') && tone[seg.sign])} onClick={() => go(seg.key)}>
             <HealthSign status={seg.sign} />
             {seg.label}
           </button>
         </Fragment>
       ))}
-      <Button type="button" variant="ghost" size="sm" className="ms-auto" disabled={checking} onClick={() => check.mutate()}>
+      <Button type="button" variant="ghost" size="sm" className="text-muted-foreground ms-auto" disabled={checking} onClick={() => check.mutate()}>
         <RefreshCw aria-hidden="true" className={cn('size-4', checking && 'animate-spin motion-reduce:animate-none')} />
         {checking ? t('sites.health.checking') : t('sites.health.checkNow')}
       </Button>

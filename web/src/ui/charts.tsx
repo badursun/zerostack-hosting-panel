@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 
-// Small charts with one series each, in the colour of the theme. What a chart shows is also in the
+// Small charts with one series each, in neutral ink (ADR-0026: the accent colour is kept for the
+// primary action). What a chart shows is also in the
 // text beside it or in a table for screen readers.
 
 /** The next round number above n: 1, 2 or 5 times a power of ten, so that the axis reads easily. */
@@ -34,7 +35,7 @@ export function BarChart({ title, bars, format, headers }: { title: string; bars
             {bars.map((b, i) => (
               // The whole column reacts, not only the bar.
               <div key={i} data-bar="" className={cn('flex h-full min-w-0 flex-1 items-end justify-center px-px', at === i && 'bg-accent/60')} onPointerEnter={() => setAt(i)} onPointerDown={() => setAt(i)}>
-                {b.value > 0 && <span className="bg-primary w-full max-w-6" style={{ height: `max(2px, ${(b.value / top) * 100}%)` }} />}
+                {b.value > 0 && <span className={cn('w-full max-w-6', at === i ? 'bg-foreground' : 'bg-muted-foreground')} style={{ height: `max(2px, ${(b.value / top) * 100}%)` }} />}
               </div>
             ))}
           </div>
@@ -105,7 +106,7 @@ export function ShareLine({ values, onPoint, summary }: { values: (number | null
       <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="h-10 w-full touch-pan-y border-b" onPointerMove={(e) => point(index(e))} onPointerDown={(e) => point(index(e))} onPointerLeave={() => point(null)}>
         {at !== null && <line x1={(at / last) * 100} x2={(at / last) * 100} y1="0" y2="100" className="stroke-muted-foreground" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
         {parts.map((p, i) => (
-          <polyline key={i} points={p} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <polyline key={i} points={p} fill="none" className="stroke-foreground" strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         ))}
       </svg>
       <span className="sr-only">{summary}</span>
