@@ -36,8 +36,9 @@
 > encodings; and a backup to Cloudflare R2 with a single-site restore.
 >
 > Not tried yet: a benchmark on a rented server, so there are no speed or capacity figures; bringing everything back
-> from R2 on a clean server; Resend delivery; creating and installing a Cloudflare origin certificate; and installation
-> on a server of its own or behind Caddy outside our automated container tests.
+> from R2 on a clean server; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
+> Cloudflare cache and switching on Under attack mode or bot protection; and installation on a server of its own or
+> behind Caddy outside our automated container tests.
 
 ## What is ZeroStack?
 

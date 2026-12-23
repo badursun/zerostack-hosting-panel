@@ -36,8 +36,9 @@
 > Cloudflare R2'ye yedek ve tek site geri yükleme.
 >
 > Henüz denenmeyenler: kiralık bir sunucuda performans ölçümü (bu yüzden hız ve kapasite rakamı vermiyoruz); temiz bir
-> sunucuda her şeyi R2'den geri getirme; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma; otomatik
-> konteyner testlerimiz dışında, kendi sunucusunda veya Caddy arkasında kurulum.
+> sunucuda her şeyi R2'den geri getirme; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma,
+> Cloudflare önbelleğini temizleme, Under attack modunu veya bot korumasını açma; otomatik konteyner testlerimiz
+> dışında, kendi sunucusunda veya Caddy arkasında kurulum.
 
 ## ZeroStack nedir?
 
