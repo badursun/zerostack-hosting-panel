@@ -125,12 +125,12 @@
       "items": [
         "Tarayıcıda dosya yöneticisi ve kod düzenleyici",
         "DNS yönlenmeden önce imzalı önizleme bağlantısı",
-        "Askıdaki ve bakımdaki siteler için 503 yanıtlı bekletme sayfası",
+        "Askıda ve bakımda 503 yanıtlı bekletme sayfası",
         "Kırık bağlantı taraması, görselleri WebP’ye çevirme",
         "Cloudflare DNS değişikliğini yapılmadan önce gösterme",
-        "Yeni sürüm çalışmazsa öncekine dönen imzalı güncellemeler",
+        "Çalışmazsa eskisine dönen imzalı güncellemeler",
         "Doğrulama uygulamasıyla iki aşamalı giriş",
-        "Bir klasördeki ZIP dosyalarından birçok siteyi birden oluşturma",
+        "Bir klasör dolusu ZIP’ten siteleri birden oluşturma",
         "Tamamen klavyeyle kullanım, Türkçe ve İngilizce"
       ]
     }
