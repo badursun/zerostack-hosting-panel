@@ -1,12 +1,15 @@
 package gitsrc
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"sync"
 
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/archive"
 )
 
 // cloneBudget limits the total bytes read from HTTP responses during one clone.
@@ -64,26 +67,58 @@ func (b *budgetBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// validateTree refuses a commit whose total file size exceeds maxBytes or that contains
-// symbolic links, before anything is written to the working tree.
-func validateTree(files *object.FileIter, maxBytes int64) error {
-	defer files.Close()
+type treeEntryWalker interface {
+	Next() (string, object.TreeEntry, error)
+}
+
+// validateTree refuses a commit with more entries than an archive may hold, one whose total
+// file size exceeds maxBytes, or one that contains symbolic links, before anything is written
+// to the working tree. Directories and submodules count too: a tree of empty folders can name
+// an enormous number of entries without a single file.
+func validateTree(ctx context.Context, tree *object.Tree, maxBytes int64) error {
+	walker := object.NewTreeWalker(tree, true, nil)
+	defer walker.Close()
+	return validateTreeEntries(ctx, walker, maxBytes, func(entry object.TreeEntry) (int64, error) {
+		f, err := tree.TreeEntryFile(&entry)
+		if err != nil {
+			return 0, err
+		}
+		return f.Size, nil
+	})
+}
+
+func validateTreeEntries(ctx context.Context, walker treeEntryWalker, maxBytes int64, fileSize func(object.TreeEntry) (int64, error)) error {
+	entries := 0
 	var total int64
 	for {
-		f, err := files.Next()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, entry, err := walker.Next()
 		if err == io.EOF {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return nil
 		}
 		if err != nil {
 			return ErrClone
 		}
-		if f.Mode == filemode.Symlink {
+		if entry.Mode == filemode.Symlink {
 			return ErrSymlink
 		}
-		if f.Mode == filemode.Dir || f.Mode == filemode.Submodule {
+		entries++
+		if entries > archive.DefaultLimits.MaxFiles {
+			return ErrTooLarge
+		}
+		if entry.Mode == filemode.Dir || entry.Mode == filemode.Submodule {
 			continue
 		}
-		total += f.Size
+		size, err := fileSize(entry)
+		if err != nil {
+			return ErrClone
+		}
+		total += size
 		if maxBytes > 0 && total > maxBytes {
 			return ErrTooLarge
 		}
