@@ -85,7 +85,7 @@ html:not(.js) :is(.job:not(:first-child), .verdict .actions, .asks button::after
 
 /* ---- the same from your own tool ---- */
 .mcp { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 44px clamp(36px, 7vw, 104px); align-items: center; padding-block: clamp(90px, 14vh, 170px) clamp(50px, 8vh, 90px); }
-.mcp h2, .limits-of h2 { font-size: clamp(2rem, 3.7vw, 3.2rem); } .mcp-text .next { margin-bottom: 20px; } .mcp-text p { margin-top: 20px; font-size: 1.125rem; max-width: 32em; } .mcp-text p + p { color: var(--soft); }
+.mcp h2, .limits-of h2 { font-size: clamp(2rem, 3.7vw, 3.2rem); } .mcp-text p { margin-top: 20px; font-size: 1.125rem; max-width: 32em; } .mcp-text p + p { color: var(--soft); }
 .chat { background: var(--raised); color: var(--text); } .chat .win-bar { border-color: var(--line); } .chat .win-bar i { background: #4a413b; } .chat .win-bar b { color: var(--soft); }
 .chat .win-body { padding: 26px clamp(16px, 2.4vw, 30px) 32px; font-size: 1.0625rem; line-height: 1.5; }
 .chat ol { display: grid; gap: 12px; }

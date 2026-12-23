@@ -129,6 +129,8 @@
         "Broken links found, images converted to WebP",
         "Cloudflare DNS changes shown before they are made",
         "Signed updates that undo themselves when they fail",
+        "Two-factor sign-in with an authenticator app",
+        "Many sites at once from a folder of ZIP files",
         "Full keyboard use, in English and Turkish"
       ]
     }
@@ -147,7 +149,7 @@
   "demand": {
     "title": ["Static by default.", "Intelligent on demand."],
     "text": "Your sites stay plain files, and your visitors never meet an AI. When you want something changed, you say so. An agent wakes up, prepares a draft and is gone again.",
-    "notYet": "This is the next stage of ZeroStack and not part of {version}. Below is an example of the planned flow; this page is not connected to any AI.",
+    "notYet": "The agent is the next stage of ZeroStack and not part of {version}. Below is an example of the planned flow; this page is not connected to any AI.",
     "ask": "Ask for something",
     "agentLabel": "What happens after you ask",
     "live": "Live",
@@ -204,9 +206,9 @@
       }
     ],
     "mcp": {
-      "title": "Or ask from the tool you already use",
-      "text": "MCP is an open standard that connects AI apps to other programs. ZeroStack will support it, so your own assistant can run your sites: change their content, publish, go back to an earlier release, suspend a site and bring it back online.",
-      "rule": "In the panel you choose what each token may do and for which sites, and you can take it back. Deleting a site, the settings and stored keys stay with you.",
+      "title": "Today: ask from the tool you already use",
+      "text": "MCP is an open standard that connects AI apps to other programs. Connect Claude Code, Claude Desktop, Cursor or another MCP client in the panel, and your own assistant can run your sites: change their content, publish, go back to an earlier release, suspend a site and bring it back online.",
+      "rule": "For each token you choose what it may do, for which sites and for how long, and you can revoke it at any time. Turn on “Confirm before publishing” and changes wait in the panel until you publish them. Deleting a site, the settings and stored keys stay with you.",
       "window": "Your own AI app",
       "chat": [
         ["you", "Which sites run out this month?"],
@@ -217,15 +219,15 @@
         ["app", "It is live as #9. If you do not like it, I can go back to #8."]
       ],
       "may": "This token may",
-      "rights": [["Read", true], ["Change content", true], ["Publish", true], ["Suspend", false]],
+      "rights": [["Read", true], ["Content", true], ["Publish", true], ["Suspend and resume", false]],
       "off": "off"
     },
     "rules": {
       "title": "The limits are set from the start",
-      "text": "These are the rules of the plan. Details can still change until the feature is released.",
+      "text": "The agent’s rules are part of the plan, and details can still change until it is released. What is said about MCP applies today.",
       "items": [
         { "name": "Never in a visitor’s way", "text": "Origin goes on doing what it does today: it sends files. No visit waits for a model." },
-        { "name": "Nothing goes live by itself", "text": "The agent only makes drafts, and you publish them or throw them away. An app on MCP can publish only with a token that you gave this right." },
+        { "name": "Nothing goes live by itself", "text": "The agent only makes drafts, and you publish them or throw them away. An app on MCP changes a site only with a token that allows it; with “Confirm before publishing” the change waits for you." },
         { "name": "Only the sites you choose", "text": "The agent reaches only the files of the site you chose. A token can be limited to some of your sites. Neither runs commands on your server." },
         { "name": "Secrets stay out", "text": "Stored keys and form messages are never sent to the model or given out over MCP." },
         { "name": "Your key, your budget", "text": "The agent works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
@@ -264,8 +266,8 @@
       { "q": "Is it a cPanel alternative?", "a": "For static websites, yes. If you need PHP, MySQL, mailboxes, DNS hosting, resellers or billing, use cPanel, Plesk or another traditional panel. ZeroStack leaves those out on purpose." },
       { "q": "Does it replace my Caddy or Traefik?", "a": "No. It uses the proxy you already run, and HTTPS stays with that proxy. On a server without one, the installer brings its own Caddy." },
       { "q": "Can it run PHP or Node.js?", "a": "No. It serves plain HTML, CSS and JavaScript files. You can publish what Astro, Hugo or another generator has built: keep the output in a Git repository, branch or folder and each push goes live." },
-      { "q": "Does ZeroStack use AI?", "a": "Not in `{version}`: there is no AI in the panel, and your sites are plain files. An optional agent is the next stage. It will work with your own API key, only prepare drafts and stay off until you add a key." },
-      { "q": "What will the MCP support do?", "a": "MCP is an open standard that connects AI apps to other programs. With it, the assistant you already use will be able to run your sites in ZeroStack: change content, publish, go back, suspend a site and bring it back online. You choose what each token may do, and every action is in the audit log. Deleting sites, the settings and stored keys stay out of its reach. It is planned next to the agent and is not in `{version}` yet." },
+      { "q": "Does ZeroStack use AI?", "a": "Not in `{version}`: there is no AI in the panel, and your sites are plain files. You can connect your own assistant over MCP if you want to. An optional built-in agent is the next stage. It will work with your own API key, only prepare drafts and stay off until you add a key." },
+      { "q": "What can I do over MCP?", "a": "MCP is an open standard that connects AI apps to other programs. The assistant you already use can run your sites in ZeroStack: change content, publish, go back, suspend a site and bring it back online. You create a token in the panel and choose what it may do. A change goes live as a new release; if you turn on “Confirm before publishing”, it waits for you first. Every action is in the audit log. Deleting sites, the settings and stored keys stay out of its reach." },
       { "q": "Can I move a WordPress or other dynamic site here?", "a": "Yes, if it only shows pages. Make a static copy with an export tool first and publish that; ZeroStack does not convert the site for you. Redirects keep the old addresses working and contact forms can be connected again. Shops, logins and comments need a program on the server, so keep those sites where they are." },
       { "q": "How do contact forms work without a backend?", "a": "The page stays plain HTML. The form posts to your own server, which checks the message and mails it to the site’s owner through your SMTP or Resend account. No outside form service sees it." },
       { "q": "Can my clients log in?", "a": "No. There is one administrator account and no customer accounts. Clients can get e-mail notices about their own site if you turn them on." },
@@ -522,7 +524,7 @@
       "report": "Report a vulnerability privately",
       "items": [
         "In this release, publish only site content and Git repositories prepared by people you trust.",
-        "There is one administrator account and no second factor at sign-in. Choose a long password.",
+        "There is one administrator account. Two-factor sign-in is off until you turn it on in the settings.",
         "In a backup only the database is encrypted. Site files and the list of sites are stored as they are.",
         "It is not a firewall. Protection from floods of requests is the job of your proxy or of a service such as Cloudflare.",
         "It is a young project that has run on few real servers."
