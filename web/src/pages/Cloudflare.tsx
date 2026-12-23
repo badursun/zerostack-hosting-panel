@@ -109,7 +109,7 @@ export function Cloudflare() {
                 const expiry = expiryBadge(a.token_expires_on, now)
                 return (
                   <li key={a.id} className="flex min-w-0 flex-wrap items-center gap-3 py-3 text-sm">
-                    <BrandIcon name="cloudflare" className="size-9" />
+                    <BrandIcon name="cloudflare" className="mt-0.5 self-start" />
                     <span className="grid min-w-0 flex-1 gap-0.5">
                       <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                         <span className="min-w-0 max-w-full font-medium break-words [overflow-wrap:anywhere]">{labelOf(a)}</span>

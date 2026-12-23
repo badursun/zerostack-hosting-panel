@@ -22,7 +22,7 @@ import { GuideLink } from '@/ui/guide-link'
 import { Notice } from '@/ui/notice'
 import { Select } from '@/ui/select'
 import { useToast } from '@/ui/toast'
-import { ToolRow } from '@/ui/tool'
+import { ToolCell, ToolGrid } from '@/ui/tool-grid'
 import { ConnectFormsSheet } from './ConnectFormsSheet'
 import { FormMessagesSheet } from './FormMessagesSheet'
 import { ManualFormsRow, ManualFormsSheet } from './ManualFormsSheet'
@@ -102,55 +102,49 @@ export function FormsSheet({ site, open, onClose }: { site: Site; open: boolean;
             </Notice>
           )}
           {manualProminent && <ManualFormsRow prominent onClick={() => setPart('manual')} />}
-          <ToolRow
-            icon={Power}
-            tint="emerald"
-            title={t('forms.receive.title')}
-            description={forms.enabled && to ? to : t('forms.receive.desc')}
-            state={forms.enabled ? { kind: 'ok', text: t('forms.receive.on') } : { kind: 'muted', text: t('forms.receive.off') }}
-            onClick={() => setPart('receive')}
-          />
-          <ToolRow icon={Link2} tint="violet" title={t('forms.connect.title')} description={t('forms.connect.desc')} onClick={() => setPart('connect')} />
-          {!manualProminent && <ManualFormsRow prominent={false} onClick={() => setPart('manual')} />}
-          <ToolRow
-            icon={Inbox}
-            tint="blue"
-            title={t('forms.messages.title')}
-            description={t('forms.messages.desc')}
-            state={
-              failed > 0
-                ? { kind: 'bad', text: t('forms.messages.failed', { count: failed }) }
+          <ToolGrid title={t('forms.group.receive')}>
+            <ToolCell
+              icon={Power}
+              title={t('forms.receive.title')}
+              hint={forms.enabled && to ? to : t('forms.receive.desc')}
+              value={forms.enabled ? t('forms.receive.on') : t('forms.receive.off')}
+              onClick={() => setPart('receive')}
+            />
+            <ToolCell
+              icon={Inbox}
+              title={t('forms.messages.title')}
+              hint={t('forms.messages.desc')}
+              {...(failed > 0
+                ? { value: t('forms.messages.failed', { count: failed }), valueKind: 'bad' as const }
                 : quarantine > 0
-                  ? { kind: 'warn', text: t('forms.messages.held', { count: quarantine }) }
+                  ? { value: t('forms.messages.held', { count: quarantine }), valueKind: 'warn' as const }
                   : sent > 0
-                    ? { kind: 'ok', text: t('forms.messages.sent', { count: sent }) }
-                    : undefined
-            }
-            onClick={() => setPart('messages')}
-          />
-          <ToolRow
-            icon={ShieldCheck}
-            tint="amber"
-            title={t('forms.turnstile.rowTitle')}
-            description={t('forms.turnstile.rowDesc')}
-            state={
-              forms.turnstile_problem
-                ? { kind: 'bad', text: t('forms.turnstile.rowProblem') }
-                : forms.settings.turnstile_site_key
-                  ? { kind: 'ok', text: t('forms.turnstile.rowOn') }
-                  : { kind: 'muted', text: t('forms.turnstile.rowOff') }
-            }
-            onClick={() => setPart('turnstile')}
-          />
-          <ToolRow icon={SlidersHorizontal} tint="amber" title={t('forms.settings.title')} description={t('forms.settings.desc')} onClick={() => setPart('settings')} />
+                    ? { value: t('forms.messages.sent', { count: sent }) }
+                    : {})}
+              onClick={() => setPart('messages')}
+            />
+            <ToolCell icon={Link2} title={t('forms.connect.title')} hint={t('forms.connect.desc')} onClick={() => setPart('connect')} />
+            {!manualProminent && <ManualFormsRow prominent={false} onClick={() => setPart('manual')} />}
+          </ToolGrid>
+          <ToolGrid title={t('forms.group.more')}>
+            <ToolCell
+              icon={ShieldCheck}
+              title={t('forms.turnstile.rowTitle')}
+              hint={t('forms.turnstile.rowDesc')}
+              {...(forms.turnstile_problem
+                ? { value: t('forms.turnstile.rowProblem'), valueKind: 'bad' as const }
+                : { value: forms.settings.turnstile_site_key ? t('forms.turnstile.rowOn') : t('forms.turnstile.rowOff') })}
+              onClick={() => setPart('turnstile')}
+            />
+            <ToolCell icon={SlidersHorizontal} title={t('forms.settings.title')} hint={t('forms.settings.desc')} onClick={() => setPart('settings')} />
+            <ToolCell
+              icon={Send}
+              title={t('forms.test.title')}
+              hint={t('forms.test.desc')}
+              onClick={() => (forms.state === 'ready' ? setPart('test') : toast(t('errors.forms.not_ready'), 'error'))}
+            />
+          </ToolGrid>
           <GuideLink guide="contact-form" className="ms-1" />
-          <ToolRow
-            icon={Send}
-            tint="blue"
-            title={t('forms.test.title')}
-            description={t('forms.test.desc')}
-            onClick={() => (forms.state === 'ready' ? setPart('test') : toast(t('errors.forms.not_ready'), 'error'))}
-          />
           <ReceiveSheet site={site} forms={forms} open={open && part === 'receive'} onClose={back} />
           <ConnectFormsSheet site={site} open={open && part === 'connect'} onClose={back} />
           <ManualFormsSheet open={open && part === 'manual'} onClose={back} />

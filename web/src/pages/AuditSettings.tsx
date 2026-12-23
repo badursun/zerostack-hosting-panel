@@ -121,6 +121,7 @@ function AuditRetentionSection({ settings }: { settings: AuditSettingsData }) {
         {env && <p className="text-muted-foreground text-xs">{t('audit.retention.env')}</p>}
           <Button
             type="button"
+            variant="outline"
             className="w-fit max-sm:w-full"
             disabled={!changed || save.isPending || checking}
             onClick={() => void requestSave()}

@@ -75,12 +75,12 @@ export function ConnectFormsSheet({ site, open, onClose }: { site: Site; open: b
         {plan && plan.forms.length === 0 && <Notice>{t('forms.connect.none')}</Notice>}
         {plan && plan.forms.length > 0 && (
           <>
-            <div className="grid gap-3 border p-4">
-              <div className="flex items-start gap-3">
-                <ShieldCheck aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
-                <p className="text-sm">{t('forms.connect.hint')}</p>
-              </div>
-              <GuideLink guide="contact-form" className="ms-8" />
+            <div className="grid gap-2">
+              <p className="text-muted-foreground flex items-start gap-2 text-sm">
+                <ShieldCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                {t('forms.connect.hint')}
+              </p>
+              <GuideLink guide="contact-form" className="ms-7" />
             </div>
             <ChoiceList
               title={t('forms.connect.forms')}
@@ -92,6 +92,7 @@ export function ConnectFormsSheet({ site, open, onClose }: { site: Site; open: b
                 icon: <Mail aria-hidden="true" className="text-muted-foreground size-5 shrink-0" />,
                 aside: stateText(t, form),
                 blocked: form.reason ? t(`forms.connect.reason.${form.reason}`) : form.after ? undefined : stateText(t, form),
+                settled: !form.reason && !form.after && form.state === 'connected',
                 details: [
                   ...(form.fields.length > 0 ? [t('forms.connect.fields', { fields: form.fields.join(', ') })] : []),
                   t('forms.connect.now', { tag: form.before }),

@@ -165,11 +165,12 @@ export function TokenGuide() {
   )
 }
 
+// Checks in ink; only a missing permission carries a status colour (ADR-0026).
 const signs: Record<CloudflarePermissionStatus, { Icon: typeof Check; box: string }> = {
-  ok: { Icon: Check, box: 'bg-[var(--status-ok)] text-white' },
-  readable: { Icon: Check, box: 'bg-muted-foreground/25 text-foreground' },
-  missing: { Icon: X, box: 'bg-[var(--status-bad)] text-white' },
-  unknown: { Icon: CircleHelp, box: 'bg-muted-foreground/25 text-foreground' },
+  ok: { Icon: Check, box: 'text-foreground' },
+  readable: { Icon: Check, box: 'text-muted-foreground' },
+  missing: { Icon: X, box: 'text-[var(--status-bad-fg)]' },
+  unknown: { Icon: CircleHelp, box: 'text-muted-foreground' },
 }
 
 /** Tries the token's permissions, each line as its answer comes, and says what is missing and what
@@ -224,7 +225,7 @@ export function TokenCheck({ accountId, onClose }: { accountId: string; onClose:
                   <RefreshCw aria-hidden="true" className="text-muted-foreground mt-0.5 size-5 shrink-0 animate-spin p-0.5 motion-reduce:animate-none" />
                 ) : (
                   <span aria-hidden="true" title={result?.error ? codeText(t, result.error) : undefined} className={cn('mt-0.5 flex size-5 shrink-0 items-center justify-center', box)}>
-                    <Icon className="size-3.5" strokeWidth={3} />
+                    <Icon className="size-4" />
                   </span>
                 )}
               </PermissionLine>
