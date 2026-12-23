@@ -90,13 +90,12 @@ it('filters by a health sign from the address and shows the short reason', async
   expect(screen.queryByRole('navigation', { name: 'Pages' })).toBeNull()
 })
 
-it('shows a proxied domain with a valid edge certificate and origin mismatch as ready and fine', async () => {
+// The list keeps one state per site (its health); the domain's own state is in the site sheet.
+it('shows a proxied domain with a valid edge certificate and origin mismatch as fine, never as waiting for SSL', async () => {
   localStorage.setItem('zerostack.language', 'tr')
   show('/sites')
   const row = (await screen.findAllByRole('row')).find((r) => r.textContent?.includes('Site 01'))
   expect(row).toBeTruthy()
-  const badge = within(row!).getByText('Cloudflare üzerinden hazır')
-  expect(badge.className).toContain('--status-ok')
   expect(within(row!).getByText('İyi')).toBeInTheDocument()
   expect(screen.queryByText('SSL hazırlanıyor')).toBeNull()
   expect(screen.queryByText('SSL sertifikası eksik')).toBeNull()

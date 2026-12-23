@@ -16,7 +16,7 @@ import { useSheetNav } from '@/ui/nav'
 import { PageHeader } from '@/ui/page'
 import { Select } from '@/ui/select'
 import { HealthLine } from '@/ui/health-strip'
-import { DomainBadge, RenewalBadge, SiteAvatar, StateBadge } from '@/ui/status'
+import { SiteAvatar, StatusText } from '@/ui/status'
 
 const filters = ['all', 'active', 'suspended', 'maintenance', 'due_soon', 'expired', 'fine', 'attention', 'paused', 'unchecked', 'neutral'] as const
 type Filter = (typeof filters)[number]
@@ -26,6 +26,25 @@ const PAGE_SIZE = 20
 
 function primary(s: Site) {
   return s.domains.find((d) => d.primary) ?? s.domains[0]
+}
+
+/** The end date; when it is near or past, how near, in the status colour (the date is its title). */
+function Expires({ site }: { site: Site }) {
+  const { t, lang } = useI18n()
+  const date = formatDate(lang, site.expires_on)
+  if (site.renewal === 'expired')
+    return (
+      <span title={date}>
+        <StatusText kind="bad">{t('site.renewal.expired', { count: -site.days_left })}</StatusText>
+      </span>
+    )
+  if (site.renewal === 'due_soon')
+    return (
+      <span title={date}>
+        <StatusText kind="warn">{t('site.renewal.dueSoon', { count: site.days_left })}</StatusText>
+      </span>
+    )
+  return <span className="text-muted-foreground text-[13px] tabular-nums">{date}</span>
 }
 
 export function SitesPage() {
@@ -152,9 +171,7 @@ export function SitesPage() {
         )}
         {sites.isSuccess && total === 0 && (
           <div className="grid place-items-center gap-3 px-6 py-16 text-center">
-            <span className="bg-primary/10 text-primary flex size-12 items-center justify-center rounded-xl">
-              <Globe aria-hidden="true" />
-            </span>
+            <Globe aria-hidden="true" className="text-muted-foreground size-8" />
             <p className="font-medium">{t('sites.emptyTitle')}</p>
             <p className="text-muted-foreground max-w-sm text-sm">{t('sites.empty')}</p>
             <Button onClick={() => open({ new: '1' })}>
@@ -168,15 +185,12 @@ export function SitesPage() {
         {list.length > 0 && (
           <>
             <Table className="hidden lg:table">
-              <TableHeader className="bg-muted/40">
+              <TableHeader>
                 <TableRow>
                   <TableHead className="ps-4">{t('sites.col.name')}</TableHead>
                   <TableHead>{t('sites.col.domain')}</TableHead>
-                  <TableHead>{t('sites.col.opens')}</TableHead>
-                  <TableHead>{t('sites.col.expires')}</TableHead>
-                  <TableHead>{t('sites.col.state')}</TableHead>
                   <TableHead>{t('sites.col.health')}</TableHead>
-                  <TableHead>{t('sites.col.renewal')}</TableHead>
+                  <TableHead>{t('sites.col.expires')}</TableHead>
                   <TableHead className="w-8" />
                 </TableRow>
               </TableHeader>
@@ -188,7 +202,7 @@ export function SitesPage() {
                       <TableCell className="max-w-64 ps-4">
                         <button
                           type="button"
-                          className="flex min-w-0 max-w-full items-center gap-3 text-start font-medium outline-none focus-visible:underline"
+                          className="flex max-w-full min-w-0 items-center gap-3 text-start font-medium outline-none focus-visible:underline"
                           onClick={(e) => {
                             e.stopPropagation()
                             open({ site: s.id })
@@ -200,27 +214,19 @@ export function SitesPage() {
                           </span>
                         </button>
                       </TableCell>
-                      <TableCell className="min-w-56 max-w-64">
-                        <div className="grid grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
-                          <span className="max-w-full truncate" title={d?.display}>
-                            {d?.display}
-                          </span>
-                          {d && <DomainBadge domain={d} />}
-                        </div>
+                      <TableCell className="text-muted-foreground max-w-64 min-w-48">
+                        <span className="block max-w-full truncate" title={d?.display}>
+                          {d?.display}
+                        </span>
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{formatDate(lang, s.opens_on)}</TableCell>
-                      <TableCell>{formatDate(lang, s.expires_on)}</TableCell>
-                      <TableCell>
-                        <StateBadge state={s.state} />
-                      </TableCell>
-                      <TableCell className="max-w-56">
+                      <TableCell className="max-w-64">
                         <HealthLine health={healthMap.get(s.id)} />
                       </TableCell>
                       <TableCell>
-                        <RenewalBadge site={s} />
+                        <Expires site={s} />
                       </TableCell>
                       <TableCell className="pe-4">
-                        <ChevronRight aria-hidden="true" className="text-muted-foreground size-4" />
+                        <ChevronRight aria-hidden="true" className="text-muted-foreground/70 size-4" />
                       </TableCell>
                     </TableRow>
                   )
@@ -235,24 +241,24 @@ export function SitesPage() {
                     <button
                       type="button"
                       onClick={() => open({ site: s.id })}
-                      className="hover:bg-muted/40 focus-visible:bg-muted/40 flex w-full items-start gap-3 p-3 text-start outline-none"
+                      className="hover:bg-muted/40 focus-visible:bg-muted/40 flex w-full items-center gap-3 p-3 text-start outline-none"
                     >
                       <SiteAvatar site={s} />
-                      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{s.name}</span>
-                          <span className="text-muted-foreground block truncate text-sm">{d?.display}</span>
+                      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
+                        <span className="flex min-w-0 items-baseline justify-between gap-3">
+                          <span className="truncate font-medium">{s.name}</span>
+                          <span className="shrink-0">
+                            <Expires site={s} />
+                          </span>
                         </span>
-                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <StateBadge state={s.state} />
-                          {d && <DomainBadge domain={d} />}
-                          <RenewalBadge site={s} />
-                        </span>
-                        <HealthLine health={healthMap.get(s.id)} />
-                        <span className="text-muted-foreground text-xs">
-                          {formatDate(lang, s.opens_on)} – {formatDate(lang, s.expires_on)}
+                        <span className="flex min-w-0 items-center justify-between gap-3">
+                          <span className="text-muted-foreground min-w-0 truncate text-sm">{d?.display}</span>
+                          <span className="min-w-0 shrink">
+                            <HealthLine health={healthMap.get(s.id)} />
+                          </span>
                         </span>
                       </span>
+                      <ChevronRight aria-hidden="true" className="text-muted-foreground/70 size-4 shrink-0" />
                     </button>
                   </li>
                 )

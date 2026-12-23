@@ -14,8 +14,8 @@ import { useSheetNav } from '@/ui/nav'
 // What is always in view: the traffic of the week, its busiest sites and the connected services. All of it
 // comes with the answer for the start page, so nothing more is asked of the server.
 
-// None, then four steps of the theme's colour.
-const steps = ['bg-sidebar-foreground/10', 'bg-primary/30', 'bg-primary/55', 'bg-primary/80', 'bg-primary'] as const
+// None, then four steps of neutral ink (ADR-0026: the accent colour is kept for the primary action).
+const steps = ['bg-sidebar-foreground/10', 'bg-sidebar-foreground/25', 'bg-sidebar-foreground/45', 'bg-sidebar-foreground/65', 'bg-sidebar-foreground/90'] as const
 const step = (n: number, top: number) => steps[n <= 0 ? 0 : Math.min(4, Math.ceil((n / top) * 4))]
 
 const blank = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0))
@@ -47,7 +47,7 @@ export function SidebarTraffic() {
         aria-describedby={week ? descriptionId : undefined}
         aria-busy={!data}
         onClick={() => setOpenMobile(false)}
-        className="bg-sidebar-accent/40 hover:bg-sidebar-accent/70 focus-visible:ring-sidebar-ring grid gap-2.5 border p-3 outline-none focus-visible:ring-2"
+        className="hover:bg-sidebar-accent/70 focus-visible:ring-sidebar-ring grid gap-2.5 border p-3 outline-none focus-visible:ring-2"
       >
         <span className="flex min-w-0 items-baseline justify-between gap-2">
           <span className="text-xl leading-7 font-semibold tabular-nums">{pointed !== undefined ? number.format(pointed) : short || ' '}</span>
@@ -118,7 +118,7 @@ function Trend({ days }: { days: number[] }) {
     // The menu button gives the icons right inside it their size; this is none.
     <span aria-hidden="true" className="h-3.5 w-12 shrink-0">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="size-full overflow-visible">
-        <polyline points={points} fill="none" className="stroke-primary" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        <polyline points={points} fill="none" className="stroke-muted-foreground" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>
     </span>
   )
@@ -182,7 +182,12 @@ export function SidebarConnections() {
                 <Link to={`/settings/${c.kind}`} aria-label={label} title={t(`sidebar.state.${c.state}`)} onClick={() => setOpenMobile(false)}>
                   <Icon />
                   <span className="min-w-0 flex-1 truncate">{name}</span>
-                  <HealthSign status={signs[c.state]} className="group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:end-0 group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:size-3" />
+                  {c.state !== 'ok' && (
+                    <span className={cn('truncate text-xs group-data-[collapsible=icon]:hidden', c.state === 'problem' ? 'font-medium text-[var(--status-bad-fg)]' : 'text-muted-foreground')}>
+                      {t(`sidebar.state.${c.state}`)}
+                    </span>
+                  )}
+                  <HealthSign status={signs[c.state]} className="group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:end-0.5 group-data-[collapsible=icon]:top-0.5 group-data-[collapsible=icon]:size-2" />
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
