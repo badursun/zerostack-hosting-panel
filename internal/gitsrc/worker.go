@@ -26,7 +26,7 @@ const (
 	cloneTimeout      = 10 * time.Minute
 	// diskCheckEvery is how often a clone's folder is measured; diskSlack covers the index and
 	// the references written beside the received objects.
-	diskCheckEvery = 10 * time.Millisecond
+	diskCheckEvery = 25 * time.Millisecond
 	diskSlack      = 8 << 20
 )
 
@@ -143,30 +143,40 @@ func UseTestWorker(certDER []byte) (restore func()) {
 	return func() { testWorker, cloneInWorker = prev, prevIn }
 }
 
-// watchDisk cancels the clone once its folder holds more than maxBytes (plus room for the
-// index). It bounds what any transport writes, SSH included, before the tree is checked.
+// watchDisk cancels the clone once its received objects take more than maxBytes (plus room for
+// the index). It bounds what any transport writes, SSH included, before the tree is checked.
+// Only the objects folder is measured: during a clone without checkout it holds the growing
+// pack and at most a few other files, so a measurement is a handful of Lstat calls.
 func watchDisk(ctx context.Context, dir string, maxBytes int64, cancel context.CancelCauseFunc) {
 	t := time.NewTicker(diskCheckEvery)
 	defer t.Stop()
+	objects := filepath.Join(dir, ".git", "objects")
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		var total int64
-		_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			if info, err := d.Info(); err == nil {
-				total += info.Size()
-			}
-			return nil
-		})
-		if total > maxBytes+diskSlack {
+		if total, _ := folderBytes(objects); total > maxBytes+diskSlack {
 			cancel(ErrTooLarge)
 			return
 		}
 	}
+}
+
+// folderBytes sums the sizes of the files below dir and counts the entries it looked at.
+func folderBytes(dir string) (total int64, entries int) {
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		entries++
+		if !d.IsDir() {
+			if info, err := d.Info(); err == nil {
+				total += info.Size()
+			}
+		}
+		return nil
+	})
+	return total, entries
 }
