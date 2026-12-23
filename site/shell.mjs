@@ -29,8 +29,8 @@ export const link = (path) => `${REPO}${path}`
 export function shell({ t, meta, lang, version, url, files, base, languages, path = '', script, early = [], styles = [], main }) {
   const self = languages.find((l) => l.code === lang), other = languages.find((l) => l.code !== lang)
   const home = path ? `${base}${self.dir}` : ''
-  const nav = [['features', t.nav.features], ['panel', t.nav.panel], ['install', t.nav.install], ['compare', t.nav.compare], ['faq', t.nav.faq]].map(([id, name]) => `<a href="${home}#${id}">${escape(name)}</a>`)
-  nav.splice(2, 0, `<a href="${path ? '#top' : `${base}${self.dir}architecture/`}"${path ? ' aria-current="page"' : ''}>${escape(t.nav.architecture)}</a>`)
+  const nav = [['features', t.nav.features], ['panel', t.nav.panel], ['on-demand', t.nav.demand], ['install', t.nav.install], ['compare', t.nav.compare], ['faq', t.nav.faq]].map(([id, name]) => `<a href="${home}#${id}">${escape(name)}</a>`)
+  nav.splice(3, 0, `<a href="${path ? '#top' : `${base}${self.dir}architecture/`}"${path ? ' aria-current="page"' : ''}>${escape(t.nav.architecture)}</a>`)
   const navLinks = nav.join('')
   const otherLink = `<a href="${base}${other.dir}${path}" hreflang="${other.code}" lang="${other.code}">${escape(t.nav.other)}</a>`
   const about = {

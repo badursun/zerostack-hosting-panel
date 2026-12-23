@@ -10,7 +10,7 @@
 .inside .hero .lead { max-width: 23.5em; }
 .inside .part h2 { font-size: clamp(2rem, 3.4vw, 3rem); margin: 0; }
 .inside .part h2::before { content: ""; display: block; width: 46px; height: 17px; margin-bottom: 22px; background: var(--c); clip-path: polygon(0 0, 100% 0, 100% 45%, 80% 100%, 0 100%); }
-.p-files { --c: var(--orange); } .inside .p-control { --c: #6b5a50; } .p-walls { --c: linear-gradient(90deg, #3d83ea 50%, var(--orange) 50%); }
+.p-files { --c: var(--orange); } .inside .p-control { --c: #6b5a50; } .p-agent { --c: var(--text); } .p-agent .next { margin-bottom: 20px; } .inside .p-agent h2::before { display: none; } .p-walls { --c: linear-gradient(90deg, #3d83ea 50%, var(--orange) 50%); }
 .inside .stage-still { width: min(62%, 1100px); }
 
 /* ---- follow a request ---- */

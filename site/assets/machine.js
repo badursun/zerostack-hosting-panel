@@ -31,6 +31,8 @@ const WAYS = {
   sign: way([[-11, STREET - LANE], [-3.9, STREET - LANE], [-3.9, -1.5], [-3.5, -1.9], [0, -1.9]]),
   save: way([[0.6, -2.25], [3.6, -2.25]]),
   write: way([[0.6, -1.5], [3.6, -1.5], [4.3, -0.8], [4.3, 0.5]]),
+  call: way([[-0.35, -2.6], [-0.35, -3.9]]),
+  draft: way([[0.6, -4.35], [4.9, -4.35], [5.5, -3.75], [5.5, 0.3]]),
 }
 
 // Where the camera stands and looks, one row for each part of the text; the last number moves the picture aside.
@@ -40,6 +42,7 @@ const VIEWS = [
   { eye: [-6.2, 6.0, 9.0], at: [1.05, 0, -0.2], fit: 10.4 },
   { eye: [-2.4, 7.8, 8.8], at: [1.8, 0, -0.35], fit: 9.6 },
   { eye: [-4.2, 8.8, 10.6], at: [1.45, 0, -0.35], fit: 11 },
+  { eye: [-3.2, 8.2, 9.4], at: [1.75, 0, -1.45], fit: 10.8 },
 ]
 
 export async function createMachine(canvas, words, font) {
@@ -86,6 +89,9 @@ export async function createMachine(canvas, words, font) {
   const control = block({ name: words.control, small: words.controlSmall, colour: COLOUR.orange, ink: '#1a0b04', x: 0, z: -1.9, w: 2.5, d: 1.6, h: 0.56, text: 0.5, light: '#7d2405' })
   const data = block({ name: words.data, colour: COLOUR.yellow, ink: '#1a0b04', x: 3.7, z: -2.45, w: 1.7, d: 1.0, h: 0.4, text: 0.36, light: '#5e3c02' })
   const blocks = [origin, control, data, proxy]
+  // The agent is planned. It comes down when its part of the text is read and leaves again afterwards.
+  const agent = block({ name: words.agent, small: words.agentSmall, colour: COLOUR.white, ink: '#1c1410', x: -0.1, z: -4.35, w: 2.0, d: 1.15, h: 0.42, text: 0.42, light: '#4a3a2e' })
+  agent.drop.stiffness = 60
 
   /* ---- the published files on their tray, and the manifest that says which of them are live ---- */
   const tray = new Group()
@@ -130,20 +136,23 @@ export async function createMachine(canvas, words, font) {
 
   /* ---- ways on the floor ---- */
   const wire = (path, colour, width = 0.055) => {
-    const material = new MeshBasicMaterial({ color: colour, toneMapped: false })
+    const material = new MeshBasicMaterial({ color: colour, toneMapped: false }), meshes = []
     for (const p of path.parts) {
       const m = new Mesh(new BoxGeometry(p.length + width, 0.012, width), material)
       m.position.set((p.a[0] + p.b[0]) / 2, 0.008, (p.a[1] + p.b[1]) / 2)
       m.rotation.y = p.angle
       scene.add(m)
+      meshes.push(m)
     }
-    return { material, full: new Color(colour), off: new Color('#2b1f18') }
+    return { material, meshes, full: new Color(colour), off: new Color('#2b1f18') }
   }
   const street = wire(way([[-6, STREET], [3.2, STREET]]), '#33507e', 0.34)
   const begin = flat(new Mesh(new PlaneGeometry(5.3, 0.34), new MeshBasicMaterial({ transparent: true, alphaMap: fadeTexture(), depthWrite: false, toneMapped: false })), -8.6, 0.0155, STREET)
   scene.add(begin)
   const ways = [wire(way(WAYS.sign.parts.slice(1).map((p) => p.a).concat([[0, -1.9]])), '#7a3316'), wire(WAYS.save, '#7a5208'), wire(WAYS.write, '#7a3316')]
   const note = (text, x, z, colour) => { const l = flat(label(text, { height: 0.27, colour, font, weight: 500, lit: false }), 0, 0.012, z); l.position.x = x + l.userData.width / 2; l.material.opacity = 0; scene.add(l); return l }
+  const visits = [wire(WAYS.call, '#8d8078'), wire(WAYS.draft, '#8d8078')]
+  const drafts = note(words.draft, 5.72, -1.5, '#d9cfc6')
   const reads = note(words.reads, 1.42, STREET + 0.46, '#9dc1ff'), writes = note(words.writes, 4.52, -0.42, '#ffab85')
 
   /* ---- walls of the two containers ---- */
@@ -171,7 +180,7 @@ export async function createMachine(canvas, words, font) {
   const sparks = new InstancedMesh(new BoxGeometry(0.34, 0.05, 0.07), new MeshBasicMaterial({ toneMapped: false }), MAX)
   const halos = new InstancedMesh(new PlaneGeometry(1.5, 0.8).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: spot, blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }), MAX)
   for (const m of [sparks, halos]) { m.frustumCulled = false; m.setColorAt(0, new Color()); scene.add(m) }
-  const TINT = { visit: '#ffffff', answer: '#8db8ff', sign: '#ff9a70', save: '#ffc53a', write: '#ff7a45' }
+  const TINT = { visit: '#ffffff', answer: '#8db8ff', sign: '#ff9a70', save: '#ffc53a', write: '#ff7a45', call: '#ff9a70', draft: '#fff1e4' }
   const tint = Object.fromEntries(Object.entries(TINT).map(([k, v]) => [k, new Color(v)])), shade = new Color()
   let runs = []
   const send = (kind, { d = 0, speed = 5.2, then } = {}) => { if (runs.length < MAX) runs.push({ kind, d, speed, then }) }
@@ -184,7 +193,7 @@ export async function createMachine(canvas, words, font) {
   const parts = Array.from({ length: VIEWS.length }, () => 0)
   const mouse = { x: new Spring(0, 30, 11), y: new Spring(0, 30, 11) }
   const eye = new Vector3(), look = new Vector3(), a = new Vector3()
-  let still = false, nextVisit = 1.5, nextSign = 2.6, story = { kind: 0, time: 0 }, shape = { w: 1, h: 1 }
+  let still = false, nextVisit = 1.5, nextSign = 2.6, nextCall = 0, story = { kind: 0, time: 0 }, shape = { w: 1, h: 1 }
 
   const weigh = (v) => parts.forEach((_, i) => { parts[i] = clamp(1 - Math.abs(v - i)) })
 
@@ -208,7 +217,7 @@ export async function createMachine(canvas, words, font) {
     for (let i = 0; i < 2; i++) moving = at.step(dt / 2) || moving
     const v = at.value
     weigh(v)
-    const stopped = parts[2], publishing = parts[3], fenced = smooth(3.35, 3.9, v)
+    const stopped = parts[2], publishing = parts[3], fenced = smooth(3.35, 3.9, v) * (1 - smooth(4.2, 4.6, v)), called = parts[5] > 0.5
 
     /* blocks */
     blocks.forEach((b, i) => {
@@ -227,6 +236,18 @@ export async function createMachine(canvas, words, font) {
       b.group.visible = b.drop.value < 4.9
     })
     start.time += dt
+    if (!still) agent.drop.target = called ? 0 : 5
+    moving = agent.drop.step(dt) || moving
+    agent.press.target = 0
+    moving = agent.press.step(dt) || moving
+    const there = clamp(1 - agent.drop.value / 2)
+    agent.group.visible = agent.drop.value < 4.9
+    agent.group.position.y = Math.max(0, agent.drop.value) - agent.press.value * 0.09
+    agent.labels.forEach((l) => { l.material.opacity = clamp(1.6 - agent.drop.value) })
+    agent.shine.material.opacity = there
+    agent.shine.visible = there > 0.01
+    visits.forEach((w) => { w.material.color.copy(w.off).lerp(w.full, there); w.meshes.forEach((m) => { m.visible = there > 0.01 }) })
+    drafts.material.opacity = there
 
     /* files */
     turn.step(dt)
@@ -234,7 +255,7 @@ export async function createMachine(canvas, words, font) {
     spots.forEach(([x, z], i) => {
       const c = CHANGED.indexOf(i)
       let y = 0.16
-      if (c >= 0) { fall[c].target = 0; moving = fall[c].step(dt) || moving; moving = warm[c].step(dt) || moving; y += Math.max(0, fall[c].value) }
+      if (c >= 0) { fall[c].target = called ? 0.55 : 0; if (!publishing) warm[c].target = called ? 1 : 0; moving = fall[c].step(dt) || moving; moving = warm[c].step(dt) || moving; y += Math.max(0, fall[c].value) }
       dummy.position.set(x + 0.32, y, z)
       dummy.rotation.set(0, 0, 0)
       dummy.scale.setScalar(1)
@@ -265,6 +286,10 @@ export async function createMachine(canvas, words, font) {
     if (!still) {
       if (time > nextVisit) { send('visit', { speed: 6 }); nextVisit = time + mix(0.62, 0.36, parts[1]) * (0.7 + Math.random() * 0.6) }
       if (time > nextSign && controlOn > 0.9 && parts[1] < 0.4) { send('sign', { speed: 5.2, then: () => { control.press.speed += 5; send('save', { d: 0.4 }) } }); nextSign = time + 3.4 }
+      if (called && agent.drop.value < 0.1 && time > nextCall) {
+        send('call', { speed: 3, then: () => { agent.press.speed += 5; send('draft', { speed: 5, then: () => { fall.forEach((f) => { f.speed += 1.6 }) } }) } })
+        nextCall = time + 3.6
+      }
       if (publishing > 0.6) publish(dt)
       else if (story.time) { if (story.time > 0.3 && story.time < 3.1) { turn.target += Math.PI; number += 1; const n = number; setTimeout(() => write(n % 2, n + 1), 900) } warm.forEach((w) => { w.target = 0 }); story.time = 0 }
     }
@@ -281,7 +306,7 @@ export async function createMachine(canvas, words, font) {
         r.then?.()
         return false
       }
-      const edge = r.kind === 'save' || r.kind === 'write' ? 1 : smooth(-10.6, -7.6, x)
+      const edge = own && r.kind !== 'sign' ? 1 : smooth(-10.6, -7.6, x)
       lights.push([x, z, angle, tint[r.kind], edge * (own ? 1 : 0.92)])
       return true
     })
@@ -347,7 +372,11 @@ export async function createMachine(canvas, words, font) {
     at.jump()
     const stopped = clamp(1 - Math.abs(at.value - 2)) > 0.55
     ;[control, data].forEach((b) => b.on.jump(stopped ? 0 : 1))
-    walls.forEach((w) => w.up.jump(at.value > 3.6 ? 1 : 0))
+    walls.forEach((w) => w.up.jump(at.value > 3.6 && at.value < 4.4 ? 1 : 0))
+    agent.drop.jump(at.value > 4.5 ? 0 : 5)
+    agent.press.jump(0)
+    fall.forEach((f) => f.jump(at.value > 4.5 ? 0.55 : 0))
+    warm.forEach((w) => w.jump(at.value > 4.5 ? 1 : 0))
     for (const s of [mouse.x, mouse.y]) s.jump(0)
     picture.wake()
   }

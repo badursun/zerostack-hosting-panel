@@ -1,5 +1,6 @@
 // The first page: the blocks, the terminal and the switch.
 import { all, calm, one, onMotion, root, story } from './common.js'
+import './demand.js'
 import { createStack } from './stack.js'
 
 /* ---- the blocks ---- */

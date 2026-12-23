@@ -11,6 +11,7 @@
     "features": "Özellikler",
     "panel": "Panel",
     "architecture": "Mimari",
+    "demand": "Ajan",
     "install": "Kurulum",
     "compare": "Karşılaştırma",
     "faq": "Sorular",
@@ -33,6 +34,7 @@
     "control": "Control",
     "origin": "Origin",
     "data": "SQLite",
+    "guest": "Ajan",
     "extra": ["PHP", "Veritabanı sunucusu", "Posta sunucusu", "FTP", "Node ortamı"]
   },
   "parts": {
@@ -40,9 +42,11 @@
     "items": [
       { "name": "Control", "text": "İşinizi yaptığınız panel. ZIP, URL veya Git push’unu alır, dosyaları denetler ve bir sürüm olarak yayınlar." },
       { "name": "Origin", "text": "Ziyaretçinin ulaştığı parça. Yalnızca yayınlanmış dosyaları okur, veritabanına ve panele dokunmaz. Panel kapalıyken de sunmaya devam eder." },
-      { "name": "SQLite", "text": "Siteler, alan adları, yenileme tarihleri ve ayarlar tek dosyada durur. Kurulacak ya da güncellenecek bir veritabanı sunucusu yoktur." }
+      { "name": "SQLite", "text": "Siteler, alan adları, yenileme tarihleri ve ayarlar tek dosyada durur. Kurulacak ya da güncellenecek bir veritabanı sunucusu yoktur." },
+      { "name": "Ajan", "next": true, "text": "Dördüncü blok yalnızca siz çağırınca gelir. Değişikliği kendi cümlenizle istersiniz; taslağı hazırlar ve gider. Neyin yayına gireceğine siz karar verirsiniz.", "link": "Nasıl çalışacağını görün" }
     ]
   },
+  "next": "Sırada",
   "say": "Bazı siteler yılda iki kez değişir ama her ziyarette PHP ve veritabanı çalıştırır. Dinamik olmaları hiç gerekmiyordu. Burada yalnızca birer dosyalar.",
   "features": {
     "inside": {
@@ -140,6 +144,92 @@
       { "name": "Turnstile", "image": "forms-turnstile", "text": "Cloudflare’de ne değişecek, değişmeden önce görün.", "alt": "Widget’ı ve alan adını önce ve sonra haliyle gösteren Turnstile koruması ekranı" }
     ]
   },
+  "demand": {
+    "title": ["Varsayılan olarak statik.", "İstediğinizde akıllı."],
+    "text": "Siteleriniz düz dosya olarak kalır, ziyaretçileriniz hiçbir yapay zekâyla karşılaşmaz. Bir şey değişsin istediğinizde söylersiniz. Ajan uyanır, taslağı hazırlar ve yeniden gider.",
+    "notYet": "ZeroStack’in sıradaki aşaması bu, {version} sürümünde yok. Aşağıda planlanan akışın bir örneğini görüyorsunuz; bu sayfa hiçbir yapay zekâya bağlı değil.",
+    "ask": "Bir şey isteyin",
+    "agentLabel": "İstedikten sonra olanlar",
+    "live": "Yayında",
+    "draft": "Taslak",
+    "publish": "Yayınlayın",
+    "discard": "Vazgeçin",
+    "back": "#14’e geri dönün",
+    "says": {
+      "idle": "Çalışan bir şey yok. #14 düz dosyalar olarak yayında.",
+      "working": "Ajan taslağı hazırlıyor. Ziyaretçileriniz hâlâ #14’ü görüyor.",
+      "ready": "Taslak sizi bekliyor. Ziyaretçileriniz hâlâ #14’ü görüyor.",
+      "done": "#15 yayında. Ajan gitti, ziyaretçilerinize giden yine düz bir dosya.",
+      "thrown": "Taslak silindi. #14 yayında kalıyor.",
+      "back": "#14 yeniden yayında."
+    },
+    "steps": [
+      "Siz istersiniz",
+      "Ajan planlar",
+      "Dosyaları değiştirir",
+      "Önizlemeye koyar",
+      "Siz yayınlarsınız"
+    ],
+    "jobs": [
+      {
+        "ask": "Artık pazarları da açığız, 10.00–14.00.",
+        "plan": "İletişim sayfasında tek satır.",
+        "files": "iletisim.html",
+        "diff": ["-<td>Kapalı</td>", "+<td>10.00–14.00</td>"],
+        "path": "/iletisim.html",
+        "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
+        "title": "Çalışma saatleri",
+        "rows": [["Pazartesi–Cuma", "08.00–18.00"], ["Cumartesi", "09.00–16.00"], ["Pazar", "Kapalı", "10.00–14.00"]]
+      },
+      {
+        "ask": "Fiyat sayfası ekle: ekşi mayalı 90, çavdar 105, baget 45 lira.",
+        "plan": "Yeni bir sayfa ve menüde ona giden bir bağlantı.",
+        "files": "fiyatlar.html, index.html, iletisim.html",
+        "diff": ["+fiyatlar.html", "+<a href=\"/fiyatlar.html\">Fiyatlar</a>"],
+        "path": "/fiyatlar.html",
+        "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
+        "add": "Fiyatlar",
+        "title": ["Sayfa bulunamadı", "Fiyatlar"],
+        "rows": [["Ekşi mayalı", "", "90 TL"], ["Çavdar ekmeği", "", "105 TL"], ["Baget", "", "45 TL"]]
+      },
+      {
+        "ask": "Ana sayfadaki kırık bağlantıları düzelt.",
+        "plan": "İki bağlantı, olmayan sayfalara gidiyor.",
+        "files": "index.html",
+        "diff": ["-<a href=\"/hikaye.php\">", "+<a href=\"/hikaye.html\">", "-<a href=\"/pasta.html\">", "+<a href=\"/pastalar.html\">"],
+        "path": "/",
+        "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
+        "title": "Günaydın!",
+        "rows": [["Hikâyemiz", "404", "200"], ["Pasta siparişi", "404", "200"], ["Çalışma saatleri", "200"]]
+      }
+    ],
+    "mcp": {
+      "title": "Ya da zaten kullandığınız araçtan isteyin",
+      "text": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. ZeroStack de MCP konuşacak; böylece kendi asistanınız sitelerinizi görebilecek ve onlar için taslak hazırlayabilecek.",
+      "rule": "Orada da kural aynı: yayınlayan yalnızca sizsiniz, panelden.",
+      "window": "Kendi yapay zekâ uygulamanız",
+      "chat": [
+        ["you", "Bu ay hangi sitelerin süresi doluyor?"],
+        ["tool", "ZeroStack: site listesi"],
+        ["app", "İkisinin: Harbor Bakery 12 gün, Cedar Gallery 19 gün sonra."],
+        ["you", "Cedar Gallery’nin ziyaretçilerine ayın 1’inde kapalı olduğunu yaz."],
+        ["tool", "ZeroStack: yeni taslak"],
+        ["app", "#9 taslağı hazır. Panelinizden bakıp yayınlayabilirsiniz."]
+      ]
+    },
+    "rules": {
+      "title": "Sınırları baştan belli",
+      "text": "Bunlar planın kuralları. Özellik yayınlanana kadar ayrıntılar değişebilir.",
+      "items": [
+        { "name": "Ziyaretçinin yolunda değil", "text": "Origin bugün ne yapıyorsa onu yapar: dosya gönderir. Hiçbir ziyaret bir modeli beklemez." },
+        { "name": "Kendiliğinden yayına girmez", "text": "Her değişiklik önce taslaktır. Neyin değiştiğini ve nasıl göründüğünü görür, yayınlar ya da vazgeçersiniz." },
+        { "name": "Her seferinde tek site", "text": "İstek yalnızca seçtiğiniz sitenin dosyalarına ulaşır. Sunucunuzda komut çalıştıramaz." },
+        { "name": "Sırlar dışarıda kalır", "text": "Kayıtlı anahtarlar, form mesajları ve ziyaretçi verileri modele hiç gönderilmez." },
+        { "name": "Anahtar da tavan da sizin", "text": "Kendi API anahtarınızla çalışır. Bir isteğin ve bir günün en fazla ne tutacağını siz belirlersiniz. Anahtar yoksa kapalıdır." },
+        { "name": "Tek tıkla geri", "text": "Yayınlanan değişiklik sıradan bir sürümdür, bir öncekine dönebilirsiniz. Ne istendiği denetim kaydında kalır." }
+      ]
+    }
+  },
   "install": {
     "title": "Tek komut. Bir şeyi değiştirmeden önce sorar.",
     "text": "Kurucu önce Linux sunucunuza bakar. Orada Docker içinde Caddy veya Traefik çalışıyorsa ZeroStack onun yanına kurulur ve proxy yeniden başlatılmaz.",
@@ -171,6 +261,8 @@
       { "q": "cPanel’in yerini tutar mı?", "a": "Statik siteler için evet. PHP, MySQL, posta kutusu, DNS barındırma, bayi hesabı veya faturalama gerekiyorsa cPanel, Plesk ya da başka bir geleneksel panel kullanın. ZeroStack bunları bilerek dışarıda bırakır." },
       { "q": "Caddy veya Traefik’in yerini mi alır?", "a": "Hayır. Zaten çalıştırdığınız proxy’yi kullanır, HTTPS de o proxy’de kalır. Sunucuda proxy yoksa kurucu kendi Caddy’sini getirir." },
       { "q": "PHP veya Node.js çalıştırır mı?", "a": "Hayır. Düz HTML, CSS ve JavaScript dosyalarını sunar. Astro, Hugo veya başka bir üreticinin çıktısını yayınlayabilirsiniz: çıktıyı bir Git deposunda, dalda veya klasörde tutun, her push yayına girsin." },
+      { "q": "ZeroStack yapay zekâ kullanıyor mu?", "a": "`{version}` sürümünde hayır: panelde yapay zekâ yoktur, siteleriniz düz dosyalardır. Sıradaki aşamada isteğe bağlı bir ajan geliyor. Kendi API anahtarınızla çalışacak, yalnızca taslak hazırlayacak ve siz anahtar girene kadar kapalı duracak." },
+      { "q": "MCP desteği ne işe yarayacak?", "a": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Bu destekle, zaten kullandığınız asistan ZeroStack’teki sitelerinizi görebilecek ve onlar için taslak hazırlayabilecek. Ajanla birlikte planlanıyor, `{version}` sürümünde henüz yok." },
       { "q": "WordPress veya başka bir dinamik siteyi buraya taşıyabilir miyim?", "a": "Yalnızca sayfa gösteriyorsa evet. Önce bir dışa aktarma aracıyla statik kopyasını çıkarın ve onu yayınlayın; ZeroStack siteyi sizin yerinize dönüştürmez. Yönlendirmeler eski adresleri çalışır tutar, iletişim formları yeniden bağlanabilir. Mağaza, üye girişi ve yorumlar sunucuda çalışan bir program ister; o siteleri olduğu yerde bırakın." },
       { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı denetler ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
       { "q": "Müşterilerim giriş yapabilir mi?", "a": "Hayır. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Açarsanız müşteriler kendi siteleriyle ilgili bildirimleri e-postayla alır." },
@@ -179,7 +271,7 @@
     ]
   },
   "end": {
-    "title": "Varsayılan olarak statik.",
+    "title": ["Varsayılan olarak statik.", "İstediğinizde akıllı."],
     "text": "Her sürüm örnek bir siteyle gelir; bir müşteriyi taşımadan önce hepsini deneyebilirsiniz.",
     "install": "Kurun",
     "example": "Örnek siteyi indirin"
@@ -207,7 +299,10 @@
       "reads": "okur",
       "writes": "yazar",
       "wallOrigin": "origin’in konteyneri",
-      "wallControl": "control’ün konteyneri"
+      "wallControl": "control’ün konteyneri",
+      "agent": "Ajan",
+      "agentSmall": "çağrılınca",
+      "draft": "taslak"
     },
     "parts": [
       {
@@ -225,6 +320,11 @@
       {
         "name": "Her biri kendi konteynerinde",
         "text": "Origin yayınlanmış dosyaları okuyabilir ama yazamaz. Panelin veritabanı onun konteynerine hiç bağlanmaz."
+      },
+      {
+        "name": "Ajan çağrılınca gelir",
+        "next": true,
+        "text": "Control’ün yanında ayrı bir süreç olarak, süre ve bellek sınırıyla çalışacak. Taslak hazırlar, yayındaki dosyalara dokunmaz. Ziyaretçilerinizin geçtiği yolun üzerinde değildir."
       }
     ],
     "request": {

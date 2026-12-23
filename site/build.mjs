@@ -27,14 +27,14 @@ const hashed = (name, text) => {
 }
 const made = {}
 // In this order: a script comes after the ones it imports, so their new names can be written into it.
-for (const [name, path] of [['three', 'vendor/three.js'], ...['blocks', 'machine', 'wall', 'stack', 'common', 'site', 'architecture'].map((n) => [n, `assets/${n}.js`])]) {
+for (const [name, path] of [['three', 'vendor/three.js'], ...['blocks', 'machine', 'wall', 'stack', 'common', 'demand', 'site', 'architecture'].map((n) => [n, `assets/${n}.js`])]) {
   made[name] = hashed(`${name}.js`, read('site', path).replace(/(['"`])\.\/(\w+)\.js\1/g, (all, quote, other) => {
     if (!made[other]) throw new Error(`${path}: ${other}.js is not built yet`)
     return `${quote}./${made[other]}${quote}`
   }))
 }
 const css = (name) => hashed(`${name}.css`, read(`site/assets/${name}.css`))
-const files = { ...made, css: css('site'), architectureCss: css('architecture') }
+const files = { ...made, css: css('site'), architectureCss: css('architecture'), demandCss: css('demand') }
 cpSync(join(here, 'assets/fonts'), join(out, 'assets/fonts'), { recursive: true })
 cpSync(join(here, 'assets/img'), join(out, 'assets/img'), { recursive: true })
 cpSync(join(root, 'assets/screenshots'), join(out, 'assets/screenshots'), { recursive: true, filter: (f) => !/login-/.test(f) })

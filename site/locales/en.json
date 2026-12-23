@@ -11,6 +11,7 @@
     "features": "Features",
     "panel": "The panel",
     "architecture": "Architecture",
+    "demand": "Agent",
     "install": "Install",
     "compare": "Compare",
     "faq": "Questions",
@@ -33,6 +34,7 @@
     "control": "Control",
     "origin": "Origin",
     "data": "SQLite",
+    "guest": "Agent",
     "extra": ["PHP", "Database server", "Mail server", "FTP", "Node runtime"]
   },
   "parts": {
@@ -40,9 +42,11 @@
     "items": [
       { "name": "Control", "text": "The panel you work in. It takes a ZIP, a URL or a Git push, checks the files and publishes them as a release." },
       { "name": "Origin", "text": "The part your visitors reach. It only reads published files, never the database or the panel, and it keeps serving while the panel is down." },
-      { "name": "SQLite", "text": "One file holds your sites, domains, renewal dates and settings. There is no database server to install or patch." }
+      { "name": "SQLite", "text": "One file holds your sites, domains, renewal dates and settings. There is no database server to install or patch." },
+      { "name": "Agent", "next": true, "text": "A fourth block comes only when you call it. Ask for a change in plain words; it prepares a draft and leaves again. You decide what goes live.", "link": "See how it will work" }
     ]
   },
+  "next": "Next",
   "say": "Some sites change twice a year and still run PHP and a database for every visit. They never needed to be dynamic. Here they are just files.",
   "features": {
     "inside": {
@@ -140,6 +144,92 @@
       { "name": "Turnstile", "image": "forms-turnstile", "text": "What will change at Cloudflare, before it changes.", "alt": "Turnstile protection sheet showing the widget and its domain before and after" }
     ]
   },
+  "demand": {
+    "title": ["Static by default.", "Intelligent on demand."],
+    "text": "Your sites stay plain files, and your visitors never meet an AI. When you want something changed, you say so. An agent wakes up, prepares a draft and is gone again.",
+    "notYet": "This is the next stage of ZeroStack and not part of {version}. Below is an example of the planned flow; this page is not connected to any AI.",
+    "ask": "Ask for something",
+    "agentLabel": "What happens after you ask",
+    "live": "Live",
+    "draft": "Draft",
+    "publish": "Publish it",
+    "discard": "Throw it away",
+    "back": "Go back to #14",
+    "says": {
+      "idle": "Nothing is running. Release #14 is live as plain files.",
+      "working": "The agent is preparing a draft. Your visitors still get #14.",
+      "ready": "The draft waits for you. Your visitors still get #14.",
+      "done": "#15 is live. The agent is gone, and what your visitors get is a file again.",
+      "thrown": "The draft is gone. #14 stays live.",
+      "back": "#14 is live again."
+    },
+    "steps": [
+      "You ask",
+      "The agent plans",
+      "It edits the files",
+      "It puts up a preview",
+      "You publish"
+    ],
+    "jobs": [
+      {
+        "ask": "We are open on Sundays now, 10:00 to 14:00.",
+        "plan": "One line on the contact page.",
+        "files": "contact.html",
+        "diff": ["-<td>Closed</td>", "+<td>10:00 – 14:00</td>"],
+        "path": "/contact.html",
+        "nav": ["Home", "Bread", "Contact"],
+        "title": "Opening hours",
+        "rows": [["Monday to Friday", "08:00 – 18:00"], ["Saturday", "09:00 – 16:00"], ["Sunday", "Closed", "10:00 – 14:00"]]
+      },
+      {
+        "ask": "Add a price page: sourdough 4.50, rye 5.20, baguette 2.10.",
+        "plan": "One new page, and a link to it in the menu.",
+        "files": "prices.html, index.html, contact.html",
+        "diff": ["+prices.html", "+<a href=\"/prices.html\">Prices</a>"],
+        "path": "/prices.html",
+        "nav": ["Home", "Bread", "Contact"],
+        "add": "Prices",
+        "title": ["Page not found", "Prices"],
+        "rows": [["Sourdough", "", "€4.50"], ["Rye bread", "", "€5.20"], ["Baguette", "", "€2.10"]]
+      },
+      {
+        "ask": "Fix the broken links on the home page.",
+        "plan": "Two links point to pages that are not there.",
+        "files": "index.html",
+        "diff": ["-<a href=\"/story.php\">", "+<a href=\"/story.html\">", "-<a href=\"/cake.html\">", "+<a href=\"/cakes.html\">"],
+        "path": "/",
+        "nav": ["Home", "Bread", "Contact"],
+        "title": "Good morning!",
+        "rows": [["Our story", "404", "200"], ["Order a cake", "404", "200"], ["Opening hours", "200"]]
+      }
+    ],
+    "mcp": {
+      "title": "Or ask from the tool you already use",
+      "text": "MCP is an open standard that connects AI apps to other programs. ZeroStack will speak it, so your own assistant can look up your sites and prepare drafts for them.",
+      "rule": "The same rule holds there: only you publish, in the panel.",
+      "window": "Your own AI app",
+      "chat": [
+        ["you", "Which sites run out this month?"],
+        ["tool", "ZeroStack: list of sites"],
+        ["app", "Two of them: Harbor Bakery in 12 days and Cedar Gallery in 19."],
+        ["you", "Tell the visitors of Cedar Gallery that it is closed on the 1st."],
+        ["tool", "ZeroStack: new draft"],
+        ["app", "Draft #9 is ready. You can look at it and publish it in your panel."]
+      ]
+    },
+    "rules": {
+      "title": "Its limits are set from the start",
+      "text": "These are the rules of the plan. Details can still change until the feature is released.",
+      "items": [
+        { "name": "Never in a visitor’s way", "text": "Origin goes on doing what it does today: it sends files. No visit waits for a model." },
+        { "name": "Nothing goes live by itself", "text": "Each change is a draft first. You see what changed and how it looks, then you publish it or throw it away." },
+        { "name": "One site at a time", "text": "A request reaches only the files of the site you chose. It cannot run commands on your server." },
+        { "name": "Secrets stay out", "text": "Stored keys, form messages and visitor data are never sent to the model." },
+        { "name": "Your key, your ceiling", "text": "It works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
+        { "name": "One click back", "text": "A published change is an ordinary release, so you can go back to the one before. The audit log keeps what was asked." }
+      ]
+    }
+  },
   "install": {
     "title": "One command. It asks before it changes anything.",
     "text": "The installer looks at your Linux server first. If Caddy or Traefik already runs there in Docker, ZeroStack is set up beside it and the proxy is not restarted.",
@@ -171,6 +261,8 @@
       { "q": "Is it a cPanel alternative?", "a": "For static websites, yes. If you need PHP, MySQL, mailboxes, DNS hosting, resellers or billing, use cPanel, Plesk or another traditional panel. ZeroStack leaves those out on purpose." },
       { "q": "Does it replace my Caddy or Traefik?", "a": "No. It uses the proxy you already run, and HTTPS stays with that proxy. On a server without one, the installer brings its own Caddy." },
       { "q": "Can it run PHP or Node.js?", "a": "No. It serves plain HTML, CSS and JavaScript files. You can publish what Astro, Hugo or another generator has built: keep the output in a Git repository, branch or folder and each push goes live." },
+      { "q": "Does ZeroStack use AI?", "a": "Not in `{version}`: there is no AI in the panel, and your sites are plain files. An optional agent is the next stage. It will work with your own API key, only prepare drafts and stay off until you add a key." },
+      { "q": "What will the MCP support do?", "a": "MCP is an open standard that connects AI apps to other programs. With it, the assistant you already use will be able to look up your sites and prepare drafts in ZeroStack. It is planned next to the agent and is not in `{version}` yet." },
       { "q": "Can I move a WordPress or other dynamic site here?", "a": "Yes, if it only shows pages. Make a static copy with an export tool first and publish that; ZeroStack does not convert the site for you. Redirects keep the old addresses working and contact forms can be connected again. Shops, logins and comments need a program on the server, so keep those sites where they are." },
       { "q": "How do contact forms work without a backend?", "a": "The page stays plain HTML. The form posts to your own server, which checks the message and mails it to the site’s owner through your SMTP or Resend account. No outside form service sees it." },
       { "q": "Can my clients log in?", "a": "No. There is one administrator account and no customer accounts. Clients can get e-mail notices about their own site if you turn them on." },
@@ -179,7 +271,7 @@
     ]
   },
   "end": {
-    "title": "Static by default.",
+    "title": ["Static by default.", "Intelligent on demand."],
     "text": "Every release comes with an example site, so you can try all of it before you move a client.",
     "install": "Install it",
     "example": "Get the example site"
@@ -207,7 +299,10 @@
       "reads": "reads",
       "writes": "writes",
       "wallOrigin": "container of origin",
-      "wallControl": "container of control"
+      "wallControl": "container of control",
+      "agent": "Agent",
+      "agentSmall": "on demand",
+      "draft": "draft"
     },
     "parts": [
       {
@@ -225,6 +320,11 @@
       {
         "name": "Each in its own container",
         "text": "Origin can read the published files but not write them. The database of the panel is not mounted in its container at all."
+      },
+      {
+        "name": "The agent comes when called",
+        "next": true,
+        "text": "It will run beside control as a process of its own, with limits on time and memory. It prepares a draft and never touches the live files. It is not on the way your visitors take."
       }
     ],
     "request": {

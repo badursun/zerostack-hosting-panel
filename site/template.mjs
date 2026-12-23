@@ -1,4 +1,5 @@
 // The first page. All words come from site/locales, the README files and the changelog.
+import { demand, motto, nextTag } from './demand.mjs'
 import { escape, inline } from './readme.mjs'
 import { MARK, REPO, button, icon, link, panelOf, shell, tabs, windowOf } from './shell.mjs'
 
@@ -81,7 +82,7 @@ export function page(site) {
   const slabs = escape(JSON.stringify(t.slabs))
   const f = t.features
   const guides = ['standalone', 'caddy', 'traefik'].map((d) => `/blob/main/deploy/compose/${d}/README.md`).concat('/blob/main/deploy/systemd/README.md')
-  return shell({ ...site, meta: t.meta, script: files.site, early: [files.stack], main: `<main id="main">
+  return shell({ ...site, meta: t.meta, script: files.site, early: [files.demand, files.stack], styles: [files.demandCss], main: `<main id="main">
 <section class="stage" id="top" data-stage>
   <div class="stage-view"><canvas data-slabs="${slabs}" role="img" aria-label="${escape(t.hero.alt)}"></canvas><img class="stage-still" src="${base}assets/img/stack.webp" alt="" width="1200" height="1000" loading="lazy"></div>
   <div class="stage-text">
@@ -92,7 +93,7 @@ export function page(site) {
       <p class="note">${escape(t.hero.note)}</p>
       <button type="button" class="again" data-again>${icon.again}<span>${escape(t.hero.again)}</span></button>
     </div>
-    ${t.parts.items.map((p, i) => `<div class="part wrap" data-part="${i + 1}"><div class="part-in p-${['control', 'origin', 'data'][i]}">${i ? '' : `<h2>${escape(t.parts.title)}</h2>`}<h3>${escape(p.name)}</h3><p>${escape(p.text)}</p></div></div>`).join('\n    ')}
+    ${t.parts.items.map((p, i) => `<div class="part wrap" data-part="${i + 1}"><div class="part-in p-${['control', 'origin', 'data', 'guest'][i]}">${i ? '' : `<h2>${escape(t.parts.title)}</h2>`}<h3>${escape(p.name)}${p.next ? ` ${nextTag(t)}` : ''}</h3><p>${escape(p.text)}</p>${p.link ? `<p><a href="#on-demand">${escape(p.link)}</a></p>` : ''}</div></div>`).join('\n    ')}
   </div>
 </section>
 
@@ -119,6 +120,8 @@ export function page(site) {
   <div class="wrap">${tabs('screen', t.panel.label, t.panel.tabs.map((x) => x.name), 'dwell')}
   <div class="screens">${t.panel.tabs.map((x, i) => panelOf('screen', i, x.name, `<img src="${base}assets/screenshots/${x.image}-${lang}.webp" alt="${escape(x.alt)}" width="1440" height="900" loading="lazy" decoding="async"><p>${escape(x.text)}</p>`, 'screen')).join('')}</div></div>
 </section>
+
+${demand(site)}
 
 <section class="install wrap" id="install">
   <div class="install-text" data-rise>
@@ -150,13 +153,13 @@ export function page(site) {
 
 <section class="faq wrap" id="faq">
   <h2 data-rise>${escape(t.faq.title)}</h2>
-  <div>${t.faq.items.map((x) => `<details name="faq"><summary>${escape(x.q)}</summary><p>${inline(x.a)}</p></details>`).join('')}</div>
+  <div>${t.faq.items.map((x) => `<details name="faq"><summary>${escape(x.q)}</summary><p>${inline(x.a.replace('{version}', version))}</p></details>`).join('')}</div>
 </section>
 
 <section class="end">
   <div class="wrap end-in">
     <svg class="end-mark" viewBox="0 0 128 128" aria-hidden="true">${MARK.map((d, i) => `<path class="m-${i}" d="${d}"/>`).join('')}</svg>
-    <div><h2>${escape(t.end.title)}</h2><p>${escape(t.end.text)}</p>
+    <div><h2>${motto(t.end.title)} ${nextTag(t)}</h2><p>${escape(t.end.text)}</p>
     <p class="actions">${button('#install', t.end.install)}${button(link(`/releases/download/${version}/test-site.zip`), t.end.example, 'quiet')}</p></div>
   </div>
 </section>

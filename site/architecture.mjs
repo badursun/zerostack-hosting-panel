@@ -1,5 +1,6 @@
 // The architecture page. Words come from site/locales, the answers of the program from site/answers.json
 // (recorded by site/record.py) and the container settings from the Compose file of the installer.
+import { nextTag } from './demand.mjs'
 import { escape, inline } from './readme.mjs'
 import { REPO, button, icon, link, panelOf, shell, tabs } from './shell.mjs'
 
@@ -57,7 +58,7 @@ export function architecture(site) {
       <p class="lead">${escape(a.hero.text)}</p>
       <p class="actions">${button('#request', a.hero.request)}${button('#security', a.hero.security, 'quiet')}</p>
     </div>
-    ${a.parts.map((p, i) => `<div class="part wrap" data-part="${i + 1}"><div class="part-in p-${['origin', 'control', 'files', 'walls'][i]}"><h2>${escape(p.name)}</h2><p>${escape(p.text)}</p></div></div>`).join('')}
+    ${a.parts.map((p, i) => `<div class="part wrap" data-part="${i + 1}"><div class="part-in p-${['origin', 'control', 'files', 'walls', 'agent'][i]}">${p.next ? nextTag(t) : ''}<h2>${escape(p.name)}</h2><p>${escape(p.text)}</p></div></div>`).join('')}
   </div>
 </section>
 
