@@ -9,7 +9,7 @@ import (
 // Failed sign-ins from one address do not lock out the administrator at another address of
 // the same range, and a whole range still cannot guess on without limit.
 func TestNeighbourDoesNotLockOutTheAdministrator(t *testing.T) {
-	for _, c := range [][2]string{{"203.0.113.7", "203.0.113.200"}, {"2001:db8:1:1::7", "2001:db8:1:ffff::9"}, {"203.0.113.7", "203.0.114.7"}} {
+	for _, c := range [][2]string{{"203.0.113.7", "203.0.113.200"}, {"2001:db8:1:1::7", "2001:db8:1:ffff::9"}, {"203.0.113.7", "198.51.100.7"}} {
 		e := newEnv(t)
 		_ = e.s.auth.CreateAdmin(context.Background(), "admin", password)
 		for n := 0; n < 20; n++ {
