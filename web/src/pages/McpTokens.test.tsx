@@ -9,7 +9,7 @@ import type { McpToken } from '@/api/types'
 import { I18nProvider } from '@/i18n/provider'
 import { chooseOption } from '@/test/choose'
 import { ToastProvider } from '@/ui/toast'
-import { McpTokens, clientSnippets } from './McpTokens'
+import { McpTokens, clientSnippets, freeName } from './McpTokens'
 import type { McpConfirmation } from './McpConfirmations'
 
 const endpoint = 'https://panel.example.com/mcp'
@@ -174,4 +174,10 @@ it('revokes a token from its menu after a confirmation', async () => {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }))
   await waitFor(() => expect(screen.queryByText('Build robot')).not.toBeInTheDocument())
   expect(requests.some((r) => r.method === 'DELETE' && r.url === '/api/mcp/tokens/t_2')).toBe(true)
+})
+
+it('numbers the dated default name when a token already has it', () => {
+  expect(freeName('Claude, Dec 25', [])).toBe('Claude, Dec 25')
+  expect(freeName('Claude, Dec 25', ['claude, dec 25'])).toBe('Claude, Dec 25 (2)')
+  expect(freeName('Claude, Dec 25', ['Claude, Dec 25', 'Claude, Dec 25 (2)', 'Other'])).toBe('Claude, Dec 25 (3)')
 })

@@ -485,13 +485,13 @@ function ModelList({ provider, models, pending }: { provider: AgentProvider; mod
                 type="button"
                 onClick={() => setEditing(m)}
                 aria-label={t('agentProviders.editModel', { model: m.name })}
-                className="hover:bg-muted/50 focus-visible:ring-ring/50 flex w-full min-w-0 items-baseline justify-between gap-3 px-1 py-2 text-start text-sm outline-none focus-visible:ring-[3px] pointer-coarse:min-h-11"
+                className="hover:bg-muted/50 focus-visible:ring-ring/50 flex w-full min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-1 py-2 text-start text-sm outline-none focus-visible:ring-[3px] pointer-coarse:min-h-11"
               >
                 <span className="min-w-0 truncate font-medium">{m.name}</span>
                 {own ? (
                   <span className="shrink-0 text-xs tabular-nums">{pair(own)}</span>
                 ) : (
-                  <span className="text-muted-foreground min-w-0 shrink truncate text-xs tabular-nums">{source}</span>
+                  <span className="text-muted-foreground ms-auto min-w-0 text-xs tabular-nums">{source}</span>
                 )}
               </button>
             </li>

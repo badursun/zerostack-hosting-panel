@@ -93,3 +93,18 @@ it('summarises each server line with lowest, highest and last values', async () 
 it('ends the axis at a round number', () => {
   expect([0, 4, 5, 17, 40, 41, 99, 1234].map(niceMax)).toEqual([4, 4, 5, 20, 40, 50, 100, 2000])
 })
+
+it('shows the time of the last server sample, and waits while there is no valid one', async () => {
+  const at = new Date(2026, 11, 24, 20, 11).getTime()
+  answer.server.points = [{ at, cpu: 10, mem_used: 1, mem_total: 2, disk_used: 50, disk_total: 100 }]
+  show()
+  const time = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(new Date(at))
+  expect(await screen.findByText(`at ${time}`)).toBeInTheDocument()
+})
+
+it('waits for the first numbers while no sample has read anything', async () => {
+  answer.server.points = [{ at: 1, cpu: -1, mem_used: 0, mem_total: 0, disk_used: 0, disk_total: 0 }]
+  show()
+  expect(await screen.findByText('The first numbers come within a few minutes.')).toBeInTheDocument()
+  expect(screen.queryByText(/^at /)).toBeNull()
+})
