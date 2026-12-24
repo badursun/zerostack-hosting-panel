@@ -191,8 +191,9 @@ var agentTools = []agentTool{
 	},
 	{
 		name: "resize_images",
-		description: "Make JPEG and PNG files of the draft at most max_side pixels on their longest side, turned upright. " +
-			"In their own format they replace the file; with webp true a .webp file is written beside each and the original stays, so update the pages that name it.",
+		description: "Make JPEG and PNG files of the draft at most max_side pixels on their longest side, turned upright (about 1600 suits a photo shown full width). " +
+			"Prefer webp true for new photos: much smaller files that every current browser shows; a .webp file is written beside each, the original stays, so point the pages at the .webp. " +
+			"Without webp the file is replaced in its own format. Each result gives width and height: put them on the img tag so the page does not jump while it loads.",
 		schema: `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":50},` +
 			`"max_side":{"type":"integer","minimum":64,"maximum":8192},"webp":{"type":"boolean"}},"required":["paths","max_side"],"additionalProperties":false}`,
 		run: func(ctx context.Context, l *Layer, p Principal, t Target, in json.RawMessage) (any, error) {

@@ -30,23 +30,33 @@ type ResizeOptions struct {
 	WebP    bool // write WebP (JPEG lossy, PNG lossless) instead of the source format
 }
 
+// Resized is what Resize made: the image and its size, or why there is none. Width and Height
+// are those of the result, or of the image as it is (turned upright) when it was left alone for
+// being small enough or for a result that would not be smaller; 0 when unknown.
+type Resized struct {
+	Data          []byte
+	Format        string // "webp", "jpeg" or "png"
+	Width, Height int
+	Skip          string
+}
+
 // Resize makes an image at most o.MaxSide pixels on its longest side, turned upright, as WebP
 // or in its own format. It runs in the image worker like Convert, with the same limits and the
-// same refusals (animation, wide-gamut colour, too large). format is "webp", "jpeg" or "png".
-// A result that would not be smaller is refused with SkipNoGain.
-func Resize(ctx context.Context, data []byte, o ResizeOptions) (out []byte, format, skip string) {
+// same refusals (animation, wide-gamut colour, too large). A result that would not be smaller is
+// refused with SkipNoGain.
+func Resize(ctx context.Context, data []byte, o ResizeOptions) Resized {
 	if len(data) > MaxBytes {
-		return nil, "", SkipTooLarge
+		return Resized{Skip: SkipTooLarge}
 	}
 	if o.MaxSide != 0 && (o.MaxSide < MinSide || o.MaxSide > MaxResizeSide) {
-		return nil, "", SkipUnreadable
+		return Resized{Skip: SkipUnreadable}
 	}
 	reply, err := workerproc.Run(ctx, workerproc.Request{
 		Mode: "image", Arg: resizeArg(o), Timeout: imageWorkerTimeout,
 		InputLimit: MaxBytes, OutputLimit: MaxBytes + 64, MemoryBytes: imageWorkerMemory,
 	}, data)
 	if err != nil {
-		return nil, "", workerErrorSkip(err)
+		return Resized{Skip: workerErrorSkip(err)}
 	}
 	return decodeResizeReply(reply)
 }
@@ -72,46 +82,60 @@ func parseResizeArg(arg string) (ResizeOptions, bool) {
 	return ResizeOptions{MaxSide: n, WebP: webpFlag == "1"}, true
 }
 
-func encodeResizeReply(out []byte, format, skip string) []byte {
-	if skip != "" {
-		return append([]byte{'S'}, skip...)
+// The worker's reply: 'R' (result) or 'S' (skip), width and height as two big-endian uint16,
+// the format's first letter (or 0), then the image or the skip reason.
+func encodeResizeReply(r Resized) []byte {
+	kind, body := byte('R'), r.Data
+	if r.Skip != "" {
+		kind, body = 'S', []byte(r.Skip)
 	}
-	return append([]byte{'R', format[0]}, out...)
+	f := byte(0)
+	if r.Format != "" {
+		f = r.Format[0]
+	}
+	out := []byte{kind, byte(r.Width >> 8), byte(r.Width), byte(r.Height >> 8), byte(r.Height), f}
+	return append(out, body...)
 }
 
-func decodeResizeReply(reply []byte) (out []byte, format, skip string) {
-	if len(reply) >= 1 && reply[0] == 'S' {
-		return nil, "", string(reply[1:])
+func decodeResizeReply(reply []byte) Resized {
+	if len(reply) < 6 || reply[0] != 'R' && reply[0] != 'S' {
+		return Resized{Skip: SkipUnreadable}
 	}
-	if len(reply) < 3 || reply[0] != 'R' {
-		return nil, "", SkipUnreadable
+	r := Resized{Width: int(reply[1])<<8 | int(reply[2]), Height: int(reply[3])<<8 | int(reply[4])}
+	if reply[0] == 'S' {
+		r.Skip = string(reply[6:])
+		return r
 	}
-	switch reply[1] {
+	switch reply[5] {
 	case 'w':
-		format = "webp"
+		r.Format = "webp"
 	case 'j':
-		format = "jpeg"
+		r.Format = "jpeg"
 	case 'p':
-		format = "png"
+		r.Format = "png"
 	default:
-		return nil, "", SkipUnreadable
+		return Resized{Skip: SkipUnreadable}
 	}
-	return reply[2:], format, ""
+	if len(reply) == 6 {
+		return Resized{Skip: SkipUnreadable}
+	}
+	r.Data = reply[6:]
+	return r
 }
 
 // resizeLocal does the work inside the worker child.
-func resizeLocal(data []byte, o ResizeOptions) (out []byte, format, skip string) {
+func resizeLocal(data []byte, o ResizeOptions) (res Resized) {
 	defer func() {
 		if recover() != nil {
-			out, format, skip = nil, "", SkipUnreadable
+			res = Resized{Skip: SkipUnreadable}
 		}
 	}()
 	cfg, src, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || src != "jpeg" && src != "png" {
-		return nil, "", SkipFormat
+		return Resized{Skip: SkipFormat}
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxSide || cfg.Height > maxSide || !pixelBudgetAllows(cfg.Width, cfg.Height, src, data) {
-		return nil, "", SkipTooLarge
+		return Resized{Skip: SkipTooLarge}
 	}
 	var m meta
 	if src == "jpeg" {
@@ -121,9 +145,9 @@ func resizeLocal(data []byte, o ResizeOptions) (out []byte, format, skip string)
 	}
 	switch {
 	case m.animated:
-		return nil, "", SkipAnimated
+		return Resized{Skip: SkipAnimated}
 	case m.profile != nil && !isSRGB(m.profile):
-		return nil, "", SkipColors
+		return Resized{Skip: SkipColors}
 	}
 	uw, uh := cfg.Width, cfg.Height
 	if m.orientation >= 5 && m.orientation <= 8 {
@@ -132,21 +156,25 @@ func resizeLocal(data []byte, o ResizeOptions) (out []byte, format, skip string)
 	tw, th := fitSide(uw, uh, o.MaxSide)
 	if tw == uw && th == uh {
 		if !o.WebP {
-			return nil, "", SkipNoChange
+			return Resized{Width: uw, Height: uh, Skip: SkipNoChange}
 		}
 		out, skip := convertLocal(data) // the same WebP the panel's image action makes
-		return out, "webp", skip
+		if skip != "" {
+			return Resized{Width: uw, Height: uh, Skip: skip}
+		}
+		return Resized{Data: out, Format: "webp", Width: uw, Height: uh}
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, "", SkipUnreadable
+		return Resized{Skip: SkipUnreadable}
 	}
 	if _, cmyk := img.(*image.CMYK); cmyk {
-		return nil, "", SkipColors
+		return Resized{Skip: SkipColors}
 	}
 	small := downscale(img, m.orientation, tw, th)
 	img = nil
 	var buf bytes.Buffer
+	var format string
 	switch {
 	case o.WebP && src == "jpeg":
 		format = "webp"
@@ -162,12 +190,12 @@ func resizeLocal(data []byte, o ResizeOptions) (out []byte, format, skip string)
 		err = (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&buf, small)
 	}
 	if err != nil {
-		return nil, "", SkipUnreadable
+		return Resized{Skip: SkipUnreadable}
 	}
 	if buf.Len() >= len(data) {
-		return nil, "", SkipNoGain
+		return Resized{Width: uw, Height: uh, Skip: SkipNoGain}
 	}
-	return buf.Bytes(), format, ""
+	return Resized{Data: buf.Bytes(), Format: format, Width: tw, Height: th}
 }
 
 // fitSide returns w×h scaled so that the longest side is at most side (0: unchanged).

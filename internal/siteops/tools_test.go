@@ -105,7 +105,8 @@ func TestUploadsAndAgentTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	img := out["images"].([]any)[0].(map[string]any)
-	if img["to"] != "/gallery/photo-1.webp" || img["skip"] != nil || img["after"].(float64) >= img["before"].(float64) {
+	if img["to"] != "/gallery/photo-1.webp" || img["skip"] != nil || img["after"].(float64) >= img["before"].(float64) ||
+		img["width"] != float64(600) || img["height"] != float64(400) {
 		t.Fatalf("resize: %v", img)
 	}
 	if _, err := run("write_file", `{"path":"/gallery/index.html","content":"<img src=\"photo-1.webp\">"}`); err != nil {
