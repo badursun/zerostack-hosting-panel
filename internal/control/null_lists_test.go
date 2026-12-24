@@ -22,6 +22,7 @@ import (
 // names are preceded by a dot, arrays by "[]" (without an index), e.g. ".domains[].proxied".
 var intentionalNulls = map[string]string{
 	".domains[].proxied": "proxy state is unknown until Cloudflare answers",
+	".models[].price":    "the vendor publishes no price for this model and the user set none",
 	".analysis":          "no analysis has run for this site yet",
 	".optimization":      "Optimize has not run for this site yet",
 	".loadtest":          "no load test has run for this site yet",
@@ -81,6 +82,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/mail/log",
 		"/api/update",
 		"/api/forms/summary",
+		"/api/agent/providers",
 		"/api/agent/sessions",
 	} {
 		rec := bare.do(req{method: "GET", path: path, cookie: bareCookie})
@@ -336,6 +338,8 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
 		"/api/sites/{id}/forms/turnstile": true, "/api/dashboard": true,
 		"/api/sites/{id}/holding": true, "/api/key-backup": true, "/api/mcp/tokens": true, "/api/mcp/confirmations": true,
+		// The agent provider answers are checked with a fake vendor in agent_providers_test.go.
+		"/api/agent/providers": true, "/api/agent/providers/{id}/models": true, "/api/agent/providers/{id}/quota": true,
 		"/api/agent/sessions": true, "/api/agent/sessions/{id}": true,
 	}
 	binary := map[string]string{
