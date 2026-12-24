@@ -6,18 +6,23 @@ import { I18nProvider } from '@/i18n/provider'
 import { ToastProvider } from '@/ui/toast'
 import { KeyBackupNotice, KeyBackupSection, SavedWithOtherKeyMark } from './KeyBackup'
 
-let state: { key_id: string; confirmed: boolean; other_key: string[] }
+let state: { key_id: string; confirmed: boolean; notice_dismissed?: boolean; other_key: string[] }
+let dismissed: number
 let posted: string[]
 
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('zerostack.language', 'en')
   posted = []
+  dismissed = 0
   state = { key_id: 'a1b2c3d4e5f6', confirmed: false, other_key: [] }
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_input: string, init?: RequestInit) => {
-      if (init?.method === 'POST') {
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(input).endsWith('/dismiss')) {
+        dismissed += 1
+        state = { ...state, notice_dismissed: true }
+      } else if (init?.method === 'POST') {
         posted.push(String(init.body))
         state = { ...state, confirmed: true }
       }
@@ -65,5 +70,31 @@ it('names what was saved with another key, on the overview once and beside the c
   expect(screen.getByText('Backup storage')).toBeInTheDocument()
   expect(screen.getByText('Cloudflare account (2)')).toBeInTheDocument()
   await waitFor(() => expect(screen.getAllByText('Saved with another key')).toHaveLength(1))
+  expect(screen.queryByText(/Copy the secret key to a safe place/)).not.toBeInTheDocument()
+})
+
+it('closes the reminder to copy the key for good; the settings card stays', async () => {
+  show(
+    <>
+      <KeyBackupNotice />
+      <KeyBackupSection />
+    </>,
+  )
+  expect(await screen.findByText(/Copy the secret key to a safe place/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: "Don't remind me again" }))
+  await waitFor(() => expect(screen.queryByText(/Copy the secret key to a safe place/)).not.toBeInTheDocument())
+  expect(dismissed).toBe(1)
+  expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument()
+})
+
+it('does not show the reminder once it was closed on the server', async () => {
+  state = { ...state, notice_dismissed: true }
+  show(
+    <>
+      <KeyBackupNotice />
+      <KeyBackupSection />
+    </>,
+  )
+  expect(await screen.findByText('a1b2c3d4e5f6')).toBeInTheDocument()
   expect(screen.queryByText(/Copy the secret key to a safe place/)).not.toBeInTheDocument()
 })

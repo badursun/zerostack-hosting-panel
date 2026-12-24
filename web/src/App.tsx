@@ -5,7 +5,7 @@ import { AppShell } from '@/layout/AppShell'
 import { OnboardingScreen } from '@/screens/OnboardingScreen'
 import { LoginScreen } from '@/screens/LoginScreen'
 import { SetupScreen } from '@/screens/SetupScreen'
-import { WhatsNewDialog } from '@/screens/WhatsNewDialog'
+import { WhatsNewSheet } from '@/screens/WhatsNewSheet'
 
 export function App() {
   const { t } = useI18n()
@@ -27,7 +27,7 @@ export function App() {
   return (
     <>
       <AppShell />
-      <WhatsNewDialog />
+      <WhatsNewSheet />
     </>
   )
 }

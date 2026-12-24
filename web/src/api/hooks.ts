@@ -142,7 +142,7 @@ export function useReleases(id: string | null) {
   })
 }
 
-export type KeyBackup = { key_id: string; confirmed: boolean; other_key?: string[] }
+export type KeyBackup = { key_id: string; confirmed: boolean; notice_dismissed?: boolean; other_key?: string[] }
 
 /** Which secret key the installation uses and whether its copy in a safe place was confirmed. */
 export function useKeyBackup() {

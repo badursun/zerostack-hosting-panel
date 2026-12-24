@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Check } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api/client'
 import { useKeyBackup, useSavedWithOtherKey, type KeyBackup as KeyBackupState } from '@/api/hooks'
@@ -101,10 +101,16 @@ function itemLabels(t: ReturnType<typeof useI18n>['t'], names: string[]): string
   return [...counts].map(([label, n]) => (n > 1 ? `${label} (${n})` : label))
 }
 
-/** The reminders on the overview: copy the key, and enter again what an older key saved. */
+/** The reminders on the overview: copy the key (optional, so it can be closed for good), and
+ * enter again what an older key saved. */
 export function KeyBackupNotice() {
   const { t } = useI18n()
+  const qc = useQueryClient()
   const state = useKeyBackup()
+  const dismiss = useMutation({
+    mutationFn: () => api<KeyBackupState>('POST', '/api/key-backup/dismiss'),
+    onSuccess: (v) => qc.setQueryData(['key-backup'], v),
+  })
   if (!state.data) return null
   const lost = state.data.other_key?.length ?? 0
   return (
@@ -117,12 +123,27 @@ export function KeyBackupNotice() {
           </Link>
         </Notice>
       )}
-      {!state.data.confirmed && (
+      {!state.data.confirmed && !state.data.notice_dismissed && !dismiss.isSuccess && (
         <Notice kind="warn">
-          <p>{t('keyBackup.notice')}</p>
-          <Link to="/settings/security" className="w-fit font-medium underline underline-offset-4">
-            {t('keyBackup.noticeAction')}
-          </Link>
+          <div className="flex items-start gap-2">
+            <div className="grid min-w-0 flex-1 gap-1">
+              <p>{t('keyBackup.notice')}</p>
+              <Link to="/settings/security" className="w-fit font-medium underline underline-offset-4">
+                {t('keyBackup.noticeAction')}
+              </Link>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="-me-1 -mt-1 shrink-0"
+              aria-label={t('keyBackup.noticeDismiss')}
+              disabled={dismiss.isPending}
+              onClick={() => dismiss.mutate()}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
         </Notice>
       )}
     </>

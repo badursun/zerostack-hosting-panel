@@ -124,3 +124,57 @@ export function changelogFor(changelog: string, from: string, to: string): strin
     .filter(Boolean)
     .join('\n\n')
 }
+
+export type NotesSummary = { title: string; text: string }
+
+const MAX_NAMES = 6
+
+/**
+ * A few lines for the update page; the full notes open in a sheet. Per release section, its
+ * opening paragraph; without one, the bold names of its top-level items ("Site agent, AI
+ * providers, …"); without those, its first item. Markdown inline formatting is kept.
+ */
+export function changelogSummary(notes: string): NotesSummary[] {
+  type Part = NotesSummary & { intro: string[]; introOver: boolean; names: string[]; first: string }
+  const parts: Part[] = []
+  let part: Part | null = null
+  const begin = (title: string): Part => {
+    const next: Part = { title, text: '', intro: [], introOver: false, names: [], first: '' }
+    parts.push(next)
+    return next
+  }
+  for (const line of notes.split(/\r?\n/)) {
+    const heading = /^##\s+(.+)$/.exec(line)
+    if (heading) {
+      part = begin(heading[1]!.replace(/^\[([^\]]+)\].*$/, '$1').trim())
+      continue
+    }
+    const p: Part = part ?? (part = begin(''))
+    const item = /^[-*+]\s+(.+)$/.exec(line)
+    if (item) {
+      p.introOver = true
+      const text = item[1]!.trim()
+      if (!p.first) p.first = text
+      const name = /^\*\*(.+?)\*\*/.exec(text)
+      if (name) p.names.push(name[1]!)
+      continue
+    }
+    if (!line.trim()) {
+      if (p.intro.length > 0) p.introOver = true
+      continue
+    }
+    if (/^\s/.test(line) || /^(#|```|>|\d+[.)]\s)/.test(line) || /^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      p.introOver = true
+      continue
+    }
+    if (!p.introOver) p.intro.push(line.trim())
+  }
+  return parts
+    .map(({ title, intro, names, first }) => {
+      let text = intro.join(' ')
+      if (!text && names.length > 0) text = names.slice(0, MAX_NAMES).join(', ') + (names.length > MAX_NAMES ? ', …' : '')
+      if (!text) text = first
+      return { title, text }
+    })
+    .filter((s) => s.text)
+}

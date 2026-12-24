@@ -27,8 +27,8 @@ test('"What\'s new" shows once after an update and not again after "Got it"', as
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
 
-  const dialog = page.getByRole('alertdialog', { name: "What's new in v0.2.0" })
-  await expect(dialog).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: "What's new in v0.2.0" })
+  await expect(dialog).toHaveAttribute('data-open', 'true')
   await expect(dialog.getByRole('listitem')).toHaveCount(6)
   await expect(dialog.getByRole('link', { name: 'Full change log' })).toHaveAttribute('href', /\/releases\/tag\/v0\.2\.0$/)
   await dialog.getByRole('button', { name: 'Got it' }).click()
@@ -39,7 +39,7 @@ test('"What\'s new" shows once after an update and not again after "Got it"', as
   // Seen is kept on the server: a new page load does not show it again.
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
-  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: "What's new in v0.2.0" })).toHaveCount(0)
   expect(marks).toBe(1)
   expect(problems).toEqual([])
 })
