@@ -216,6 +216,7 @@ export function AgentProviders() {
       >
         {adding && (
           <AddProvider
+            taken={new Set((providers.data ?? []).map((p) => p.kind))}
             onAdded={(id, ok) => {
               setAdding(false)
               // A working key shows what it offers at once.
@@ -250,15 +251,18 @@ export function AgentProviders() {
   )
 }
 
-function AddProvider({ onAdded }: { onAdded: (id: string, ok: boolean) => void }) {
+/** One account per vendor: a vendor already added is shown, but cannot be chosen again; its key
+ * is changed in its own entry. */
+export function AddProvider({ taken, onAdded }: { taken: ReadonlySet<string>; onAdded: (id: string, ok: boolean) => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const toast = useToast()
-  const [kind, setKind] = useState<Kind>('anthropic')
+  const [kind, setKind] = useState<Kind>(() => kinds.find((k) => !taken.has(k)) ?? 'anthropic')
+  const kindTaken = taken.has(kind)
   const [key, setKey] = useState('')
   const add = useMutation({
     mutationFn: async () => {
-      // The vendor is the name; the server numbers a second account of it.
+      // The vendor is the name.
       const p = await agentProviderApi.add({ kind, key: key.trim() })
       // Test the new key at once; the answer shows in the provider's sheet.
       const checked = await agentProviderApi.check(p.id).catch(() => undefined)
@@ -289,7 +293,8 @@ function AddProvider({ onAdded }: { onAdded: (id: string, ok: boolean) => void }
           onChange={(v) => setKind(v as Kind)}
           options={kinds.map((k) => ({
             value: k,
-            label: t(`agentProviders.kind.${k}`),
+            label: taken.has(k) ? t('agentProviders.kindAdded', { name: t(`agentProviders.kind.${k}`) }) : t(`agentProviders.kind.${k}`),
+            disabled: taken.has(k),
           }))}
         />
       </div>
@@ -305,7 +310,7 @@ function AddProvider({ onAdded }: { onAdded: (id: string, ok: boolean) => void }
       <Button
         type="submit"
         className="w-fit"
-        disabled={!key.trim() || add.isPending}
+        disabled={!key.trim() || kindTaken || add.isPending}
       >
         {add.isPending ? t('agentProviders.testing') : t('agentProviders.save')}
       </Button>
