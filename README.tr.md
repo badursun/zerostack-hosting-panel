@@ -28,17 +28,17 @@
 <p align="center"><sub>ZeroStack paneli — yan menüyle Genel bakış (örnek veriler).</sub></p>
 
 > [!IMPORTANT]
-> `v0.1.0`, ZeroStack'in ilk kararlı sürümüdür. Testlerimizin dışında nelerin denendiğini ve nelerin denenmediğini
+> `v0.2.0`, ZeroStack'in güncel kararlı sürümüdür. Testlerimizin dışında nelerin denendiğini ve nelerin denenmediğini
 > burada yazıyoruz; kendi siteleriniz için kararı buna göre verin.
 >
 > Gerçek bir sunucuda veya gerçek bir hesapla denenenler: Traefik arkasında kurulum; sürüm adayları arasında (rc.1'den
-> rc.4'e) panelden imzalı güncelleme ve önceki sürüme elle dönüş; Git'ten yayınlama; Cloudflare DNS'e proxy'li A kaydı
+> rc.4'e) ve `v0.1.0`'dan panelden imzalı güncelleme ve önceki sürüme elle dönüş; Git'ten yayınlama; Cloudflare DNS'e proxy'li A kaydı
 > yazma ve Cloudflare SSL sertifikası kontrolü; SMTP üzerinden iletişim formu e-postası ve ziyaretçinin Turnstile
 > doğrulaması; WebP'ye çevirme, eski dinamik sayfa adreslerinin yönlendirilmesi ve eski Türkçe kodlamalardaki sayfalar;
-> Cloudflare R2'ye yedek ve tek site geri yükleme; bir Anthropic hesabıyla site ajanı, istekten yayınlanan sürüme kadar.
+> Cloudflare R2'ye yedek ve tek site geri yükleme; Anthropic ve OpenAI hesaplarıyla site ajanı, istekten yayınlanan sürüme kadar.
 >
 > Henüz denenmeyenler: izole bir sunucuda performans ölçümü (bu yüzden hız ve kapasite rakamı vermiyoruz); temiz bir
-> sunucuda her şeyi R2'den geri yükleme; OpenAI ve OpenCode Go ile site ajanı; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma,
+> sunucuda her şeyi R2'den geri yükleme; OpenCode Go ile site ajanı; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma,
 > Cloudflare önbelleğini temizleme, “Sitem atak altında” modunu veya bot korumasını açma; otomatik konteyner
 > testlerimiz dışında, boş bir sunucuya veya Caddy arkasına kurulum.
 
@@ -232,7 +232,7 @@ Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletme
 
 ### ZeroStack üretim için hazır mı?
 
-`v0.1.0` ilk kararlı sürümdür: sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği bu sayfanın başındaki listede yazar. `v1.0.0`'a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır; bu yüzden güncel tutun ve ona güvenmeden önce bir yedek deposu bağlayın. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek. Ayrıntılar (İngilizce): [ZeroStack'i işletmek](deploy/OPERATIONS.md) ve [SECURITY.md](SECURITY.md).
+`v0.2.0` güncel kararlı sürümdür: sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği bu sayfanın başındaki listede yazar. `v1.0.0`'a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır; bu yüzden güncel tutun ve ona güvenmeden önce bir yedek deposu bağlayın. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek. Ayrıntılar (İngilizce): [ZeroStack'i işletmek](deploy/OPERATIONS.md) ve [SECURITY.md](SECURITY.md).
 
 ### Statik sitede iletişim formu çalışır mı?
 

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 v0.2.0 brings AI to the panel in two ways that share one set of rules: a site agent you talk to in the panel, and access for AI clients such as Claude Code over MCP. It also makes the panel calmer, adds two-factor sign-in, safer handling of the secret key and many sites at once, and hardens previews, forms, sign-in, Git and backups.
 
 ### Added
