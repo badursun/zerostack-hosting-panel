@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,5 +37,37 @@ func TestSignVerify(t *testing.T) {
 	}
 	if _, _, ok := Verify(key, tok, PurposeThumb, now); ok {
 		t.Error("preview token accepted as a thumbnail token")
+	}
+}
+
+// Two links for the same site in the same second differ, so each opens once.
+func TestOneTimeLinksDiffer(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	exp := time.Now().Add(LinkTTL).Truncate(time.Second)
+	a, b := Sign(key, "s_aaaaaaaaaaaaaaaaaaaa", PurposePreview, exp), Sign(key, "s_aaaaaaaaaaaaaaaaaaaa", PurposePreview, exp)
+	if a == b {
+		t.Fatal("two preview links are the same")
+	}
+	for _, tok := range []string{a, b} {
+		if site, _, ok := Verify(key, tok, PurposePreview, time.Now()); !ok || site != "s_aaaaaaaaaaaaaaaaaaaa" {
+			t.Fatalf("verify %s: %v", tok, ok)
+		}
+	}
+	d1, d2 := SignDraft(key, "s_aaaaaaaaaaaaaaaaaaaa", "d_aaaaaaaaaaaaaaaaaaaa", PurposeDraft, exp), SignDraft(key, "s_aaaaaaaaaaaaaaaaaaaa", "d_aaaaaaaaaaaaaaaaaaaa", PurposeDraft, exp)
+	if d1 == d2 {
+		t.Fatal("two draft links are the same")
+	}
+	if _, _, _, ok := VerifyDraft(key, d1, PurposeDraft, time.Now()); !ok {
+		t.Fatal("draft link does not verify")
+	}
+	// The nonce is signed: changing it breaks the link.
+	parts := strings.Split(a, ".")
+	parts[3] = "AAAAAAAAAAA"
+	if _, _, ok := Verify(key, strings.Join(parts, "."), PurposePreview, time.Now()); ok {
+		t.Fatal("a changed nonce verified")
+	}
+	// Cookies and thumbnails stay as they were (no nonce).
+	if c := Sign(key, "s_aaaaaaaaaaaaaaaaaaaa", PurposeCookie, exp); strings.Count(c, ".") != 3 {
+		t.Fatalf("cookie token: %s", c)
 	}
 }

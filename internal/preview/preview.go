@@ -5,6 +5,7 @@ package preview
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"strconv"
@@ -46,9 +47,30 @@ func mac(key []byte, payload string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:18])
 }
 
+// oneTime: the links that open a preview work once (the origin keeps the used ones). They carry a
+// random nonce, so two links asked for in the same second differ and both open.
+func oneTime(purpose string) bool { return purpose == PurposePreview || purpose == PurposeDraft }
+
+func nonce() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func validNonce(n string) bool {
+	if len(n) != 11 {
+		return false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(n)
+	return err == nil
+}
+
 // Sign returns a token for site and purpose valid until exp.
 func Sign(key []byte, site, purpose string, exp time.Time) string {
 	payload := purpose + "." + site + "." + strconv.FormatInt(exp.Unix(), 10)
+	if oneTime(purpose) {
+		payload += "." + nonce()
+	}
 	return payload + "." + mac(key, payload)
 }
 
@@ -58,7 +80,11 @@ func Verify(key []byte, token, purpose string, now time.Time) (string, time.Time
 		return "", time.Time{}, false
 	}
 	parts := strings.Split(token, ".")
-	if len(parts) != 4 || parts[0] != purpose || !content.ValidSiteID(parts[1]) {
+	want := 4
+	if oneTime(purpose) {
+		want = 5
+	}
+	if len(parts) != want || parts[0] != purpose || !content.ValidSiteID(parts[1]) || want == 5 && !validNonce(parts[3]) {
 		return "", time.Time{}, false
 	}
 	sec, err := strconv.ParseInt(parts[2], 10, 64)
@@ -66,8 +92,8 @@ func Verify(key []byte, token, purpose string, now time.Time) (string, time.Time
 		return "", time.Time{}, false
 	}
 	exp := time.Unix(sec, 0)
-	want := mac(key, parts[0]+"."+parts[1]+"."+parts[2])
-	if !hmac.Equal([]byte(want), []byte(parts[3])) || !now.Before(exp) {
+	sig := mac(key, strings.Join(parts[:want-1], "."))
+	if !hmac.Equal([]byte(sig), []byte(parts[want-1])) || !now.Before(exp) {
 		return "", time.Time{}, false
 	}
 	return parts[1], exp, true
@@ -76,6 +102,9 @@ func Verify(key []byte, token, purpose string, now time.Time) (string, time.Time
 // SignDraft returns a token for one draft of a site, for purpose, valid until exp.
 func SignDraft(key []byte, site, draft, purpose string, exp time.Time) string {
 	payload := purpose + "." + site + "." + draft + "." + strconv.FormatInt(exp.Unix(), 10)
+	if oneTime(purpose) {
+		payload += "." + nonce()
+	}
 	return payload + "." + mac(key, payload)
 }
 
@@ -85,7 +114,11 @@ func VerifyDraft(key []byte, token, purpose string, now time.Time) (site, draft 
 		return "", "", time.Time{}, false
 	}
 	parts := strings.Split(token, ".")
-	if len(parts) != 5 || parts[0] != purpose || !content.ValidSiteID(parts[1]) || !content.ValidDraftID(parts[2]) {
+	want := 5
+	if oneTime(purpose) {
+		want = 6
+	}
+	if len(parts) != want || parts[0] != purpose || !content.ValidSiteID(parts[1]) || !content.ValidDraftID(parts[2]) || want == 6 && !validNonce(parts[4]) {
 		return "", "", time.Time{}, false
 	}
 	sec, err := strconv.ParseInt(parts[3], 10, 64)
@@ -93,8 +126,8 @@ func VerifyDraft(key []byte, token, purpose string, now time.Time) (site, draft 
 		return "", "", time.Time{}, false
 	}
 	exp = time.Unix(sec, 0)
-	want := mac(key, strings.Join(parts[:4], "."))
-	if !hmac.Equal([]byte(want), []byte(parts[4])) || !now.Before(exp) {
+	sig := mac(key, strings.Join(parts[:want-1], "."))
+	if !hmac.Equal([]byte(sig), []byte(parts[want-1])) || !now.Before(exp) {
 		return "", "", time.Time{}, false
 	}
 	return parts[1], parts[2], exp, true
