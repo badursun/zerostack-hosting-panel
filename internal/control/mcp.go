@@ -203,9 +203,14 @@ func (s *Server) mcpCallBody(ctx context.Context, h http.HandlerFunc, method, pa
 	if rec.over {
 		return nil, refuseMCP("mcp.answer_too_large", map[string]any{"max": mcpAnswerMax})
 	}
+	return rec.answer(method + " " + path)
+}
+
+// answer decodes a handler's answer held by the recorder: its JSON, or its refusal.
+func (rec *mcpRecorder) answer(what string) (map[string]any, error) {
 	var out map[string]any
 	if err := json.Unmarshal(rec.body.Bytes(), &out); err != nil {
-		return nil, fmt.Errorf("mcp: %s %s answered %d without JSON", method, path, rec.status())
+		return nil, fmt.Errorf("mcp: %s answered %d without JSON", what, rec.status())
 	}
 	if rec.status() >= 400 {
 		var apiErr struct {
@@ -213,7 +218,7 @@ func (s *Server) mcpCallBody(ctx context.Context, h http.HandlerFunc, method, pa
 		}
 		_ = json.Unmarshal(rec.body.Bytes(), &apiErr)
 		if rec.status() >= 500 || apiErr.Error.Code == "" {
-			return nil, fmt.Errorf("mcp: %s %s answered %d %s", method, path, rec.status(), apiErr.Error.Code)
+			return nil, fmt.Errorf("mcp: %s answered %d %s", what, rec.status(), apiErr.Error.Code)
 		}
 		return nil, refuseMCP(apiErr.Error.Code, apiErr.Error.Params)
 	}
