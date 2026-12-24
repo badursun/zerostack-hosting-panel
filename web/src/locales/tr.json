@@ -2741,6 +2741,9 @@
   "errors.agent.provider_limits_invalid": "Sınırlar sıfır ya da daha büyük olmalı.",
   "errors.agent.provider_price_invalid": "Fiyatlar sıfır ya da daha büyük olmalı.",
   "errors.agent.provider_wire_invalid": "Bu biçim seçilemez.",
+  "preview.preparing": "Önizleme hazırlanıyor…",
+  "agent.draft.working": "Ajan taslak üzerinde çalışıyor. Önizle ve Yayınla, iş bitince gelir.",
+  "agent.draft.unfinished": "Ajan işi bitirdiğini söylemeden durdu. Yayınlamadan önce değişikliklere ve önizlemeye bakın.",
   "agentProviders.modelsLoading": "Liste yükleniyor…",
   "agentProviders.modelCount": {
     "one": "{count} model",

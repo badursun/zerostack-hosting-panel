@@ -203,7 +203,7 @@ func TestAgentProviderValidation(t *testing.T) {
 	cookie, csrf := e.login()
 	for body, code := range map[string]string{
 		`{"kind":"gemini","name":"x","key":"sk-12345678"}`:     "agent.provider_kind_invalid",
-		`{"kind":"openai","name":"a\nb","key":"sk-12345678"}`:  "agent.provider_name_invalid",
+		`{"kind":"openai","name":"x\ny","key":"sk-12345678"}`:  "agent.provider_name_invalid",
 		`{"kind":"openai","name":"x","key":"short"}`:           "agent.provider_key_invalid",
 		`{"kind":"openai","name":"x","key":"has space 12345"}`: "agent.provider_key_invalid",
 	} {
@@ -214,6 +214,10 @@ func TestAgentProviderValidation(t *testing.T) {
 	}
 	p := addAgentProvider(t, e, cookie, csrf, provider.KindOpenAI, "sk-openai-12345678")
 	id := p["id"].(string)
+	rec := e.do(req{method: "POST", path: "/api/agent/providers", origin: origin, cookie: cookie, csrf: csrf, body: `{"kind":"opencode","key":"sk-opencode-1234"}`})
+	if rec.Code != 201 || decodeBody(t, rec)["name"] != "OpenCode Go" {
+		t.Fatalf("a provider without a name is called by its vendor: %d %s", rec.Code, rec.Body.String())
+	}
 	for body, code := range map[string]string{
 		`{"wires":{"gpt-6":"chat"}}`:                            "agent.provider_wire_invalid",
 		`{"prices":{"gpt-6":{"input":-1}}}`:                     "agent.provider_price_invalid",
@@ -345,5 +349,19 @@ func TestAgentProviderKeyFollowsKeyRotation(t *testing.T) {
 	got, err := secrets.NewBox(newMaster, e.s.db.W, e.s.db.R).Get(ctx, agentKeySecret(id))
 	if err != nil || got != "sk-openai-rotate-123" {
 		t.Fatalf("after rotation: %q %v", got, err)
+	}
+}
+
+func TestProbeModelPrefersASmallChatModel(t *testing.T) {
+	t.Parallel()
+	models := []provider.Model{{ID: "gpt-6-luna", Tools: true}, {ID: "gpt-image-3"}, {ID: "gpt-5.6-mini", Tools: true}}
+	if got := probeModel(models); got != "gpt-5.6-mini" {
+		t.Fatalf("probe: %s", got)
+	}
+	if got := probeModel(models[:2]); got != "gpt-6-luna" {
+		t.Fatalf("probe without a small one: %s", got)
+	}
+	if got := probeModel([]provider.Model{{ID: "x"}}); got != "" {
+		t.Fatalf("no tool model: %q", got)
 	}
 }

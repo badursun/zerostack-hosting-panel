@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -29,14 +30,18 @@ func (o *OpenAI) ID() string   { return o.id }
 func (o *OpenAI) Kind() string { return KindOpenAI }
 
 // openAIChatModel says whether a listed id is a chat model that calls tools through the Responses
-// API. OpenAI's list names ids only, without capabilities, so this is a small known-name filter:
-// GPT and o-series models, without the audio, image, speech, search and other special models.
+// API. OpenAI's list names ids only, without capabilities. So that a new model shows up on its own,
+// every GPT and o-series id passes except those whose name marks them as something else: realtime,
+// audio, speech, image, embedding, moderation, search and the open-weight gpt-oss models. One that
+// passes by mistake ends honestly with model_not_found when used.
+var openAIChatFamily = regexp.MustCompile(`^(gpt-|o[0-9])`)
+
 func openAIChatModel(id string) bool {
-	if !strings.HasPrefix(id, "gpt-") && !strings.HasPrefix(id, "o3") && !strings.HasPrefix(id, "o4") {
+	if !openAIChatFamily.MatchString(id) {
 		return false
 	}
-	for _, not := range []string{"audio", "realtime", "image", "transcribe", "tts", "search", "embedding",
-		"moderation", "instruct", "codex-mini", "chat-latest", "3.5"} {
+	for _, not := range []string{"live", "realtime", "audio", "tts", "transcribe", "image", "dall-e", "embedding",
+		"moderation", "search", "oss", "instruct", "codex-mini-latest", "deep-research", "computer-use"} {
 		if strings.Contains(id, not) {
 			return false
 		}
@@ -45,14 +50,9 @@ func openAIChatModel(id string) bool {
 }
 
 // openAIReasoning: GPT-5 and later and the o-series take reasoning settings.
-func openAIReasoning(id string) bool {
-	for _, p := range []string{"gpt-5", "gpt-6", "gpt-7", "o3", "o4"} {
-		if strings.HasPrefix(id, p) {
-			return true
-		}
-	}
-	return false
-}
+var openAIReasoningFamily = regexp.MustCompile(`^(o[0-9]|gpt-([5-9]|[1-9][0-9]))`)
+
+func openAIReasoning(id string) bool { return openAIReasoningFamily.MatchString(id) }
 
 // Models lists the key's chat models. Limits are not in OpenAI's list (0 = unknown), and there is
 // no price: a cost needs the user's own price in the settings.

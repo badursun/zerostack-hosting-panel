@@ -135,7 +135,7 @@ data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta"
 	`event: content_block_stop
 data: {"type":"content_block_stop","index":2}`,
 	`event: message_delta
-data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":80}}`,
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":80,"output_tokens_details":{"thinking_tokens":30}}}`,
 	`event: message_stop
 data: {"type":"message_stop"}`,
 }
@@ -204,7 +204,7 @@ func TestAnthropicStreamEventsResultAndRequest(t *testing.T) {
 		t.Fatalf("parts: %+v", res.Message.Parts)
 	}
 	u := res.Usage
-	if u.Input != 12 || u.Output != 80 || u.CacheRead != 30000 || u.CacheWrite != 2000 {
+	if u.Input != 12 || u.Output != 80 || u.CacheRead != 30000 || u.CacheWrite != 2000 || u.Reasoning != 30 {
 		t.Fatalf("usage: %+v", u)
 	}
 	want := (12*4 + 80*20 + 30000*0.20 + 2000*5) / 1e6

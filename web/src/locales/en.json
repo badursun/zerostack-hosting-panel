@@ -2749,6 +2749,9 @@
   "errors.agent.provider_limits_invalid": "Limits must be zero or more.",
   "errors.agent.provider_price_invalid": "Prices must be zero or more.",
   "errors.agent.provider_wire_invalid": "This format cannot be chosen.",
+  "preview.preparing": "Preparing the preview…",
+  "agent.draft.working": "The agent is working on the draft. Preview and Publish come when it is done.",
+  "agent.draft.unfinished": "The agent stopped before it said it was done. Look at the changes and the preview before you publish.",
   "agentProviders.modelsLoading": "Loading the list…",
   "agentProviders.modelCount": {
     "one": "{count} model",

@@ -158,15 +158,11 @@ func (s *Server) listAgentProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"providers": out})
 }
 
+// agentKindNames are the vendors' own names, used when a provider is added without one.
+var agentKindNames = map[string]string{provider.KindAnthropic: "Anthropic", provider.KindOpenAI: "OpenAI", provider.KindOpenCode: "OpenCode Go"}
+
 func validAgentName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= 60 && !strings.ContainsAny(name, "\r\n\t")
-}
-
-// agentVendorName is the name a provider gets when none is given: the vendor's own.
-var agentVendorName = map[string]string{
-	provider.KindAnthropic: "Anthropic",
-	provider.KindOpenAI:    "OpenAI",
-	provider.KindOpenCode:  "OpenCode Go",
 }
 
 // freeAgentProviderName returns base, or "base 2", "base 3", … when that name is taken.
@@ -229,7 +225,7 @@ func (s *Server) addAgentProvider(w http.ResponseWriter, r *http.Request) {
 	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
 		if in.Name == "" {
 			// The vendor is the name; a second account of the same vendor is numbered.
-			name, err := freeAgentProviderName(ctx, tx, agentVendorName[in.Kind])
+			name, err := freeAgentProviderName(ctx, tx, agentKindNames[in.Kind])
 			if err != nil {
 				return err
 			}
@@ -530,12 +526,7 @@ func (s *Server) probeAgentShapes(ctx context.Context, p provider.Provider, mode
 		s.log.Info("agent shapes: quota", "error", err)
 	}
 	if model == "" {
-		for _, m := range models {
-			if m.Tools {
-				model = m.ID
-				break
-			}
-		}
+		model = probeModel(models)
 	}
 	if model == "" {
 		return
@@ -548,6 +539,27 @@ func (s *Server) probeAgentShapes(ctx context.Context, p provider.Provider, mode
 	if _, err := p.Stream(ctx, req, func(provider.Event) {}); err != nil {
 		s.log.Info("agent shapes: stream", "model", model, "error", err)
 	}
+}
+
+// probeModel picks a small, cheap chat model for the shape check: one with tools whose name marks
+// it as small (mini, haiku, flash, nano, lite), else the first one with tools.
+func probeModel(models []provider.Model) string {
+	first := ""
+	for _, m := range models {
+		if !m.Tools {
+			continue
+		}
+		if first == "" {
+			first = m.ID
+		}
+		id := strings.ToLower(m.ID)
+		for _, small := range []string{"mini", "haiku", "flash", "nano", "lite"} {
+			if strings.Contains(id, small) {
+				return m.ID
+			}
+		}
+	}
+	return first
 }
 
 func (s *Server) forgetAgentModels(id string) {
