@@ -2534,5 +2534,8 @@
   "site.previewOpened": "Preview opened in a new tab. Other open preview tabs reload and show this site.",
   "guide.label.mcp-stdio": "MCP stdio bridge guide, opens in a new tab",
   "mcp.client.stdio": "Other (stdio)",
-  "mcp.client.stdio.where": "Install zerostack-mcp, then run in a terminal"
+  "mcp.client.stdio.where": "Install zerostack-mcp, then run in a terminal",
+  "whatsNew.title": "What's new in v{version}",
+  "whatsNew.changelog": "Full change log",
+  "whatsNew.gotIt": "Got it"
 }

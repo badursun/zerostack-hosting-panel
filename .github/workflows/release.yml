@@ -33,6 +33,7 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
             version=$GITHUB_REF_NAME
+            scripts/check-whats-new.sh "$version"
           else
             version=v0.0.0-rc.1
           fi
