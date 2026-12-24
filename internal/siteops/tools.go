@@ -66,7 +66,7 @@ var agentTools = []agentTool{
 	},
 	{
 		name:        "read_file",
-		description: "Read a text file of the draft, at most 256 KB per call; when the answer has next, call again with that offset for the rest. Other files give their size and type only.",
+		description: "Read a text file of the draft, at most 48 KB per call; when the answer has next, call again with that offset for the rest. Other files give their size and type only.",
 		schema:      `{"type":"object","properties":{"path":{"type":"string","description":"Site path, e.g. /index.html"},"offset":{"type":"integer","minimum":0}},"required":["path"],"additionalProperties":false}`,
 		run: func(ctx context.Context, l *Layer, p Principal, t Target, in json.RawMessage) (any, error) {
 			v, err := decode[struct {
@@ -76,7 +76,7 @@ var agentTools = []agentTool{
 			if err != nil {
 				return nil, err
 			}
-			return l.Read(ctx, p, t, v.Path, &Range{Offset: v.Offset})
+			return l.Read(ctx, p, t, v.Path, &Range{Offset: v.Offset, Length: AgentReadChunk})
 		},
 	},
 	{
@@ -198,6 +198,11 @@ var agentTools = []agentTool{
 	},
 }
 
+// AgentReadChunk is how much text one read_file call of the agent returns. With its JSON around it
+// the answer stays under what the agent runtime hands to the model in one tool result (64 KB),
+// so the offset of the rest (next) always arrives.
+const AgentReadChunk = 48 << 10
+
 // AgentTools is the site agent's tool list with JSON Schema inputs, byte-stable for prompt
 // caching.
 func (l *Layer) AgentTools() []provider.Tool {
@@ -226,11 +231,15 @@ func (l *Layer) RunAgentTool(ctx context.Context, p Principal, draftID, name str
 		if err != nil {
 			return nil, err
 		}
-		b, err := json.Marshal(res)
-		if err != nil {
+		// Without HTML escaping: a page's < > & would each grow to six bytes and push a read
+		// over what the model may get at once.
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(res); err != nil {
 			return nil, fmt.Errorf("tool %s: %w", name, err)
 		}
-		return b, nil
+		return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 	}
 	return nil, &publish.Error{Code: "tool.unknown", Params: map[string]any{"name": name}}
 }
