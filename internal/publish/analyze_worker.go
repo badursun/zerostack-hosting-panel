@@ -17,12 +17,17 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/workerproc"
 )
 
+// The analysis's time limits: per worker run and for the whole analysis. Variables only so
+// that tests about size limits are not decided by a slow machine's clock.
+var (
+	analyzeWorkerTimeout = 30 * time.Second
+	analyzeTotalBudget   = 90 * time.Second
+)
+
 const (
 	analyzeWorkerInputLimit  = 9 << 20
 	analyzeWorkerOutputLimit = 8 << 20
 	analyzeWorkerMemory      = 256 << 20
-	analyzeWorkerTimeout     = 30 * time.Second
-	analyzeTotalBudget       = 90 * time.Second
 	analyzeTextBatchBytes    = 3 << 20
 	analyzeTextBatchItems    = 512
 	analyzeImageBatchBytes   = 6 << 20
