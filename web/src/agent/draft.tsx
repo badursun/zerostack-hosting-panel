@@ -48,6 +48,8 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
   if (d.state === 'published') return <p className="text-muted-foreground border-t py-3 text-sm">{t('agent.draft.published', { n: d.published_generation ?? 0 })}</p>
   const changes = draft.data?.changes ?? []
   if (d.state !== 'open' || changes.length === 0) return null
+  // A file the agent changed again is no longer the live version.
+  const open = conflicts.filter((c) => !changes.some((ch) => ch.path === c))
   if (busy) return <p className="text-muted-foreground border-t py-3 text-sm" role="status">{t('agent.draft.working')}</p>
 
   async function preview() {
@@ -125,11 +127,11 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
           {t('agent.draft.update')}
         </Button>
       )}
-      {conflicts.length > 0 && (
+      {open.length > 0 && (
         <div className="grid gap-1 text-sm" role="status">
-          <p>{t('agent.draft.conflicts', { count: conflicts.length })}</p>
+          <p>{t('agent.draft.conflicts', { count: open.length })}</p>
           <ul className="text-muted-foreground font-mono text-xs">
-            {conflicts.map((c) => (
+            {open.map((c) => (
               <li key={c} className="truncate">
                 {c}
               </li>
