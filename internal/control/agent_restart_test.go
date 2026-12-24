@@ -194,7 +194,9 @@ func TestAgentTurnSurvivesARestart(t *testing.T) {
 	}
 	select {
 	case body := <-streamed:
-		if !strings.Contains(body, `"type":"tool-output-available"`) {
+		// How far the live stream got before the stop is a race with the shutdown; what counts is
+		// what the events say after the restart (below).
+		if !strings.Contains(body, `"type":"start"`) {
 			t.Fatalf("stream before the stop:\n%s", body)
 		}
 	case <-time.After(10 * time.Second):
