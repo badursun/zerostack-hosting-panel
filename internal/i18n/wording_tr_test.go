@@ -54,6 +54,18 @@ func TestTurkishTextsUseTheSameWords(t *testing.T) {
 		}
 		texts[name] = strings.Join(jsonValues(values, nil), "\n")
 	}
+	// "What's new" after an update: one file per release, each with its Turkish list.
+	news, err := filepath.Glob(filepath.Join(root, "web", "src", "whatsnew", "*.json"))
+	if err != nil || len(news) == 0 {
+		t.Fatalf("no \"What's new\" texts found: %v", err)
+	}
+	for _, name := range news {
+		var entry struct{ TR []string }
+		if err := json.Unmarshal(readText(t, name), &entry); err != nil || len(entry.TR) == 0 {
+			t.Fatalf("%s: no Turkish list (%v)", name, err)
+		}
+		texts[name] = strings.Join(entry.TR, "\n")
+	}
 	files := []string{filepath.Join(root, "README.tr.md")}
 	guides, err := filepath.Glob(filepath.Join(root, "deploy", "guides", "*.tr.md"))
 	if err != nil || len(guides) == 0 {

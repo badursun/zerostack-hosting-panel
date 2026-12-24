@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -20,6 +21,15 @@ type sessionInfo struct {
 	BusinessTimezone string `json:"business_timezone,omitempty"`
 	// Onboarding: the first steps after the installation are not done yet.
 	Onboarding bool `json:"onboarding,omitempty"`
+	// Version is the running version; WhatsNewSeen the release whose "What's new" the
+	// administrator closed last (empty before the first one).
+	Version      string `json:"version,omitempty"`
+	WhatsNewSeen string `json:"whats_new_seen,omitempty"`
+}
+
+func (s *Server) signedIn(ctx context.Context, username, csrf string) sessionInfo {
+	return sessionInfo{Authenticated: true, Username: username, CSRFToken: csrf, BusinessTimezone: s.businessTimezone(),
+		Onboarding: s.onboardingOpen(ctx), Version: s.updateVersion, WhatsNewSeen: s.whatsNewSeen(ctx)}
 }
 
 func (s *Server) businessTimezone() string {
@@ -60,7 +70,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(s.cookieName()); err == nil && s.auth.Touch(r.Context(), c.Value) == nil {
 		a, err := s.auth.GetAdmin(r.Context())
 		if err == nil {
-			writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: a.Username, CSRFToken: s.auth.CSRFToken(c.Value), BusinessTimezone: s.businessTimezone(), Onboarding: s.onboardingOpen(r.Context())})
+			writeJSON(w, http.StatusOK, s.signedIn(r.Context(), a.Username, s.auth.CSRFToken(c.Value)))
 			return
 		}
 	}
@@ -87,7 +97,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username s
 		return
 	}
 	s.setSessionCookie(w, id)
-	writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: username, CSRFToken: s.auth.CSRFToken(id), BusinessTimezone: s.businessTimezone(), Onboarding: s.onboardingOpen(r.Context())})
+	writeJSON(w, http.StatusOK, s.signedIn(r.Context(), username, s.auth.CSRFToken(id)))
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +227,9 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 	s.record(r, "auth.setup", req.Username, audit.OK, nil)
 	if err := s.setOnboarding(r.Context(), true); err != nil {
 		s.log.Error("cannot open the first steps", "error", err)
+	}
+	if err := s.markWhatsNewSeen(r.Context()); err != nil {
+		s.log.Error("cannot store the version as seen", "error", err)
 	}
 	s.startSession(w, r, req.Username)
 }

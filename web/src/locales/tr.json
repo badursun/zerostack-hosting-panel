@@ -2556,5 +2556,8 @@
     "one": "{count} yönlendirme de eklenir.",
     "other": "{count} yönlendirme de eklenir."
   },
-  "bulk.redirectsCut": "{count} yönlendirmenin yalnızca ilk {max} tanesi eklenir."
+  "bulk.redirectsCut": "{count} yönlendirmenin yalnızca ilk {max} tanesi eklenir.",
+  "whatsNew.title": "v{version} sürümünde neler yeni",
+  "whatsNew.changelog": "Tüm değişiklikler",
+  "whatsNew.gotIt": "Anladım"
 }

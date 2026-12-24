@@ -2564,5 +2564,8 @@
     "one": "{count} redirect comes with it.",
     "other": "{count} redirects come with it."
   },
-  "bulk.redirectsCut": "Only the first {max} of {count} redirects come with it."
+  "bulk.redirectsCut": "Only the first {max} of {count} redirects come with it.",
+  "whatsNew.title": "What's new in v{version}",
+  "whatsNew.changelog": "Full change log",
+  "whatsNew.gotIt": "Got it"
 }
