@@ -100,6 +100,12 @@ export const agentProviderApi = {
 }
 const listKey = ['agent', 'providers'] as const
 
+/** Puts a connection test's answer into the list at once (the list may still hold the state of
+ * before the test). */
+function applyCheck(qc: ReturnType<typeof useQueryClient>, id: string, r: { state: string; checked_at: number }) {
+  qc.setQueryData<AgentProvider[]>(listKey, (list) => list?.map((p) => (p.id === id ? { ...p, state: r.state, checked_at: r.checked_at } : p)))
+}
+
 export function useAgentProviders() {
   return useQuery({ queryKey: listKey, queryFn: agentProviderApi.list })
 }
@@ -258,11 +264,12 @@ function AddProvider({ onAdded }: { onAdded: (id: string) => void }) {
         key: key.trim(),
       })
       // Test the new key at once; the answer shows in the provider's sheet.
-      await agentProviderApi.check(p.id).catch(() => undefined)
-      return p
+      const checked = await agentProviderApi.check(p.id).catch(() => undefined)
+      return { p, checked }
     },
-    onSuccess: async (p) => {
+    onSuccess: async ({ p, checked }) => {
       await qc.invalidateQueries({ queryKey: listKey })
+      if (checked) applyCheck(qc, p.id, checked)
       toast(t('agentProviders.added'))
       onAdded(p.id)
     },
@@ -322,8 +329,8 @@ function ProviderDetails({ provider }: { provider: AgentProvider }) {
   const qc = useQueryClient()
   const check = useMutation({
     mutationFn: () => agentProviderApi.check(provider.id),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: listKey })
+    onSuccess: (r) => {
+      applyCheck(qc, provider.id, r)
       void qc.invalidateQueries({ queryKey: ['agent', 'models', provider.id] })
       void qc.invalidateQueries({ queryKey: ['agent', 'quota', provider.id] })
     },
@@ -682,7 +689,7 @@ function LimitsSection({ provider }: { provider: AgentProvider }) {
       <p className="text-muted-foreground text-xs">
         {t('agentProviders.limitsHint')}
       </p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid items-start gap-3 sm:grid-cols-2">
         <Field
           id="limit-tokens"
           label={t('agentProviders.tokensPerDay')}
@@ -726,11 +733,12 @@ function KeySection({ provider }: { provider: AgentProvider }) {
   const save = useMutation({
     mutationFn: async () => {
       await agentProviderApi.patch(provider.id, { key: key.trim() })
-      await agentProviderApi.check(provider.id).catch(() => undefined)
+      return agentProviderApi.check(provider.id).catch(() => undefined)
     },
-    onSuccess: async () => {
+    onSuccess: async (checked) => {
       setKey('')
       await qc.invalidateQueries({ queryKey: listKey })
+      if (checked) applyCheck(qc, provider.id, checked)
       await qc.invalidateQueries({
         queryKey: ['agent', 'models', provider.id],
       })
