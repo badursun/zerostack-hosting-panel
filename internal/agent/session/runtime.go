@@ -334,13 +334,13 @@ var errTurnTimeout = errors.New("turn took too long")
 func (r *Runtime) loop(ctx context.Context, t *turn, report *TurnReport) (string, string) {
 	s := t.s
 	scope := Scope{SessionID: s.ID, SiteID: s.SiteID, DraftID: s.DraftID}
-	if r.drafts != nil && scope.DraftID == "" {
+	if r.drafts != nil {
 		id, err := r.drafts.EnsureDraft(ctx, s)
 		if err != nil {
 			r.log.Error("cannot open the agent's draft", "session", s.ID, "error", err)
 			return "error", "agent.draft_failed"
 		}
-		if id != "" {
+		if id != "" && id != s.DraftID {
 			scope.DraftID = id
 			if _, err := r.db.W.ExecContext(t.ctx, `UPDATE agent_sessions SET draft_id = ? WHERE id = ?`, id, s.ID); err != nil {
 				return "error", "agent.failed"

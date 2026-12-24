@@ -1,0 +1,233 @@
+// The pieces of the agent chat, in the manner of shadcn-style AI components but written for this
+// panel (ADR-0026): a quiet line per tool step, plain message bubbles, one prompt box.
+import { useRef, useState } from 'react'
+import { ArrowUp, Paperclip, Square, X } from 'lucide-react'
+import { ApiError } from '@/api/client'
+import { uploadForm } from '@/api/upload'
+import { Button } from '@/components/ui/button'
+import { errorMessage } from '@/i18n/errors'
+import { useI18n } from '@/i18n/provider'
+import type { MessageKey } from '@/i18n/i18n'
+import { cn } from '@/lib/utils'
+import { Markdown } from '@/ui/markdown'
+import { StatusText } from '@/ui/status'
+import type { AgentUpload, AgentUsage } from './api'
+import type { ChatMessage, ChatPart } from './stream'
+
+type ToolPart = Extract<ChatPart, { toolCallId: string }>
+
+const toolWords: Record<string, MessageKey> = {
+  list_files: 'agent.tool.list_files',
+  search: 'agent.tool.search',
+  read_file: 'agent.tool.read_file',
+  write_file: 'agent.tool.write_file',
+  delete_file: 'agent.tool.delete_file',
+  move_file: 'agent.tool.move_file',
+  list_uploads: 'agent.tool.list_uploads',
+  place_upload: 'agent.tool.place_upload',
+  resize_images: 'agent.tool.resize_images',
+  list_changes: 'agent.tool.list_changes',
+}
+
+function toolPath(input: unknown): string {
+  if (!input || typeof input !== 'object') return ''
+  const v = input as Record<string, unknown>
+  const p = v.path ?? v.to ?? v.dir ?? v.query
+  return typeof p === 'string' ? p : ''
+}
+
+/** One tool call as a quiet line: what it did and on which file. */
+export function ToolStep({ part }: { part: ToolPart }) {
+  const { t } = useI18n()
+  const name = part.type.slice('tool-'.length)
+  const word = toolWords[name] ? t(toolWords[name]) : name
+  const path = toolPath(part.input)
+  const kind = part.state === 'output-error' ? 'bad' : part.state === 'output-available' ? 'ok' : 'info'
+  return (
+    <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs" data-tool={name}>
+      <StatusText kind={kind}>{word}</StatusText>
+      {path && <span className="min-w-0 truncate font-mono">{path}</span>}
+      {part.state === 'output-error' && part.errorText && <span className="sr-only">{part.errorText}</span>}
+    </div>
+  )
+}
+
+function usageOf(message: ChatMessage): AgentUsage | null {
+  let total: AgentUsage | null = null
+  for (const p of message.parts) {
+    if (p.type !== 'data-zs-usage') continue
+    const u = (p as { data: AgentUsage }).data
+    total ??= { input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 }
+    total.input += u.input
+    total.output += u.output
+    total.cache_read += u.cache_read
+    if (u.cost !== undefined) {
+      total.cost = (total.cost ?? 0) + u.cost
+      total.cost_source = total.cost_source && total.cost_source !== 'api' ? total.cost_source : u.cost_source
+    }
+  }
+  return total
+}
+
+/** Tokens are real figures; money only with where it came from, an estimate said as such. */
+export function UsageLine({ usage }: { usage: AgentUsage }) {
+  const { t } = useI18n()
+  const n = (v: number) => new Intl.NumberFormat(t.lang).format(v)
+  const parts = [t('agent.usage.tokens', { input: n(usage.input), output: n(usage.output) })]
+  if (usage.cache_read) parts.push(t('agent.usage.cache', { tokens: n(usage.cache_read) }))
+  if (usage.cost !== undefined) {
+    const money = new Intl.NumberFormat(t.lang, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }).format(usage.cost)
+    parts.push(usage.cost_source === 'api' ? money : t('agent.usage.estimate', { money }))
+  }
+  return <p className="text-muted-foreground text-[11px] tabular-nums">{parts.join(' · ')}</p>
+}
+
+export function MessageView({ message }: { message: ChatMessage }) {
+  if (message.role === 'user') {
+    const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+    const files = message.parts.filter((p) => p.type === 'data-zs-upload').length
+    return (
+      <div className="flex flex-col items-end gap-1">
+        {text && <div className="bg-muted max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap">{text}</div>}
+        {files > 0 && <UploadCount count={files} />}
+      </div>
+    )
+  }
+  const usage = usageOf(message)
+  return (
+    <div className="grid gap-2">
+      {message.parts.map((p, i) => {
+        if (p.type === 'text') return p.text ? <Markdown key={i} source={p.text} className="text-sm" /> : null
+        if ('toolCallId' in p) return <ToolStep key={p.toolCallId} part={p} />
+        return null
+      })}
+      {usage && <UsageLine usage={usage} />}
+    </div>
+  )
+}
+
+function UploadCount({ count }: { count: number }) {
+  const { t } = useI18n()
+  return <span className="text-muted-foreground text-xs">{t('agent.filesAttached', { count })}</span>
+}
+
+/** A stream or send error, in words. */
+export function ChatError({ code }: { code: string }) {
+  const { t } = useI18n()
+  return <p className="text-[var(--status-bad-fg)] text-sm">{errorMessage(t, new ApiError(0, code))}</p>
+}
+
+type Attachment = { key: string; name: string; state: 'uploading' | 'done' | 'error'; id?: string; error?: string }
+
+/**
+ * The prompt box: Enter sends, Shift+Enter breaks the line; Stop while a turn runs. Files come by
+ * the attach button (on phones it offers the camera and the gallery) or by dropping them on the
+ * box; they upload at once and go with the next message.
+ */
+export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessionId: string; busy: boolean; disabled?: boolean; onSend: (text: string, uploads: string[]) => void; onStop: () => void }) {
+  const { t } = useI18n()
+  const [text, setText] = useState('')
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [dragging, setDragging] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const uploading = files.some((f) => f.state === 'uploading')
+  const ready = files.filter((f) => f.state === 'done' && f.id).map((f) => f.id as string)
+
+  const add = (list: FileList | File[]) => {
+    for (const file of Array.from(list).slice(0, 20)) {
+      const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`
+      setFiles((all) => [...all, { key, name: file.name, state: 'uploading' }])
+      const form = new FormData()
+      form.append('files', file)
+      uploadForm<{ uploads: AgentUpload[] }>(`/api/agent/sessions/${encodeURIComponent(sessionId)}/uploads`, form, () => undefined)
+        .then((r) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, state: 'done', id: r.uploads[0]?.id } : f))))
+        .catch((e: unknown) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, state: 'error', error: errorMessage(t, e) } : f))))
+    }
+  }
+  const send = () => {
+    const v = text.trim()
+    if ((!v && ready.length === 0) || busy || disabled || uploading) return
+    onSend(v, ready)
+    setText('')
+    setFiles([])
+  }
+  return (
+    <form
+      className={cn('bg-background grid gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]', dragging && 'outline-primary outline-2 -outline-offset-2 outline-dashed')}
+      onSubmit={(e) => {
+        e.preventDefault()
+        send()
+      }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        setDragging(false)
+        add(e.dataTransfer.files)
+      }}
+    >
+      {files.length > 0 && (
+        <ul className="flex flex-wrap gap-2" aria-label={t('agent.attachments')}>
+          {files.map((f) => (
+            <li key={f.key} className="bg-muted flex max-w-full min-w-0 items-center gap-1.5 py-1 ps-2 pe-1 text-xs">
+              <StatusText kind={f.state === 'error' ? 'bad' : f.state === 'uploading' ? 'info' : 'ok'}>
+                <span className="max-w-40 truncate">{f.name}</span>
+              </StatusText>
+              {f.error && <span className="sr-only">{f.error}</span>}
+              <button type="button" className="text-muted-foreground hover:text-foreground p-1" aria-label={t('agent.removeFile', { name: f.name })} onClick={() => setFiles((all) => all.filter((x) => x.key !== f.key))}>
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-end gap-2">
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) add(e.target.files)
+            e.target.value = ''
+          }}
+        />
+        <Button type="button" variant="ghost" size="icon" disabled={disabled} onClick={() => input.current?.click()} aria-label={t('agent.attach')}>
+          <Paperclip />
+        </Button>
+        <label htmlFor="agent-prompt" className="sr-only">
+          {t('agent.prompt')}
+        </label>
+        <textarea
+          id="agent-prompt"
+          rows={1}
+          value={text}
+          disabled={disabled}
+          placeholder={t('agent.promptPlaceholder')}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              send()
+            }
+          }}
+          className={cn('border-input bg-background max-h-40 min-h-10 flex-1 resize-none border px-3 py-2 text-base sm:text-sm', 'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none')}
+        />
+        {busy ? (
+          <Button type="button" variant="outline" size="icon" onClick={onStop} aria-label={t('agent.stop')}>
+            <Square />
+          </Button>
+        ) : (
+          <Button type="submit" size="icon" disabled={(!text.trim() && ready.length === 0) || uploading || disabled} aria-label={t('agent.send')}>
+            <ArrowUp />
+          </Button>
+        )}
+      </div>
+    </form>
+  )
+}

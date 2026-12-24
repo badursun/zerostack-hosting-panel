@@ -318,6 +318,8 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	e.do(req{method: "POST", path: "/api/agent/sessions/" + agentID + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"hello"}`})
 	check("with an agent session", "/api/agent/sessions")
 	check("with an agent session", "/api/agent/sessions/"+agentID)
+	check("with an agent draft", "/api/agent/sessions/"+agentID+"/draft")
+	check("with an agent draft", "/api/agent/sessions/"+agentID+"/draft/file?path=/index.html")
 
 	// Every GET route the panel can call is exercised above, except binary downloads.
 	covered := map[string]bool{
@@ -341,6 +343,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		// The agent provider answers are checked with a fake vendor in agent_providers_test.go.
 		"/api/agent/providers": true, "/api/agent/providers/{id}/models": true, "/api/agent/providers/{id}/quota": true,
 		"/api/agent/sessions": true, "/api/agent/sessions/{id}": true,
+		"/api/agent/sessions/{id}/draft": true, "/api/agent/sessions/{id}/draft/file": true,
 	}
 	binary := map[string]string{
 		"/api/sites/{id}/files/raw":       "binary file download",

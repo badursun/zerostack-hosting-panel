@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test'
+import { signIn, siteZip, watchConsole } from './helpers'
+
+// The agent sheet opens from every screen and follows a session over its stream. No provider is
+// configured in the test server, so a turn ends with that reason, which the chat shows.
+test('agent sheet: start a session and see the turn end, from any screen', async ({ page }, info) => {
+  test.skip(!['desktop', 'phone-390', 'webkit'].includes(info.project.name), 'three browsers are enough')
+  const problems = watchConsole(page)
+  await signIn(page)
+
+  // A site to work on.
+  const name = `Agent ${info.project.name}`
+  await page.getByRole('button', { name: 'New site' }).first().click()
+  const newSite = page.getByRole('dialog', { name: 'New site' })
+  await newSite.getByLabel('Site name').fill(name)
+  await newSite.getByLabel('Domain').fill(`agent-${info.project.name}-${Date.now()}.example.com`)
+  await newSite.locator('input[type=file]').setInputFiles({ name: 'site.zip', mimeType: 'application/zip', buffer: siteZip(name) })
+  await newSite.getByRole('button', { name: 'Create site' }).click()
+  await expect(newSite.getByText('is published.')).toBeVisible()
+  await newSite.getByRole('button', { name: 'Done' }).click()
+  // In the top bar on wide screens, at the bottom corner on phones: one of them is shown.
+  const open = page.getByRole('button', { name: 'Agent', exact: true }).filter({ visible: true })
+
+  // Without providers the new-session form says where to add one.
+  await open.click()
+  const sheet = page.getByRole('dialog', { name: 'Site agent' })
+  await expect(sheet).toBeVisible()
+  await sheet.getByRole('button', { name: 'New session' }).click()
+  await expect(page.getByText('No AI provider yet. Add one under Settings → AI providers.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeHidden()
+
+  // With a provider (its settings come with G1, answered here) a session starts and its turn
+  // runs on the server; without a real provider it ends with that reason.
+  await page.route('**/api/agent/providers', (route) => route.fulfill({ json: { providers: [{ id: 'p1', kind: 'anthropic', name: 'Test provider', state: 'ok' }] } }))
+  await page.route('**/api/agent/providers/p1/models', (route) => route.fulfill({ json: { models: [{ id: 'm1', name: 'Model one', tools: true }] } }))
+  await page.goto('/audit')
+  await open.click()
+  await page.getByRole('dialog', { name: 'Site agent' }).getByRole('button', { name: 'New session' }).click()
+  const form = page.getByRole('dialog', { name: 'New session' })
+  await form.getByRole('combobox', { name: 'Site' }).click()
+  await page.getByRole('option', { name }).click()
+  await form.getByRole('combobox', { name: 'Provider' }).click()
+  await page.getByRole('option', { name: 'Test provider' }).click()
+  await form.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'Model one' }).click()
+  await form.getByRole('button', { name: 'Start' }).click()
+
+  const chat = page.getByRole('dialog', { name: 'Site agent' })
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Change the title to Hello')
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
+  await expect(chat.getByText('Change the title to Hello')).toBeVisible()
+  await expect(chat.getByText('No AI provider is set up for this session.', { exact: false })).toBeVisible()
+
+  // Files go with a message: chosen with the attach button (or dropped), uploaded at once.
+  await chat.locator('input[type=file]').setInputFiles({ name: 'hours.txt', mimeType: 'text/plain', buffer: Buffer.from('Mon-Fri 9-17\n') })
+  await expect(chat.getByRole('list', { name: 'Attached files' }).getByText('hours.txt')).toBeVisible()
+  await expect(chat.getByRole('button', { name: 'Send' })).toBeEnabled()
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Put these hours on the contact page')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await expect(chat.getByText('1 file attached')).toBeVisible()
+  await expect(chat.getByRole('list', { name: 'Attached files' })).toHaveCount(0)
+
+  // The draft bar (its content is given here: no model ran): changes, a read-only file, and a
+  // Publish that refuses when the live site changed meanwhile.
+  await page.route('**/api/agent/sessions/*/draft', (route) =>
+    route.fulfill({
+      json: { draft: { id: 'd1', state: 'open', base_generation: 1, expires_at: '2027-01-07T00:00:00Z' }, changes: [{ path: '/contact.html', kind: 'changed', size: 120 }] },
+    }),
+  )
+  await page.route('**/api/agent/sessions/*/draft/file?*', (route) => route.fulfill({ json: { info: { size: 20, type: 'text/html' }, text: '<p>Mon-Fri 9-17</p>' } }))
+  await page.route('**/api/agent/sessions/*/draft/publish', (route) => route.fulfill({ status: 409, json: { error: { code: 'draft.live_changed' } } }))
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Thanks')
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
+  const bar = chat.getByRole('region', { name: 'Draft' })
+  await bar.getByRole('button', { name: '1 change in the draft' }).click()
+  await bar.getByRole('button', { name: '/contact.html' }).click()
+  const view = page.getByRole('dialog', { name: '/contact.html' })
+  await expect(view.getByText('<p>Mon-Fri 9-17</p>')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(view).toBeHidden()
+  await bar.getByRole('button', { name: 'Publish' }).click()
+  await expect(bar.getByText('The live site changed since the draft started, so it was not published.', { exact: false })).toBeVisible()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await page.route('**/api/agent/providers', (route) => route.fulfill({ json: { providers: [{ id: 'p1', kind: 'anthropic', name: 'Test provider', state: 'ok' }] } }))
+
+  // Closed, another screen opened in the panel, opened again: the same conversation is there.
+  await page.keyboard.press('Escape')
+  await expect(chat).toBeHidden()
+  if (info.project.name === 'phone-390') await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await open.click()
+  await expect(chat.getByText('Change the title to Hello')).toBeVisible()
+  await chat.getByRole('button', { name: 'Sessions' }).click()
+  await expect(chat.getByRole('button', { name: `Change the title to Hello ${name} Ready` })).toBeVisible()
+  expect(problems).toEqual([])
+})

@@ -1,0 +1,278 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { StackableSheet } from '@/components/sheets'
+import { Button } from '@/components/ui/button'
+import { useSites } from '@/api/hooks'
+import { errorMessage } from '@/i18n/errors'
+import { useI18n } from '@/i18n/provider'
+import type { MessageKey } from '@/i18n/i18n'
+import { ConfirmDialog } from '@/ui/confirm'
+import { ErrorAlert } from '@/ui/form'
+import { Select } from '@/ui/select'
+import { StatusText } from '@/ui/status'
+import {
+  agentKeys,
+  createAgentSession,
+  deleteAgentSession,
+  lastChoice,
+  rememberChoice,
+  useAgentModels,
+  useAgentProviders,
+  useAgentSession,
+  useAgentSessions,
+  type AgentSession,
+} from './api'
+import { DraftBar } from './draft'
+import { ChatError, Composer, MessageView } from './parts'
+import { useAgentChat } from './use-agent-chat'
+
+type View = { kind: 'list' } | { kind: 'new'; siteId?: string } | { kind: 'chat'; id: string }
+
+type AgentValue = { open: boolean; openAgent: (siteId?: string) => void; close: () => void }
+
+const AgentContext = createContext<AgentValue | null>(null)
+
+/** Opens the agent from anywhere: the shell's button, a site's overview. */
+export function useAgent(): AgentValue {
+  const v = useContext(AgentContext)
+  if (!v) throw new Error('useAgent needs an AgentProvider above it')
+  return v
+}
+
+/**
+ * The agent sheet, mounted once in the app shell and kept mounted when closed, so a running turn
+ * keeps streaming into it while the user works elsewhere.
+ */
+export function AgentProvider({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const [view, setView] = useState<View>({ kind: 'list' })
+  const openAgent = useCallback((siteId?: string) => {
+    if (siteId) setView({ kind: 'new', siteId })
+    setOpen(true)
+  }, [])
+  const close = useCallback(() => setOpen(false), [])
+  const value = useMemo(() => ({ open, openAgent, close }), [open, openAgent, close])
+  return (
+    <AgentContext.Provider value={value}>
+      {children}
+      <AgentSheet open={open} onOpenChange={setOpen} view={view} setView={setView} />
+    </AgentContext.Provider>
+  )
+}
+
+const stateWords: Record<AgentSession['state'], MessageKey> = {
+  idle: 'agent.state.idle',
+  running: 'agent.state.running',
+  stopping: 'agent.state.stopping',
+  interrupted: 'agent.state.interrupted',
+  failed: 'agent.state.failed',
+}
+
+function stateKind(s: AgentSession['state']) {
+  return s === 'running' || s === 'stopping' ? 'info' : s === 'interrupted' || s === 'failed' ? 'warn' : 'muted'
+}
+
+function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOpenChange: (o: boolean) => void; view: View; setView: (v: View) => void }) {
+  const { t } = useI18n()
+  const title = view.kind === 'new' ? t('agent.new') : t('agent.title')
+  const back =
+    view.kind !== 'list' ? (
+      <Button variant="ghost" size="sm" onClick={() => setView({ kind: 'list' })}>
+        <ChevronLeft />
+        {t('agent.sessions')}
+      </Button>
+    ) : null
+  return (
+    <StackableSheet open={open} onOpenChange={onOpenChange} title={title} size="md" keepMounted stackId="agent" actions={back}>
+      {view.kind === 'list' && <SessionList active={open} onOpen={(id) => setView({ kind: 'chat', id })} onNew={() => setView({ kind: 'new' })} />}
+      {view.kind === 'new' && <NewSession key={view.siteId ?? ''} siteId={view.siteId} onCreated={(id) => setView({ kind: 'chat', id })} />}
+      {view.kind === 'chat' && <Chat key={view.id} id={view.id} onDeleted={() => setView({ kind: 'list' })} />}
+    </StackableSheet>
+  )
+}
+
+function SessionList({ active, onOpen, onNew }: { active: boolean; onOpen: (id: string) => void; onNew: () => void }) {
+  const { t } = useI18n()
+  const sessions = useAgentSessions(active)
+  const sites = useSites()
+  const siteName = (id: string) => sites.data?.find((s) => s.id === id)?.name ?? id
+  return (
+    <div className="grid gap-4">
+      <Button className="justify-self-start" onClick={onNew}>
+        <Plus />
+        {t('agent.new')}
+      </Button>
+      {sessions.data?.length === 0 && <p className="text-muted-foreground text-sm">{t('agent.empty')}</p>}
+      <ul className="divide-y border-y">
+        {sessions.data?.map((s) => (
+          <li key={s.id}>
+            <button type="button" onClick={() => onOpen(s.id)} className="hover:bg-muted/60 grid w-full gap-0.5 px-1 py-3 text-start">
+              <span className="truncate text-sm font-medium">{s.title || t('agent.untitled')}</span>
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="text-muted-foreground truncate text-xs">{siteName(s.site_id)}</span>
+                <StatusText kind={stateKind(s.state)}>{t(stateWords[s.state])}</StatusText>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: string) => void }) {
+  const { t } = useI18n()
+  const queryClient = useQueryClient()
+  const sites = useSites()
+  const providers = useAgentProviders(true)
+  const last = lastChoice()
+  const [site, setSite] = useState(siteId ?? '')
+  const [provider, setProvider] = useState(last.provider)
+  const [model, setModel] = useState(last.model)
+  const models = useAgentModels(provider)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  // A remembered provider that is gone is not offered.
+  const known = providers.data?.some((p) => p.id === provider)
+  const noProviders = providers.isSuccess && providers.data.length === 0
+  const create = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const s = await createAgentSession(site, provider, model)
+      rememberChoice(provider, model)
+      await queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
+      onCreated(s.id)
+    } catch (e) {
+      setError(errorMessage(t, e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void create()
+      }}
+    >
+      <div className="grid gap-1.5">
+        <label htmlFor="agent-site" className="text-sm font-medium">
+          {t('agent.site')}
+        </label>
+        <Select id="agent-site" value={site} onChange={setSite} placeholder={t('agent.sitePick')} options={(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))} />
+      </div>
+      {noProviders ? (
+        <p className="text-muted-foreground text-sm">{t('agent.noProviders')}</p>
+      ) : (
+        <>
+          <div className="grid gap-1.5">
+            <label htmlFor="agent-provider" className="text-sm font-medium">
+              {t('agent.provider')}
+            </label>
+            <Select
+              id="agent-provider"
+              value={known ? provider : ''}
+              onChange={(v) => {
+                setProvider(v)
+                setModel('')
+              }}
+              placeholder={t('agent.providerPick')}
+              options={(providers.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="agent-model" className="text-sm font-medium">
+              {t('agent.model')}
+            </label>
+            <Select
+              id="agent-model"
+              value={models.data?.some((m) => m.id === model) ? model : ''}
+              onChange={setModel}
+              disabled={!known}
+              placeholder={t('agent.modelPick')}
+              options={(models.data ?? []).filter((m) => m.tools).map((m) => ({ value: m.id, label: m.name || m.id }))}
+            />
+          </div>
+        </>
+      )}
+      <ErrorAlert message={error} />
+      <Button type="submit" className="justify-self-start" disabled={!site || !known || !model || busy}>
+        <Sparkles />
+        {t('agent.start')}
+      </Button>
+    </form>
+  )
+}
+
+function Chat({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+  const { t } = useI18n()
+  const session = useAgentSession(id)
+  if (session.isPending) return <p className="text-muted-foreground text-sm">{t('sheet.loading')}</p>
+  if (session.isError) return <ChatError code="agent.session_not_found" />
+  const s = session.data.session
+  return <ChatBody session={s} initial={session.data.messages} onDeleted={onDeleted} />
+}
+
+function ChatBody({ session, initial, onDeleted }: { session: AgentSession; initial: Parameters<typeof useAgentChat>[1]; onDeleted: () => void }) {
+  const { t } = useI18n()
+  const queryClient = useQueryClient()
+  const running = session.state === 'running' || session.state === 'stopping'
+  const chat = useAgentChat(session.id, initial, running)
+  const end = useRef<HTMLDivElement>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  // Follows the conversation as it grows.
+  useEffect(() => {
+    if (chat.messages.length > 0) end.current?.scrollIntoView?.({ block: 'end' })
+  }, [chat.messages])
+  // The session list shows the new state when a turn ends; the draft bar follows the changes.
+  useEffect(() => {
+    if (chat.status === 'ready') void queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
+  }, [chat.status, queryClient])
+  const fileEvents = chat.messages.at(-1)?.parts.filter((p) => p.type === 'data-zs-files').length ?? 0
+  const turnDone = chat.status === 'ready'
+  useEffect(() => {
+    if (fileEvents > 0 || turnDone) void queryClient.invalidateQueries({ queryKey: ['agent', 'draft', session.id] })
+  }, [fileEvents, turnDone, queryClient, session.id])
+  const error = chat.sendError || chat.meta.error || (chat.meta.state === 'interrupted' || session.state === 'interrupted' ? session.error || 'agent.interrupted_restart' : '')
+  return (
+    <div className="-mb-4 flex min-h-full flex-col">
+      <div className="flex-1 space-y-5 pb-4" aria-live="polite">
+        {chat.messages.map((m) => (
+          <MessageView key={m.id} message={m} />
+        ))}
+        {chat.status === 'reconnecting' && <StatusText kind="info">{t('agent.reconnecting')}</StatusText>}
+        {chat.busy && chat.status !== 'reconnecting' && <StatusText kind="info">{t('agent.state.running')}</StatusText>}
+        {error && !chat.busy && <ChatError code={error} />}
+        <div ref={end} />
+      </div>
+      <div className="sticky bottom-0 -mx-4 sm:-mx-6">
+        <div className="bg-background px-4 sm:px-6">
+          <DraftBar sessionId={session.id} busy={chat.busy} />
+        </div>
+        <Composer sessionId={session.id} busy={chat.busy} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
+      </div>
+      <div className="flex justify-end pt-2">
+        <Button variant="ghost" size="sm" disabled={chat.busy} onClick={() => setConfirmDelete(true)}>
+          <Trash2 />
+          {t('agent.delete')}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={t('agent.deleteTitle')}
+        description={t('agent.deleteText')}
+        confirmLabel={t('agent.delete')}
+        destructive
+        onConfirm={async () => {
+          await deleteAgentSession(session.id)
+          await queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
+          onDeleted()
+        }}
+      />
+    </div>
+  )
+}

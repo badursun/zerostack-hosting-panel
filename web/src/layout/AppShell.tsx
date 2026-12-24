@@ -17,6 +17,8 @@ import { MailLogPage } from '@/pages/MailLogPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SitesPage } from '@/pages/SitesPage'
 import { SiteSheets } from '@/sheets/SiteSheets'
+import { AgentButton, AgentHeaderButton } from '@/agent/AgentButton'
+import { AgentProvider } from '@/agent/AgentSheet'
 import { AppSidebar } from './AppSidebar'
 import { UpdateIndicator } from './UpdateIndicator'
 
@@ -32,6 +34,7 @@ export function AppShell() {
   useCloudflareAccounts()
   const page = pathname.startsWith('/audit') ? t('nav.audit') : pathname.startsWith('/mail-log') ? t('nav.mailLog') : pathname.startsWith('/settings') ? t('nav.settings') : pathname.startsWith('/sites') ? t('nav.sites') : t('nav.dashboard')
   return (
+    <AgentProvider>
     <SidebarProvider>
       <AppSidebar />
       {/* On wide screens the frame is as high as the window and only its content scrolls; on
@@ -49,9 +52,12 @@ export function AppShell() {
               </BreadcrumbItem>
             </BreadcrumbList>
           </Breadcrumb>
-          <UpdateIndicator />
+          <div className="ms-auto flex items-center gap-2">
+            <UpdateIndicator />
+            <AgentHeaderButton />
+          </div>
         </header>
-        <div key={pathname.split('/')[1]} data-page-scroll="" className="flex-1 overscroll-contain md:min-h-0 md:overflow-y-auto">
+        <div key={pathname.split('/')[1]} data-page-scroll="" className="flex-1 overscroll-contain max-md:pb-20 md:min-h-0 md:overflow-y-auto">
           <ErrorBoundary resetKey={pathname}>
           <Routes>
             <Route path="/" element={<Page><DashboardPage /></Page>} />
@@ -65,6 +71,8 @@ export function AppShell() {
         </div>
       </SidebarInset>
       <SiteSheets />
+      <AgentButton />
     </SidebarProvider>
+    </AgentProvider>
   )
 }
