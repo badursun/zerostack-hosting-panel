@@ -95,6 +95,30 @@ var agentTools = []agentTool{
 		},
 	},
 	{
+		name: "edit_file",
+		description: "Change a text file of the draft by replacing an exact piece of its text: old_text must appear exactly once " +
+			"(include enough of the lines around it), or set replace_all to change every occurrence. Use it for small changes, " +
+			"above all in large files; write_file replaces a whole file.",
+		schema: `{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string","minLength":1},` +
+			`"new_text":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["path","old_text","new_text"],"additionalProperties":false}`,
+		run: func(ctx context.Context, l *Layer, p Principal, t Target, in json.RawMessage) (any, error) {
+			v, err := decode[struct {
+				Path       string `json:"path"`
+				OldText    string `json:"old_text"`
+				NewText    string `json:"new_text"`
+				ReplaceAll bool   `json:"replace_all"`
+			}](in)
+			if err != nil {
+				return nil, err
+			}
+			c, n, err := l.Edit(ctx, p, t, v.Path, v.OldText, v.NewText, v.ReplaceAll)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"path": c.Path, "kind": c.Kind, "size": c.Size, "replacements": n}, nil
+		},
+	},
+	{
 		name:        "delete_file",
 		description: "Delete a file, or a folder with everything below it, from the draft.",
 		schema:      `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`,
