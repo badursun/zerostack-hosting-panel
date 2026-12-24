@@ -1,5 +1,5 @@
 // The first page. All words come from site/locales, the README files and the changelog.
-import { demand, motto, nextTag } from './demand.mjs'
+import { demand, motto } from './demand.mjs'
 import { escape, inline } from './readme.mjs'
 import { MARK, REPO, button, icon, link, panelOf, shell, tabs, windowOf } from './shell.mjs'
 
@@ -93,7 +93,7 @@ export function page(site) {
       <p class="note">${escape(t.hero.note)}</p>
       <button type="button" class="again" data-again>${icon.again}<span>${escape(t.hero.again)}</span></button>
     </div>
-    ${t.parts.items.map((p, i) => `<div class="part wrap" data-part="${i + 1}"><div class="part-in p-${['control', 'origin', 'data', 'guest'][i]}">${i ? '' : `<h2>${escape(t.parts.title)}</h2>`}<h3>${escape(p.name)}${p.next ? ` ${nextTag(t)}` : ''}</h3><p>${escape(p.text)}</p>${p.link ? `<p><a href="#on-demand">${escape(p.link)}</a></p>` : ''}</div></div>`).join('\n    ')}
+    ${t.parts.items.map((p, i) => `<div class="part wrap" data-part="${i + 1}"><div class="part-in p-${['control', 'origin', 'data', 'guest'][i]}">${i ? '' : `<h2>${escape(t.parts.title)}</h2>`}<h3>${escape(p.name)}</h3><p>${escape(p.text)}</p>${p.link ? `<p><a href="#on-demand">${escape(p.link)}</a></p>` : ''}</div></div>`).join('\n    ')}
   </div>
 </section>
 
@@ -159,7 +159,7 @@ ${demand(site)}
 <section class="end">
   <div class="wrap end-in">
     <svg class="end-mark" viewBox="0 0 128 128" aria-hidden="true">${MARK.map((d, i) => `<path class="m-${i}" d="${d}"/>`).join('')}</svg>
-    <div><h2>${motto(t.end.title)} ${nextTag(t)}</h2><p>${escape(t.end.text)}</p>
+    <div><h2>${motto(t.end.title)}</h2><p>${escape(t.end.text)}</p>
     <p class="actions">${button('#install', t.end.install)}${button(link(`/releases/download/${version}/test-site.zip`), t.end.example, 'quiet')}</p></div>
   </div>
 </section>
