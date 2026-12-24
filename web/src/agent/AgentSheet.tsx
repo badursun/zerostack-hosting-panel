@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, MoreHorizontal, Plus, Sparkles, X } from 'lucide-react'
+import { ChevronLeft, MoreHorizontal, Plus, Settings, Sparkles, X } from 'lucide-react'
+import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { StackableSheet } from '@/components/sheets'
 import { Button } from '@/components/ui/button'
@@ -81,8 +82,23 @@ function stateKind(s: AgentSession['state']) {
 
 function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOpenChange: (o: boolean) => void; view: View; setView: (v: View) => void }) {
   const { t } = useI18n()
+  const navigate = useNavigate()
   const sessions = useAgentSessions(open)
   const sites = useSites()
+  // Without a provider the agent cannot work: the sheet says so up front instead of offering a
+  // session. Asked again each time the sheet opens (and on focus), so a provider added meanwhile
+  // shows at once.
+  const providers = useAgentProviders(open)
+  const { refetch: refetchProviders } = providers
+  useEffect(() => {
+    if (open) void refetchProviders()
+  }, [open, refetchProviders])
+  const noProvider = providers.isSuccess && providers.data.length === 0
+  const newForm = view.kind === 'new' && !noProvider
+  const openSettings = () => {
+    onOpenChange(false)
+    navigate('/settings/ai')
+  }
   const chatId = view.kind === 'chat' ? view.id : null
   const listed = sessions.data?.find((s) => s.id === chatId)
   const opened = useAgentSession(listed ? null : chatId).data?.session
@@ -90,14 +106,14 @@ function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOp
   const models = useAgentModels(session?.provider_id ?? '')
   const siteName = (id: string) => sites.data?.find((x) => x.id === id)?.name ?? id
   const heading =
-    view.kind === 'new' ? t('agent.new') : view.kind === 'chat' && session ? sessionTitle(t, session, siteName(session.site_id)) : t('agent.title')
+    newForm ? t('agent.new') : view.kind === 'chat' && session ? sessionTitle(t, session, siteName(session.site_id)) : t('agent.title')
   const modelName = session ? (models.data?.find((m) => m.id === session.model)?.name ?? session.model) : ''
   // Every fact once: an untitled session already names its site in the title.
   const sub = view.kind === 'chat' && session ? [session.title ? siteName(session.site_id) : '', modelName].filter(Boolean).join(' · ') : ''
   // The sheet's own header (ADR-0026): back on the left, the session as the title, site and model
   // under it, rare actions in "…".
   return (
-    <StackableSheet open={open} onOpenChange={onOpenChange} title={view.kind === 'new' ? t('agent.new') : t('agent.title')} size="md" keepMounted stackId="agent" layout="custom">
+    <StackableSheet open={open} onOpenChange={onOpenChange} title={newForm ? t('agent.new') : t('agent.title')} size="md" keepMounted stackId="agent" layout="custom">
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex min-h-16 shrink-0 items-center gap-1 border-b px-2 py-3 sm:px-4">
           {view.kind !== 'list' && (
@@ -116,9 +132,12 @@ function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOp
           </Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
-          {view.kind === 'list' && <SessionList active={open} onOpen={(id) => setView({ kind: 'chat', id })} onNew={() => setView({ kind: 'new' })} />}
-          {view.kind === 'new' && <NewSession key={view.siteId ?? ''} siteId={view.siteId} onCreated={(id) => setView({ kind: 'chat', id })} />}
-          {view.kind === 'chat' && <Chat key={view.id} id={view.id} active={open} />}
+          {view.kind === 'list' && (
+            <SessionList active={open} noProvider={noProvider} onOpenSettings={openSettings} onOpen={(id) => setView({ kind: 'chat', id })} onNew={() => setView({ kind: 'new' })} />
+          )}
+          {view.kind === 'new' &&
+            (noProvider ? <NoProvider onOpenSettings={openSettings} /> : <NewSession key={view.siteId ?? ''} siteId={view.siteId} onCreated={(id) => setView({ kind: 'chat', id })} />)}
+          {view.kind === 'chat' && <Chat key={view.id} id={view.id} active={open} noProvider={noProvider} onOpenSettings={openSettings} />}
         </div>
       </div>
     </StackableSheet>
@@ -132,18 +151,48 @@ function sessionTitle(t: ReturnType<typeof useI18n>['t'], s: AgentSession, site:
   return t('agent.untitledAt', { site, when })
 }
 
-function SessionList({ active, onOpen, onNew }: { active: boolean; onOpen: (id: string) => void; onNew: () => void }) {
+/** No AI provider is set up: what is missing and the way to it, in place of a new session. */
+export function NoProvider({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="grid gap-3">
+      <p className="text-muted-foreground text-sm">{t('agent.noProviders')}</p>
+      <Button variant="outline" className="justify-self-start" onClick={onOpenSettings}>
+        <Settings />
+        {t('agent.openProviders')}
+      </Button>
+    </div>
+  )
+}
+
+function SessionList({
+  active,
+  noProvider,
+  onOpenSettings,
+  onOpen,
+  onNew,
+}: {
+  active: boolean
+  noProvider: boolean
+  onOpenSettings: () => void
+  onOpen: (id: string) => void
+  onNew: () => void
+}) {
   const { t } = useI18n()
   const sessions = useAgentSessions(active)
   const sites = useSites()
   const siteName = (id: string) => sites.data?.find((s) => s.id === id)?.name ?? id
   return (
     <div className="grid gap-4">
-      <Button className="justify-self-start" onClick={onNew}>
-        <Plus />
-        {t('agent.new')}
-      </Button>
-      {sessions.data?.length === 0 && <p className="text-muted-foreground text-sm">{t('agent.empty')}</p>}
+      {noProvider ? (
+        <NoProvider onOpenSettings={onOpenSettings} />
+      ) : (
+        <Button className="justify-self-start" onClick={onNew}>
+          <Plus />
+          {t('agent.new')}
+        </Button>
+      )}
+      {!noProvider && sessions.data?.length === 0 && <p className="text-muted-foreground text-sm">{t('agent.empty')}</p>}
       <ul className="divide-y border-y">
         {sessions.data?.map((s) => (
           <li key={s.id}>
@@ -181,7 +230,6 @@ function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: st
   const known = providers.data?.some((p) => p.id === provider)
   // A remembered model that the provider no longer lists does not count as chosen.
   const modelKnown = !!model && !!models.data?.some((m) => m.id === model && m.tools)
-  const noProviders = providers.isSuccess && providers.data.length === 0
   const create = async () => {
     setBusy(true)
     setError('')
@@ -210,10 +258,6 @@ function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: st
         </label>
         <Select id="agent-site" value={site} onChange={setSite} placeholder={t('agent.sitePick')} options={(sites.data ?? []).map((s) => ({ value: s.id, label: s.name }))} />
       </div>
-      {noProviders ? (
-        <p className="text-muted-foreground text-sm">{t('agent.noProviders')}</p>
-      ) : (
-        <>
           <div className="grid gap-1.5">
             <label htmlFor="agent-provider" className="text-sm font-medium">
               {t('agent.provider')}
@@ -242,8 +286,6 @@ function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: st
               options={(models.data ?? []).filter((m) => m.tools).map((m) => ({ value: m.id, label: m.name || m.id }))}
             />
           </div>
-        </>
-      )}
       <ErrorAlert message={error} />
       <Button type="submit" className="justify-self-start" disabled={!site || !known || !modelKnown || busy}>
         <Sparkles />
@@ -301,13 +343,13 @@ function SessionMenu({ session, onDeleted }: { session: AgentSession; onDeleted:
   )
 }
 
-function Chat({ id, active }: { id: string; active: boolean }) {
+function Chat({ id, active, noProvider, onOpenSettings }: { id: string; active: boolean; noProvider: boolean; onOpenSettings: () => void }) {
   const { t } = useI18n()
   const session = useAgentSession(id)
   if (session.isPending) return <p className="text-muted-foreground text-sm">{t('sheet.loading')}</p>
   if (session.isError) return <ChatError code="agent.session_not_found" />
   const s = session.data.session
-  return <ChatBody session={s} initial={session.data.messages} lastEventId={session.data.last_event_id} active={active} />
+  return <ChatBody session={s} initial={session.data.messages} lastEventId={session.data.last_event_id} active={active} noProvider={noProvider} onOpenSettings={onOpenSettings} />
 }
 
 function ChatBody({
@@ -315,11 +357,15 @@ function ChatBody({
   initial,
   lastEventId,
   active,
+  noProvider,
+  onOpenSettings,
 }: {
   session: AgentSession
   initial: Parameters<typeof useAgentChat>[1]
   lastEventId: number
   active: boolean
+  noProvider: boolean
+  onOpenSettings: () => void
 }) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
@@ -358,13 +404,20 @@ function ChatBody({
         ))}
         {chat.status === 'reconnecting' && <StatusText kind="info">{t('agent.reconnecting')}</StatusText>}
         {chat.busy && chat.status !== 'reconnecting' && <StatusText kind="info">{t('agent.state.running')}</StatusText>}
-        {error && !chat.busy && <ChatError code={error} />}
+        {error && !chat.busy && !(noProvider && error === 'agent.no_provider') && <ChatError code={error} />}
       </div>
       <div className="sticky bottom-0 -mx-4 sm:-mx-6">
         <div className="bg-background px-4 sm:px-6">
           <DraftBar sessionId={session.id} busy={chat.busy} unfinished={unfinished} />
         </div>
-        <Composer sessionId={session.id} busy={chat.busy} quietSend={publishable} onSend={send} onStop={() => void chat.stop()} />
+        {/* The history and its draft stay; only a new message needs a provider. */}
+        {noProvider && !chat.busy ? (
+          <div className="bg-background border-t px-4 py-3 sm:px-6">
+            <NoProvider onOpenSettings={onOpenSettings} />
+          </div>
+        ) : (
+          <Composer sessionId={session.id} busy={chat.busy} quietSend={publishable} onSend={send} onStop={() => void chat.stop()} />
+        )}
       </div>
     </div>
   )
