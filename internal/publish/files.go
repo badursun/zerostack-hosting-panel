@@ -43,7 +43,12 @@ func info(p string, e *content.Entry) FileInfo {
 
 // ListFiles returns every file and empty folder of the current generation.
 func (p *Publisher) ListFiles(ctx context.Context, id string) (Listing, error) {
-	ix, _, err := p.CurrentIndex(ctx, id)
+	return p.ListFilesIn(ctx, Live(id))
+}
+
+// ListFilesIn returns every file and empty folder of a target: the live site or a draft.
+func (p *Publisher) ListFilesIn(ctx context.Context, t Target) (Listing, error) {
+	ix, _, err := p.targetIndex(ctx, t)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -82,7 +87,12 @@ func cleanDirPath(p string) (string, error) {
 
 // OpenFile returns a reader for a file of the current generation.
 func (p *Publisher) OpenFile(ctx context.Context, id, path string) (*os.File, FileInfo, error) {
-	ix, _, err := p.CurrentIndex(ctx, id)
+	return p.OpenFileIn(ctx, Live(id), path)
+}
+
+// OpenFileIn returns a reader for a file of a target.
+func (p *Publisher) OpenFileIn(ctx context.Context, t Target, path string) (*os.File, FileInfo, error) {
+	ix, _, err := p.targetIndex(ctx, t)
 	if err != nil {
 		return nil, FileInfo{}, err
 	}
@@ -90,14 +100,19 @@ func (p *Publisher) OpenFile(ctx context.Context, id, path string) (*os.File, Fi
 		return nil, FileInfo{}, refuse("files.not_found", nil)
 	}
 	e := ix.Files[path]
-	f, err := os.Open(p.store.ObjectFile(id, e.SHA256))
+	f, err := os.Open(p.store.ObjectFile(t.Site, e.SHA256))
 	return f, info(path, e), err
 }
 
 // ReadText returns a file's content as UTF-8 text for the editor. A file in another known
 // encoding is decoded from that encoding (without its byte order mark).
 func (p *Publisher) ReadText(ctx context.Context, id, path string) (string, FileInfo, error) {
-	f, fi, err := p.OpenFile(ctx, id, path)
+	return p.ReadTextIn(ctx, Live(id), path)
+}
+
+// ReadTextIn is ReadText for a target.
+func (p *Publisher) ReadTextIn(ctx context.Context, t Target, path string) (string, FileInfo, error) {
+	f, fi, err := p.OpenFileIn(ctx, t, path)
 	if err != nil {
 		return "", fi, err
 	}
@@ -128,9 +143,17 @@ func (p *Publisher) ReadText(ctx context.Context, id, path string) (string, File
 
 // edit applies fn to a copy of the current files and publishes the result.
 func (p *Publisher) edit(ctx context.Context, id, reason, source string, fn func(files map[string]*content.Entry, dirs *[]string) error) error {
+	return p.editIn(ctx, Live(id), reason, source, fn)
+}
+
+// editIn is the one write path for files: it applies fn to a copy of the target's files and
+// publishes the result (live) or stores it as the draft's new state (draft). Both get the same
+// checks, derivatives and minification.
+func (p *Publisher) editIn(ctx context.Context, t Target, reason, source string, fn func(files map[string]*content.Entry, dirs *[]string) error) error {
+	id := t.Site
 	unlock := p.lock(id)
 	defer unlock()
-	ix, gen, err := p.CurrentIndex(ctx, id)
+	ix, gen, err := p.targetIndex(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -157,6 +180,9 @@ func (p *Publisher) edit(ctx context.Context, id, reason, source string, fn func
 	if err := p.applyMinifyIfEnabled(ctx, id, files, changed); err != nil {
 		return err
 	}
+	if t.Draft != "" {
+		return p.saveDraft(ctx, t, ix, files, dirs)
+	}
 	_, err = p.commit(ctx, id, gen, change{files: files, dirs: dirs, reason: reason, source: source})
 	return err
 }
@@ -173,12 +199,18 @@ func (p *Publisher) newEntry(id, path string, r io.Reader) (*content.Entry, erro
 // WriteFile creates or replaces a file. ifMatch must be the current ETag of an existing file
 // ("" to create a new one): a stale editor tab can never silently overwrite newer content.
 func (p *Publisher) WriteFile(ctx context.Context, id, path, ifMatch string, data []byte) (FileInfo, error) {
+	return p.WriteFileIn(ctx, Live(id), path, ifMatch, data)
+}
+
+// WriteFileIn is WriteFile for a target.
+func (p *Publisher) WriteFileIn(ctx context.Context, t Target, path, ifMatch string, data []byte) (FileInfo, error) {
+	id := t.Site
 	path, err := cleanFilePath(path)
 	if err != nil {
 		return FileInfo{}, err
 	}
 	var out FileInfo
-	err = p.edit(ctx, id, "edit", path, func(files map[string]*content.Entry, _ *[]string) error {
+	err = p.editIn(ctx, t, "edit", path, func(files map[string]*content.Entry, _ *[]string) error {
 		cur := files[path]
 		switch {
 		case cur == nil && ifMatch != "":
@@ -242,6 +274,12 @@ type Upload struct {
 
 // UploadFiles stores uploaded files into dir, replacing files with the same name.
 func (p *Publisher) UploadFiles(ctx context.Context, id, dir string, uploads []Upload) ([]FileInfo, error) {
+	return p.UploadFilesIn(ctx, Live(id), dir, uploads)
+}
+
+// UploadFilesIn is UploadFiles for a target.
+func (p *Publisher) UploadFilesIn(ctx context.Context, t Target, dir string, uploads []Upload) ([]FileInfo, error) {
+	id := t.Site
 	if dir != "/" {
 		d, err := cleanDirPath(dir)
 		if err != nil {
@@ -250,7 +288,7 @@ func (p *Publisher) UploadFiles(ctx context.Context, id, dir string, uploads []U
 		dir = d + "/"
 	}
 	var out []FileInfo
-	err := p.edit(ctx, id, "upload", dir, func(files map[string]*content.Entry, _ *[]string) error {
+	err := p.editIn(ctx, t, "upload", dir, func(files map[string]*content.Entry, _ *[]string) error {
 		for _, u := range uploads {
 			if u.Name == "" || strings.ContainsAny(u.Name, "/\\") {
 				return refuse("files.invalid_path", nil)
@@ -276,11 +314,16 @@ func (p *Publisher) UploadFiles(ctx context.Context, id, dir string, uploads []U
 
 // MakeDir creates an empty folder.
 func (p *Publisher) MakeDir(ctx context.Context, id, dir string) error {
+	return p.MakeDirIn(ctx, Live(id), dir)
+}
+
+// MakeDirIn is MakeDir for a target.
+func (p *Publisher) MakeDirIn(ctx context.Context, t Target, dir string) error {
 	d, err := cleanDirPath(dir)
 	if err != nil {
 		return err
 	}
-	return p.edit(ctx, id, "mkdir", d, func(files map[string]*content.Entry, dirs *[]string) error {
+	return p.editIn(ctx, t, "mkdir", d, func(files map[string]*content.Entry, dirs *[]string) error {
 		if files[d] != nil || slices.Contains(*dirs, d) || hasPrefix(files, d+"/") {
 			return refuse("files.exists", nil)
 		}
@@ -300,10 +343,16 @@ func hasPrefix(files map[string]*content.Entry, prefix string) bool {
 
 // Rename moves a file or a folder (with everything below it).
 func (p *Publisher) Rename(ctx context.Context, id, from, to string) error {
+	return p.RenameIn(ctx, Live(id), from, to)
+}
+
+// RenameIn is Rename for a target.
+func (p *Publisher) RenameIn(ctx context.Context, t Target, from, to string) error {
+	id := t.Site
 	if from == to {
 		return nil
 	}
-	return p.edit(ctx, id, "rename", from+" → "+to, func(files map[string]*content.Entry, dirs *[]string) error {
+	return p.editIn(ctx, t, "rename", from+" → "+to, func(files map[string]*content.Entry, dirs *[]string) error {
 		if e := files[from]; e != nil {
 			dst, err := cleanFilePath(to)
 			if err != nil {
@@ -361,7 +410,12 @@ func (p *Publisher) Rename(ctx context.Context, id, from, to string) error {
 
 // Remove deletes a file or a folder with everything below it.
 func (p *Publisher) Remove(ctx context.Context, id, path string) error {
-	return p.edit(ctx, id, "delete", path, func(files map[string]*content.Entry, dirs *[]string) error {
+	return p.RemoveIn(ctx, Live(id), path)
+}
+
+// RemoveIn is Remove for a target.
+func (p *Publisher) RemoveIn(ctx context.Context, t Target, path string) error {
+	return p.editIn(ctx, t, "delete", path, func(files map[string]*content.Entry, dirs *[]string) error {
 		if files[path] != nil {
 			delete(files, path)
 			return nil
@@ -407,11 +461,16 @@ const (
 // SearchText finds the lines of the site's text files (those the editor opens) that contain
 // query, case-insensitive, in path order. truncated tells that a limit ended the search early.
 func (p *Publisher) SearchText(ctx context.Context, id, query string, maxHits int) (hits []SearchHit, truncated bool, err error) {
+	return p.SearchTextIn(ctx, Live(id), query, maxHits)
+}
+
+// SearchTextIn is SearchText for a target.
+func (p *Publisher) SearchTextIn(ctx context.Context, t Target, query string, maxHits int) (hits []SearchHit, truncated bool, err error) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {
 		return nil, false, refuse("files.search_empty", nil)
 	}
-	l, err := p.ListFiles(ctx, id)
+	l, err := p.ListFilesIn(ctx, t)
 	if err != nil {
 		return nil, false, err
 	}
@@ -428,7 +487,7 @@ func (p *Publisher) SearchText(ctx context.Context, id, query string, maxHits in
 			return hits, true, nil
 		}
 		read += f.Size
-		text, _, err := p.ReadText(ctx, id, f.Path)
+		text, _, err := p.ReadTextIn(ctx, t, f.Path)
 		if err != nil {
 			continue // not text after all, or an encoding the editor cannot open
 		}
