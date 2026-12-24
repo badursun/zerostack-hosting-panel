@@ -114,7 +114,7 @@ export function McpTokens() {
         </div>
       </SettingsCard>
       <StackableSheet open={adding} onOpenChange={setAdding} title={t('mcp.connect')} size="md">
-        {adding && <NewToken onDone={() => setAdding(false)} />}
+        {adding && <NewToken taken={list.map((tk) => tk.name)} onDone={() => setAdding(false)} />}
       </StackableSheet>
       <ConfirmDialog
         open={!!revoking}
@@ -164,16 +164,24 @@ export function clientSnippets(endpoint: string, secret: string): Record<Client,
     ].join('\n'),
   }
 }
+/** The dated default name, numbered when a token of the same day already has it, so a second
+ * connection on one day is still one click. */
+export function freeName(base: string, taken: string[]): string {
+  const used = new Set(taken.map((n) => n.trim().toLowerCase()))
+  if (!used.has(base.toLowerCase())) return base
+  for (let i = 2; ; i++) if (!used.has(`${base} (${i})`.toLowerCase())) return `${base} (${i})`
+}
+
 type Client = 'code' | 'desktop' | 'cursor' | 'stdio'
 const CLIENTS: Client[] = ['code', 'desktop', 'cursor', 'stdio']
 
 /** One click by default: a dated name, full management, every site, 90 days. Everything else
  * waits under Advanced. */
-function NewToken({ onDone }: { onDone: () => void }) {
+function NewToken({ taken, onDone }: { taken: string[]; onDone: () => void }) {
   const { t, lang } = useI18n()
   const qc = useQueryClient()
   const sites = useSites()
-  const [name, setName] = useState(() => t('mcp.defaultName', { date: new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date()) }))
+  const [name, setName] = useState(() => freeName(t('mcp.defaultName', { date: new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date()) }), taken))
   const [preset, setPreset] = useState<Preset>('operator')
   const [custom, setCustom] = useState<Set<McpScope>>(new Set(['read']))
   const [someSites, setSomeSites] = useState(false)

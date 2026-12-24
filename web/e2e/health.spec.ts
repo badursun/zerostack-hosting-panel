@@ -63,6 +63,15 @@ test('site health signs, list filter, check now and daily mail setting', async (
   expect(geometry.header).not.toBeNull()
   expect(geometry.toast!.y).toBeGreaterThanOrEqual(geometry.header!.bottom - 1)
   expect(geometry.toast!.y).toBeLessThanOrEqual(geometry.header!.bottom + 24)
+  // It may lie over the page's top actions: a click or tap goes through it.
+  {
+    const through = await page.evaluate(() => {
+      const el = document.querySelector('[aria-live="polite"] [role="status"]')!
+      const r = el.getBoundingClientRect()
+      return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })
+    expect(through, 'a click on the toast reaches the page').toBe(true)
+  }
   await expect
     .poll(
       async () =>

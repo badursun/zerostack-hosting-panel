@@ -83,7 +83,7 @@ it('shows readable actions, site names, details and loads older pages by cursor'
                 action: 'site.create',
                 target: 's_1',
                 result: 'ok',
-                details: { files: 3, source: 'url' },
+                details: { files: 3, source: 'url', calls: 2, input_tokens: 10, ms: 276 },
               },
             ],
             next_cursor: 'c1',
@@ -104,6 +104,10 @@ it('shows readable actions, site names, details and loads older pages by cursor'
   expect(value('Action name in the log')).toBe('site.create')
   expect(value('File count')).toBe('3')
   expect(value('Source')).toBe('From a URL')
+  // The agent's numbers are named too, not shown by their raw key.
+  expect(value('Model calls')).toBe('2')
+  expect(value('Input tokens')).toBe('10')
+  expect(value('Duration in milliseconds')).toBe('276')
   expect(sheet.getByRole('button', { name: 'Copy: IP address' })).toBeInTheDocument()
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }))
   fireEvent.click(screen.getByRole('button', { name: 'Older' }))

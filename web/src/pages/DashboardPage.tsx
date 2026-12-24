@@ -222,9 +222,17 @@ function Traffic({ data }: { data: Dashboard }) {
 function Server({ data }: { data: Dashboard }) {
   const { t, lang } = useI18n()
   const { points, jobs, sites_bytes: size } = data.server
-  const last = points.at(-1)
+  // A sample counts once it read anything; until then the card only says when numbers come.
+  const valid = points.filter((p) => p.cpu >= 0 || p.mem_total > 0 || p.disk_total > 0)
+  const last = valid.at(-1)
+  const action = (jobs > 0 || last) && (
+    <span className="flex items-center gap-3">
+      {jobs > 0 && <StatusText kind="info">{t('dashboard.server.jobs', { count: jobs })}</StatusText>}
+      {last && <span className="text-muted-foreground text-xs tabular-nums">{t('dashboard.server.at', { time: new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }).format(new Date(last.at)) })}</span>}
+    </span>
+  )
   return (
-    <Panel title={t('dashboard.server')} action={jobs > 0 && <StatusText kind="info">{t('dashboard.server.jobs', { count: jobs })}</StatusText>}>
+    <Panel title={t('dashboard.server')} action={action}>
       {!last ? (
         <p className="text-muted-foreground text-sm">{t('dashboard.server.wait')}</p>
       ) : (
