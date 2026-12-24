@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,4 +195,32 @@ func age(t *testing.T, dir string, at time.Time) {
 		}
 		return nil
 	})
+}
+
+func TestGCKeepsSessionUploadsUntilTheSessionGoes(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	s := f.create("Alpha", "alpha.example.com")
+	u, err := f.p.AddUpload(ctx, s.ID, "sess-1", "notes.txt", strings.NewReader("kept for the session"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := f.p.store.ObjectFile(s.ID, u.SHA256)
+	f.now = f.now.Add(time.Hour)
+	age(t, filepath.Join(f.dir, "content", "sites", s.ID), f.now.Add(-30*time.Minute))
+	if _, err := f.p.GC(ctx, 10*time.Minute, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(obj); err != nil {
+		t.Fatalf("GC removed an upload the session still has: %v", err)
+	}
+	if err := f.p.DeleteSessionData(ctx, "sess-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.GC(ctx, 10*time.Minute, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(obj); !os.IsNotExist(err) {
+		t.Fatalf("upload of a deleted session kept: %v", err)
+	}
 }
