@@ -137,6 +137,9 @@ type messagesUsage struct {
 	CacheRead  *int     `json:"cache_read_input_tokens"`
 	CacheWrite *int     `json:"cache_creation_input_tokens"`
 	Cost       *float64 `json:"cost"` // OpenCode reports the cost here
+	Details    *struct {
+		Thinking int `json:"thinking_tokens"`
+	} `json:"output_tokens_details"`
 }
 
 func (m messagesUsage) into(u *Usage) {
@@ -149,6 +152,9 @@ func (m messagesUsage) into(u *Usage) {
 	set(&u.Output, m.Output)
 	set(&u.CacheRead, m.CacheRead)
 	set(&u.CacheWrite, m.CacheWrite)
+	if m.Details != nil {
+		u.Reasoning = m.Details.Thinking
+	}
 	if m.Cost != nil {
 		c := *m.Cost
 		u.Cost, u.CostSource = &c, PriceAPI
