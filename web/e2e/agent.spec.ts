@@ -152,6 +152,12 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await expect(view).toBeHidden()
   await bar.getByRole('button', { name: 'Publish' }).click()
   await expect(bar.getByText('The live site changed since the draft started, so it was not published.', { exact: false })).toBeVisible()
+  // The way out: update the draft from live; a file both changed is named, the rest carries over.
+  await page.route('**/api/agent/sessions/*/draft/update', (route) => route.fulfill({ json: { base_generation: 3, conflicts: ['/css/site.css'] } }))
+  await bar.getByRole('button', { name: 'Update the draft from the live site' }).click()
+  await expect(bar.getByText('This file was changed on the live site too', { exact: false })).toBeVisible()
+  await expect(bar.getByText('/css/site.css')).toBeVisible()
+  await expect(bar.getByRole('button', { name: 'Update the draft from the live site' })).toHaveCount(0)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await page.route('**/api/agent/providers', (route) => route.fulfill({ json: { providers: [{ id: 'p1', kind: 'anthropic', name: 'Test provider', state: 'ok' }] } }))
 
