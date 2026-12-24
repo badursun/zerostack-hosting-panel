@@ -2,6 +2,8 @@
 # A pull request that changes only documentation or the project site (scripts/ci-changes.sh)
 # skips the install, integration and browser tests; hygiene and check always run.
 # A push to develop runs hygiene and check only: the merged pull request ran the rest.
+# Towards develop the browser tests run only the specs the change needs (scripts/e2e-map.txt via
+# scripts/ci-e2e-select.sh; unknown or shared paths run them all); towards main they all run.
 # Towards develop, check reuses Go's cached test results for packages whose inputs did not change
 # and runs only the unit tests related to the change; towards main every test runs.
 name: CI
@@ -33,6 +35,8 @@ jobs:
         run: scripts/scan-private.sh
       - name: Documentation-only rule
         run: scripts/ci-changes-test.sh
+      - name: Browser test selection rule
+        run: scripts/ci-e2e-select-test.sh
       - name: What's new rule
         run: scripts/check-whats-new-test.sh
       # Towards main the release's list must be there: English and Turkish, 3 to 6 items, none
@@ -46,6 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       heavy: ${{ steps.paths.outputs.heavy }}
+      e2e: ${{ steps.paths.outputs.e2e }}
+      specs: ${{ steps.paths.outputs.specs }}
+      pickers: ${{ steps.paths.outputs.pickers }}
     steps:
       # A pull request is checked out as its merge commit: the first parent is the target branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,6 +62,7 @@ jobs:
         id: paths
         env:
           EVENT: ${{ github.event_name }}
+          TARGET: ${{ github.base_ref }}
         run: |
           # A push to develop: the merged pull request ran the install, integration and browser tests.
           if [ "$EVENT" != pull_request ]; then
@@ -62,10 +70,20 @@ jobs:
           fi
           # When the list cannot be read, everything runs.
           if ! paths="$(git diff --name-only HEAD^1 HEAD)"; then
-            echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0
+            printf 'heavy=true\ne2e=full\npickers=true\n' >> "$GITHUB_OUTPUT"
+            echo "Browser tests: full: the changed paths could not be read" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           printf '%s\n' "$paths"
           printf '%s\n' "$paths" | scripts/ci-changes.sh >> "$GITHUB_OUTPUT"
+          # Towards main every browser test runs; towards develop those the change needs.
+          if [ "$TARGET" = main ]; then
+            selection=$'e2e=full\nspecs=\npickers=true\nreason=full: towards main'
+          else
+            selection="$(printf '%s\n' "$paths" | BASE=HEAD^1 scripts/ci-e2e-select.sh)"
+          fi
+          printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
+          echo "Browser tests: $(printf '%s\n' "$selection" | sed -n 's/^reason=//p')" >> "$GITHUB_STEP_SUMMARY"
 
   check:
     name: check
@@ -166,11 +184,12 @@ jobs:
         run: make install-smoke
 
   # In parts beside each other, each with a server of its own. All projects of playwright.config.ts are in
-  # exactly one part; the first step fails when one is missing.
+  # exactly one part; the first step fails when one is missing. With a selection every part runs
+  # the selected specs; a part none of them has tests for passes.
   e2e:
     name: e2e (${{ matrix.part }})
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.e2e != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -270,12 +289,19 @@ jobs:
       - name: No project is left out
         run: scripts/check-e2e-parts.sh
       - name: Browser tests
-        run: pnpm --dir web exec playwright test $(printf -- '--project=%s ' $PROJECTS)
+        if: needs.changes.outputs.e2e == 'full' || needs.changes.outputs.specs != ''
+        run: |
+          args=($(printf -- '--project=%s ' $PROJECTS))
+          # shellcheck disable=SC2206 # the specs are a space-separated list of paths
+          [ "$E2E" = full ] || args+=(--pass-with-no-tests $SPECS)
+          pnpm --dir web exec playwright test "${args[@]}"
         env:
           CI: "1"
           PROJECTS: ${{ matrix.projects }}
+          E2E: ${{ needs.changes.outputs.e2e }}
+          SPECS: ${{ needs.changes.outputs.specs }}
       - name: Picker browser tests
-        if: matrix.pickers
+        if: matrix.pickers && needs.changes.outputs.pickers == 'true'
         run: pnpm --dir web exec playwright test -c playwright.pickers.config.ts
         env:
           CI: "1"
