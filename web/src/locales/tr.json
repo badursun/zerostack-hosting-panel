@@ -2588,6 +2588,7 @@
   "audit.action.draft.discard": "Taslağı atma",
   "audit.action.draft.preview": "Taslağı önizleme",
   "audit.action.draft.publish": "Taslağı yayınlama",
+  "audit.action.draft.update": "Taslağı canlıdan güncelleme",
   "audit.action.file.move": "Dosya veya klasörü taşıma",
   "audit.action.file.place_upload": "Yüklenen dosyayı siteye ekleme",
   "audit.action.images.resize": "Görselleri küçültme",
@@ -2634,6 +2635,8 @@
   "agent.tool.search": "Aradı",
   "agent.tool.read_file": "Okudu",
   "agent.tool.write_file": "Değiştirdi",
+  "agent.tool.edit_file": "Değiştirdi",
+  "agent.tool.other": "Bir araç kullandı",
   "agent.tool.delete_file": "Sildi",
   "agent.tool.move_file": "Taşıdı",
   "agent.tool.list_uploads": "Yüklenen dosyalara baktı",
@@ -2641,7 +2644,7 @@
   "agent.tool.resize_images": "Görselleri küçülttü",
   "agent.tool.list_changes": "Değişikliklere baktı",
   "errors.agent.no_provider": "Bu oturum için yapay zekâ sağlayıcısı ayarlı değil. Ayarlar → Yapay zekâ altından ekleyin.",
-  "errors.agent.provider_not_found": "Bu oturumun sağlayıcısı kaldırılmış. Yeni bir oturum başlatın.",
+  "errors.agent.provider_not_found": "Bu oturumun sağlayıcısı kaldırılmış. Sohbetin üstünden başka bir model seçin.",
   "errors.agent.session_not_found": "Bu oturum artık yok.",
   "errors.agent.busy": "Ajan hâlâ son mesaj üzerinde çalışıyor.",
   "errors.agent.too_many_running": "Şu an iki ajan oturumu çalışıyor. Biri bitince tekrar deneyin.",
@@ -2662,7 +2665,7 @@
   "errors.agent.no_credit": "Sağlayıcı hesabında kredi kalmamış.",
   "errors.agent.rate_limited": "Sağlayıcı yavaşlamamızı istiyor. Biraz sonra tekrar deneyin.",
   "errors.agent.overloaded": "Sağlayıcı şu an yoğun. Biraz sonra tekrar deneyin.",
-  "errors.agent.model_not_found": "Sağlayıcı bu modeli artık sunmuyor.",
+  "errors.agent.model_not_found": "Sağlayıcı bu modeli artık sunmuyor. Sohbetin üstünden başka bir model seçin.",
   "errors.agent.context_too_long": "Konuşma bu model için fazla uzun. Yeni bir oturum başlatın.",
   "errors.agent.network": "Sağlayıcıya ulaşılamadı.",
   "agent.draft.title": "Taslak",
@@ -2681,7 +2684,7 @@
   "agent.draft.discardText": "Ajanın değişiklikleri silinir. Canlı site değişmez.",
   "agent.draft.published": "{n}. sürüm olarak yayınlandı.",
   "agent.draft.expired": "Taslak 14 gün değişmediği için süresi doldu. Sonraki mesaj yeni bir taslak başlatır.",
-  "agent.draft.liveChanged": "Taslak başladıktan sonra canlı site değişti, bu yüzden yayınlanmadı. Ajandan değişikliği güncel site üzerinde yeniden yapmasını isteyin ya da taslağı atın.",
+  "agent.draft.liveChanged": "Taslak başladıktan sonra canlı site değişti, bu yüzden yayına alınmadı. Taslağı canlı siteden güncelleyin, sonra yeniden yayına alın.",
   "agent.draft.readOnly": "Taslak · salt okunur",
   "agent.draft.binary": "Metin dosyası değil ({size}).",
   "agent.attach": "Dosya ekle",
@@ -2791,5 +2794,11 @@
   "agent.backToSessions": "Oturumlara dön",
   "agent.untitledAt": "{site} · {when}",
   "agent.usage.total": "{tokens} token",
-  "agent.toolFailed": "yapılamadı"
+  "agent.toolFailed": "yapılamadı",
+  "agent.draft.update": "Taslağı canlı siteden güncelle",
+  "agent.draft.updated": "Taslak artık canlı siteden başlıyor. Önizlemeye bakıp yayına alın.",
+  "agent.draft.conflicts": {
+    "one": "Bu dosya canlı sitede de değişti; taslakta canlıdaki hâli kaldı. Ajandan değişikliğini orada yeniden yapmasını isteyin:",
+    "other": "Bu {count} dosya canlı sitede de değişti; taslakta canlıdaki hâlleri kaldı. Ajandan değişikliklerini orada yeniden yapmasını isteyin:"
+  }
 }

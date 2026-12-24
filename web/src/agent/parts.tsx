@@ -1,13 +1,13 @@
 // The pieces of the agent chat, in the manner of shadcn-style AI components but written for this
 // panel (ADR-0026): a quiet line per tool step, plain message bubbles, one prompt box.
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUp, Paperclip, Square, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { uploadForm } from '@/api/upload'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
-import type { MessageKey } from '@/i18n/i18n'
+import type { MessageKey, Translate } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/ui/markdown'
 import { StatusText } from '@/ui/status'
@@ -16,17 +16,11 @@ import type { ChatMessage, ChatPart } from './stream'
 
 type ToolPart = Extract<ChatPart, { toolCallId: string }>
 
-const toolWords: Record<string, MessageKey> = {
-  list_files: 'agent.tool.list_files',
-  search: 'agent.tool.search',
-  read_file: 'agent.tool.read_file',
-  write_file: 'agent.tool.write_file',
-  delete_file: 'agent.tool.delete_file',
-  move_file: 'agent.tool.move_file',
-  list_uploads: 'agent.tool.list_uploads',
-  place_upload: 'agent.tool.place_upload',
-  resize_images: 'agent.tool.resize_images',
-  list_changes: 'agent.tool.list_changes',
+/** What a tool did, in words; a tool this panel does not know gets a general one. A Go test checks that every tool of the agent has a text. */
+function toolWord(t: Translate, name: string): string {
+  const key = `agent.tool.${name}` as MessageKey
+  const word = t(key)
+  return word === key ? t('agent.tool.other') : word
 }
 
 function toolPath(input: unknown): string {
@@ -40,7 +34,7 @@ function toolPath(input: unknown): string {
 export function ToolStep({ part }: { part: ToolPart }) {
   const { t } = useI18n()
   const name = part.type.slice('tool-'.length)
-  const word = toolWords[name] ? t(toolWords[name]) : name
+  const word = toolWord(t, name)
   const path = toolPath(part.input)
   // Done is plain (ADR-0026, rule 3): a grey dot; running has the accent; a failure is red and says why.
   const kind = part.state === 'output-error' ? 'bad' : part.state === 'output-available' ? 'muted' : 'info'
@@ -165,6 +159,22 @@ const maxFiles = 20
 
 type Attachment = { key: string; name: string; state: 'uploading' | 'done' | 'error'; id?: string; error?: string }
 
+// The files waiting beside the typed text, kept in the same way; an upload that ends while
+// another view is open still arrives here.
+const noFiles: Attachment[] = []
+const waitingFiles = new Map<string, Attachment[]>()
+const fileListeners = new Set<() => void>()
+function subscribeFiles(listener: () => void) {
+  fileListeners.add(listener)
+  return () => void fileListeners.delete(listener)
+}
+function changeFiles(sessionId: string, change: (all: Attachment[]) => Attachment[]) {
+  const next = change(waitingFiles.get(sessionId) ?? noFiles)
+  if (next.length > 0) waitingFiles.set(sessionId, next)
+  else waitingFiles.delete(sessionId)
+  for (const listener of fileListeners) listener()
+}
+
 /**
  * The prompt box: Enter sends, Shift+Enter breaks the line; Stop while a turn runs. Files come by
  * the attach button (on phones it offers the camera and the gallery) or by dropping them on the
@@ -193,7 +203,11 @@ export function Composer({
     if (v) typedText.set(sessionId, v)
     else typedText.delete(sessionId)
   }
-  const [files, setFiles] = useState<Attachment[]>([])
+  const files = useSyncExternalStore(
+    subscribeFiles,
+    useCallback(() => waitingFiles.get(sessionId) ?? noFiles, [sessionId]),
+  )
+  const setFiles = (change: (all: Attachment[]) => Attachment[]) => changeFiles(sessionId, change)
   const [dragging, setDragging] = useState(false)
   const [tooMany, setTooMany] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -223,7 +237,7 @@ export function Composer({
     if ((!v && ready.length === 0) || busy || disabled || uploading) return
     onSend(v, ready)
     setText('')
-    setFiles([])
+    setFiles(() => [])
     setTooMany(false)
     if (box.current) box.current.style.height = ''
   }

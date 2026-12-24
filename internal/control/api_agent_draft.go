@@ -28,6 +28,7 @@ func (s *Server) agentDraftRoutes() []route {
 		{http.MethodPost, "/api/agent/sessions/{id}/draft/preview", true, s.previewAgentDraft},
 		{http.MethodPost, "/api/agent/sessions/{id}/draft/publish", true, s.publishAgentDraft},
 		{http.MethodPost, "/api/agent/sessions/{id}/draft/discard", true, s.discardAgentDraft},
+		{http.MethodPost, "/api/agent/sessions/{id}/draft/update", true, s.updateAgentDraft},
 	}
 }
 
@@ -189,6 +190,25 @@ func (s *Server) publishAgentDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rel)
+}
+
+// updateAgentDraft moves the draft onto the current live release after Publish was refused
+// because live changed; files both changed keep the live version and are listed.
+func (s *Server) updateAgentDraft(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.sessionDraft(w, r)
+	if !ok {
+		return
+	}
+	if sess.Running() {
+		writeError(w, http.StatusConflict, "agent.busy", nil)
+		return
+	}
+	up, err := s.ops.UpdateDraft(r.Context(), adminPrincipal, sess.DraftID)
+	if err != nil {
+		s.writeAgentDraftError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, up)
 }
 
 func (s *Server) discardAgentDraft(w http.ResponseWriter, r *http.Request) {

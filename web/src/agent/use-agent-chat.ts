@@ -16,7 +16,8 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
   const [meta, setMeta] = useState<StreamMeta>({})
   const [status, setStatus] = useState<ChatStatus>(running ? 'reconnecting' : 'ready')
   const [sendError, setSendError] = useState<string>('')
-  const lastId = useRef<string>(options.lastEventId !== undefined ? String(options.lastEventId) : '')
+  // A running turn is replayed from its start: its text is not among the stored messages yet.
+  const lastId = useRef<string>(!running && options.lastEventId !== undefined ? String(options.lastEventId) : '')
   const controller = useRef<AbortController | null>(null)
   const state = useRef({ messages: initial, meta: {} as StreamMeta })
 

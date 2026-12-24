@@ -14,7 +14,7 @@ import { formatBytes } from '@/lib/format'
 import { openPreviewTab } from '@/lib/preview-tab'
 import { ConfirmDialog } from '@/ui/confirm'
 import { useToast } from '@/ui/toast'
-import { agentDraftFile, discardAgentDraft, previewAgentDraft, publishAgentDraft, useAgentDraft, type AgentDraftChange } from './api'
+import { agentDraftFile, discardAgentDraft, previewAgentDraft, publishAgentDraft, updateAgentDraft, useAgentDraft, type AgentDraftChange } from './api'
 
 const kindWords: Record<AgentDraftChange['kind'], MessageKey> = {
   created: 'agent.draft.created',
@@ -37,6 +37,9 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
   const [publishing, setPublishing] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [error, setError] = useState('')
+  const [liveChanged, setLiveChanged] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const [conflicts, setConflicts] = useState<string[]>([])
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['agent', 'draft', sessionId] })
 
   const d = draft.data?.draft
@@ -57,14 +60,34 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
   async function publish() {
     setPublishing(true)
     setError('')
+    setLiveChanged(false)
     try {
       const rel = await publishAgentDraft(sessionId)
+      setConflicts([])
       toast(t('agent.draft.published', { n: rel.generation }))
       await refresh()
     } catch (e) {
-      setError(e instanceof ApiError && e.code === 'draft.live_changed' ? t('agent.draft.liveChanged') : errorMessage(t, e))
+      const changed = e instanceof ApiError && e.code === 'draft.live_changed'
+      setLiveChanged(changed)
+      setError(changed ? t('agent.draft.liveChanged') : errorMessage(t, e))
     } finally {
       setPublishing(false)
+    }
+  }
+
+  async function updateFromLive() {
+    setUpdating(true)
+    try {
+      const up = await updateAgentDraft(sessionId)
+      setError('')
+      setLiveChanged(false)
+      setConflicts(up.conflicts)
+      if (up.conflicts.length === 0) toast(t('agent.draft.updated'))
+      await refresh()
+    } catch (e) {
+      setError(errorMessage(t, e))
+    } finally {
+      setUpdating(false)
     }
   }
 
@@ -97,6 +120,23 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
       </div>
       {unfinished && <p className="text-[var(--status-warn-fg)] text-sm">{t('agent.draft.unfinished')}</p>}
       {error && <p className="text-[var(--status-bad-fg)] text-sm">{error}</p>}
+      {liveChanged && (
+        <Button variant="outline" size="sm" className="w-fit" disabled={updating} aria-busy={updating || undefined} onClick={() => void updateFromLive()}>
+          {t('agent.draft.update')}
+        </Button>
+      )}
+      {conflicts.length > 0 && (
+        <div className="grid gap-1 text-sm" role="status">
+          <p>{t('agent.draft.conflicts', { count: conflicts.length })}</p>
+          <ul className="text-muted-foreground font-mono text-xs">
+            {conflicts.map((c) => (
+              <li key={c} className="truncate">
+                {c}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {showList && (
         <ul className="divide-y border-y text-sm">
           {changes.map((c) => (

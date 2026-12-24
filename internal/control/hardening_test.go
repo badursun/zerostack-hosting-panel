@@ -138,6 +138,10 @@ func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	e.s.limiter.GlobalDelay = 0
+	// The cap holds per 10-minute window; on the wall clock the loop could cross a window boundary
+	// and start a fresh cap (CI: 130 rows across 12:10:00). A fixed time keeps it in one window.
+	now := time.Date(2026, 12, 24, 12, 5, 0, 0, time.UTC)
+	e.s.now = func() time.Time { return now }
 	for i := 0; i < 130; i++ {
 		e.do(req{method: "POST", path: "/api/session", origin: origin, remote: fmt.Sprintf("198.51.%d.7:1", i+1),
 			body: `{"username":"admin","password":"wrong password 123"}`})
