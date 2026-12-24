@@ -35,10 +35,10 @@
 > rc.4'e) panelden imzalı güncelleme ve önceki sürüme elle dönüş; Git'ten yayınlama; Cloudflare DNS'e proxy'li A kaydı
 > yazma ve Cloudflare SSL sertifikası kontrolü; SMTP üzerinden iletişim formu e-postası ve ziyaretçinin Turnstile
 > doğrulaması; WebP'ye çevirme, eski dinamik sayfa adreslerinin yönlendirilmesi ve eski Türkçe kodlamalardaki sayfalar;
-> Cloudflare R2'ye yedek ve tek site geri yükleme.
+> Cloudflare R2'ye yedek ve tek site geri yükleme; bir Anthropic hesabıyla site ajanı, istekten yayınlanan sürüme kadar.
 >
 > Henüz denenmeyenler: izole bir sunucuda performans ölçümü (bu yüzden hız ve kapasite rakamı vermiyoruz); temiz bir
-> sunucuda her şeyi R2'den geri yükleme; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma,
+> sunucuda her şeyi R2'den geri yükleme; OpenAI ve OpenCode Go ile site ajanı; Resend ile gönderim; Cloudflare origin sertifikası oluşturma ve kurma,
 > Cloudflare önbelleğini temizleme, “Sitem atak altında” modunu veya bot korumasını açma; otomatik konteyner
 > testlerimiz dışında, boş bir sunucuya veya Caddy arkasına kurulum.
 
@@ -124,7 +124,8 @@ kameradan.
 - **Çalışmaya devam eder** — konuşma sunucuda sürer: tarayıcıyı kapatsanız da devam eder, başka bir cihazdan açtığınızda
   oradadır.
 
-Ajan bu sürümde yenidir ve henüz gerçek sağlayıcı hesaplarıyla denenmedi.
+Ajan bu sürümde yenidir ve gerçek bir Anthropic hesabıyla denendi; OpenAI ve OpenCode Go ile çalıştığı henüz
+doğrulanmadı.
 
 ## Yapay zekâ erişimi, iki aşamalı giriş, birçok site birden
 
