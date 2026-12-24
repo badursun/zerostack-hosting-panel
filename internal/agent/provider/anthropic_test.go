@@ -415,3 +415,33 @@ func TestReadSSE(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestAnthropicReturnsTheUsageSoFarWhenTheStreamBreaks(t *testing.T) {
+	release := make(chan struct{})
+	_, srv := newFakeVendor(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		if anthropicModels(w, r) {
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1000,\"cache_read_input_tokens\":5000,\"output_tokens\":1}}}\n\n"+
+			"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+		w.(http.Flusher).Flush()
+		if r.URL.Query().Get("x") == "" {
+			<-release // held open until the client gives up
+		}
+	})
+	a := NewAnthropic("p1", testKey, srv.URL, nil)
+	if _, err := a.Models(context.Background()); err != nil { // capabilities first, so the timeout is the stream's
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	res, err := a.Stream(ctx, Request{Model: "claude-opus-5-6", MaxTokens: 10}, func(Event) {})
+	close(release)
+	if CodeOf(err) != CodeCanceled {
+		t.Fatalf("code: %v", err)
+	}
+	if res.Usage.Input != 1000 || res.Usage.CacheRead != 5000 || res.Usage.Cost == nil || res.Usage.CostSource != PriceTable {
+		t.Fatalf("usage so far: %+v", res.Usage)
+	}
+}
