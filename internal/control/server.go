@@ -419,6 +419,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.mcpTokenRoutes()...)
 	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
 	s.routes = append(s.routes, s.agentProviderRoutes()...)
+	s.agentProviders = s.agentProvider
 	agent, err := s.newAgentRuntime(ctx)
 	if err != nil {
 		return nil, err

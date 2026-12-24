@@ -327,3 +327,34 @@ func TestAgentProviderKeyFollowsKeyRotation(t *testing.T) {
 		t.Fatalf("after rotation: %q %v", got, err)
 	}
 }
+
+func TestAgentSessionsUseTheConfiguredProvider(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	vendor := newFakeAgentVendor(t, e)
+	cookie, csrf := e.login()
+	id := addAgentProvider(t, e, cookie, csrf, provider.KindAnthropic, agentTestKey)["id"].(string)
+	site := e.createSite(cookie, csrf, "Provider site", "provider.example.com")
+	rec := e.do(req{method: "POST", path: "/api/agent/sessions", cookie: cookie, csrf: csrf, origin: origin,
+		body: `{"site_id":"` + site + `","provider_id":"` + id + `","model":"claude-opus-5-6"}`})
+	if rec.Code != 201 {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	sid := decodeBody(t, rec)["id"].(string)
+	rec = e.do(req{method: "POST", path: "/api/agent/sessions/" + sid + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"Hello"}`})
+	body := rec.Body.String()
+	if rec.Code != 200 || strings.Contains(body, "errorText") || !strings.HasSuffix(body, "data: [DONE]\n\n") {
+		t.Fatalf("turn: %d\n%s", rec.Code, body)
+	}
+	vendor.mu.Lock()
+	defer vendor.mu.Unlock()
+	called := false
+	for i, p := range vendor.paths {
+		if p == "/v1/messages" && vendor.keys[i] == agentTestKey {
+			called = true
+		}
+	}
+	if !called {
+		t.Fatalf("the turn did not reach the provider: %v", vendor.paths)
+	}
+}

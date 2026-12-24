@@ -24,9 +24,8 @@ const agentSystemPrompt = `You change one static website on request of its owner
 	`change only what the request needs, and keep the site's existing style. Never invent content the owner did not give you. ` +
 	`When you are done, say in a few plain sentences what you changed.`
 
-// agentProviderResolver finds a configured provider by id, read at each call (tests set
-// s.agentProviders). Provider settings come with G1 part 4; until then every turn ends with
-// agent.no_provider.
+// agentProviderResolver finds a configured provider by id, read at each call: New sets
+// s.agentProviders to the settings' agentProvider, tests replace it with fakes.
 func (s *Server) agentProviderResolver() func(context.Context, string) (provider.Provider, error) {
 	return func(ctx context.Context, id string) (provider.Provider, error) {
 		if s.agentProviders == nil {
