@@ -11,9 +11,8 @@ const ToastContext = createContext<(text: string, tone?: Tone) => void>(() => un
 const STAY = { ok: 3000, error: 7000 } as const
 
 /** Results of what was just done, at the top right and gone by themselves; announced to screen
- * readers, no third-party styles injected. Below the top bar and the page actions, and below a
- * sheet's header, so close buttons and page actions stay free; on phones the page header wraps
- * taller, so the offset is larger. */
+ * readers, no third-party styles injected. Just below the top bar (3.5rem) and a sheet's header
+ * (4rem), so the sheet's close button stays free. */
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const push = useCallback((text: string, tone: Tone = 'ok') => setToasts((list) => [...list.slice(-2), { id: Date.now() + Math.random(), text, tone }]), [])
@@ -21,7 +20,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={push}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed end-4 top-[calc(13.5rem+env(safe-area-inset-top))] z-[60] grid w-[min(24rem,calc(100vw-2rem))] gap-2 sm:top-[calc(9.5rem+env(safe-area-inset-top))]">
+      <div aria-live="polite" className="pointer-events-none fixed end-4 top-[calc(4.5rem+env(safe-area-inset-top))] z-[60] grid w-[min(24rem,calc(100vw-2rem))] gap-2">
         {toasts.map((toast) => (
           <Message key={toast.id} toast={toast} onRemove={remove} />
         ))}

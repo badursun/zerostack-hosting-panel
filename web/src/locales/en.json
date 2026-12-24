@@ -1714,6 +1714,8 @@
   "update.apply.rowTitle": "Update to {version}",
   "update.apply.rowDesc": "Shows what will happen and asks for your password.",
   "update.changelog": "Changes",
+  "update.notes.open": "What changes",
+  "update.notes.title": "What changes in {version}",
   "update.neverChecked": "No update check has run yet.",
   "update.reason.notNewer": "You have the newest version.",
   "update.reason.prerelease": "Only a pre-release is newer. Turn on pre-releases to see it.",

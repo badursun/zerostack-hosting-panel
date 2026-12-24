@@ -1709,6 +1709,8 @@
   "update.apply.rowTitle": "{version} sürümüne güncelle",
   "update.apply.rowDesc": "Ne olacağını gösterir ve parolanızı sorar.",
   "update.changelog": "Değişiklikler",
+  "update.notes.open": "Neler değişti",
+  "update.notes.title": "{version} sürümünde neler değişti",
   "update.neverChecked": "Henüz güncelleme kontrolü yapılmadı.",
   "update.reason.notNewer": "En yeni sürümdesiniz.",
   "update.reason.prerelease": "Yalnızca bir ön sürüm daha yeni. Görmek için ön sürümleri açın.",

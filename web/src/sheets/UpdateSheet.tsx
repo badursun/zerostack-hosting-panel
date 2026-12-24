@@ -37,11 +37,15 @@ export function UpdateSheet({
   onClose,
   from,
   target,
+  onUpdated,
   pollMs = STEP_MS,
   timeoutMs = WAIT_MS,
 }: {
   open: boolean
   onClose: () => void
+  /** Closing after a successful update: the page loads the new version's panel, whose "What's
+   * new" then opens by itself. The browser still runs the old version's code until then. */
+  onUpdated?: () => void
   from: string
   target: string
   pollMs?: number
@@ -263,6 +267,7 @@ export function UpdateSheet({
   function close() {
     if (phase === 'progress') return
     onClose()
+    if (outcome?.kind === 'ok') onUpdated?.()
   }
 
   const step = phase === 'plan' ? 1 : phase === 'password' ? 2 : phase === 'progress' ? 3 : 4

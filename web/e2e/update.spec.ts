@@ -77,6 +77,20 @@ test('updates the panel from settings after showing the plan, then reconnects', 
     if (polls === 2) return json(route, updateInfo({ job: { id: 9, state: 'done', version: 'v0.2.0', error: '' } }))
     return json(route, { error: { code: 'internal' } }, 503)
   })
+  // After the restart the session names the new version; its "What's new" was not seen yet.
+  let seen = '0.1.0'
+  let marks = 0
+  await page.route('**/api/session', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    if (body.authenticated) Object.assign(body, { version: healthReady ? 'v0.2.0' : 'v0.1.0', whats_new_seen: seen })
+    await route.fulfill({ response, json: body })
+  })
+  await page.route('**/api/whats-new/seen', async (route) => {
+    marks += 1
+    seen = '0.2.0'
+    await route.fulfill({ json: { whats_new_seen: seen } })
+  })
   await page.route('**/api/update/check', async (route) => {
     checkCalls++
     current = { ...current, checked_at: Date.now() }
@@ -111,12 +125,21 @@ test('updates the panel from settings after showing the plan, then reconnects', 
   await expect(page).toHaveURL(/\/settings\/update$/)
   await expect(page.getByRole('heading', { name: 'New version v0.2.0' })).toBeVisible()
   expect(await page.getByText('v0.1.0').count()).toBeGreaterThan(0)
-  await expect(page.getByRole('heading', { name: 'What changed' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://example.com/notes')
-  await expect(page.getByText('<script>alert("raw")</script>')).toBeVisible()
-  expect(await page.locator('script').filter({ hasText: 'alert("raw")' }).count()).toBe(0)
+  // The page keeps a short summary; the full notes open in their own sheet.
+  await expect(page.getByText('The panel now updates itself from signed releases.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Release notes' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('01-update-page.png'), animations: 'disabled' })
+  await page.getByRole('button', { name: 'What changes' }).click()
+  const notes = page.getByRole('dialog', { name: 'What changes in v0.2.0' })
+  await expect(notes).toHaveAttribute('data-open', 'true')
+  await expect(notes.getByRole('heading', { name: 'What changed' })).toBeVisible()
+  await expect(notes.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://example.com/notes')
+  await expect(notes.getByText('<script>alert("raw")</script>')).toBeVisible()
+  expect(await page.locator('script').filter({ hasText: 'alert("raw")' }).count()).toBe(0)
+  await page.screenshot({ path: info.outputPath('01b-update-notes.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(notes).toBeHidden()
 
   await page.getByRole('button', { name: /Update to v0\.2\.0/ }).click()
   const sheet = page.getByRole('dialog', { name: 'Update to v0.2.0' })
@@ -150,14 +173,26 @@ test('updates the panel from settings after showing the plan, then reconnects', 
 
   await expect(sheet.getByText('The panel is now running v0.2.0.')).toBeVisible({ timeout: 20_000 })
   await expect(sheet.getByText('Sites stayed online.')).toBeVisible()
-  await expect(page.getByRole('status').filter({ hasText: 'Update installed. The panel is running v0.2.0.' })).toBeVisible()
+  const done = page.getByRole('status').filter({ hasText: 'Update installed. The panel is running v0.2.0.' })
+  await expect(done).toBeVisible()
+  // The toast stays clear of the sheet's close button.
+  const toastBox = await done.boundingBox()
+  const closeBox = await sheet.getByRole('button', { name: 'Close', exact: true }).boundingBox()
+  if (toastBox && closeBox) expect(toastBox.y).toBeGreaterThanOrEqual(closeBox.y + closeBox.height - 1)
   expect(applyCalls[1]).toEqual({ password: signInPassword, version: 'v0.2.0' })
   expect(polls).toBeGreaterThanOrEqual(3)
   expect(healthCalls).toBe(3)
   await page.screenshot({ path: info.outputPath('05-update-result.png'), animations: 'disabled' })
 
+  // Done loads the new version's panel, and its "What's new" opens by itself, once.
   await sheet.getByRole('button', { name: 'Done' }).click()
   await expect(sheet).toBeHidden()
+  const news = page.getByRole('dialog', { name: "What's new in v0.2.0" })
+  await expect(news).toHaveAttribute('data-open', 'true')
+  await page.screenshot({ path: info.outputPath('05b-whats-new.png'), animations: 'disabled' })
+  await news.getByRole('button', { name: 'Got it' }).click()
+  await expect(news).toBeHidden()
+  expect(marks).toBe(1)
   await expect(page.getByRole('heading', { name: 'New version v0.2.0' })).toBeHidden()
   await expect(page.getByText('v0.2.0').first()).toBeVisible()
   await expect(page.getByText('You have the newest version.')).toBeVisible()
