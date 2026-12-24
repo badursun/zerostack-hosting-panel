@@ -22,14 +22,15 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   // In the top bar on wide screens, at the bottom corner on phones: one of them is shown.
   const open = page.getByRole('button', { name: 'Agent', exact: true }).filter({ visible: true })
 
-  // Without providers the new-session form says where to add one.
+  // Without providers the sheet says so up front and leads to the settings; no session is offered.
   await open.click()
   const sheet = page.getByRole('dialog', { name: 'Site agent' })
   await expect(sheet).toBeVisible()
-  await sheet.getByRole('button', { name: 'New session' }).click()
-  await expect(page.getByText('No AI provider yet. Add one under Settings → AI.')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog', { name: 'New session' })).toBeHidden()
+  await expect(sheet.getByText('No AI provider is set up yet.', { exact: false })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'New session' })).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Open AI settings' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(page).toHaveURL(/\/settings\/ai$/)
 
   // With a provider (its settings come with G1, answered here) a session starts and its turn
   // runs on the server; without a real provider it ends with that reason.

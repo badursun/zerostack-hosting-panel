@@ -53,14 +53,12 @@ export function useAgentSession(id: string | null) {
   })
 }
 
-/** Configured providers (Settings → AI). An empty list until one is added. */
+/** Configured providers (Settings → AI). An empty list until one is added; a failed request is
+ * an error, not an empty list, so it never claims that none is set up. */
 export function useAgentProviders(enabled: boolean) {
   return useQuery({
     queryKey: agentKeys.providers,
-    queryFn: () =>
-      api<{ providers: AgentProvider[] }>('GET', '/api/agent/providers')
-        .then((r) => r.providers ?? [])
-        .catch(() => [] as AgentProvider[]),
+    queryFn: () => api<{ providers: AgentProvider[] | null }>('GET', '/api/agent/providers').then((r) => r.providers ?? []),
     enabled,
   })
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/agent/provider"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
@@ -238,23 +239,65 @@ func TestAgentProviderValidation(t *testing.T) {
 	}
 }
 
-// Without a name a provider is called after its vendor; a second account of it is numbered.
-func TestAgentProviderGetsTheVendorsName(t *testing.T) {
+// Without a name a provider is called after its vendor. One account per vendor: a second add of
+// the same kind is refused with a code, the first stays as it was.
+func TestAgentProviderOnePerVendor(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
-	var names []string
-	for _, kind := range []string{"openai", "openai", "anthropic", "openai"} {
-		rec := e.do(req{method: "POST", path: "/api/agent/providers", origin: origin, cookie: cookie, csrf: csrf,
+	add := func(kind string) *httptest.ResponseRecorder {
+		return e.do(req{method: "POST", path: "/api/agent/providers", origin: origin, cookie: cookie, csrf: csrf,
 			body: `{"kind":"` + kind + `","key":"sk-test-12345678"}`})
+	}
+	var names []string
+	for _, kind := range []string{"openai", "anthropic", "opencode"} {
+		rec := add(kind)
 		var p map[string]any
 		if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &p) != nil {
 			t.Fatalf("add %s: %d %s", kind, rec.Code, rec.Body.String())
 		}
 		names = append(names, p["name"].(string))
 	}
-	if strings.Join(names, ", ") != "OpenAI, OpenAI 2, Anthropic, OpenAI 3" {
+	if strings.Join(names, ", ") != "OpenAI, Anthropic, OpenCode Go" {
 		t.Fatalf("names: %v", names)
+	}
+	for _, kind := range []string{"openai", "anthropic"} {
+		if rec := add(kind); rec.Code != 409 || errCode(t, rec) != "agent.provider_exists" {
+			t.Fatalf("second %s: %d %s", kind, rec.Code, rec.Body.String())
+		}
+	}
+	var n int
+	if err := e.s.db.W.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM agent_providers`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("providers: %d %v", n, err)
+	}
+	var secretsN int
+	if err := e.s.db.W.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM secrets WHERE name LIKE 'agent.provider.%'`).Scan(&secretsN); err != nil || secretsN != 3 {
+		t.Fatalf("no key is stored for a refused add: %d %v", secretsN, err)
+	}
+}
+
+// Two accounts of one vendor from before the rule keep working: listed and resolvable.
+func TestAgentProviderEarlierDuplicatesKeepWorking(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	first := addAgentProvider(t, e, cookie, csrf, provider.KindOpenAI, agentTestKey)["id"].(string)
+	now := time.Now().UnixMilli()
+	if _, err := e.s.db.W.ExecContext(context.Background(), `INSERT INTO agent_providers (id, kind, name, key_hint, created_at, updated_at)
+		VALUES ('ap_old', 'openai', 'OpenAI 2', 'sk-…5678', ?, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.secrets.Set(context.Background(), agentKeySecret("ap_old"), agentTestKey); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.do(req{method: "GET", path: "/api/agent/providers", cookie: cookie})
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), first) || !strings.Contains(rec.Body.String(), "ap_old") {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, id := range []string{first, "ap_old"} {
+		if _, err := e.s.agentProvider(context.Background(), id); err != nil {
+			t.Fatalf("resolve %s: %v", id, err)
+		}
 	}
 }
 
@@ -391,9 +434,13 @@ func TestAgentDailyLimitsStopModelCalls(t *testing.T) {
 		t.Fatalf("today: %v", today)
 	}
 
-	// Money: the user's price makes the call cost $3 (estimated), the limit is $2.50.
-	id2 := addAgentProvider(t, e, cookie, csrf, provider.KindAnthropic, agentTestKey)["id"].(string)
-	e.do(req2(id2, `{"limits":{"usd_per_day":2.5},"prices":{"claude-opus-5-6":{"input":1,"output":2,"cache_read":0,"cache_write":0,"date":"2026-12-24"}}}`, cookie, csrf))
+	// Money: the user's price makes the call cost $3 (estimated), the limit is $2.50. The same
+	// provider (one per vendor), its token limit off and the day's usage cleared.
+	id2 := id
+	if _, err := e.s.db.W.Exec(`DELETE FROM agent_provider_usage WHERE provider_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	e.do(req2(id2, `{"limits":{"tokens_per_day":0,"usd_per_day":2.5},"prices":{"claude-opus-5-6":{"input":1,"output":2,"cache_read":0,"cache_write":0,"date":"2026-12-24"}}}`, cookie, csrf))
 	pv2, _ := e.s.agentProvider(ctx, id2)
 	if _, err := pv2.Stream(ctx, call, func(provider.Event) {}); err != nil {
 		t.Fatal(err)

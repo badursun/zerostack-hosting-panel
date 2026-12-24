@@ -62,6 +62,16 @@ test('settings: AI providers', async ({ page }, info) => {
   await expect(page.getByText('Saved').first()).toBeVisible()
   await page.keyboard.press('Escape')
 
+  // One account per vendor: the add picker shows Anthropic as added and offers the next one.
+  await page.getByRole('button', { name: 'Add provider' }).click()
+  const again = page.getByRole('dialog', { name: 'Add provider' })
+  await again.getByRole('combobox', { name: 'Vendor' }).click()
+  await expect(page.getByRole('option', { name: 'Anthropic · added' })).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  await expect(again.getByRole('combobox', { name: 'Vendor' })).toContainText('OpenAI')
+  await page.keyboard.press('Escape')
+  await expect(again).toBeHidden()
+
   // The list shows it, without the key; removing it asks first.
   const providers = page.getByRole('list', { name: 'AI providers' })
   const row = providers.getByRole('listitem').filter({ hasText: name })
