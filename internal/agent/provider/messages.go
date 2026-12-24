@@ -132,10 +132,11 @@ func messagesHistory(in []Message) ([]wireMsg, error) {
 
 // messagesUsage is the usage object of message_start and message_delta.
 type messagesUsage struct {
-	Input      *int `json:"input_tokens"`
-	Output     *int `json:"output_tokens"`
-	CacheRead  *int `json:"cache_read_input_tokens"`
-	CacheWrite *int `json:"cache_creation_input_tokens"`
+	Input      *int     `json:"input_tokens"`
+	Output     *int     `json:"output_tokens"`
+	CacheRead  *int     `json:"cache_read_input_tokens"`
+	CacheWrite *int     `json:"cache_creation_input_tokens"`
+	Cost       *float64 `json:"cost"` // OpenCode reports the cost here
 }
 
 func (m messagesUsage) into(u *Usage) {
@@ -148,6 +149,10 @@ func (m messagesUsage) into(u *Usage) {
 	set(&u.Output, m.Output)
 	set(&u.CacheRead, m.CacheRead)
 	set(&u.CacheWrite, m.CacheWrite)
+	if m.Cost != nil {
+		c := *m.Cost
+		u.Cost, u.CostSource = &c, PriceAPI
+	}
 }
 
 type messagesEvent struct {
@@ -173,8 +178,8 @@ type messagesEvent struct {
 }
 
 // messagesStream reads one Messages stream into events and a Result.
-func messagesStream(ctx context.Context, t *transport, path string, body []byte, extra map[string]string, emit func(Event)) (Result, error) {
-	res, err := t.do(ctx, http.MethodPost, path, body, extra, classifyMessages)
+func messagesStream(ctx context.Context, t *transport, path string, body []byte, extra map[string]string, emit func(Event), classify classifier) (Result, error) {
+	res, err := t.do(ctx, http.MethodPost, path, body, extra, classify)
 	if err != nil {
 		return Result{}, err
 	}
