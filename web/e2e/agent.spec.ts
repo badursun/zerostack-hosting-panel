@@ -98,7 +98,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await box.fill('')
   expect(await height()).toBeCloseTo(oneLine, 0)
   await chat.locator('input[type=file]').setInputFiles({ name: 'run.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ\x90\x00\x03\x00') })
-  await expect(chat.getByRole('alert')).toContainText('run.exe: This kind of file cannot be given to the agent.')
+  await expect(chat.getByRole('alert')).toHaveText('This kind of file cannot be given to the agent.')
   await chat.getByRole('button', { name: 'Remove run.exe' }).click()
   await expect(chat.getByRole('alert')).toHaveCount(0)
 
