@@ -198,3 +198,20 @@ it('names each site state change and separates the action from its target', asyn
   const row = screen.getByText('Site suspended').closest('li')!
   expect(within(row).getByText('Alpha')).toBeInTheDocument()
 })
+
+it('names the site agent and MCP clients, with the recorded name in the details', async () => {
+  const entry = (id: number, actor: string) => ({ id, at: '2026-12-18T10:00:00Z', actor, ip: '', action: 'file.write', target: 's_1', result: 'ok', details: {} })
+  routes = {
+    '/api/sites': () => ({ sites: [{ id: 's_1', name: 'Alpha' }] }),
+    '/api/audit*': () => ({ entries: [entry(3, 'agent:0123abcd'), entry(2, 'mcp:Laptop'), entry(1, 'admin')], next_cursor: null }),
+  }
+  renderPage()
+  const row = (await screen.findByText('Site agent')).closest('li')!
+  expect(within(row).getByText('Site agent').textContent).toBe('Site agent · Alpha')
+  expect(screen.getByText('MCP · Laptop')).toBeInTheDocument()
+  expect(screen.getByText('admin')).toBeInTheDocument()
+  expect(screen.queryByText(/0123abcd/)).toBeNull()
+  fireEvent.click(within(row).getByRole('button', { name: 'Details' }))
+  const sheet = within(await screen.findByRole('dialog', { name: 'Save file' }))
+  expect(sheet.getByText('User name in the log').nextElementSibling?.textContent).toBe('agent:0123abcd')
+})

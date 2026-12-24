@@ -130,7 +130,7 @@ contact page") and add the files or photos it needs: several at once, dragged in
 - **Keeps working** — a conversation runs on the server: close the browser and it goes on, open it on another device and
   it is there.
 
-The agent is new in this release. It has been tried with a real Anthropic account; OpenAI and OpenCode Go are not
+The agent is new in this release. It has been tried with real Anthropic and OpenAI accounts; OpenCode Go is not
 confirmed yet.
 
 ## AI access, two-factor sign-in, many sites at once

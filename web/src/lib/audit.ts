@@ -7,6 +7,13 @@ export function auditActionLabel(t: Translate, action: string): string {
   return label === key ? action : label
 }
 
+/** Who did it: the agent and MCP clients by name, everyone else as recorded. */
+export function auditActorLabel(t: Translate, actor: string, siteName?: string): string {
+  if (actor.startsWith('agent:')) return [t('agent.title'), siteName].filter(Boolean).join(' · ')
+  if (actor.startsWith('mcp:')) return `MCP · ${actor.slice('mcp:'.length)}`
+  return actor
+}
+
 /** The name of an entry's result. */
 export function auditResultLabel(result: string): MessageKey {
   return result === 'ok' ? 'audit.result.ok' : result === 'denied' ? 'audit.result.denied' : 'audit.result.failed'
