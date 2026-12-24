@@ -432,3 +432,88 @@ func fmtSscan(s string, n *int64) (int, error) {
 	*n = v
 	return 1, nil
 }
+
+// QA #5: a turn that ended between a tool call and its result does not break the next message.
+func TestOpenToolCallsAreClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := &scriptModel{steps: []func(context.Context, ModelRequest, func(ModelEvent)) (ModelResult, error){
+		callTool("c", "read_file", `{"path":"/a"}`), callTool("c", "read_file", `{"path":"/a"}`), callTool("c", "read_file", `{"path":"/a"}`), say("ok"),
+	}}
+	r, _ := newRuntime(t, m, DefaultConfig())
+	s, _ := r.Create(ctx, "site", "p", "m")
+	r.Send(ctx, s.ID, "go", nil)
+	if s = waitIdle(t, r, s.ID); s.Error != "agent.repeating" {
+		t.Fatalf("first turn: %+v", s)
+	}
+	r.Send(ctx, s.ID, "go on", nil)
+	waitIdle(t, r, s.ID)
+	last := m.reqs[len(m.reqs)-1].Messages
+	for i, msg := range last {
+		if msg.Role != "assistant" {
+			continue
+		}
+		for _, p := range msg.Parts {
+			if p.ToolCall == nil {
+				continue
+			}
+			found := false
+			if i+1 < len(last) && last[i+1].Role == "tool" {
+				for _, q := range last[i+1].Parts {
+					found = found || q.ToolResult != nil && q.ToolResult.CallID == p.ToolCall.ID
+				}
+			}
+			if !found {
+				t.Fatalf("tool call %s at %d has no result in the next request", p.ToolCall.ID, i)
+			}
+		}
+	}
+}
+
+// QA #4: a tool result longer than the model may get is an error that says so, never a cut JSON.
+func TestOversizeToolResult(t *testing.T) {
+	t.Parallel()
+	r, _ := newRuntime(t, &scriptModel{}, DefaultConfig())
+	out := r.fit(ToolOutcome{Output: `{"text":"` + strings.Repeat("x", 70<<10) + `","next":71680}`})
+	if !out.IsError || !strings.Contains(out.Output, "tool.output_too_large") {
+		t.Fatalf("oversize: %+v", out.Output[:80])
+	}
+	if small := r.fit(ToolOutcome{Output: `{"next":5}`}); small.IsError || small.Output != `{"next":5}` {
+		t.Fatalf("small: %+v", small)
+	}
+}
+
+// QA #6: Stop keeps the text that already came and counts the tokens the provider reported.
+func TestStopKeepsWhatCame(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := &scriptModel{steps: []func(context.Context, ModelRequest, func(ModelEvent)) (ModelResult, error){
+		func(ctx context.Context, _ ModelRequest, emit func(ModelEvent)) (ModelResult, error) {
+			emit(ModelEvent{TextDelta: "Half an answer"})
+			<-ctx.Done()
+			return ModelResult{Usage: Usage{Input: 900, Output: 4}}, ctx.Err()
+		},
+	}}
+	cfg := DefaultConfig()
+	cfg.FlushEvery = 0 // the text reaches the events at once
+	r, _ := newRuntime(t, m, cfg)
+	s, _ := r.Create(ctx, "site", "p", "m")
+	r.Send(ctx, s.ID, "go", nil)
+	for {
+		changed := r.Wait(s.ID)
+		events, _ := r.Events(ctx, s.ID, 0, 100)
+		if len(events) > 0 && strings.Contains(string(events[len(events)-1].Part), "text-delta") {
+			break
+		}
+		<-changed
+	}
+	r.Stop(ctx, s.ID)
+	s = waitIdle(t, r, s.ID)
+	if s.Error != "agent.stopped" || s.Usage.Input != 900 || s.Usage.Output != 4 {
+		t.Fatalf("after stop: %+v", s)
+	}
+	msgs, _ := r.Messages(ctx, s.ID)
+	if len(msgs) != 2 || msgs[1].Role != "assistant" || msgs[1].Parts[0].Text != "Half an answer" {
+		t.Fatalf("transcript: %+v", msgs)
+	}
+}

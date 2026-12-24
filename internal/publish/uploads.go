@@ -251,6 +251,10 @@ type ImageResize struct {
 	To     string `json:"to,omitempty"` // the new file; the same path when the format stayed
 	Before int64  `json:"before"`
 	After  int64  `json:"after,omitempty"`
+	// Width and Height of the new file, or of the image as it is when it was left alone for being
+	// small enough; for the page's img width and height. 0 when unknown.
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
 	Skip   string `json:"skip,omitempty"` // why it was left as it is (imageconv reasons, not_found, changed)
 }
 
@@ -291,17 +295,18 @@ func (p *Publisher) ResizeImages(ctx context.Context, t Target, paths []string, 
 		if err != nil {
 			return nil, err
 		}
-		b, format, skip := imageconv.Resize(ctx, data, o)
+		res := imageconv.Resize(ctx, data, o)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if skip != "" {
-			r.Skip = skip
+		r.Width, r.Height = res.Width, res.Height
+		if res.Skip != "" {
+			r.Skip = res.Skip
 			out = append(out, r)
 			continue
 		}
 		dst := src
-		if format == "webp" {
+		if res.Format == "webp" {
 			dst = strings.TrimSuffix(src, path.Ext(src)) + ".webp"
 		}
 		if _, err := cleanFilePath(dst); err != nil {
@@ -309,7 +314,7 @@ func (p *Publisher) ResizeImages(ctx context.Context, t Target, paths []string, 
 			out = append(out, r)
 			continue
 		}
-		ne, err := p.newEntry(t.Site, dst, bytes.NewReader(b))
+		ne, err := p.newEntry(t.Site, dst, bytes.NewReader(res.Data))
 		if err != nil {
 			return nil, err
 		}

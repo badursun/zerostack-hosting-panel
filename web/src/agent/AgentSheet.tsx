@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronLeft, MoreHorizontal, Plus, Sparkles } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { StackableSheet } from '@/components/sheets'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ApiError } from '@/api/client'
 import { useSites } from '@/api/hooks'
 import { errorMessage } from '@/i18n/errors'
@@ -78,18 +79,21 @@ function stateKind(s: AgentSession['state']) {
 function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOpenChange: (o: boolean) => void; view: View; setView: (v: View) => void }) {
   const { t } = useI18n()
   const title = view.kind === 'new' ? t('agent.new') : t('agent.title')
-  const back =
+  const actions =
     view.kind !== 'list' ? (
-      <Button variant="ghost" size="sm" onClick={() => setView({ kind: 'list' })}>
-        <ChevronLeft />
-        {t('agent.sessions')}
-      </Button>
+      <>
+        <Button variant="ghost" size="sm" onClick={() => setView({ kind: 'list' })}>
+          <ChevronLeft />
+          {t('agent.sessions')}
+        </Button>
+        {view.kind === 'chat' && <SessionMenu key={view.id} id={view.id} onDeleted={() => setView({ kind: 'list' })} />}
+      </>
     ) : null
   return (
-    <StackableSheet open={open} onOpenChange={onOpenChange} title={title} size="md" keepMounted stackId="agent" actions={back}>
+    <StackableSheet open={open} onOpenChange={onOpenChange} title={title} size="md" keepMounted stackId="agent" actions={actions}>
       {view.kind === 'list' && <SessionList active={open} onOpen={(id) => setView({ kind: 'chat', id })} onNew={() => setView({ kind: 'new' })} />}
       {view.kind === 'new' && <NewSession key={view.siteId ?? ''} siteId={view.siteId} onCreated={(id) => setView({ kind: 'chat', id })} />}
-      {view.kind === 'chat' && <Chat key={view.id} id={view.id} active={open} onDeleted={() => setView({ kind: 'list' })} />}
+      {view.kind === 'chat' && <Chat key={view.id} id={view.id} active={open} />}
     </StackableSheet>
   )
 }
@@ -213,13 +217,47 @@ function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: st
   )
 }
 
-function Chat({ id, active, onDeleted }: { id: string; active: boolean; onDeleted: () => void }) {
+/** What one does with a session now and then, out of the way of the conversation. */
+function SessionMenu({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+  const { t } = useI18n()
+  const queryClient = useQueryClient()
+  const [confirm, setConfirm] = useState(false)
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-8" aria-label={t('agent.more')}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setConfirm(true)}>{t('agent.delete')}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={t('agent.deleteTitle')}
+        description={t('agent.deleteText')}
+        confirmLabel={t('agent.delete')}
+        destructive
+        onConfirm={async () => {
+          await deleteAgentSession(id)
+          await queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
+          onDeleted()
+        }}
+      />
+    </>
+  )
+}
+
+function Chat({ id, active }: { id: string; active: boolean }) {
   const { t } = useI18n()
   const session = useAgentSession(id)
   if (session.isPending) return <p className="text-muted-foreground text-sm">{t('sheet.loading')}</p>
   if (session.isError) return <ChatError code="agent.session_not_found" />
   const s = session.data.session
-  return <ChatBody session={s} initial={session.data.messages} lastEventId={session.data.last_event_id} active={active} onDeleted={onDeleted} />
+  return <ChatBody session={s} initial={session.data.messages} lastEventId={session.data.last_event_id} active={active} />
 }
 
 function ChatBody({
@@ -227,13 +265,11 @@ function ChatBody({
   initial,
   lastEventId,
   active,
-  onDeleted,
 }: {
   session: AgentSession
   initial: Parameters<typeof useAgentChat>[1]
   lastEventId: number
   active: boolean
-  onDeleted: () => void
 }) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
@@ -244,7 +280,6 @@ function ChatBody({
   const chat = useAgentChat(session.id, initial, running, { lastEventId, active })
   const siteName = sites.data?.find((x) => x.id === session.site_id)?.name ?? session.site_id
   const end = useRef<HTMLDivElement>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   // Follows the conversation as it grows.
   useEffect(() => {
     if (chat.messages.length > 0) end.current?.scrollIntoView?.({ block: 'end' })
@@ -288,30 +323,10 @@ function ChatBody({
         </div>
         <Composer sessionId={session.id} busy={chat.busy} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
       </div>
-      <div className="flex justify-end pt-2">
-        <Button variant="ghost" size="sm" disabled={chat.busy} onClick={() => setConfirmDelete(true)}>
-          <Trash2 />
-          {t('agent.delete')}
-        </Button>
-      </div>
       <ModelDialog open={changeModel} onOpenChange={setChangeModel} session={session} onChanged={setSession} />
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={t('agent.deleteTitle')}
-        description={t('agent.deleteText')}
-        confirmLabel={t('agent.delete')}
-        destructive
-        onConfirm={async () => {
-          await deleteAgentSession(session.id)
-          await queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
-          onDeleted()
-        }}
-      />
     </div>
   )
 }
-
 /** The code to show for how the last turn ended, when it did not end normally. */
 function endCode(meta: { finishReason?: string; reason?: string }): string {
   if (!meta.finishReason || meta.finishReason === 'stop') return ''
@@ -375,3 +390,4 @@ function ModelDialog({ open, onOpenChange, session, onChanged }: { open: boolean
     </ConfirmDialog>
   )
 }
+

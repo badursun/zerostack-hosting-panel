@@ -29,9 +29,10 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
     setStatus('streaming')
   }, [])
 
-  // Follows the stream until [DONE], resuming after a drop with Last-Event-ID.
+  // Follows the stream until [DONE], resuming after a drop with Last-Event-ID. A quiet look (the
+  // idle check for other devices) changes nothing when it fails or finds nothing new.
   const follow = useCallback(
-    async (first: Promise<Response> | null) => {
+    async (first: Promise<Response> | null, quiet = false) => {
       controller.current?.abort()
       const abort = new AbortController()
       controller.current = abort
@@ -52,6 +53,7 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
           res = new Response(null, { status: 599 })
         }
         pending = null
+        if (quiet && !res.ok) return
         if (res.status === 204) {
           setStatus('ready')
           return
@@ -102,7 +104,7 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
   useEffect(() => {
     if (!active || status !== 'ready') return
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void follow(null)
+      if (document.visibilityState === 'visible') void follow(null, true)
     }, 5000)
     return () => clearInterval(timer)
   }, [active, status, follow])

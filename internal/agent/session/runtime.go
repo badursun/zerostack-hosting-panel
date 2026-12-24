@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
 )
@@ -372,11 +371,14 @@ func (r *Runtime) loop(ctx context.Context, t *turn, report *TurnReport) (string
 		for i, m := range history {
 			msgs[i] = m.Message
 		}
+		msgs = closeOpenCalls(msgs)
 		t.emit(map[string]any{"type": "start-step"})
+		var said strings.Builder // the text of this call, kept if the call is cut off
 		res, err := r.model.Stream(ctx, ModelRequest{Provider: s.Provider, Model: s.Model, System: r.cfg.System, Tools: specs, Messages: msgs, SessionID: s.ID},
 			func(e ModelEvent) {
 				switch {
 				case e.TextDelta != "":
+					said.WriteString(e.TextDelta)
 					t.textDelta(e.TextDelta)
 				case e.ToolCall != nil:
 					t.endText()
@@ -387,6 +389,22 @@ func (r *Runtime) loop(ctx context.Context, t *turn, report *TurnReport) (string
 		t.endText()
 		if err != nil {
 			t.emit(map[string]any{"type": "finish-step"})
+			// What came before the cut stays in the conversation, and the tokens the provider
+			// reported up to then are counted.
+			if said.Len() > 0 || res.Usage != (Usage{}) {
+				var parts []Part
+				if said.Len() > 0 {
+					parts = []Part{{Text: said.String()}}
+				}
+				report.Usage.add(res.Usage)
+				if len(parts) > 0 {
+					_ = r.addMessage(t.ctx, s.ID, s.Turn, Message{Role: "assistant", Parts: parts}, res.Usage)
+				}
+				r.addUsage(t.ctx, s.ID, res.Usage)
+				if res.Usage != (Usage{}) {
+					t.emit(map[string]any{"type": "data-zs-usage", "data": res.Usage})
+				}
+			}
 			if reason, stop := stopReason(ctx); stop {
 				return reason, codeFor(ctx)
 			}
@@ -435,7 +453,7 @@ func (r *Runtime) loop(ctx context.Context, t *turn, report *TurnReport) (string
 			} else {
 				out = r.tools.Run(ctx, scope, c)
 			}
-			out.Output = clip(out.Output, r.cfg.MaxOutput)
+			out = r.fit(out)
 			if out.IsError {
 				t.emit(map[string]any{"type": "tool-output-error", "toolCallId": c.ID, "errorText": out.Output})
 			} else {
@@ -498,15 +516,60 @@ func ModelErrorCode(err error) string {
 	return "agent.model_failed"
 }
 
-func clip(s string, max int) string {
-	if max <= 0 || len(s) <= max {
-		return s
+// fit keeps a tool result within what the model gets at once. A longer one is not cut (a cut
+// JSON loses its end, such as the offset of the rest of a file): the model gets an error that
+// says to ask for less.
+func (r *Runtime) fit(out ToolOutcome) ToolOutcome {
+	if r.cfg.MaxOutput <= 0 || len(out.Output) <= r.cfg.MaxOutput {
+		return out
 	}
-	cut := max
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
+	b, _ := json.Marshal(map[string]any{"error": "tool.output_too_large", "params": map[string]any{"size": len(out.Output), "max": r.cfg.MaxOutput}})
+	return ToolOutcome{Output: string(b), IsError: true, Files: out.Files}
+}
+
+// closeOpenCalls gives every tool call of the history a result. A turn that ended between a call
+// and its result (Stop, the repeat guard, a restart) left it open, and providers refuse a
+// conversation with a tool call that has no result. The added result says the tool did not run;
+// it is not stored.
+func closeOpenCalls(msgs []Message) []Message {
+	out := make([]Message, 0, len(msgs)+1)
+	for i := 0; i < len(msgs); i++ {
+		m := msgs[i]
+		out = append(out, m)
+		if m.Role != "assistant" {
+			continue
+		}
+		var calls []string
+		for _, p := range m.Parts {
+			if p.ToolCall != nil {
+				calls = append(calls, p.ToolCall.ID)
+			}
+		}
+		if len(calls) == 0 {
+			continue
+		}
+		answered := map[string]bool{}
+		var results Message
+		if i+1 < len(msgs) && msgs[i+1].Role == "tool" {
+			results = msgs[i+1]
+			results.Parts = append([]Part(nil), results.Parts...)
+			i++
+			for _, p := range results.Parts {
+				if p.ToolResult != nil {
+					answered[p.ToolResult.CallID] = true
+				}
+			}
+		} else {
+			results = Message{Role: "tool"}
+		}
+		for _, id := range calls {
+			if !answered[id] {
+				results.Parts = append(results.Parts, Part{ToolResult: &ToolResult{CallID: id, Output: `{"error":"tool.not_run"}`, IsError: true}})
+			}
+		}
+		out = append(out, results)
 	}
-	return s[:cut] + "\n[cut: the rest is longer than the agent may read at once]"
+	return out
 }
 
 // lastUser is the newest user message in the UI shape, for the data-zs-user event.

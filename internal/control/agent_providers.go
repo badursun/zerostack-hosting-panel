@@ -9,6 +9,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +165,31 @@ func validAgentName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= 60 && !strings.ContainsAny(name, "\r\n\t")
 }
 
+// freeAgentProviderName returns base, or "base 2", "base 3", … when that name is taken.
+func freeAgentProviderName(ctx context.Context, tx *sql.Tx, base string) (string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM agent_providers`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	taken := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return "", err
+		}
+		taken[n] = true
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	name := base
+	for i := 2; taken[name]; i++ {
+		name = base + " " + strconv.Itoa(i)
+	}
+	return name, nil
+}
+
 func validAgentKey(key string) bool {
 	return len(key) >= 8 && len(key) <= 500 && !strings.ContainsAny(key, " \t\r\n")
 }
@@ -179,16 +205,12 @@ func (s *Server) addAgentProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	in.Key = strings.TrimSpace(in.Key)
-	// The panel asks for no name: a provider is called by its vendor.
-	if in.Name == "" {
-		in.Name = agentKindNames[in.Kind]
-	}
 	details := map[string]any{"kind": in.Kind, "name": in.Name}
 	switch {
 	case in.Kind != provider.KindAnthropic && in.Kind != provider.KindOpenAI && in.Kind != provider.KindOpenCode:
 		writeError(w, http.StatusUnprocessableEntity, "agent.provider_kind_invalid", nil)
 		return
-	case !validAgentName(in.Name):
+	case in.Name != "" && !validAgentName(in.Name):
 		writeError(w, http.StatusUnprocessableEntity, "agent.provider_name_invalid", nil)
 		return
 	case !validAgentKey(in.Key):
@@ -201,6 +223,14 @@ func (s *Server) addAgentProvider(w http.ResponseWriter, r *http.Request) {
 	id := "ap_" + hex.EncodeToString(b)
 	now := time.Now().UnixMilli()
 	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+		if in.Name == "" {
+			// The vendor is the name; a second account of the same vendor is numbered.
+			name, err := freeAgentProviderName(ctx, tx, agentKindNames[in.Kind])
+			if err != nil {
+				return err
+			}
+			in.Name, details["name"] = name, name
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_providers (id, kind, name, key_hint, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?)`, id, in.Kind, in.Name, secrets.Hint(in.Key), now, now); err != nil {
 			return err

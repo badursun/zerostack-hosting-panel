@@ -66,7 +66,7 @@ var agentTools = []agentTool{
 	},
 	{
 		name:        "read_file",
-		description: "Read a text file of the draft, at most 256 KB per call; when the answer has next, call again with that offset for the rest. Other files give their size and type only.",
+		description: "Read a text file of the draft, at most 48 KB per call; when the answer has next, call again with that offset for the rest. Other files give their size and type only.",
 		schema:      `{"type":"object","properties":{"path":{"type":"string","description":"Site path, e.g. /index.html"},"offset":{"type":"integer","minimum":0}},"required":["path"],"additionalProperties":false}`,
 		run: func(ctx context.Context, l *Layer, p Principal, t Target, in json.RawMessage) (any, error) {
 			v, err := decode[struct {
@@ -76,7 +76,7 @@ var agentTools = []agentTool{
 			if err != nil {
 				return nil, err
 			}
-			return l.Read(ctx, p, t, v.Path, &Range{Offset: v.Offset})
+			return l.Read(ctx, p, t, v.Path, &Range{Offset: v.Offset, Length: AgentReadChunk})
 		},
 	},
 	{
@@ -92,6 +92,30 @@ var agentTools = []agentTool{
 				return nil, err
 			}
 			return l.Write(ctx, p, t, v.Path, []byte(v.Content))
+		},
+	},
+	{
+		name: "edit_file",
+		description: "Change a text file of the draft by replacing an exact piece of its text: old_text must appear exactly once " +
+			"(include enough of the lines around it), or set replace_all to change every occurrence. Use it for small changes, " +
+			"above all in large files; write_file replaces a whole file.",
+		schema: `{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string","minLength":1},` +
+			`"new_text":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["path","old_text","new_text"],"additionalProperties":false}`,
+		run: func(ctx context.Context, l *Layer, p Principal, t Target, in json.RawMessage) (any, error) {
+			v, err := decode[struct {
+				Path       string `json:"path"`
+				OldText    string `json:"old_text"`
+				NewText    string `json:"new_text"`
+				ReplaceAll bool   `json:"replace_all"`
+			}](in)
+			if err != nil {
+				return nil, err
+			}
+			c, n, err := l.Edit(ctx, p, t, v.Path, v.OldText, v.NewText, v.ReplaceAll)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"path": c.Path, "kind": c.Kind, "size": c.Size, "replacements": n}, nil
 		},
 	},
 	{
@@ -167,8 +191,9 @@ var agentTools = []agentTool{
 	},
 	{
 		name: "resize_images",
-		description: "Make JPEG and PNG files of the draft at most max_side pixels on their longest side, turned upright. " +
-			"In their own format they replace the file; with webp true a .webp file is written beside each and the original stays, so update the pages that name it.",
+		description: "Make JPEG and PNG files of the draft at most max_side pixels on their longest side, turned upright (about 1600 suits a photo shown full width). " +
+			"Prefer webp true for new photos: much smaller files that every current browser shows; a .webp file is written beside each, the original stays, so point the pages at the .webp. " +
+			"Without webp the file is replaced in its own format. Each result gives width and height: put them on the img tag so the page does not jump while it loads.",
 		schema: `{"type":"object","properties":{"paths":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":50},` +
 			`"max_side":{"type":"integer","minimum":64,"maximum":8192},"webp":{"type":"boolean"}},"required":["paths","max_side"],"additionalProperties":false}`,
 		run: func(ctx context.Context, l *Layer, p Principal, t Target, in json.RawMessage) (any, error) {
@@ -198,6 +223,11 @@ var agentTools = []agentTool{
 	},
 }
 
+// AgentReadChunk is how much text one read_file call of the agent returns. With its JSON around it
+// the answer stays under what the agent runtime hands to the model in one tool result (64 KB),
+// so the offset of the rest (next) always arrives.
+const AgentReadChunk = 48 << 10
+
 // AgentTools is the site agent's tool list with JSON Schema inputs, byte-stable for prompt
 // caching.
 func (l *Layer) AgentTools() []provider.Tool {
@@ -226,11 +256,15 @@ func (l *Layer) RunAgentTool(ctx context.Context, p Principal, draftID, name str
 		if err != nil {
 			return nil, err
 		}
-		b, err := json.Marshal(res)
-		if err != nil {
+		// Without HTML escaping: a page's < > & would each grow to six bytes and push a read
+		// over what the model may get at once.
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(res); err != nil {
 			return nil, fmt.Errorf("tool %s: %w", name, err)
 		}
-		return b, nil
+		return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 	}
 	return nil, &publish.Error{Code: "tool.unknown", Params: map[string]any{"name": name}}
 }

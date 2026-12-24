@@ -633,3 +633,45 @@ func (l *Layer) MakeDir(ctx context.Context, p Principal, t Target, dir string) 
 	l.audit(ctx, p, "file.mkdir", t, err, map[string]any{"path": dir})
 	return err
 }
+
+// Edit replaces an exact piece of text in a text file: old must appear exactly once, or every
+// occurrence is replaced when all is set. Only the change travels, so a small edit in a large
+// page costs little and cannot touch the rest of it. A file with Windows line ends matches text
+// given with plain ones.
+func (l *Layer) Edit(ctx context.Context, p Principal, t Target, path, old, repl string, all bool) (Change, int, error) {
+	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		l.audit(ctx, p, "file.write", t, err, map[string]any{"path": path, "edit": true})
+		return Change{}, 0, err
+	}
+	if old == "" {
+		return Change{}, 0, &publish.Error{Code: "edit.empty"}
+	}
+	text, fi, err := l.pub.ReadTextIn(ctx, t.pub(), path)
+	if err != nil {
+		return Change{}, 0, err
+	}
+	n := strings.Count(text, old)
+	if n == 0 && strings.Contains(text, "\r\n") && !strings.Contains(old, "\r\n") {
+		old, repl = strings.ReplaceAll(old, "\n", "\r\n"), strings.ReplaceAll(repl, "\n", "\r\n")
+		n = strings.Count(text, old)
+	}
+	switch {
+	case n == 0:
+		return Change{}, 0, &publish.Error{Code: "edit.not_found"}
+	case n > 1 && !all:
+		return Change{}, 0, &publish.Error{Code: "edit.ambiguous", Params: map[string]any{"count": n}}
+	}
+	if !all {
+		n = 1
+	}
+	next := strings.Replace(text, old, repl, n)
+	if len(next) > publish.MaxEditableBytes {
+		return Change{}, 0, &publish.Error{Code: "files.too_large"}
+	}
+	nf, err := l.pub.WriteFileIn(actorCtx(ctx, p), t.pub(), path, fi.ETag, []byte(next))
+	l.audit(ctx, p, "file.write", t, err, map[string]any{"path": path, "edit": true, "replacements": n})
+	if err != nil {
+		return Change{}, 0, err
+	}
+	return Change{Path: nf.Path, Kind: "changed", Size: nf.Size}, n, nil
+}
