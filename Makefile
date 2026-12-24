@@ -43,8 +43,9 @@ dev: ## Run control on 127.0.0.1:8080 (run `pnpm --dir web dev` alongside for th
 TEST_PARALLEL ?= 4
 
 .PHONY: go-check
-go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
+go-check: ## Go formatting, go.mod tidiness, vet, staticcheck, race tests, vulnerability scan
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
+	@go mod tidy -diff || { echo "go.mod/go.sum are not tidy: run go mod tidy"; exit 1; }
 	go vet ./...
 	go tool staticcheck ./...
 	go test -race -tags nodynamic -count=1 -parallel $(TEST_PARALLEL) ./...
