@@ -46,6 +46,8 @@ test('new site: several ZIPs become several sites', async ({ page }, info) => {
   await page.screenshot({ path: info.outputPath('bulk-import.png'), fullPage: true })
 
   await sheet.getByRole('button', { name: 'Done' }).click()
-  await expect(page.getByText(manifest.name, { exact: true }).first()).toBeVisible()
-  expect(problems).toEqual([])
+  await expect(page.getByText(manifest.name, { exact: true }).filter({ visible: true }).first()).toBeVisible()
+  // WebKit reports runtime <style> elements without the nonce (known, see panel.spec.ts).
+  if (info.project.name !== 'webkit') expect(problems).toEqual([])
+  else expect(problems.filter((p) => !p.startsWith('Refused to apply a stylesheet'))).toEqual([])
 })
