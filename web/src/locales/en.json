@@ -2809,5 +2809,15 @@
   "agent.draft.conflicts": {
     "one": "This file was changed on the live site too, so the draft keeps the live version. Ask the agent to make its change there again:",
     "other": "These {count} files were changed on the live site too, so the draft keeps the live versions. Ask the agent to make its changes there again:"
+  },
+  "agentProviders.today": "Today: {tokens} · {cost}",
+  "agentProviders.todayTokens": "{tokens} tokens",
+  "agentProviders.todayTokensLimit": "{tokens} of {limit} tokens ({percent}%)",
+  "agentProviders.todayEstimated": "about {amount} (estimated)",
+  "agentProviders.todayCostLimit": "{cost}, {percent}% of {limit}",
+  "agentProviders.lessThan": "less than {amount}",
+  "agentProviders.todayUnpriced": {
+    "one": "{count} call without a known price is not in the amount.",
+    "other": "{count} calls without a known price are not in the amount."
   }
 }

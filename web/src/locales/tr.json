@@ -2801,5 +2801,15 @@
   "agent.draft.conflicts": {
     "one": "Bu dosya canlı sitede de değişti; taslakta canlıdaki hâli kaldı. Ajandan değişikliğini orada yeniden yapmasını isteyin:",
     "other": "Bu {count} dosya canlı sitede de değişti; taslakta canlıdaki hâlleri kaldı. Ajandan değişikliklerini orada yeniden yapmasını isteyin:"
+  },
+  "agentProviders.today": "Bugün: {tokens} · {cost}",
+  "agentProviders.todayTokens": "{tokens} token",
+  "agentProviders.todayTokensLimit": "{tokens} / {limit} token (%{percent})",
+  "agentProviders.todayEstimated": "yaklaşık {amount} (tahmini)",
+  "agentProviders.todayCostLimit": "{cost}, {limit} sınırının %{percent} kadarı",
+  "agentProviders.lessThan": "{amount} altı",
+  "agentProviders.todayUnpriced": {
+    "one": "Fiyatı bilinmeyen {count} çağrı bu tutara dahil değil.",
+    "other": "Fiyatı bilinmeyen {count} çağrı bu tutara dahil değil."
   }
 }
