@@ -20,6 +20,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
@@ -73,6 +74,7 @@ type Server struct {
 	zoneFetches map[string]*cfZoneFetch // one listing in flight per account and token
 	// mcpLimits holds the per-token rate and concurrency of /mcp.
 	mcpLimits mcpLimiter
+	agent     *session.Runtime // the site agent's sessions (ADR-0028)
 	// mcpRunners runs a confirmed MCP call from its stored arguments, by tool name.
 	mcpRunnersMu sync.Mutex
 	mcpRunners   map[string]mcpRunner
@@ -408,6 +410,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.twoFactorRoutes()...)
 	s.routes = append(s.routes, s.mcpTokenRoutes()...)
 	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
+	agent, err := s.newAgentRuntime(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.agent = agent
+	s.routes = append(s.routes, s.agentRoutes()...)
 	keepTempLock = true
 	return s, nil
 }
@@ -415,6 +423,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 // Close releases the database and process-wide locks.
 func (s *Server) Close() error {
 	var errs []error
+	if s.agent != nil {
+		s.agent.Close() // running turns end as interrupted before the database closes
+	}
 	if s.jobs != nil {
 		errs = append(errs, s.jobs.Close())
 	}

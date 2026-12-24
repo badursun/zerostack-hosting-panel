@@ -2559,5 +2559,11 @@
   "bulk.redirectsCut": "{count} yönlendirmenin yalnızca ilk {max} tanesi eklenir.",
   "whatsNew.title": "v{version} sürümünde neler yeni",
   "whatsNew.changelog": "Tüm değişiklikler",
-  "whatsNew.gotIt": "Anladım"
+  "whatsNew.gotIt": "Anladım",
+  "audit.filter.agent": "Site ajanı",
+  "audit.action.agent.session_created": "Ajan oturumu başlatma",
+  "audit.action.agent.message": "Ajana mesaj",
+  "audit.action.agent.turn": "Ajanın çalışması",
+  "audit.action.agent.stopped": "Ajanı durdurma",
+  "audit.action.agent.session_deleted": "Ajan oturumunu silme"
 }
