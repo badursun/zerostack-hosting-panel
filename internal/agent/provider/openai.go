@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -30,13 +31,17 @@ func (o *OpenAI) Kind() string { return KindOpenAI }
 
 // openAIChatModel says whether a listed id is a chat model that calls tools through the Responses
 // API. OpenAI's list names ids only, without capabilities, so this is a small known-name filter:
-// GPT and o-series models, without the audio, image, speech, search and other special models.
+// the GPT-4o, GPT-4.1, GPT-5 and later families and the o3/o4 series, without the open-weight
+// gpt-oss models (not served by the API) and the audio, image, speech, search and other special
+// models.
+var openAIChatFamily = regexp.MustCompile(`^(gpt-(4o|4\.1|[5-9](\.\d+)?)|o[34])($|[-.])`)
+
 func openAIChatModel(id string) bool {
-	if !strings.HasPrefix(id, "gpt-") && !strings.HasPrefix(id, "o3") && !strings.HasPrefix(id, "o4") {
+	if !openAIChatFamily.MatchString(id) {
 		return false
 	}
-	for _, not := range []string{"audio", "realtime", "image", "transcribe", "tts", "search", "embedding",
-		"moderation", "instruct", "codex-mini", "chat-latest", "3.5"} {
+	for _, not := range []string{"oss", "audio", "realtime", "image", "transcribe", "tts", "search", "embedding",
+		"moderation", "instruct", "codex-mini", "chat-latest", "deep-research", "computer-use"} {
 		if strings.Contains(id, not) {
 			return false
 		}
