@@ -123,7 +123,7 @@ contact page") and add the files or photos it needs: several at once, dragged in
 - **Keeps working** — a conversation runs on the server: close the browser and it goes on, open it on another device and
   it is there.
 
-The agent is new in this release and has not been tried with every provider's real accounts yet.
+The agent is new in this release and not yet tried with real provider accounts.
 
 ## AI access, two-factor sign-in, many sites at once
 
