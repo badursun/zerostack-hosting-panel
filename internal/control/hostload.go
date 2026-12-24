@@ -41,8 +41,12 @@ func parseCPU(stat string) (cpuTimes, bool) {
 	return t, true
 }
 
+// minCPUTicks is one second of one processor at the usual 100 ticks a second. Over fewer ticks
+// a share means nothing: two readings a moment apart while the panel starts give 100%.
+const minCPUTicks = 100
+
 func (t cpuTimes) percentSince(prev cpuTimes) float64 {
-	if prev.total == 0 || t.total <= prev.total || t.idle < prev.idle {
+	if prev.total == 0 || t.total < prev.total+minCPUTicks || t.idle < prev.idle {
 		return -1
 	}
 	all := float64(t.total - prev.total)
