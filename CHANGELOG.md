@@ -16,7 +16,7 @@ A small release of fixes from the first days of v0.2.0 on a live panel.
 - **One account per AI provider** — the add picker shows a provider that is already added as added, and the server refuses a second one of the same kind (`agent.provider_exists`); another key goes into the provider's own entry. Installations that already have two of one kind keep both.
 - **Release notes** — the update page shows a short summary of the notes, and "What changes" opens them in full in a sheet. "What's new" is a sheet as well, and after an update it opens by itself, because closing the update sheet loads the new version's panel.
 - **The reminder to copy the secret key** can be closed for good; it stays closed on every device. Settings → Security keeps the key's information and the confirmation.
-- Notifications sit right below the top bar and a sheet's header, clear of its close button.
+- **Notifications** now appear at the top of the screen, right below the top bar or a sheet's header, clear of its close button.
 
 ### Fixed
 
