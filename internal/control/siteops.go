@@ -44,6 +44,9 @@ func (s *Server) recordOp(ctx context.Context, actor, action, target string, err
 		}
 	}
 	e := audit.Entry{At: s.nowTime(), Actor: actor, Action: action, Target: target, Result: result, Details: details}
+	if p := mcpPrincipalFrom(ctx); p != nil {
+		e.IP = p.IP // the MCP client's address, as the panel's handlers record it
+	}
 	if err := s.audit.Record(context.WithoutCancel(ctx), e); err != nil {
 		s.log.Error("audit write failed", "action", action, "error", err)
 	}

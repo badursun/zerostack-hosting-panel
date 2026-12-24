@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/siteops"
 )
 
 // The read tools of M1. Each answers with the JSON of the panel handler it calls.
@@ -85,7 +87,7 @@ func (s *Server) addMCPReadTools(server mcpToolset) {
 		name: "list_files", scope: scopeRead, site: siteOf[mcpFilesIn],
 		description: "Files of the site's live release (path, size, type, whether it is text), and its folders.",
 		run: func(ctx context.Context, p *mcpPrincipal, in mcpFilesIn) (any, error) {
-			out, err := s.mcpCall(ctx, s.listFiles, http.MethodGet, "/api/sites/"+in.Site+"/files", site(in.Site), nil)
+			out, err := s.mcpOpAnswer(s.ops.ListAll(ctx, p.ops(), siteops.Target{SiteID: in.Site}))
 			if err != nil {
 				return nil, err
 			}
@@ -110,7 +112,8 @@ func (s *Server) addMCPReadTools(server mcpToolset) {
 		name: "read_file", scope: scopeRead, site: siteOf[mcpFileIn],
 		description: "The text of one file of the live release (HTML, CSS, JavaScript, text; at most 2 MB).",
 		run: func(ctx context.Context, p *mcpPrincipal, in mcpFileIn) (any, error) {
-			return s.mcpCall(ctx, s.readText, http.MethodGet, "/api/sites/"+in.Site+"/files/text", site(in.Site), url.Values{"path": {in.Path}})
+			text, fi, err := s.ops.ReadText(ctx, p.ops(), siteops.Target{SiteID: in.Site}, in.Path)
+			return s.mcpOpAnswer(map[string]any{"file": fi, "content": text}, err)
 		},
 	})
 	addMCPTool(s, server, mcpTool[mcpSearchIn]{
@@ -121,16 +124,8 @@ func (s *Server) addMCPReadTools(server mcpToolset) {
 			if limit <= 0 || limit > mcpSearchMax {
 				limit = mcpSearchMax
 			}
-			// Through a handler like the other tools, so errors come as the same codes.
-			search := func(w http.ResponseWriter, r *http.Request) {
-				hits, truncated, err := s.pub.SearchText(r.Context(), r.PathValue("id"), r.URL.Query().Get("q"), limit)
-				if err != nil {
-					s.writeDomainError(w, r, err)
-					return
-				}
-				writeJSON(w, http.StatusOK, map[string]any{"hits": hits, "truncated": truncated})
-			}
-			return s.mcpCall(ctx, search, http.MethodGet, "/api/sites/"+in.Site+"/search", site(in.Site), url.Values{"q": {in.Query}})
+			hits, truncated, err := s.ops.Search(ctx, p.ops(), siteops.Target{SiteID: in.Site}, in.Query, siteops.SearchOpts{MaxHits: limit})
+			return s.mcpOpAnswer(map[string]any{"hits": hits, "truncated": truncated}, err)
 		},
 	})
 	addMCPTool(s, server, mcpTool[mcpSiteIn]{
