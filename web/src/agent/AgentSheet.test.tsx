@@ -77,7 +77,7 @@ it('says up front that no provider is set up, offers no session, and leads to th
   expect(await within(sheet).findByText('No AI provider is set up yet. The agent needs one to work.')).toBeTruthy()
   expect(within(sheet).queryByRole('button', { name: 'New session' })).toBeNull()
   expect(within(sheet).queryByText('No sessions yet.', { exact: false })).toBeNull()
-  fireEvent.click(within(sheet).getByRole('button', { name: 'Open AI settings' }))
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Go to AI settings' }))
   expect(await screen.findByText('settings page')).toBeTruthy()
 })
 
@@ -85,7 +85,7 @@ it('opened for a site, shows the same state instead of the new-session form', as
   renderAgent('s_1')
   fireEvent.click(screen.getByRole('button', { name: 'open agent' }))
   const sheet = await screen.findByRole('dialog', { name: 'Site agent' })
-  expect(await within(sheet).findByRole('button', { name: 'Open AI settings' })).toBeTruthy()
+  expect(await within(sheet).findByRole('button', { name: 'Go to AI settings' })).toBeTruthy()
   expect(within(sheet).queryByRole('button', { name: 'Start' })).toBeNull()
 })
 
@@ -94,7 +94,7 @@ it('goes back to normal without a reload once a provider is added: asked again w
   const open = screen.getByRole('button', { name: 'open agent' })
   fireEvent.click(open)
   const sheet = await screen.findByRole('dialog', { name: 'Site agent' })
-  await within(sheet).findByRole('button', { name: 'Open AI settings' })
+  await within(sheet).findByRole('button', { name: 'Go to AI settings' })
   const before = providerCalls
   // Closed, a provider added elsewhere, opened again.
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
@@ -103,7 +103,7 @@ it('goes back to normal without a reload once a provider is added: asked again w
   fireEvent.click(open)
   const again = await screen.findByRole('dialog', { name: 'Site agent' })
   expect(await within(again).findByRole('button', { name: 'New session' })).toBeTruthy()
-  expect(within(again).queryByRole('button', { name: 'Open AI settings' })).toBeNull()
+  expect(within(again).queryByRole('button', { name: 'Go to AI settings' })).toBeNull()
   expect(providerCalls).toBeGreaterThan(before)
 })
 
@@ -121,5 +121,5 @@ it('a failed provider request is not taken for "none set up"', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'open agent' }))
   const sheet = await screen.findByRole('dialog', { name: 'Site agent' })
   expect(await within(sheet).findByRole('button', { name: 'New session' })).toBeTruthy()
-  expect(within(sheet).queryByRole('button', { name: 'Open AI settings' })).toBeNull()
+  expect(within(sheet).queryByRole('button', { name: 'Go to AI settings' })).toBeNull()
 })
