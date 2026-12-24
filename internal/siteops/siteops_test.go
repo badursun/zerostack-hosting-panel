@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
+	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
@@ -182,4 +183,32 @@ func TestReadAndListLimits(t *testing.T) {
 	if err != nil || len(page.Files) != 1 || page.Total != 2 || page.Next != 1 {
 		t.Fatalf("page: %+v %v", page, err)
 	}
+}
+
+func TestDraftPreviewLink(t *testing.T) {
+	l, pub, ids, _ := setup(t)
+	ctx := context.Background()
+	agent := Principal{Kind: KindAgent, ID: "sess-a", SiteIDs: []string{ids[0]}}
+	d, err := l.CreateDraft(ctx, agent, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := l.PreviewLink(ctx, agent, d.ID); err == nil {
+		t.Fatal("preview without a preview host")
+	}
+	l.SetPreviewURL("https://p.panel.example.org")
+	link, exp, err := l.PreviewLink(ctx, agent, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, ok := strings.CutPrefix(link, "https://p.panel.example.org"+preview.OpenPath)
+	key, _ := pub.PreviewKey(ctx)
+	site, draft, _, valid := preview.VerifyDraft(key, token, preview.PurposeDraft, time.Now())
+	if !ok || !valid || site != ids[0] || draft != d.ID || time.Until(exp) > preview.LinkTTL {
+		t.Fatalf("link %q", link)
+	}
+	_, _, err = l.PreviewLink(ctx, Principal{Kind: KindMCP, Scopes: []string{ScopeRead}}, d.ID)
+	denied(t, "mcp preview", err)
+	_, _, err = l.PreviewLink(ctx, Principal{Kind: KindAgent, ID: "sess-b", SiteIDs: []string{ids[0]}}, d.ID)
+	denied(t, "other session preview", err)
 }

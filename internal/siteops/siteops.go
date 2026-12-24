@@ -9,8 +9,10 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
@@ -132,8 +134,9 @@ type Recorder func(ctx context.Context, actor, action, target string, err error,
 
 // Layer implements the operations over a publisher.
 type Layer struct {
-	pub    *publish.Publisher
-	record Recorder
+	pub        *publish.Publisher
+	record     Recorder
+	previewURL string
 }
 
 // New returns the layer. record may be nil (tests).
@@ -389,6 +392,7 @@ func (l *Layer) Read(ctx context.Context, p Principal, t Target, path string, r 
 // Write creates or replaces a file.
 func (l *Layer) Write(ctx context.Context, p Principal, t Target, path string, data []byte) (Change, error) {
 	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		l.audit(ctx, p, "file.write", t, err, map[string]any{"path": path})
 		return Change{}, err
 	}
 	kind, etag := "created", ""
@@ -407,6 +411,7 @@ func (l *Layer) Write(ctx context.Context, p Principal, t Target, path string, d
 // Delete removes a file, or a folder with everything below it.
 func (l *Layer) Delete(ctx context.Context, p Principal, t Target, path string) (Change, error) {
 	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		l.audit(ctx, p, "file.delete", t, err, map[string]any{"path": path})
 		return Change{}, err
 	}
 	err := l.pub.RemoveIn(actorCtx(ctx, p), t.pub(), path)
@@ -420,6 +425,7 @@ func (l *Layer) Delete(ctx context.Context, p Principal, t Target, path string) 
 // Move renames a file or a folder.
 func (l *Layer) Move(ctx context.Context, p Principal, t Target, from, to string) (Change, error) {
 	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		l.audit(ctx, p, "file.move", t, err, map[string]any{"from": from, "to": to})
 		return Change{}, err
 	}
 	err := l.pub.RenameIn(actorCtx(ctx, p), t.pub(), from, to)
@@ -459,4 +465,32 @@ func (l *Layer) Publish(ctx context.Context, p Principal, draftID string) (Relea
 		return Release{}, err
 	}
 	return Release{SiteID: d.SiteID, Generation: gen}, nil
+}
+
+// SetPreviewURL sets the preview host's base URL (ZEROSTACK_PREVIEW_URL); "" turns draft
+// previews off.
+func (l *Layer) SetPreviewURL(base string) { l.previewURL = base }
+
+// PreviewLink returns a link that opens a draft on the preview host, away from the live site
+// and from the panel's origin. Like the panel's preview link it works once and opens a preview
+// that lasts preview.TTL.
+func (l *Layer) PreviewLink(ctx context.Context, p Principal, draftID string) (string, time.Time, error) {
+	if l.previewURL == "" {
+		return "", time.Time{}, &publish.Error{Code: "preview.disabled"}
+	}
+	d, err := l.draftFor(ctx, p, draftID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if d.State != publish.DraftOpen {
+		return "", time.Time{}, &publish.Error{Code: "draft.closed", Params: map[string]any{"state": d.State}}
+	}
+	key, err := l.pub.PreviewKey(ctx)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	exp := time.Now().Add(preview.LinkTTL)
+	link := l.previewURL + preview.OpenPath + preview.SignDraft(key, d.SiteID, d.ID, preview.PurposeDraft, exp)
+	l.audit(ctx, p, "draft.preview", Target{SiteID: d.SiteID, DraftID: d.ID}, nil, nil)
+	return link, exp.UTC(), nil
 }

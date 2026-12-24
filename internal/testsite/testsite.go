@@ -170,3 +170,14 @@ func (s *Store) WriteManifest() error {
 
 // Manifest returns the in-memory manifest.
 func (s *Store) Manifest() *manifest.Manifest { return s.manifest }
+
+// WriteDraft writes a draft of site with exactly files, over its current generation (ADR-0028).
+func (s *Store) WriteDraft(site, draft string, files map[string][]byte) error {
+	ix := &content.Index{Version: content.IndexVersion, Site: site, Generation: s.manifest.Sites[site].Index, CreatedAt: MTime}
+	for p, b := range files {
+		if err := s.store.AddFile(ix, p, b, MTime); err != nil {
+			return err
+		}
+	}
+	return s.store.WriteDraft(ix, draft)
+}
