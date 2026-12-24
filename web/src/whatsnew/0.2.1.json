@@ -1,0 +1,16 @@
+{
+  "en": [
+    "The site agent says up front when no AI provider is set up, with a button to Settings → AI, instead of offering a session that cannot run.",
+    "One account per AI provider: a provider that is already added shows as added; another key goes into its own entry.",
+    "The update page shows a short summary; \"What changes\" opens the full notes. After an update, the new version's What's new opens by itself.",
+    "The reminder to copy the secret key can be closed for good; Settings → Security still has the key and its confirmation.",
+    "The overview no longer shows a full processor right after the panel restarts."
+  ],
+  "tr": [
+    "Site ajanı, yapay zekâ sağlayıcısı ayarlı değilse bunu baştan söyler ve Ayarlar → Yapay zekâ'ya bir düğme gösterir; çalışamayacak bir oturum önermez.",
+    "Her yapay zekâ sağlayıcısından bir hesap: eklenmiş sağlayıcı \"eklendi\" diye görünür; başka bir anahtar kendi kaydına girilir.",
+    "Güncelleme sayfası kısa bir özet gösterir; \"Neler değişti\" notların tamamını açar. Güncellemeden sonra yeni sürümün yenilikleri kendiliğinden açılır.",
+    "Gizli anahtarın kopyasını alma hatırlatması kalıcı olarak kapatılabilir; anahtar ve onayı Ayarlar → Güvenlik'te durur.",
+    "Genel bakış, panel yeniden başladıktan hemen sonra işlemciyi artık tam dolu göstermez."
+  ]
+}

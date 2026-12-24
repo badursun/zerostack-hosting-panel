@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+A small release of fixes from the first days of v0.2.0 on a live panel.
+
+### Changed
+
+- **Site agent without a provider** — when no AI provider is set up, the agent sheet says so up front, with a button to Settings → AI, instead of offering a session that cannot run. Earlier sessions stay readable and their drafts can still be published; a provider added meanwhile shows when the sheet opens again.
+- **One account per AI provider** — the add picker shows a provider that is already added as added, and the server refuses a second one of the same kind (`agent.provider_exists`); another key goes into the provider's own entry. Installations that already have two of one kind keep both.
+- **Release notes** — the update page shows a short summary of the notes, and "What changes" opens them in full in a sheet. "What's new" is a sheet as well, and after an update it opens by itself, because closing the update sheet loads the new version's panel.
+- **The reminder to copy the secret key** can be closed for good; it stays closed on every device. Settings → Security keeps the key's information and the confirmation.
+- Notifications sit right below the top bar and a sheet's header, clear of its close button.
+
+### Fixed
+
+- The overview showed a full processor right after the panel restarted: the first load sample now covers a real interval.
+
 ## [0.2.0] - 2026-12-24
 
 v0.2.0 brings AI to the panel in two ways that share one set of rules: a site agent you talk to in the panel, and access for AI clients such as Claude Code over MCP. It also makes the panel calmer, adds two-factor sign-in, safer handling of the secret key and many sites at once, and hardens previews, forms, sign-in, Git and backups.
