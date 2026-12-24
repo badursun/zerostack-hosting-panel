@@ -53,10 +53,9 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
 
   await page.getByLabel('Search').fill('no-such-user-xyz')
   await expect(page.getByText('No entries match these filters.')).toBeVisible()
-  // Sign-ins have no session yet, so their actor is anonymous; panel changes are by admin.
-  await page.getByLabel('Search').fill('anonymous')
-  await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
+  // A successful sign-in names its user, like the panel changes made afterwards.
   await page.getByLabel('Search').fill('admin')
+  await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
   await expect(page.locator('li').filter({ hasText: 'Create site' }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters' }).click()
 

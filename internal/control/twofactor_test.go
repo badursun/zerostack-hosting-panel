@@ -236,3 +236,61 @@ func TestTwoFactorOffAndNewRecoveryCodes(t *testing.T) {
 		t.Fatalf("password alone after disable: %d", rec.Code)
 	}
 }
+
+// A sign-in that succeeded names its user in the audit log; a failed one stays anonymous and
+// never records the name that was typed, with or without the second step.
+func TestSignInAuditActor(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.s.auth.CreateAdmin(context.Background(), "owner", password); err != nil {
+		t.Fatal(err)
+	}
+	signIn := func(body string) int {
+		return e.do(req{method: "POST", path: "/api/session", origin: origin, body: body}).Code
+	}
+	if code := signIn(`{"username":"owner","password":"wrong password 123"}`); code != 401 {
+		t.Fatalf("wrong password: %d", code)
+	}
+	if code := signIn(`{"username":"owner","password":"` + password + `"}`); code != 200 {
+		t.Fatalf("sign-in: %d", code)
+	}
+	actors := func() []string {
+		var out []string
+		for _, r := range auditRows(t, e, "auth.login") {
+			out = append(out, r.actor+" "+r.result)
+			if strings.Contains(r.details, "owner") {
+				t.Fatalf("the typed name is in the details: %+v", r)
+			}
+		}
+		return out
+	}
+	if got := strings.Join(actors(), ", "); got != "anonymous failed, owner ok" {
+		t.Fatalf("actors: %s", got)
+	}
+
+	// With two-factor sign-in on: a wrong code stays anonymous, the right one names the user.
+	c := sessionCookieOf(t, e.do(req{method: "POST", path: "/api/session", origin: origin, body: `{"username":"owner","password":"` + password + `"}`}))
+	csrf := decodeBody(t, e.do(req{method: "GET", path: "/api/session", cookie: c}))["csrf_token"].(string)
+	rec := e.do(req{method: "POST", path: "/api/account/2fa/setup", origin: origin, cookie: c, csrf: csrf, body: `{"password":"` + password + `"}`})
+	secret := decodeBody(t, rec)["secret"].(string)
+	if rec := e.do(req{method: "POST", path: "/api/account/2fa/enable", origin: origin, cookie: c, csrf: csrf, body: `{"code":"` + totpAt(t, secret, 0) + `"}`}); rec.Code != 200 {
+		t.Fatalf("enable: %d %s", rec.Code, rec.Body.String())
+	}
+	before := len(actors())
+	if code := signIn(`{"username":"owner","password":"` + password + `","code":"000000"}`); code != 401 {
+		t.Fatalf("wrong code: %d", code)
+	}
+	// The code used to switch it on works only once: the next step's code signs in.
+	if code := signIn(`{"username":"owner","password":"` + password + `","code":"` + totpAt(t, secret, 1) + `"}`); code != 200 {
+		t.Fatalf("with code: %d", code)
+	}
+	// Failed anonymous attempts are summed into the row of the same kind (throttled audit), so
+	// the wrong code adds no row of its own; it never adds one naming the user either.
+	got := actors()
+	if strings.Join(got[before:], ", ") != "owner ok" || strings.Contains(strings.Join(got, ","), "owner failed") {
+		t.Fatalf("actors with 2FA: %v", got)
+	}
+	if e.auditCount("auth.login", "failed", `"count":2`) != 1 {
+		t.Fatal("the wrong code was not counted with the earlier failed sign-in")
+	}
+}

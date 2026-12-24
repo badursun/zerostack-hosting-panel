@@ -42,9 +42,15 @@ func (s *Server) businessTimezone() string {
 	return "UTC"
 }
 
+// auditActorKey carries the actor of a request that has no session yet: the user a successful
+// sign-in is for.
+type auditActorKey struct{}
+
 func (s *Server) record(r *http.Request, action, target, result string, details map[string]any) {
 	actor := "admin"
-	if p := mcpPrincipalFrom(r.Context()); p != nil {
+	if name, ok := r.Context().Value(auditActorKey{}).(string); ok && name != "" {
+		actor = name
+	} else if p := mcpPrincipalFrom(r.Context()); p != nil {
 		// A handler called through /mcp: the token is the actor (ADR-0027).
 		actor = "mcp:" + p.Name
 		if details == nil {
@@ -158,7 +164,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if via != "" {
 		details = map[string]any{"second_factor": via}
 	}
-	s.record(r, "auth.login", "", audit.OK, details)
+	// A sign-in that succeeded is the user's own; a failed one stays anonymous and never records
+	// the name that was typed.
+	s.record(r.WithContext(context.WithValue(r.Context(), auditActorKey{}, c.Username)), "auth.login", "", audit.OK, details)
 	s.startSession(w, r, c.Username)
 }
 
