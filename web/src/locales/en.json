@@ -2535,6 +2535,36 @@
   "guide.label.mcp-stdio": "MCP stdio bridge guide, opens in a new tab",
   "mcp.client.stdio": "Other (stdio)",
   "mcp.client.stdio.where": "Install zerostack-mcp, then run in a terminal",
+  "new.zipManyHint": "Several ZIPs at once make one site each; add the site.json files of the export tool to bring names, domains and redirects.",
+  "bulk.reading": "Reading the files…",
+  "bulk.intro": {
+    "one": "{count} ZIP, one site. Check the name and the domain, then import.",
+    "other": "{count} ZIPs, one site each. Check the names and domains, then import them."
+  },
+  "bulk.noZips": "There is no ZIP among the files.",
+  "bulk.import": {
+    "one": "Import {count} site",
+    "other": "Import {count} sites"
+  },
+  "bulk.retry": {
+    "one": "Try {count} site again",
+    "other": "Try {count} sites again"
+  },
+  "bulk.remove": "Leave this one out",
+  "bulk.waiting": "Waiting",
+  "bulk.published": "{name} is published on {domain}.",
+  "bulk.summary": "{done} added, {failed} failed.",
+  "bulk.stopped": "Stopped. Sites already published stay; check the sites list.",
+  "bulk.fixRows": "Fix or leave out the marked sites first.",
+  "bulk.noName": "Enter a site name.",
+  "bulk.noDomain": "Enter the domain.",
+  "bulk.duplicate": "{domain} is used twice in this list.",
+  "bulk.badManifest": "{file} is not a site file of the export tool.",
+  "bulk.redirects": {
+    "one": "{count} redirect comes with it.",
+    "other": "{count} redirects come with it."
+  },
+  "bulk.redirectsCut": "Only the first {max} of {count} redirects come with it.",
   "whatsNew.title": "What's new in v{version}",
   "whatsNew.changelog": "Full change log",
   "whatsNew.gotIt": "Got it"

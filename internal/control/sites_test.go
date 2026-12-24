@@ -173,3 +173,37 @@ func TestEmptyListsAreArrays(t *testing.T) {
 		}
 	}
 }
+
+// A new site's form may carry its first redirect rules (the bulk import sends them from the
+// export's site.json); bad ones refuse the site before it exists.
+func TestCreateSiteWithRedirects(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	site := zipBytes(t, map[string]string{"index.html": "<h1>hi</h1>"})
+	fields := func(domain, redirects string) map[string]string {
+		return map[string]string{"name": "Legacy", "domain": domain, "expires_on": "2027-12-17", "redirects": redirects}
+	}
+	if rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", `not json`), site); errCode(t, rec) != "request.invalid_form" {
+		t.Fatalf("bad JSON: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", `[{"from":"/a","to":"/a"}]`), site); errCode(t, rec) != "redirect.loop" {
+		t.Fatalf("loop: %d %s", rec.Code, rec.Body.String())
+	}
+	huge := `[{"from":"/a","to":"/` + strings.Repeat("b", maxRedirectsField) + `"}]`
+	if rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", huge), site); errCode(t, rec) != "redirect.too_many" {
+		t.Fatalf("huge list: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", `[{"from":"/default.asp","to":"/"}]`), site)
+	if rec.Code != 201 {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Site struct{ ID string } `json:"site"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &created)
+	rec = e.do(req{method: "GET", path: "/api/sites/" + created.Site.ID + "/redirects", cookie: cookie})
+	if !strings.Contains(rec.Body.String(), `"from":"/default.asp","to":"/","code":301`) {
+		t.Fatalf("redirects: %s", rec.Body.String())
+	}
+}

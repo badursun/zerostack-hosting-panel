@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -154,6 +155,10 @@ func (s *Server) saveUpload(part io.Reader) (string, error) {
 }
 
 // readZipForm reads a multipart form with text fields and one "file" part (the ZIP).
+// maxRedirectsField bounds the JSON list of first redirect rules a new site's form may carry:
+// 1000 rules of ordinary length fit with room to spare.
+const maxRedirectsField = 512 << 10
+
 func (s *Server) readZipForm(w http.ResponseWriter, r *http.Request) (map[string]string, string, error) {
 	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mt != "multipart/form-data" {
@@ -192,6 +197,17 @@ func (s *Server) readZipForm(w http.ResponseWriter, r *http.Request) (map[string
 		if name == "_file" {
 			continue
 		}
+		if name == "redirects" {
+			b, _ := io.ReadAll(io.LimitReader(part, maxRedirectsField+1))
+			if len(b) > maxRedirectsField {
+				if zipPath != "" {
+					os.Remove(zipPath)
+				}
+				return nil, "", &publish.Error{Code: "redirect.too_many", Params: map[string]any{"max": 1000}}
+			}
+			fields[name] = string(b)
+			continue
+		}
 		b, _ := io.ReadAll(io.LimitReader(part, 4096))
 		fields[name] = string(b)
 	}
@@ -222,9 +238,17 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 	ownerNotice := fields["owner_notice"] == "1" || fields["owner_notice"] == "true"
+	var redirects []content.Redirect
+	if v := fields["redirects"]; v != "" {
+		if json.Unmarshal([]byte(v), &redirects) != nil {
+			s.writeDomainError(w, r, &publish.Error{Code: "request.invalid_form"})
+			return
+		}
+	}
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: fields["name"], Domain: fields["domain"],
 		OpensOn: fields["opens_on"], ExpiresOn: fields["expires_on"], ZipPath: zipPath, Source: fields["_file"],
-		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice, OnProgress: onProgress})
+		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice, OnProgress: onProgress,
+		Redirects: redirects, AllowExternalRedirects: s.cfg.AllowExternalRedirects})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)

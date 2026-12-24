@@ -197,6 +197,11 @@ works the same way: make a backup in the panel first, and stop the old installat
 
 ## Bringing many sites in at once
 
+In the panel, pick or drop several ZIPs on **New site** (with their `.site.json` files, if the export tool made
+them). Each ZIP gets a row with its name and domain filled in; taken and repeated domains are marked. **Import**
+creates the sites two at a time, each with its redirects, and the panel stays running. The command below does the
+same for a folder on the server, which is handier for very many or very large ZIPs.
+
 Put one ZIP per site in a folder: either the output of the site export tool (`tools/siteexport`, a ZIP and its
 `.site.json` with name, domain and the redirects from the old addresses), or ZIPs named after their domain
 (`example.com.zip`). Then, with control stopped:
@@ -210,6 +215,7 @@ docker compose up -d
 
 Each ZIP becomes a site, published like a new site in the panel, with its redirects and an end date one year
 from today. A domain that is already a site is skipped, so the command can run again after fixing a failed one.
+A site whose redirects are refused (a loop, a repeated old address) is not created, the same as in the panel.
 A single ZIP that holds the ZIPs works too. Control checks the domains and makes the routes when it starts.
 
 ## Forgotten password

@@ -573,3 +573,38 @@ func TestArchiveInvalidNameLeavesNoSiteOrChange(t *testing.T) {
 		t.Fatalf("existing site changed: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+func TestCreateWithRedirects(t *testing.T) {
+	f := newFx(t)
+	good := f.zip(map[string]string{"index.html": "x", "news-7.html": "seven"})
+	// A bad rule refuses the whole site before anything is published.
+	bad := []content.Redirect{{From: "/a.asp", To: "/"}, {From: "/a.asp", To: "/news-7.html"}}
+	if _, _, err := f.p.Create(context.Background(), CreateInput{Name: "X", Domain: "x.example.com", ExpiresOn: "2027-01-01", ZipPath: good, Redirects: bad}); code(err) != "redirect.duplicate" {
+		t.Fatalf("duplicate rule: %s", code(err))
+	}
+	ext := []content.Redirect{{From: "/out", To: "https://example.org/"}}
+	if _, _, err := f.p.Create(context.Background(), CreateInput{Name: "X", Domain: "x.example.com", ExpiresOn: "2027-01-01", ZipPath: good, Redirects: ext}); code(err) != "redirect.external_disabled" {
+		t.Fatalf("external rule: %s", code(err))
+	}
+	if list, _ := f.p.List(context.Background()); len(list) != 0 {
+		t.Fatalf("refused creations left sites behind: %d", len(list))
+	}
+	rules := []content.Redirect{{From: "/haber.asp?id=7", To: "/news-7.html"}, {From: "/default.asp", To: "/", Code: 308}}
+	s, _, err := f.p.Create(context.Background(), CreateInput{Name: "X", Domain: "x.example.com", ExpiresOn: "2027-01-01", ZipPath: good, Redirects: rules})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Generation != 1 {
+		t.Fatalf("redirects took a generation of their own: %d", s.Generation)
+	}
+	if rules[0].Code != 0 {
+		t.Fatal("the caller's rules were changed")
+	}
+	got, err := f.p.Redirects(context.Background(), s.ID)
+	if err != nil || len(got) != 2 || got[0].Code != 301 || got[1].Code != 308 {
+		t.Fatalf("redirects: %+v %v", got, err)
+	}
+	if rec := f.get("x.example.com", "/haber.asp?id=7"); rec.Code != 301 || rec.Header().Get("Location") != "/news-7.html" {
+		t.Fatalf("query redirect: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
