@@ -141,6 +141,14 @@ func (p *Publisher) gcSiteLocked(ctx context.Context, id string, current int64, 
 		keepGens[base] = true
 	}
 	referenced := map[string]bool{}
+	// Files given to an agent session stay until the session is deleted.
+	uploads, err := p.uploadObjects(ctx, id)
+	if err != nil {
+		return st, err
+	}
+	for _, h := range uploads {
+		referenced[h] = true
+	}
 	draftDir := filepath.Join(root, "drafts")
 	draftEntries, err := os.ReadDir(draftDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
