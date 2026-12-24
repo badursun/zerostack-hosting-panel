@@ -80,6 +80,8 @@ type agentProviderView struct {
 	Prices    map[string]agentPrice `json:"prices"`
 	Wires     map[string]string     `json:"wires"`
 	CreatedAt int64                 `json:"created_at"`
+	// Today is what the provider used today (business time zone), against the limits.
+	Today agentDayUsage `json:"today"`
 }
 
 func (p agentProviderRow) view() agentProviderView {
@@ -154,6 +156,13 @@ func (s *Server) listAgentProviders(w http.ResponseWriter, r *http.Request) {
 	if err := rows.Err(); err != nil {
 		s.writeInternal(w, r, err)
 		return
+	}
+	rows.Close()
+	for i := range out {
+		if out[i].Today, err = s.agentUsageToday(r.Context(), out[i].ID); err != nil {
+			s.writeInternal(w, r, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"providers": out})
 }
@@ -380,6 +389,9 @@ func (s *Server) removeAgentProvider(w http.ResponseWriter, r *http.Request) {
 			gone = true
 			return nil
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM agent_provider_usage WHERE provider_id = ?`, id); err != nil {
+			return err
+		}
 		return s.secrets.DeleteTx(ctx, tx, agentKeySecret(id))
 	})
 	if gone {
@@ -421,13 +433,16 @@ func (s *Server) buildAgentProvider(ctx context.Context, id string, hc *http.Cli
 	if err != nil {
 		return nil, err
 	}
-	return &pricedProvider{Provider: vp, prices: p.Prices}, nil
+	return &pricedProvider{Provider: vp, prices: p.Prices, limits: p.Limits, s: s}, nil
 }
 
-// pricedProvider applies the user's own model prices.
+// pricedProvider applies the user's own model prices and daily limits: before every model call the
+// day's usage is checked against the limits, after it the call's usage is added.
 type pricedProvider struct {
 	provider.Provider
 	prices map[string]agentPrice
+	limits agentLimits
+	s      *Server
 }
 
 func (p *pricedProvider) userPrice(model string) *provider.Price {
@@ -440,6 +455,9 @@ func (p *pricedProvider) userPrice(model string) *provider.Price {
 }
 
 func (p *pricedProvider) Stream(ctx context.Context, req provider.Request, emit func(provider.Event)) (provider.Result, error) {
+	if err := p.s.checkAgentDailyLimit(ctx, p.ID(), p.limits); err != nil {
+		return provider.Result{}, err
+	}
 	res, err := p.Provider.Stream(ctx, req, emit)
 	if err != nil {
 		return res, err
@@ -448,7 +466,69 @@ func (p *pricedProvider) Stream(ctx context.Context, req provider.Request, emit 
 		res.Usage.Cost = nil
 		provider.Estimate(&res.Usage, req.Model, up)
 	}
+	p.s.addAgentUsage(context.WithoutCancel(ctx), p.ID(), res.Usage)
 	return res, nil
+}
+
+// agentUsageDay is today's date in the business time zone.
+func (s *Server) agentUsageDay() string {
+	loc := s.cfg.Location
+	if loc == nil {
+		loc = time.UTC
+	}
+	return time.Now().In(loc).Format("2006-01-02")
+}
+
+type agentDayUsage struct {
+	Tokens        int64   `json:"tokens"`
+	USD           float64 `json:"usd"`
+	UnpricedCalls int64   `json:"unpriced_calls"`
+}
+
+func (s *Server) agentUsageToday(ctx context.Context, id string) (agentDayUsage, error) {
+	var u agentDayUsage
+	err := s.db.R.QueryRowContext(ctx, `SELECT tokens, usd, unpriced_calls FROM agent_provider_usage WHERE provider_id = ? AND day = ?`,
+		id, s.agentUsageDay()).Scan(&u.Tokens, &u.USD, &u.UnpricedCalls)
+	if errors.Is(err, sql.ErrNoRows) {
+		return agentDayUsage{}, nil
+	}
+	return u, err
+}
+
+// checkAgentDailyLimit refuses a model call once the day's tokens or money reached the user's
+// limit. Money counts the vendor's reported cost or, where the vendor reports none, the estimate
+// from the user's or the table's price; calls without any price do not count in money.
+func (s *Server) checkAgentDailyLimit(ctx context.Context, id string, l agentLimits) error {
+	if l.TokensPerDay <= 0 && l.USDPerDay <= 0 {
+		return nil
+	}
+	u, err := s.agentUsageToday(ctx, id)
+	if err != nil {
+		return err
+	}
+	if l.TokensPerDay > 0 && u.Tokens >= l.TokensPerDay {
+		return &provider.Error{Code: provider.CodeDailyLimit, Detail: "tokens per day reached"}
+	}
+	if l.USDPerDay > 0 && u.USD >= l.USDPerDay {
+		return &provider.Error{Code: provider.CodeDailyLimit, Detail: "money per day reached"}
+	}
+	return nil
+}
+
+func (s *Server) addAgentUsage(ctx context.Context, id string, u provider.Usage) {
+	tokens := int64(u.Input + u.Output + u.CacheRead + u.CacheWrite)
+	usd, unpriced := 0.0, 0
+	if u.Cost != nil {
+		usd = *u.Cost
+	} else {
+		unpriced = 1
+	}
+	_, err := s.db.W.ExecContext(ctx, `INSERT INTO agent_provider_usage (provider_id, day, tokens, usd, unpriced_calls) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (provider_id, day) DO UPDATE SET tokens = tokens + excluded.tokens, usd = usd + excluded.usd,
+		unpriced_calls = unpriced_calls + excluded.unpriced_calls`, id, s.agentUsageDay(), tokens, usd, unpriced)
+	if err != nil {
+		s.log.Warn("agent usage not recorded", "provider", id, "error", err)
+	}
 }
 
 func (p *pricedProvider) Models(ctx context.Context) ([]provider.Model, error) {

@@ -199,6 +199,8 @@ const (
 	CodeNetwork        = "network"
 	CodeCanceled       = "canceled"
 	CodeFailed         = "failed"
+	// CodeDailyLimit: the user's own daily limit for the provider is reached (control checks it).
+	CodeDailyLimit = "daily_limit"
 )
 
 // Error is a failed vendor call. Detail is the vendor's text for the log, with the key removed.
