@@ -145,7 +145,7 @@ def say(text="", sign=""):
         body, sign = body[2:], paint("•", ORANGE) + " "
     elif body.startswith("Note:"):
         style = [YELLOW]
-    elif body in ("Found:", "Will do:", "Will not touch:", "Needs a change first:"):
+    elif body in ("Found:", "Will do:", "Will not touch:", "Needs a change first:", "To keep this server safe:"):
         style = [BOLD]
     width = max(40, shutil.get_terminal_size((90, 24)).columns - indent - 5)
     lines = textwrap.wrap(body, width, break_long_words=False, break_on_hyphens=False) or [""]
@@ -419,6 +419,100 @@ def port_busy(port):
     if listening is not None:
         return listening
     return port_bind_busy_any(port)
+
+
+# --- the advice at the end: read only, never changes the firewall or SSH ---------------------
+
+
+def firewall_active():
+    """The name of an active host firewall (ufw or firewalld), "" when neither is active, None when unknown."""
+    seen = False
+    if shutil.which("ufw"):
+        seen = True
+        p = run(["ufw", "status"])
+        if p.returncode == 0 and re.search(r"^Status: active", p.stdout or "", re.M):
+            return "ufw"
+    if shutil.which("firewall-cmd"):
+        seen = True
+        p = run(["firewall-cmd", "--state"])
+        if (p.stdout or "").strip() == "running":
+            return "firewalld"
+    return "" if seen or platform.system() == "Linux" else None
+
+
+def public_listening_ports(ss_output):
+    """TCP ports from `ss -Hltn` that listen on a wildcard or public address, not only on loopback or a private one."""
+    ports = set()
+    for line in ss_output.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or ":" not in parts[3]:
+            continue
+        host, port = parts[3].rsplit(":", 1)
+        if not port.isdigit():
+            continue
+        host = host.strip("[]").split("%", 1)[0]
+        if host not in ("*", "0.0.0.0", "::"):
+            try:
+                if not ipaddress.ip_address(host).is_global:
+                    continue
+            except ValueError:
+                continue
+        ports.add(int(port))
+    return ports
+
+
+def sshd_settings():
+    """The effective sshd settings as lowercase key -> value, or {} when they cannot be read."""
+    sshd = shutil.which("sshd") or ("/usr/sbin/sshd" if os.path.exists("/usr/sbin/sshd") else None)
+    if not sshd:
+        return {}
+    p = run([sshd, "-T"])
+    if p.returncode != 0:
+        return {}
+    settings = {}
+    for line in (p.stdout or "").splitlines():
+        key, _, value = line.strip().partition(" ")
+        if key == "port":
+            settings.setdefault("port", [])
+            settings["port"].append(value.strip())
+        elif key:
+            settings[key.lower()] = value.strip().lower()
+    return settings
+
+
+READ_HERE = object()  # security_advice: read the machine's state instead of a value given by a test
+
+
+def security_advice(env_file, panel_ports, firewall=READ_HERE, listening=READ_HERE, sshd=READ_HERE):
+    """At most six short lines, only what applies. The tests pass the state; firewall None means unknown."""
+    if firewall is READ_HERE:
+        firewall = firewall_active()
+    if listening is READ_HERE:
+        p = run(["ss", "-Hltn"]) if shutil.which("ss") else None
+        listening = public_listening_ports(p.stdout or "") if p and p.returncode == 0 else set()
+    if sshd is READ_HERE:
+        sshd = sshd_settings()
+    ssh_ports = [int(x) for x in sshd.get("port", ["22"]) if x.isdigit()] or [22]
+    allowed = sorted(set(ssh_ports) | {80, 443})
+    extra = sorted(listening - set(allowed) - set(panel_ports))
+    allowed_text = ", ".join(map(str, allowed[:-1])) + " and " + str(allowed[-1])
+    extra_text = ", ".join(map(str, extra[:6])) + (" and more" if len(extra) > 6 else "")
+    listen = "listens" if len(extra) == 1 else "listen"
+    tips = []
+    if firewall == "" and extra:
+        tips.append(f"No firewall (ufw or firewalld) is active and {extra_text} also {listen} publicly. "
+                    f"Unless your provider filters traffic, let only {allowed_text} through.")
+    elif firewall == "":
+        tips.append(f"No firewall (ufw or firewalld) is active. Unless your provider filters traffic, let only {allowed_text} through.")
+    elif extra:
+        tips.append(f"{extra_text} also {listen} publicly. Check that {firewall or 'the firewall'} lets only {allowed_text} through.")
+    if sshd.get("passwordauthentication") == "yes":
+        tips.append("SSH accepts passwords. Sign in with a key, then set PasswordAuthentication no in /etc/ssh/sshd_config.")
+    tips.append("After creating the administrator, turn on two-factor sign-in in Settings → Security.")
+    tips.append(f"Keep a copy of {env_file} in a safe place: stored secrets and the database backup cannot be read without its secret key.")
+    tips.append("Connect backup storage in Settings → Backups, so a copy of every site is kept outside this server.")
+    tips.append("The panel looks for a new version every night; install it in Settings → Update.")
+    return tips[:6]
 
 
 class Options:
@@ -2480,7 +2574,9 @@ def install(o, d, preview):
             say("  }")
             say("The sites' routes come back by themselves.")
         say("")
-        say(f"Keep a copy of {dir_path}/.env in a safe place: stored secrets and the database backup cannot be read without its secret key.")
+        say("To keep this server safe:")
+        for tip in security_advice(f"{dir_path}/.env", (o.http_port, o.https_port)):
+            say(f"  - {tip}")
     except BaseException:
         for step in reversed(undo):
             try:
