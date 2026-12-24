@@ -116,12 +116,16 @@ type Index struct {
 }
 
 var (
-	siteIDPattern = regexp.MustCompile(`^s_[0-9A-Za-z]{1,64}$`)
-	hashPattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	siteIDPattern  = regexp.MustCompile(`^s_[0-9A-Za-z]{1,64}$`)
+	draftIDPattern = regexp.MustCompile(`^d_[0-9a-f]{20}$`)
+	hashPattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // ValidSiteID reports whether id is a well-formed site identifier.
 func ValidSiteID(id string) bool { return siteIDPattern.MatchString(id) }
+
+// ValidDraftID reports whether id is a well-formed draft identifier.
+func ValidDraftID(id string) bool { return draftIDPattern.MatchString(id) }
 
 // ValidHash reports whether h is a lowercase hex SHA-256.
 func ValidHash(h string) bool { return hashPattern.MatchString(h) }
@@ -273,6 +277,11 @@ func ObjectPath(site, hash string) string {
 func DerivedPath(site, hash, enc string) string {
 	return SiteDir(site) + "/derived/" + hash + DerivedSuffix[enc]
 }
+
+// DraftPath is where a draft's index is kept: beside the generations of its site, never in the
+// manifest, so no domain serves it (ADR-0028).
+func DraftPath(site, draft string) string { return SiteDir(site) + "/drafts/" + draft + ".json" }
+
 func IndexPath(site string, generation int64) string {
 	return SiteDir(site) + "/index/" + strconv.FormatInt(generation, 10) + ".json"
 }
