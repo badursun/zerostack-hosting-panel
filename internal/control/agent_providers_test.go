@@ -203,7 +203,7 @@ func TestAgentProviderValidation(t *testing.T) {
 	cookie, csrf := e.login()
 	for body, code := range map[string]string{
 		`{"kind":"gemini","name":"x","key":"sk-12345678"}`:     "agent.provider_kind_invalid",
-		`{"kind":"openai","name":"","key":"sk-12345678"}`:      "agent.provider_name_invalid",
+		`{"kind":"openai","name":"a\nb","key":"sk-12345678"}`:  "agent.provider_name_invalid",
 		`{"kind":"openai","name":"x","key":"short"}`:           "agent.provider_key_invalid",
 		`{"kind":"openai","name":"x","key":"has space 12345"}`: "agent.provider_key_invalid",
 	} {
@@ -230,6 +230,26 @@ func TestAgentProviderValidation(t *testing.T) {
 	}
 	if _, err := e.s.agentProvider(context.Background(), "ap_missing"); err == nil || err.Error() != codeAgentProviderNotFound {
 		t.Fatalf("resolver: %v", err)
+	}
+}
+
+// Without a name a provider is called after its vendor; a second account of it is numbered.
+func TestAgentProviderGetsTheVendorsName(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	var names []string
+	for _, kind := range []string{"openai", "openai", "anthropic", "openai"} {
+		rec := e.do(req{method: "POST", path: "/api/agent/providers", origin: origin, cookie: cookie, csrf: csrf,
+			body: `{"kind":"` + kind + `","key":"sk-test-12345678"}`})
+		var p map[string]any
+		if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &p) != nil {
+			t.Fatalf("add %s: %d %s", kind, rec.Code, rec.Body.String())
+		}
+		names = append(names, p["name"].(string))
+	}
+	if strings.Join(names, ", ") != "OpenAI, OpenAI 2, Anthropic, OpenAI 3" {
+		t.Fatalf("names: %v", names)
 	}
 }
 

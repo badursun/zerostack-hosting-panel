@@ -2678,7 +2678,6 @@
   "agentProviders.kind.openai": "OpenAI",
   "agentProviders.kind.opencode": "OpenCode Go",
   "agentProviders.kindLabel": "Sağlayıcı",
-  "agentProviders.name": "Ad",
   "agentProviders.key": "API anahtarı",
   "agentProviders.keyHint.anthropic": "Claude Console'da, API keys bölümünde oluşturun.",
   "agentProviders.keyHint.openai": "OpenAI platformunda, API keys bölümünde oluşturun.",
@@ -2715,13 +2714,9 @@
   "agentProviders.limits": "Bağlam {context} · çıktı {output} token",
   "agentProviders.unknown": "bilinmiyor",
   "agentProviders.noTools": "araç yok",
-  "agentProviders.price": "1M token için giriş {input} · çıkış {output}",
   "agentProviders.priceSource.api": "{vendor} fiyatı",
   "agentProviders.priceSource.table": "tahmini · {date} fiyatı",
-  "agentProviders.priceSource.user": "tahmini · sizin fiyatınız",
   "agentProviders.noPrice": "Fiyat bilinmiyor: maliyet gösterilmez",
-  "agentProviders.setPrice": "Fiyat gir",
-  "agentProviders.priceTitle": "{model} için sizin fiyatınız",
   "agentProviders.priceHint": "Milyon token başına ABD doları. Bununla hesaplanan maliyet tahmini olarak gösterilir.",
   "agentProviders.priceField.input": "Giriş",
   "agentProviders.priceField.output": "Çıkış",
@@ -2745,5 +2740,14 @@
   "errors.agent.provider_key_invalid": "API anahtarını boşluksuz girin.",
   "errors.agent.provider_limits_invalid": "Sınırlar sıfır ya da daha büyük olmalı.",
   "errors.agent.provider_price_invalid": "Fiyatlar sıfır ya da daha büyük olmalı.",
-  "errors.agent.provider_wire_invalid": "Bu biçim seçilemez."
+  "errors.agent.provider_wire_invalid": "Bu biçim seçilemez.",
+  "agentProviders.modelsLoading": "Liste yükleniyor…",
+  "agentProviders.modelCount": {
+    "one": "{count} model",
+    "other": "{count} model"
+  },
+  "agentProviders.showModels": "Modeller ve fiyatlar",
+  "agentProviders.modelsTitle": "{name} modelleri",
+  "agentProviders.editModel": "{model}: ayrıntılar ve fiyat",
+  "agentProviders.pricePer": "Fiyatlar milyon token başına ABD doları, giriş / çıkış. Kendi fiyatınızı girmek için bir modele dokunun."
 }

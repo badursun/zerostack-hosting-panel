@@ -2686,7 +2686,6 @@
   "agentProviders.kind.openai": "OpenAI",
   "agentProviders.kind.opencode": "OpenCode Go",
   "agentProviders.kindLabel": "Vendor",
-  "agentProviders.name": "Name",
   "agentProviders.key": "API key",
   "agentProviders.keyHint.anthropic": "Create it in the Claude Console under API keys.",
   "agentProviders.keyHint.openai": "Create it on the OpenAI platform under API keys.",
@@ -2723,13 +2722,9 @@
   "agentProviders.limits": "Context {context} · output {output} tokens",
   "agentProviders.unknown": "unknown",
   "agentProviders.noTools": "no tools",
-  "agentProviders.price": "{input} in · {output} out per 1M tokens",
   "agentProviders.priceSource.api": "from {vendor}",
   "agentProviders.priceSource.table": "estimated · prices of {date}",
-  "agentProviders.priceSource.user": "estimated · your price",
   "agentProviders.noPrice": "No price known: costs are not shown",
-  "agentProviders.setPrice": "Set price",
-  "agentProviders.priceTitle": "Your price for {model}",
   "agentProviders.priceHint": "US dollars per million tokens. Costs calculated with it are shown as estimates.",
   "agentProviders.priceField.input": "Input",
   "agentProviders.priceField.output": "Output",
@@ -2753,5 +2748,14 @@
   "errors.agent.provider_key_invalid": "Enter the API key without spaces.",
   "errors.agent.provider_limits_invalid": "Limits must be zero or more.",
   "errors.agent.provider_price_invalid": "Prices must be zero or more.",
-  "errors.agent.provider_wire_invalid": "This format cannot be chosen."
+  "errors.agent.provider_wire_invalid": "This format cannot be chosen.",
+  "agentProviders.modelsLoading": "Loading the list…",
+  "agentProviders.modelCount": {
+    "one": "{count} model",
+    "other": "{count} models"
+  },
+  "agentProviders.showModels": "Models and prices",
+  "agentProviders.modelsTitle": "Models of {name}",
+  "agentProviders.editModel": "{model}: details and price",
+  "agentProviders.pricePer": "Prices in US dollars per million tokens, input / output. Tap a model to enter your own."
 }
