@@ -26,7 +26,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   const sheet = page.getByRole('dialog', { name: 'Site agent' })
   await expect(sheet).toBeVisible()
   await sheet.getByRole('button', { name: 'New session' }).click()
-  await expect(page.getByText('No AI provider yet. Add one under Settings → AI providers.')).toBeVisible()
+  await expect(page.getByText('No AI provider yet. Add one under Settings → AI.')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'New session' })).toBeHidden()
 
