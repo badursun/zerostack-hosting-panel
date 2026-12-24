@@ -243,13 +243,13 @@ func responsesStream(ctx context.Context, t *transport, path string, body []byte
 		return true
 	})
 	if failure != nil {
-		return Result{}, failure
+		return Result{Usage: result.Usage}, failure
 	}
 	if err != nil {
-		return Result{}, t.networkError(ctx, err)
+		return Result{Usage: result.Usage}, t.networkError(ctx, err)
 	}
 	if !finished {
-		return Result{}, &Error{Code: CodeNetwork, Detail: "stream ended before response.completed"}
+		return Result{Usage: result.Usage}, &Error{Code: CodeNetwork, Detail: "stream ended before response.completed"}
 	}
 	if len(final) == 0 {
 		final = done

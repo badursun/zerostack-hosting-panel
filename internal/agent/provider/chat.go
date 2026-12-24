@@ -212,13 +212,13 @@ func chatStream(ctx context.Context, t *transport, path string, body []byte, ext
 		return true
 	})
 	if failure != nil {
-		return Result{}, failure
+		return Result{Usage: result.Usage}, failure
 	}
 	if err != nil {
-		return Result{}, t.networkError(ctx, err)
+		return Result{Usage: result.Usage}, t.networkError(ctx, err)
 	}
 	if !ended && finish == "" {
-		return Result{}, &Error{Code: CodeNetwork, Detail: "stream ended before [DONE]"}
+		return Result{Usage: result.Usage}, &Error{Code: CodeNetwork, Detail: "stream ended before [DONE]"}
 	}
 	msg := chatMessage{Role: "assistant", Content: text.String()}
 	if text.Len() > 0 {

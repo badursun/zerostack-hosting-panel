@@ -121,11 +121,8 @@ func (a *Anthropic) Stream(ctx context.Context, req Request, emit func(Event)) (
 		return Result{}, &Error{Code: CodeFailed, Detail: err.Error()}
 	}
 	res, err := messagesStream(ctx, a.t, "/v1/messages", body, nil, emit, classifyMessages)
-	if err != nil {
-		return res, err
-	}
 	Estimate(&res.Usage, req.Model, TablePrice(req.Model))
-	return res, nil
+	return res, err
 }
 
 func (a *Anthropic) capsFor(ctx context.Context, model string) (messagesCaps, error) {

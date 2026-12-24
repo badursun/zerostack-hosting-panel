@@ -267,13 +267,13 @@ func messagesStream(ctx context.Context, t *transport, path string, body []byte,
 		return true
 	})
 	if failure != nil {
-		return Result{}, failure
+		return Result{Usage: result.Usage}, failure
 	}
 	if err != nil {
-		return Result{}, t.networkError(ctx, err)
+		return Result{Usage: result.Usage}, t.networkError(ctx, err)
 	}
 	if !stopped {
-		return Result{}, &Error{Code: CodeNetwork, Detail: "stream ended before message_stop"}
+		return Result{Usage: result.Usage}, &Error{Code: CodeNetwork, Detail: "stream ended before message_stop"}
 	}
 	for _, b := range blocks {
 		if b == nil {

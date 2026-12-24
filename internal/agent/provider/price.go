@@ -46,7 +46,7 @@ func TablePrice(model string) *Price {
 // Estimate fills u.Cost from a price (the user's or the table's) when the vendor did not report
 // a cost. The result is an estimate and carries the price's source and date.
 func Estimate(u *Usage, model string, p *Price) {
-	if u.Cost != nil || p == nil {
+	if u.Cost != nil || p == nil || u.Input+u.Output+u.CacheRead+u.CacheWrite == 0 {
 		return
 	}
 	if limit, ok := longInput[model]; ok && p.Source == PriceTable && u.Input+u.CacheRead+u.CacheWrite > limit {

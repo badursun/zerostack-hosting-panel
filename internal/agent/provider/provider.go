@@ -25,6 +25,9 @@ type Provider interface {
 	Check(ctx context.Context) error
 	// Stream runs one model call. emit gets the events in order; Result holds the complete answer,
 	// including the vendor's raw items to send back unchanged on the next call.
+	// When the call fails or is canceled after the stream started, Result.Usage still holds what
+	// the vendor reported until then (Anthropic reports the input at the start, OpenAI only at the
+	// end), so it can be counted; nothing is estimated beyond it.
 	Stream(ctx context.Context, req Request, emit func(Event)) (Result, error)
 	// Quota reads the account's limits where the vendor has an endpoint for them; ErrNotProvided
 	// otherwise.
