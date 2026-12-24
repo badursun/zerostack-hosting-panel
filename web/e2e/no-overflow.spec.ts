@@ -582,13 +582,14 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     await audit('cloudflare account sheet')
     await closeSub(cloudflareSheet, 'Cloudflare hesabı ekle')
 
-    // Audit and e-mail log pages, with the first details folded open when there is one.
+    // Audit and e-mail log pages, with the first entry's sheet.
     await page.goto('/audit')
     await expect(page.getByRole('heading', { name: 'Denetim kaydı', exact: true })).toBeVisible()
     await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
-    const details = page.locator('details summary').first()
-    if (await details.isVisible()) await details.click()
     await audit('audit page')
+    await page.getByRole('button', { name: 'Ayrıntılar' }).first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await audit('audit entry sheet')
     await page.goto('/mail-log')
     await expect(page.getByRole('heading', { name: 'E-posta günlüğü', exact: true })).toBeVisible()
     await expect(page.locator('[data-slot="skeleton"]')).toHaveCount(0)
