@@ -123,6 +123,11 @@ export function publishAgentDraft(id: string) {
   return api<{ site_id: string; generation: number }>('POST', `/api/agent/sessions/${enc(id)}/draft/publish`)
 }
 
+/** Moves the draft onto the current live release; files both changed keep the live version. */
+export function updateAgentDraft(id: string) {
+  return api<{ base_generation: number; conflicts: string[] }>('POST', `/api/agent/sessions/${enc(id)}/draft/update`)
+}
+
 export function discardAgentDraft(id: string) {
   return api<void>('POST', `/api/agent/sessions/${enc(id)}/draft/discard`)
 }

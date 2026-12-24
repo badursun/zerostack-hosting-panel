@@ -207,6 +207,16 @@ func TestAgentTurnWritesItsDraft(t *testing.T) {
 	if rec := e.do(req{method: "POST", path: base + "/draft/publish", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 409 || !strings.Contains(rec.Body.String(), "draft.live_changed") {
 		t.Fatalf("publish over a changed site: %d %s", rec.Code, rec.Body.String())
 	}
+	// "Update from live" moves the draft onto the new release; both changes then publish.
+	if rec := e.do(req{method: "POST", path: base + "/draft/update", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"conflicts":[]`) {
+		t.Fatalf("update from live: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "POST", path: base + "/draft/publish", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 200 {
+		t.Fatalf("publish after the update: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "GET", path: "/api/sites/" + site + "/files/text?path=/other.html", cookie: cookie}); rec.Code != 200 {
+		t.Fatalf("live's own change lost: %d", rec.Code)
+	}
 	if rec := e.do(req{method: "POST", path: base + "/draft/discard", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 204 {
 		t.Fatalf("discard: %d %s", rec.Code, rec.Body.String())
 	}

@@ -224,3 +224,73 @@ func TestGCKeepsSessionUploadsUntilTheSessionGoes(t *testing.T) {
 		t.Fatalf("upload of a deleted session kept: %v", err)
 	}
 }
+
+func TestUpdateDraftFromLive(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	s := f.create("Alpha", "alpha.example.com")
+	d, err := f.p.CreateDraft(ctx, s.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dt := Target{Site: s.ID, Draft: d.ID}
+	etag := func(tg Target, path string) string {
+		_, fi, _ := f.p.ReadTextIn(ctx, tg, path)
+		return fi.ETag
+	}
+	// The draft: changes the home page and the stylesheet, adds a page, removes nothing.
+	if _, err := f.p.WriteFileIn(ctx, dt, "/index.html", etag(dt, "/index.html"), []byte("<h1>draft home</h1>")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.WriteFileIn(ctx, dt, "/css/site.css", etag(dt, "/css/site.css"), []byte("body{color:red}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.WriteFileIn(ctx, dt, "/new.html", "", []byte("<p>new</p>")); err != nil {
+		t.Fatal(err)
+	}
+	// Live meanwhile: changes the stylesheet too (a conflict), adds its own page.
+	if _, err := f.p.WriteFile(ctx, s.ID, "/css/site.css", etag(Live(s.ID), "/css/site.css"), []byte("body{color:blue}")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.WriteFile(ctx, s.ID, "/news.html", "", []byte("<p>news</p>")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.p.PublishDraft(ctx, s.ID, d.ID, "agent"); code(err) != "draft.live_changed" {
+		t.Fatalf("publish before update: %s", code(err))
+	}
+	up, err := f.p.UpdateDraftFromLive(ctx, s.ID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := f.p.Get(ctx, s.ID)
+	if up.Base != cur.Generation || len(up.Conflicts) != 1 || up.Conflicts[0] != "/css/site.css" {
+		t.Fatalf("update: %+v (live %d)", up, cur.Generation)
+	}
+	read := func(path string) string {
+		text, _, err := f.p.ReadTextIn(ctx, dt, path)
+		if err != nil {
+			return "<" + code(err) + ">"
+		}
+		return text
+	}
+	for path, want := range map[string]string{
+		"/index.html":   "<h1>draft home</h1>", // the draft's change
+		"/new.html":     "<p>new</p>",          // the draft's page
+		"/news.html":    "<p>news</p>",         // live's page
+		"/css/site.css": "body{color:blue}",    // the conflict keeps live's version
+	} {
+		if got := read(path); got != want {
+			t.Errorf("%s: %q, want %q", path, got, want)
+		}
+	}
+	// Now it publishes, without losing what live had.
+	if _, err := f.p.PublishDraft(ctx, s.ID, d.ID, "agent"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.get("alpha.example.com", "/news.html"); rec.Code != 200 {
+		t.Fatalf("live page lost: %d", rec.Code)
+	}
+	if rec := f.get("alpha.example.com", "/"); rec.Body.String() != "<h1>draft home</h1>" {
+		t.Fatalf("draft change not published: %q", rec.Body.String())
+	}
+}
