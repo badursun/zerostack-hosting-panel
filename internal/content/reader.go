@@ -1,6 +1,7 @@
 package content
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -109,6 +110,50 @@ func (r *Reader) LoadIndex(site string, generation int64) (*Index, error) {
 		return nil, err
 	}
 	return ParseIndex(b, site, generation)
+}
+
+// LoadDraft reads and validates a draft's index (ADR-0028). It returns the file's size and
+// modification time so a caller can tell when the draft changed.
+func (r *Reader) LoadDraft(site, draft string) (*Index, int64, int64, error) {
+	if !ValidSiteID(site) || !ValidDraftID(draft) {
+		return nil, 0, 0, fmt.Errorf("invalid site %q or draft %q", site, draft)
+	}
+	f, err := openNoFollow(r.root, DraftPath(site, draft))
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 256<<20))
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	var head struct {
+		Generation int64 `json:"generation"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil || head.Generation <= 0 {
+		return nil, 0, 0, fmt.Errorf("draft %s/%s: no base generation", site, draft)
+	}
+	ix, err := ParseIndex(b, site, head.Generation)
+	return ix, st.Size(), st.ModTime().UnixNano(), err
+}
+
+// DraftStamp returns a draft index file's size and modification time, or an error when it is gone.
+func (r *Reader) DraftStamp(site, draft string) (int64, int64, error) {
+	if !ValidSiteID(site) || !ValidDraftID(draft) {
+		return 0, 0, fmt.Errorf("invalid site %q or draft %q", site, draft)
+	}
+	st, err := r.root.Lstat(DraftPath(site, draft))
+	if err != nil {
+		return 0, 0, err
+	}
+	if !st.Mode().IsRegular() {
+		return 0, 0, ErrMismatch
+	}
+	return st.Size(), st.ModTime().UnixNano(), nil
 }
 
 // ErrMismatch means a file on disk does not match its index entry.

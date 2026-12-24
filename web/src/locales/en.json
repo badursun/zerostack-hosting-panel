@@ -2576,5 +2576,11 @@
   "bulk.redirectsCut": "Only the first {max} of {count} redirects come with it.",
   "whatsNew.title": "What's new in v{version}",
   "whatsNew.changelog": "Full change log",
-  "whatsNew.gotIt": "Got it"
+  "whatsNew.gotIt": "Got it",
+  "audit.filter.agent": "Site agent",
+  "audit.action.agent.session_created": "Start agent session",
+  "audit.action.agent.message": "Message to the agent",
+  "audit.action.agent.turn": "Agent turn",
+  "audit.action.agent.stopped": "Stop the agent",
+  "audit.action.agent.session_deleted": "Delete agent session"
 }

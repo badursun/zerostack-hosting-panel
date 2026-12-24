@@ -131,12 +131,7 @@ func (s *Server) loadAgentProvider(ctx context.Context, id string) (agentProvide
 	return p, err
 }
 
-// agentCodeError is an error the agent sessions pass on as their code (AgentCode).
-type agentCodeError string
-
-func (e agentCodeError) Error() string     { return string(e) }
-func (e agentCodeError) AgentCode() string { return string(e) }
-
+// errAgentProviderNotFound carries its code to the agent sessions (agentCodeError, api_agent.go).
 var errAgentProviderNotFound error = agentCodeError(codeAgentProviderNotFound)
 
 func (s *Server) listAgentProviders(w http.ResponseWriter, r *http.Request) {

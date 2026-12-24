@@ -32,6 +32,7 @@ const maxNotFoundPage = 512 << 10
 // Handler serves every site from the current snapshot.
 type Handler struct {
 	used   usedLinks // preview links already opened (each works once)
+	drafts draftSites
 	snap   atomic.Pointer[snapshot]
 	files  *content.Reader
 	pages  *pages
@@ -415,12 +416,20 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *sna
 	now := time.Now()
 	if token, ok := strings.CutPrefix(r.URL.Path, preview.OpenPath); ok {
 		site, exp, valid := preview.Verify(snap.previewKey, token, preview.PurposePreview, now)
+		draft := ""
+		if !valid {
+			// A site agent's draft (ADR-0028): the link names the draft too.
+			site, draft, exp, valid = preview.VerifyDraft(snap.previewKey, token, preview.PurposeDraft, now)
+		}
 		if !valid || snap.siteByID[site] == nil || !h.used.first(token, exp, now) {
 			h.pages.write(w, r, pageNotFound, snap.publicLang)
 			return
 		}
 		// The link is spent; the browser keeps its own cookie for the length of a preview.
 		cookie := preview.Sign(snap.previewKey, site, preview.PurposeCookie, now.Add(preview.TTL))
+		if draft != "" {
+			cookie = preview.SignDraft(snap.previewKey, site, draft, preview.PurposeDraftCookie, now.Add(preview.TTL))
+		}
 		host, _ := normalizeHost(r.Host)
 		// A new preview starts clean: what the previous site left on the shared preview origin
 		// (storage, caches) is removed and its open tabs are reloaded, so they cannot read the
@@ -444,6 +453,11 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *sna
 	}
 	id, _, valid := preview.Verify(snap.previewKey, c.Value, preview.PurposeCookie, now)
 	s := snap.siteByID[id]
+	if !valid {
+		if site, draft, _, ok := preview.VerifyDraft(snap.previewKey, c.Value, preview.PurposeDraftCookie, now); ok {
+			valid, s = true, h.drafts.get(h.files, snap, site, draft)
+		}
+	}
 	if !valid || s == nil {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return

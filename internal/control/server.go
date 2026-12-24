@@ -20,6 +20,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
@@ -37,6 +38,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
+	"github.com/badursun/zerostack-hosting-panel/internal/siteops"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
 	"github.com/badursun/zerostack-hosting-panel/internal/webui"
 )
@@ -59,6 +61,7 @@ type Server struct {
 	proxies        netx.Proxies
 	setup          *auth.SetupToken
 	pub            *publish.Publisher
+	ops            *siteops.Layer // shared operation layer of MCP and the site agent (ADR-0028)
 	provider       proxy.Provider
 	fetcher        *fetch.Fetcher
 	backups        atomic.Pointer[backup.Manager] // nil: storage not configured
@@ -75,6 +78,7 @@ type Server struct {
 	agentProv agentProviderState
 	// mcpLimits holds the per-token rate and concurrency of /mcp.
 	mcpLimits mcpLimiter
+	agent     *session.Runtime // the site agent's sessions (ADR-0028)
 	// mcpRunners runs a confirmed MCP call from its stored arguments, by tool name.
 	mcpRunnersMu sync.Mutex
 	mcpRunners   map[string]mcpRunner
@@ -316,6 +320,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s.pub.SetClock(s.nowTime)
+	s.ops = s.newSiteOps()
 	formsStore, formsOpenErr := forms.Open(ctx, FormsDBPath(cfg.DataDir))
 	formsOpts := forms.Options{
 		Store: formsStore, Main: d, MasterKey: key, Cats: cats, Log: log,
@@ -411,6 +416,12 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.mcpTokenRoutes()...)
 	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
 	s.routes = append(s.routes, s.agentProviderRoutes()...)
+	agent, err := s.newAgentRuntime(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.agent = agent
+	s.routes = append(s.routes, s.agentRoutes()...)
 	keepTempLock = true
 	return s, nil
 }
@@ -418,6 +429,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 // Close releases the database and process-wide locks.
 func (s *Server) Close() error {
 	var errs []error
+	if s.agent != nil {
+		s.agent.Close() // running turns end as interrupted before the database closes
+	}
 	if s.jobs != nil {
 		errs = append(errs, s.jobs.Close())
 	}
