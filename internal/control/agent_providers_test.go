@@ -327,3 +327,83 @@ func TestAgentProviderKeyFollowsKeyRotation(t *testing.T) {
 		t.Fatalf("after rotation: %q %v", got, err)
 	}
 }
+
+func TestAgentDailyLimitsStopModelCalls(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	vendor := newFakeAgentVendor(t, e)
+	cookie, csrf := e.login()
+	ctx := context.Background()
+	messagesCalls := func() int {
+		vendor.mu.Lock()
+		defer vendor.mu.Unlock()
+		n := 0
+		for _, p := range vendor.paths {
+			if p == "/v1/messages" {
+				n++
+			}
+		}
+		return n
+	}
+	call := provider.Request{Model: "claude-opus-5-6", MaxTokens: 10}
+
+	// Tokens: the fake answers 1,000,000 in + 1,000,000 out per call.
+	id := addAgentProvider(t, e, cookie, csrf, provider.KindAnthropic, agentTestKey)["id"].(string)
+	e.do(req2(id, `{"limits":{"tokens_per_day":1000}}`, cookie, csrf))
+	pv, _ := e.s.agentProvider(ctx, id)
+	if _, err := pv.Stream(ctx, call, func(provider.Event) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pv.Stream(ctx, call, func(provider.Event) {}); provider.CodeOf(err) != provider.CodeDailyLimit {
+		t.Fatalf("second call over the token limit: %v", err)
+	}
+	if n := messagesCalls(); n != 1 {
+		t.Fatalf("the vendor was called %d times, want 1", n)
+	}
+	rec := e.do(req{method: "GET", path: "/api/agent/providers", cookie: cookie})
+	today := decodeBody(t, rec)["providers"].([]any)[0].(map[string]any)["today"].(map[string]any)
+	if today["tokens"] != float64(2_000_000) || today["unpriced_calls"] != float64(0) {
+		t.Fatalf("today: %v", today)
+	}
+
+	// Money: the user's price makes the call cost $3 (estimated), the limit is $2.50.
+	id2 := addAgentProvider(t, e, cookie, csrf, provider.KindAnthropic, agentTestKey)["id"].(string)
+	e.do(req2(id2, `{"limits":{"usd_per_day":2.5},"prices":{"claude-opus-5-6":{"input":1,"output":2,"cache_read":0,"cache_write":0,"date":"2026-12-24"}}}`, cookie, csrf))
+	pv2, _ := e.s.agentProvider(ctx, id2)
+	if _, err := pv2.Stream(ctx, call, func(provider.Event) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pv2.Stream(ctx, call, func(provider.Event) {}); provider.CodeOf(err) != provider.CodeDailyLimit {
+		t.Fatalf("second call over the money limit: %v", err)
+	}
+
+	// Yesterday's usage does not count.
+	if _, err := e.s.db.W.Exec(`UPDATE agent_provider_usage SET day = '2000-01-01' WHERE provider_id = ?`, id2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pv2.Stream(ctx, call, func(provider.Event) {}); err != nil {
+		t.Fatalf("a new day: %v", err)
+	}
+
+	// A session on a provider over its limit ends its turn with the code.
+	site := e.createSite(cookie, csrf, "Limit site", "limit.example.com")
+	rec = e.do(req{method: "POST", path: "/api/agent/sessions", cookie: cookie, csrf: csrf, origin: origin,
+		body: `{"site_id":"` + site + `","provider_id":"` + id + `","model":"claude-opus-5-6"}`})
+	sid := decodeBody(t, rec)["id"].(string)
+	rec = e.do(req{method: "POST", path: "/api/agent/sessions/" + sid + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"Hello"}`})
+	if !strings.Contains(rec.Body.String(), `"errorText":"agent.daily_limit"`) {
+		t.Fatalf("turn over the limit:\n%s", rec.Body.String())
+	}
+
+	// Removing the provider removes its usage.
+	e.do(req{method: "DELETE", path: "/api/agent/providers/" + id, origin: origin, cookie: cookie, csrf: csrf})
+	var n int
+	_ = e.s.db.R.QueryRow(`SELECT COUNT(*) FROM agent_provider_usage WHERE provider_id = ?`, id).Scan(&n)
+	if n != 0 {
+		t.Fatal("usage stays after the provider is removed")
+	}
+}
+
+func req2(id, body string, cookie *http.Cookie, csrf string) req {
+	return req{method: "PATCH", path: "/api/agent/providers/" + id, origin: origin, cookie: cookie, csrf: csrf, body: body}
+}
