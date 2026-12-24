@@ -763,6 +763,7 @@
   "keyBackup.confirmed": "Bu anahtarın kopyası onaylandı.",
   "keyBackup.notice": "Gizli anahtarı güvenli bir yere kopyalayın. O olmadan yedekten tam geri yükleme yapılamaz.",
   "keyBackup.noticeAction": "Gizli anahtar ayarlarını aç",
+  "keyBackup.noticeDismiss": "Bir daha hatırlatma",
   "keyBackup.otherKey": "Başka bir anahtarla kaydedilmiş; yeniden girin.",
   "keyBackup.otherKeyTitle": "Başka bir anahtarla kaydedilmiş",
   "keyBackup.otherKeyList": "Bunlar başka bir anahtarla kaydedilmiş ve okunamıyor. Ayarlandıkları yerde yeniden girin:",

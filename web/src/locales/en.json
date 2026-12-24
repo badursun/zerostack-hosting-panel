@@ -763,6 +763,7 @@
   "keyBackup.confirmed": "The copy of this key is confirmed.",
   "keyBackup.notice": "Copy the secret key to a safe place. Without it a backup cannot be fully restored.",
   "keyBackup.noticeAction": "Open the secret key settings",
+  "keyBackup.noticeDismiss": "Don't remind me again",
   "keyBackup.otherKey": "Saved with another key; enter it again.",
   "keyBackup.otherKeyTitle": "Saved with another key",
   "keyBackup.otherKeyList": "These were saved with another key and cannot be read. Enter them again where they are set:",
