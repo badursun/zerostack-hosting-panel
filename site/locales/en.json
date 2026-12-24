@@ -43,10 +43,9 @@
       { "name": "Control", "text": "The panel you work in. It takes a ZIP, a URL or a Git push, checks the files and publishes them as a release." },
       { "name": "Origin", "text": "The part your visitors reach. It only reads published files, never the database or the panel, and it keeps serving while the panel is down." },
       { "name": "SQLite", "text": "One file holds your sites, domains, renewal dates and settings. There is no database server to install or patch." },
-      { "name": "Agent", "next": true, "text": "A fourth block comes only when you call it. Ask for a change in plain words; it prepares a draft and leaves again. You decide what goes live.", "link": "See how it will work" }
+      { "name": "Agent", "text": "A fourth block comes only when you call it. Ask for a change in plain words; it prepares a draft and rests again. You decide what goes live.", "link": "See how it works" }
     ]
   },
-  "next": "Next",
   "say": "Some sites change twice a year and still run PHP and a database for every visit. They never needed to be dynamic. Here they are just files.",
   "features": {
     "inside": {
@@ -148,28 +147,30 @@
   },
   "demand": {
     "title": ["Static by default.", "Intelligent on demand."],
-    "text": "Your sites stay plain files, and your visitors never meet an AI. When you want something changed, you say so. An agent wakes up, prepares a draft and is gone again.",
-    "notYet": "The agent is the next stage of ZeroStack and not part of {version}. Below is an example of the planned flow; this page is not connected to any AI.",
+    "text": "Your sites stay plain files, and your visitors never meet an AI. When something should change, open the agent from any screen of the panel, say it in plain words and add photos or files if it needs them. It works on in a draft even when you close the browser.",
+    "note": "The agent is new. It has been tried with a real Anthropic account; OpenAI and OpenCode Go are not confirmed yet. The bakery below is an example; this page is not connected to any AI.",
     "ask": "Ask for something",
     "agentLabel": "What happens after you ask",
     "live": "Live",
     "draft": "Draft",
-    "publish": "Publish it",
-    "discard": "Throw it away",
+    "publish": "Publish",
+    "discard": "Discard draft",
+    "changes": ["1 change in the draft", "{n} changes in the draft"],
+    "kinds": { "created": "Added", "changed": "Changed" },
     "back": "Go back to #14",
     "says": {
       "idle": "Nothing is running. Release #14 is live as plain files.",
-      "working": "The agent is preparing a draft. Your visitors still get #14.",
+      "working": "The agent is working in a draft. Your visitors still get #14.",
       "ready": "The draft waits for you. Your visitors still get #14.",
-      "done": "#15 is live. The agent is gone, and what your visitors get is a file again.",
+      "done": "#15 is live. The agent rests, and what your visitors get is a file again.",
       "thrown": "The draft is gone. #14 stays live.",
       "back": "#14 is live again."
     },
     "steps": [
       "You ask",
-      "The agent plans",
-      "It edits the files",
-      "It prepares a preview",
+      "The agent reads the files",
+      "It changes them in a draft",
+      "You look at the preview",
       "You publish"
     ],
     "jobs": [
@@ -177,7 +178,7 @@
         "ask": "We are open on Sundays now, 10:00 to 14:00.",
         "plan": "One line on the contact page.",
         "files": "contact.html",
-        "diff": ["-<td>Closed</td>", "+<td>10:00 – 14:00</td>"],
+        "changed": [["contact.html", "changed"]],
         "path": "/contact.html",
         "nav": ["Home", "Bread", "Contact"],
         "title": "Opening hours",
@@ -187,7 +188,7 @@
         "ask": "Add a price page: sourdough 4.50, rye 5.20, baguette 2.10.",
         "plan": "One new page, and a link to it in the menu.",
         "files": "prices.html, index.html, contact.html",
-        "diff": ["+prices.html", "+<a href=\"/prices.html\">Prices</a>"],
+        "changed": [["prices.html", "created"], ["index.html", "changed"], ["contact.html", "changed"]],
         "path": "/prices.html",
         "nav": ["Home", "Bread", "Contact"],
         "add": "Prices",
@@ -195,18 +196,19 @@
         "rows": [["Sourdough", "", "€4.50"], ["Rye bread", "", "€5.20"], ["Baguette", "", "€2.10"]]
       },
       {
-        "ask": "Fix the broken links on the home page.",
-        "plan": "Two links point to pages that are not there.",
-        "files": "index.html",
-        "diff": ["-<a href=\"/story.php\">", "+<a href=\"/story.html\">", "-<a href=\"/cake.html\">", "+<a href=\"/cakes.html\">"],
-        "path": "/",
-        "nav": ["Home", "Bread", "Contact"],
-        "title": "Good morning!",
-        "rows": [["Our story", "404", "200"], ["Order a cake", "404", "200"], ["Opening hours", "200"]]
+        "ask": "Add these photos to the end of the gallery and make them smaller.",
+        "with": ["walnut.jpg", "olive.jpg", "corn.jpg"],
+        "plan": "The gallery has three photos so far.",
+        "files": "gallery.html and three new photos",
+        "changed": [["gallery.html", "changed"], ["photos/walnut.jpg", "created"], ["photos/olive.jpg", "created"], ["photos/corn.jpg", "created"]],
+        "path": "/gallery.html",
+        "nav": ["Home", "Gallery", "Contact"],
+        "title": "Gallery",
+        "photos": ["Sourdough", "Rye bread", "Baguette", "Walnut bread", "Olive bread", "Corn bread"]
       }
     ],
     "mcp": {
-      "title": "Today: ask from the tool you already use",
+      "title": "Or ask from the tool you already use",
       "text": "MCP is an open standard that connects AI apps to other programs. Connect Claude Code, Claude Desktop, Cursor or another MCP client in the panel, and your own assistant can run your sites: change their content, publish, go back to an earlier release, suspend a site and bring it back online.",
       "rule": "For each token you choose what it may do, for which sites and for how long, and you can revoke it at any time. Turn on “Confirm before publishing” and changes wait in the panel until you publish them. Deleting a site, the settings and stored keys stay with you.",
       "window": "Your own AI app",
@@ -224,13 +226,13 @@
     },
     "rules": {
       "title": "The limits are set from the start",
-      "text": "The agent’s rules are part of the plan, and details can still change until it is released. What is said about MCP applies today.",
+      "text": "What holds for the built-in agent, and what for an app connected over MCP.",
       "items": [
-        { "name": "Never in a visitor’s way", "text": "Origin goes on doing what it does today: it sends files. No visit waits for a model." },
-        { "name": "Nothing goes live by itself", "text": "The agent only makes drafts, and you publish them or throw them away. An app on MCP changes a site only with a token that allows it; with “Confirm before publishing” the change waits for you." },
+        { "name": "Never in a visitor’s way", "text": "Origin only sends files. No visit waits for a model." },
+        { "name": "Nothing goes live by itself", "text": "The agent only works in a draft. You see the changed files and a preview, then publish or discard it. If the live site changed meanwhile, publishing stops instead of overwriting it. An app on MCP needs a token that allows changes; with “Confirm before publishing” they wait for you." },
         { "name": "Only the sites you choose", "text": "The agent reaches only the files of the site you chose. A token can be limited to some of your sites. Neither runs commands on your server." },
-        { "name": "Secrets stay out", "text": "Stored keys and form messages are never sent to the model or given out over MCP." },
-        { "name": "Your key, your budget", "text": "The agent works with your own API key, and you set what one request and one day may cost. Without a key it is off." },
+        { "name": "Secrets stay out", "text": "Stored keys and form messages are never sent to the model or given out over MCP. The site files the agent reads do go to the provider you chose." },
+        { "name": "Your key, your provider", "text": "The agent works with your own API key at Anthropic, OpenAI or OpenCode Go, and you pick the model. You can set a daily limit for each provider. Without a key it does nothing." },
         { "name": "One click back", "text": "A published change is an ordinary release, so you can go back to the one before. The audit log keeps every action." }
       ]
     }
@@ -266,7 +268,7 @@
       { "q": "Is it a cPanel alternative?", "a": "For static websites, yes. If you need PHP, MySQL, mailboxes, DNS hosting, resellers or billing, use cPanel, Plesk or another traditional panel. ZeroStack leaves those out on purpose." },
       { "q": "Does it replace my Caddy or Traefik?", "a": "No. It uses the proxy you already run, and HTTPS stays with that proxy. On a server without one, the installer brings its own Caddy." },
       { "q": "Can it run PHP or Node.js?", "a": "No. It serves plain HTML, CSS and JavaScript files. You can publish what Astro, Hugo or another generator has built: keep the output in a Git repository, branch or folder and each push goes live." },
-      { "q": "Does ZeroStack use AI?", "a": "Not in `{version}`: there is no AI in the panel, and your sites are plain files. You can connect your own assistant over MCP if you want to. An optional built-in agent is the next stage. It will work with your own API key, only prepare drafts and stay off until you add a key." },
+      { "q": "Does ZeroStack use AI?", "a": "Only if you want it to. Your sites are plain files, and no visit goes through a model. The panel has an optional agent that changes a site in a draft, and you publish it. It needs your own API key from Anthropic, OpenAI or OpenCode Go under Settings → AI; until you add one it does nothing. It is new: it has been tried with a real Anthropic account, and OpenAI and OpenCode Go are not confirmed yet. You can also connect your own assistant over MCP." },
       { "q": "What can I do over MCP?", "a": "MCP is an open standard that connects AI apps to other programs. The assistant you already use can run your sites in ZeroStack: change content, publish, go back, suspend a site and bring it back online. You create a token in the panel and choose what it may do. A change goes live as a new release; if you turn on “Confirm before publishing”, it waits for you first. Every action is in the audit log. Deleting sites, the settings and stored keys stay out of its reach." },
       { "q": "Can I move a WordPress or other dynamic site here?", "a": "Yes, if it only shows pages. Make a static copy with an export tool first and publish that; ZeroStack does not convert the site for you. Redirects keep the old addresses working and contact forms can be connected again. Shops, logins and comments need a program on the server, so keep those sites where they are." },
       { "q": "How do contact forms work without a backend?", "a": "The page stays plain HTML. The form posts to your own server, which checks the message and mails it to the site’s owner through your SMTP or Resend account. No outside form service sees it." },
@@ -328,8 +330,7 @@
       },
       {
         "name": "The agent comes when called",
-        "next": true,
-        "text": "It will run beside control as a process of its own, with limits on time and memory. It prepares a draft and never touches the live files. It is not on the way your visitors take."
+        "text": "It works inside control, in a draft of its own, and never touches the live files. It has a fixed list of file operations and no command line. A run ends after 30 minutes or 50 calls to the model at the latest. It is not on the way your visitors take."
       }
     ],
     "request": {

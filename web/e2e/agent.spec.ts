@@ -26,7 +26,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   const sheet = page.getByRole('dialog', { name: 'Site agent' })
   await expect(sheet).toBeVisible()
   await sheet.getByRole('button', { name: 'New session' }).click()
-  await expect(page.getByText('No AI provider yet. Add one under Settings → AI providers.')).toBeVisible()
+  await expect(page.getByText('No AI provider yet. Add one under Settings → AI.')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'New session' })).toBeHidden()
 
@@ -50,7 +50,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Change the title to Hello')
   await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
   await expect(chat.getByText('Change the title to Hello')).toBeVisible()
-  await expect(chat.getByText('No AI provider is set up for this session.', { exact: false })).toBeVisible()
+  await expect(chat.getByText('The provider of this session was removed.', { exact: false })).toBeVisible()
 
   // Files go with a message: chosen with the attach button (or dropped), uploaded at once.
   await chat.locator('input[type=file]').setInputFiles({ name: 'hours.txt', mimeType: 'text/plain', buffer: Buffer.from('Mon-Fri 9-17\n') })
@@ -70,9 +70,33 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   )
   await page.route('**/api/agent/sessions/*/draft/file?*', (route) => route.fulfill({ json: { info: { size: 20, type: 'text/html' }, text: '<p>Mon-Fri 9-17</p>' } }))
   await page.route('**/api/agent/sessions/*/draft/publish', (route) => route.fulfill({ status: 409, json: { error: { code: 'draft.live_changed' } } }))
+  // A turn that is still running (its stream is answered here and held open): only a quiet line,
+  // no Preview or Publish until it finishes.
+  const sse = (parts: object[], done: boolean) =>
+    parts.map((p, i) => `id: ${9000 + i}\ndata: ${JSON.stringify(p)}\n\n`).join('') + (done ? 'data: [DONE]\n\n' : '')
+  let finish: () => void = () => undefined
+  const finished = new Promise<void>((resolve) => (finish = resolve))
+  await page.route('**/api/agent/sessions/*/messages', (route) =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: sse([{ type: 'start', messageId: 'held-1' }, { type: 'start-step' }, { type: 'data-zs-files', data: { changed: ['/contact.html'] } }], false),
+    }),
+  )
+  await page.route('**/api/agent/sessions/*/stream', async (route) => {
+    await finished
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: sse([{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'Done.' }, { type: 'text-end', id: 't' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' }], true),
+    })
+  })
   await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Thanks')
   await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
+  await expect(chat.getByText('The agent is working on the draft. Preview and Publish come when it is done.')).toBeVisible()
+  await expect(chat.getByRole('button', { name: 'Publish' })).toHaveCount(0)
+  finish()
   const bar = chat.getByRole('region', { name: 'Draft' })
+  await expect(bar.getByRole('button', { name: 'Publish' })).toBeVisible()
+  await expect(bar.getByText('The agent stopped before it said it was done.', { exact: false })).toHaveCount(0)
   await bar.getByRole('button', { name: '1 change in the draft' }).click()
   await bar.getByRole('button', { name: '/contact.html' }).click()
   const view = page.getByRole('dialog', { name: '/contact.html' })

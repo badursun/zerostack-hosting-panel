@@ -43,10 +43,9 @@
       { "name": "Control", "text": "İşinizi yaptığınız panel. ZIP, URL veya Git push’unu alır, dosyaları kontrol eder ve bir sürüm olarak yayınlar." },
       { "name": "Origin", "text": "Ziyaretçinin ulaştığı parça. Yalnızca yayınlanmış dosyaları okur, veritabanına ve panele dokunmaz. Panel kapalıyken de sunmaya devam eder." },
       { "name": "SQLite", "text": "Siteler, alan adları, yenileme tarihleri ve ayarlar tek dosyada durur. Kurulacak ya da güncellenecek bir veritabanı sunucusu yoktur." },
-      { "name": "Ajan", "next": true, "text": "Dördüncü blok yalnızca siz çağırınca gelir. Değişikliği kendi cümlenizle istersiniz; taslağı hazırlar ve gider. Neyin yayına gireceğine siz karar verirsiniz.", "link": "Nasıl çalışacağını görün" }
+      { "name": "Ajan", "text": "Dördüncü blok yalnızca siz çağırınca gelir. Değişikliği kendi cümlenizle istersiniz; taslağı hazırlar ve kenara çekilir. Neyin yayına gireceğine siz karar verirsiniz.", "link": "Nasıl çalıştığını görün" }
     ]
   },
-  "next": "Sırada",
   "say": "Bazı siteler yılda iki kez değişir ama her ziyarette PHP ve veritabanı çalıştırır. Dinamik olmaları hiç gerekmiyordu. Burada yalnızca dosyadan ibaretler.",
   "features": {
     "inside": {
@@ -148,28 +147,30 @@
   },
   "demand": {
     "title": ["Varsayılan olarak statik.", "İstediğinizde akıllı."],
-    "text": "Siteleriniz düz dosya olarak kalır, ziyaretçileriniz hiçbir yapay zekâyla karşılaşmaz. Bir şey değişsin istediğinizde söylersiniz. Ajan uyanır, taslağı hazırlar ve yeniden gider.",
-    "notYet": "Ajan, ZeroStack’in sıradaki aşaması; {version} sürümünde yok. Aşağıda planlanan akışın bir örneğini görüyorsunuz; bu sayfa hiçbir yapay zekâya bağlı değil.",
+    "text": "Siteleriniz düz dosya olarak kalır, ziyaretçileriniz hiçbir yapay zekâyla karşılaşmaz. Bir şey değişecekse ajanı panelin herhangi bir ekranından açar, ne istediğinizi kendi cümlenizle söyler, gerekiyorsa fotoğraf ya da dosya eklersiniz. Tarayıcıyı kapatsanız da taslakta çalışmaya devam eder.",
+    "note": "Ajan yeni. Gerçek bir Anthropic hesabıyla denendi; OpenAI ve OpenCode Go ile çalıştığı henüz doğrulanmadı. Aşağıdaki fırın bir örnek; bu sayfa hiçbir yapay zekâya bağlı değil.",
     "ask": "Bir şey isteyin",
     "agentLabel": "İstedikten sonra olanlar",
     "live": "Yayında",
     "draft": "Taslak",
-    "publish": "Yayınlayın",
-    "discard": "Vazgeçin",
+    "publish": "Yayınla",
+    "discard": "Taslağı at",
+    "changes": ["Taslakta 1 değişiklik", "Taslakta {n} değişiklik"],
+    "kinds": { "created": "Eklendi", "changed": "Değişti" },
     "back": "#14’e geri dönün",
     "says": {
       "idle": "Çalışan bir şey yok. #14 düz dosyalar olarak yayında.",
-      "working": "Ajan taslağı hazırlıyor. Ziyaretçileriniz hâlâ #14’ü görüyor.",
+      "working": "Ajan taslakta çalışıyor. Ziyaretçileriniz hâlâ #14’ü görüyor.",
       "ready": "Taslak sizi bekliyor. Ziyaretçileriniz hâlâ #14’ü görüyor.",
-      "done": "#15 yayında. Ajan gitti, ziyaretçilerinize giden yine düz bir dosya.",
+      "done": "#15 yayında. Ajanın işi bitti, ziyaretçilerinize giden yine düz bir dosya.",
       "thrown": "Taslak silindi. #14 yayında kalıyor.",
       "back": "#14 yeniden yayında."
     },
     "steps": [
       "Siz istersiniz",
-      "Ajan planlar",
-      "Dosyaları değiştirir",
-      "Önizlemesini hazırlar",
+      "Ajan dosyaları okur",
+      "Taslakta değiştirir",
+      "Siz önizlersiniz",
       "Siz yayınlarsınız"
     ],
     "jobs": [
@@ -177,7 +178,7 @@
         "ask": "Artık pazarları da açığız, 10.00–14.00.",
         "plan": "İletişim sayfasında tek satır.",
         "files": "iletisim.html",
-        "diff": ["-<td>Kapalı</td>", "+<td>10.00–14.00</td>"],
+        "changed": [["iletisim.html", "changed"]],
         "path": "/iletisim.html",
         "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
         "title": "Çalışma saatleri",
@@ -187,7 +188,7 @@
         "ask": "Fiyat sayfası ekle: ekşi mayalı 90, çavdar 105, baget 45 lira.",
         "plan": "Yeni bir sayfa ve menüde ona giden bir bağlantı.",
         "files": "fiyatlar.html, index.html, iletisim.html",
-        "diff": ["+fiyatlar.html", "+<a href=\"/fiyatlar.html\">Fiyatlar</a>"],
+        "changed": [["fiyatlar.html", "created"], ["index.html", "changed"], ["iletisim.html", "changed"]],
         "path": "/fiyatlar.html",
         "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
         "add": "Fiyatlar",
@@ -195,18 +196,19 @@
         "rows": [["Ekşi mayalı", "", "90 TL"], ["Çavdar ekmeği", "", "105 TL"], ["Baget", "", "45 TL"]]
       },
       {
-        "ask": "Ana sayfadaki kırık bağlantıları düzelt.",
-        "plan": "İki bağlantı, olmayan sayfalara gidiyor.",
-        "files": "index.html",
-        "diff": ["-<a href=\"/hikaye.php\">", "+<a href=\"/hikaye.html\">", "-<a href=\"/pasta.html\">", "+<a href=\"/pastalar.html\">"],
-        "path": "/",
-        "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
-        "title": "Günaydın!",
-        "rows": [["Hikâyemiz", "404", "200"], ["Pasta siparişi", "404", "200"], ["Çalışma saatleri", "200"]]
+        "ask": "Bu fotoğrafları galerinin sonuna ekle, boyutlarını da küçült.",
+        "with": ["cevizli.jpg", "zeytinli.jpg", "misir.jpg"],
+        "plan": "Galeride şimdilik üç fotoğraf var.",
+        "files": "galeri.html ve üç yeni fotoğraf",
+        "changed": [["galeri.html", "changed"], ["fotograflar/cevizli.jpg", "created"], ["fotograflar/zeytinli.jpg", "created"], ["fotograflar/misir.jpg", "created"]],
+        "path": "/galeri.html",
+        "nav": ["Ana sayfa", "Galeri", "İletişim"],
+        "title": "Galeri",
+        "photos": ["Ekşi mayalı", "Çavdar", "Baget", "Cevizli", "Zeytinli", "Mısır"]
       }
     ],
     "mcp": {
-      "title": "Bugün: zaten kullandığınız araçtan isteyin",
+      "title": "Ya da zaten kullandığınız araçtan isteyin",
       "text": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Claude Code, Claude Desktop, Cursor ya da başka bir MCP istemcisini panelden bağlarsınız; kendi asistanınız sitelerinizi yönetir: içeriği değiştirir, yayınlar, önceki sürüme döner, siteyi askıya alıp yeniden yayına alır.",
       "rule": "Her token’ın ne yapabileceğini, hangi sitelere ulaşacağını ve ne kadar geçerli olacağını siz seçersiniz, istediğinizde iptal edersiniz. “Yayından önce onay” açıksa değişiklikler, siz yayınlayana kadar panelde bekler. Site silme, ayarlar ve kayıtlı anahtarlar sizde kalır.",
       "window": "Kendi yapay zekâ uygulamanız",
@@ -224,13 +226,13 @@
     },
     "rules": {
       "title": "Sınırları baştan belli",
-      "text": "Ajanla ilgili kurallar planın parçası; ajan yayınlanana kadar ayrıntılar değişebilir. MCP için yazılanlar bugün geçerli.",
+      "text": "Yerleşik ajan ve MCP ile bağlanan uygulamalar için geçerli olanlar.",
       "items": [
-        { "name": "Ziyaretçinin karşısına çıkmaz", "text": "Origin bugün ne yapıyorsa onu yapar: dosya gönderir. Hiçbir ziyaret bir modeli beklemez." },
-        { "name": "Kendiliğinden yayına girmez", "text": "Ajan yalnızca taslak hazırlar; yayınlamak ya da vazgeçmek size kalır. MCP ile bağlanan bir uygulama siteyi ancak buna izin veren bir token’la değiştirebilir; “Yayından önce onay” açıksa değişiklik sizi bekler." },
+        { "name": "Ziyaretçinin karşısına çıkmaz", "text": "Origin yalnızca dosya gönderir. Hiçbir ziyaret bir modeli beklemez." },
+        { "name": "Kendiliğinden yayına girmez", "text": "Ajan yalnızca taslakta çalışır. Değişen dosyaları ve önizlemeyi görür, sonra yayınlar ya da taslağı atarsınız. Yayındaki site bu arada değiştiyse üzerine yazılmaz, yayın durur. MCP ile bağlanan bir uygulama için değişikliğe izin veren bir token gerekir; “Yayından önce onay” açıksa değişiklik sizi bekler." },
         { "name": "Yalnızca seçtiğiniz siteler", "text": "Ajan yalnızca seçtiğiniz sitenin dosyalarına ulaşır. Token’ı da belirli sitelerle sınırlayabilirsiniz. İkisi de sunucunuzda komut çalıştıramaz." },
-        { "name": "Gizli bilgiler dışarıda kalır", "text": "Kayıtlı anahtarlar ve form mesajları modele gönderilmez, MCP üzerinden de verilmez." },
-        { "name": "Anahtar da bütçe de sizin", "text": "Ajan kendi API anahtarınızla çalışır. İstek başına ve günlük harcama sınırını siz belirlersiniz. Anahtar yoksa kapalıdır." },
+        { "name": "Gizli bilgiler dışarıda kalır", "text": "Kayıtlı anahtarlar ve form mesajları modele gönderilmez, MCP üzerinden de verilmez. Ajanın okuduğu site dosyaları ise seçtiğiniz sağlayıcıya gider." },
+        { "name": "Anahtar da sağlayıcı da sizin", "text": "Ajan, Anthropic, OpenAI ya da OpenCode Go’daki kendi API anahtarınızla çalışır; modeli siz seçersiniz. İsterseniz her sağlayıcıya günlük sınır koyarsınız. Anahtar yoksa ajan çalışmaz." },
         { "name": "Tek tıkla geri", "text": "Yayınlanan değişiklik sıradan bir sürümdür, bir öncekine dönebilirsiniz. Yapılan her işlem denetim kaydında kalır." }
       ]
     }
@@ -266,7 +268,7 @@
       { "q": "cPanel’in yerini tutar mı?", "a": "Statik siteler için evet. PHP, MySQL, posta kutusu, DNS barındırma, bayi hesabı veya faturalama gerekiyorsa cPanel, Plesk ya da başka bir geleneksel panel kullanın. ZeroStack bunları bilerek dışarıda bırakır." },
       { "q": "Caddy veya Traefik’in yerini mi alır?", "a": "Hayır. Zaten çalıştırdığınız proxy’yi kullanır, HTTPS de o proxy’de kalır. Sunucuda proxy yoksa kurulum aracı Caddy’yi de kurar." },
       { "q": "PHP veya Node.js çalıştırır mı?", "a": "Hayır. Düz HTML, CSS ve JavaScript dosyalarını sunar. Astro, Hugo veya başka bir statik site oluşturucunun çıktısını yayınlayabilirsiniz: çıktıyı bir Git deposunda, dalda veya klasörde tutun, her push yayına girsin." },
-      { "q": "ZeroStack yapay zekâ kullanıyor mu?", "a": "`{version}` sürümünde hayır: panelde yapay zekâ yoktur, siteleriniz düz dosyalardır. İsterseniz kendi asistanınızı MCP ile bağlayabilirsiniz. Sıradaki aşamada isteğe bağlı, yerleşik bir ajan geliyor. Kendi API anahtarınızla çalışacak, yalnızca taslak hazırlayacak ve siz anahtar girene kadar kapalı duracak." },
+      { "q": "ZeroStack yapay zekâ kullanıyor mu?", "a": "Yalnızca siz isterseniz. Siteleriniz düz dosyalardır, hiçbir ziyaret bir modelden geçmez. Panelde isteğe bağlı bir ajan var: siteyi taslakta değiştirir, siz yayınlarsınız. Bunun için Ayarlar → Yapay zekâ altında Anthropic, OpenAI ya da OpenCode Go’dan aldığınız kendi API anahtarınızı girersiniz; o zamana kadar hiçbir şey yapmaz. Yenidir: gerçek bir Anthropic hesabıyla denendi, OpenAI ve OpenCode Go ile çalıştığı henüz doğrulanmadı. Kendi asistanınızı MCP ile de bağlayabilirsiniz." },
       { "q": "MCP ile neler yapabilirim?", "a": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Zaten kullandığınız asistan ZeroStack’teki sitelerinizi yönetebilir: içeriği değiştirir, yayınlar, önceki sürüme döner, siteyi askıya alıp yeniden yayına alır. Panelde bir token oluşturur, ne yapabileceğini seçersiniz. Değişiklik yeni bir sürüm olarak yayına girer; “Yayından önce onay” açıksa önce sizi bekler. Her işlem denetim kaydına yazılır. Site silme, ayarlar ve kayıtlı anahtarlar erişiminin dışında kalır." },
       { "q": "WordPress veya başka bir dinamik siteyi buraya taşıyabilir miyim?", "a": "Yalnızca sayfa gösteriyorsa evet. Önce bir dışa aktarma aracıyla statik kopyasını çıkarın ve onu yayınlayın; ZeroStack siteyi sizin yerinize dönüştürmez. Yönlendirmeler eski adresleri çalışır tutar, iletişim formları yeniden bağlanabilir. Mağaza, üye girişi ve yorumlar sunucuda çalışan bir program ister; o siteleri olduğu yerde bırakın." },
       { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı kontrol eder ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
@@ -328,8 +330,7 @@
       },
       {
         "name": "Ajan çağrılınca gelir",
-        "next": true,
-        "text": "Control’ün yanında ayrı bir süreç olarak, süre ve bellek sınırıyla çalışacak. Taslak hazırlar, yayındaki dosyalara dokunmaz. Ziyaretçilerinizin geçtiği yolun üzerinde değildir."
+        "text": "Control’ün içinde, kendi taslağında çalışır; yayındaki dosyalara dokunmaz. Yapabildikleri belirli dosya işlemleridir, komut satırı yoktur. Bir çalışma en geç 30 dakikada ya da modele 50 çağrıda biter. Ziyaretçilerinizin geçtiği yolun üzerinde değildir."
       }
     ],
     "request": {

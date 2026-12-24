@@ -236,6 +236,8 @@ function ChatBody({ session, initial, onDeleted }: { session: AgentSession; init
   useEffect(() => {
     if (fileEvents > 0 || turnDone) void queryClient.invalidateQueries({ queryKey: ['agent', 'draft', session.id] })
   }, [fileEvents, turnDone, queryClient, session.id])
+  // How the last turn ended: from the stream, or from the session when the chat opened later.
+  const unfinished = chat.meta.finishReason ? chat.meta.finishReason !== 'stop' : session.error !== ''
   const error = chat.sendError || chat.meta.error || (chat.meta.state === 'interrupted' || session.state === 'interrupted' ? session.error || 'agent.interrupted_restart' : '')
   return (
     <div className="-mb-4 flex min-h-full flex-col">
@@ -250,7 +252,7 @@ function ChatBody({ session, initial, onDeleted }: { session: AgentSession; init
       </div>
       <div className="sticky bottom-0 -mx-4 sm:-mx-6">
         <div className="bg-background px-4 sm:px-6">
-          <DraftBar sessionId={session.id} busy={chat.busy} />
+          <DraftBar sessionId={session.id} busy={chat.busy} unfinished={unfinished} />
         </div>
         <Composer sessionId={session.id} busy={chat.busy} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
       </div>

@@ -13,7 +13,8 @@ import (
 const openAIModels = `{"object":"list","data":[{"id":"gpt-6-luna","object":"model","created":1,"owned_by":"openai"},
 {"id":"gpt-4o-mini-audio-preview","object":"model"},{"id":"text-embedding-3-small","object":"model"},
 {"id":"gpt-image-2","object":"model"},{"id":"o4-mini","object":"model"},{"id":"gpt-4.1","object":"model"},
-{"id":"tts-1","object":"model"},{"id":"gpt-realtime","object":"model"}]}`
+{"id":"tts-1","object":"model"},{"id":"gpt-realtime","object":"model"},{"id":"gpt-oss-120b","object":"model"},
+{"id":"gpt-live-1.2","object":"model"},{"id":"gpt-5.6-luna","object":"model"},{"id":"gpt-10-nova","object":"model"}]}`
 
 func TestOpenAIModelsKeepsChatModelsWithUnknownLimits(t *testing.T) {
 	f, srv := newFakeVendor(t, func(w http.ResponseWriter, r *http.Request, _ int) { _, _ = io.WriteString(w, openAIModels) })
@@ -29,10 +30,10 @@ func TestOpenAIModelsKeepsChatModelsWithUnknownLimits(t *testing.T) {
 			t.Fatalf("%s: limits and price are unknown for OpenAI: %+v", m.ID, m)
 		}
 	}
-	if strings.Join(ids, ",") != "o4-mini,gpt-6-luna,gpt-4.1" {
+	if strings.Join(ids, ",") != "o4-mini,gpt-6-luna,gpt-5.6-luna,gpt-4.1,gpt-10-nova" {
 		t.Fatalf("models: %v", ids)
 	}
-	if !models[1].Reasoning || models[2].Reasoning {
+	if !models[1].Reasoning || !models[2].Reasoning || models[3].Reasoning || !models[4].Reasoning {
 		t.Fatalf("reasoning: %+v", models)
 	}
 	if f.reqs[0].Header.Get("Authorization") != "Bearer "+testKey || !strings.HasPrefix(f.reqs[0].Header.Get("User-Agent"), "ZeroStack/") {

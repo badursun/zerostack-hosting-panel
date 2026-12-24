@@ -11,6 +11,7 @@ import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
 import type { MessageKey } from '@/i18n/i18n'
 import { formatBytes } from '@/lib/format'
+import { openPreviewTab } from '@/lib/preview-tab'
 import { ConfirmDialog } from '@/ui/confirm'
 import { useToast } from '@/ui/toast'
 import { agentDraftFile, discardAgentDraft, previewAgentDraft, publishAgentDraft, useAgentDraft, type AgentDraftChange } from './api'
@@ -21,7 +22,12 @@ const kindWords: Record<AgentDraftChange['kind'], MessageKey> = {
   deleted: 'agent.draft.deleted',
 }
 
-export function DraftBar({ sessionId, busy }: { sessionId: string; busy: boolean }) {
+/**
+ * While a turn runs only a quiet "working" line shows; Preview and Publish come when the turn has
+ * ended. A turn that was cut off (stopped, interrupted, an error or a limit) still shows the bar,
+ * with a note that the work may be unfinished.
+ */
+export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; busy: boolean; unfinished: boolean }) {
   const { t } = useI18n()
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -39,17 +45,12 @@ export function DraftBar({ sessionId, busy }: { sessionId: string; busy: boolean
   if (d.state === 'published') return <p className="text-muted-foreground border-t pt-3 text-sm">{t('agent.draft.published', { n: d.published_generation ?? 0 })}</p>
   const changes = draft.data?.changes ?? []
   if (d.state !== 'open' || changes.length === 0) return null
+  if (busy) return <p className="text-muted-foreground border-t pt-3 text-sm" role="status">{t('agent.draft.working')}</p>
 
   async function preview() {
-    const tab = window.open('about:blank', '_blank')
     try {
-      const { url } = await previewAgentDraft(sessionId)
-      if (tab) {
-        tab.opener = null
-        tab.location.href = url
-      } else window.location.assign(url)
+      await openPreviewTab(async () => (await previewAgentDraft(sessionId)).url, t('preview.preparing'))
     } catch (e) {
-      tab?.close()
       toast(errorMessage(t, e), 'error')
     }
   }
@@ -93,6 +94,7 @@ export function DraftBar({ sessionId, busy }: { sessionId: string; busy: boolean
           </DropdownMenu>
         </div>
       </div>
+      {unfinished && <p className="text-[var(--status-warn-fg)] text-sm">{t('agent.draft.unfinished')}</p>}
       {error && <p className="text-[var(--status-bad-fg)] text-sm">{error}</p>}
       {showList && (
         <ul className="divide-y border-y text-sm">

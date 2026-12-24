@@ -16,6 +16,7 @@ import { isLanguage, LANGUAGES, type MessageKey } from '@/i18n/i18n'
 import { Backups } from './Backups'
 import { Cloudflare } from './Cloudflare'
 import { GitAccounts } from './GitAccounts'
+import { AgentProviders } from './AgentProviders'
 import { McpTokens } from './McpTokens'
 import { AuditSettingsSection } from './AuditSettings'
 import { KeyBackupSection } from './KeyBackup'
@@ -37,7 +38,7 @@ const sections = {
   general: { label: 'settings.nav.general', icon: SlidersHorizontal, body: () => <General /> },
   security: { label: 'settings.nav.security', icon: ShieldCheck, body: () => <Security /> },
   git: { label: 'settings.nav.git', icon: GitBranch, body: () => <GitAccounts /> },
-  ai: { label: 'settings.nav.ai', icon: Bot, body: () => <McpTokens /> },
+  ai: { label: 'settings.nav.ai', icon: Bot, body: () => <AiSettings /> },
   mail: { label: 'settings.nav.mail', icon: Mail, body: () => <MailSection /> },
   backups: { label: 'settings.nav.backups', icon: DatabaseBackup, body: () => <Backups /> },
   cloudflare: { label: 'settings.nav.cloudflare', icon: CloudflareIcon, body: () => <Cloudflare /> },
@@ -94,6 +95,15 @@ function General() {
       <PanelLanguage />
       <PublicPages />
       <HoldingSettings />
+    </>
+  )
+}
+
+function AiSettings() {
+  return (
+    <>
+      <AgentProviders />
+      <McpTokens />
     </>
   )
 }
