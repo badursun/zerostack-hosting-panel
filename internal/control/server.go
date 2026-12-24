@@ -422,6 +422,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	}
 	s.agent = agent
 	s.routes = append(s.routes, s.agentRoutes()...)
+	s.routes = append(s.routes, s.agentDraftRoutes()...)
 	keepTempLock = true
 	return s, nil
 }

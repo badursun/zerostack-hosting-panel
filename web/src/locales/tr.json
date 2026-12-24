@@ -2638,5 +2638,36 @@
   "errors.agent.overloaded": "Sağlayıcı şu an yoğun. Biraz sonra tekrar deneyin.",
   "errors.agent.model_not_found": "Sağlayıcı bu modeli artık sunmuyor.",
   "errors.agent.context_too_long": "Konuşma bu model için fazla uzun. Yeni bir oturum başlatın.",
-  "errors.agent.network": "Sağlayıcıya ulaşılamadı."
+  "errors.agent.network": "Sağlayıcıya ulaşılamadı.",
+  "agent.draft.title": "Taslak",
+  "agent.draft.changes": {
+    "one": "Taslakta {count} değişiklik",
+    "other": "Taslakta {count} değişiklik"
+  },
+  "agent.draft.created": "Eklendi",
+  "agent.draft.changed": "Değişti",
+  "agent.draft.deleted": "Silindi",
+  "agent.draft.preview": "Önizle",
+  "agent.draft.publish": "Yayınla",
+  "agent.draft.more": "Taslak için diğer işlemler",
+  "agent.draft.discard": "Taslağı at",
+  "agent.draft.discardTitle": "Taslak atılsın mı?",
+  "agent.draft.discardText": "Ajanın değişiklikleri silinir. Canlı site değişmez.",
+  "agent.draft.published": "{n}. sürüm olarak yayınlandı.",
+  "agent.draft.expired": "Taslak 14 gün değişmediği için süresi doldu. Sonraki mesaj yeni bir taslak başlatır.",
+  "agent.draft.liveChanged": "Taslak başladıktan sonra canlı site değişti, bu yüzden yayınlanmadı. Ajandan değişikliği güncel site üzerinde yeniden yapmasını isteyin ya da taslağı atın.",
+  "agent.draft.readOnly": "Taslak · salt okunur",
+  "agent.draft.binary": "Metin dosyası değil ({size}).",
+  "agent.attach": "Dosya ekle",
+  "agent.attachments": "Eklenen dosyalar",
+  "agent.removeFile": "{name} dosyasını kaldır",
+  "agent.filesAttached": {
+    "one": "{count} dosya eklendi",
+    "other": "{count} dosya eklendi"
+  },
+  "errors.agent.too_many_files": "Bir seferde en fazla {max} dosya.",
+  "errors.draft.live_changed": "Taslak başladıktan sonra canlı site değişti.",
+  "errors.draft.closed": "Bu taslak zaten yayınlandı ya da atıldı.",
+  "errors.draft.not_found": "Bu oturumun henüz taslağı yok.",
+  "errors.upload.type_not_allowed": "Bu tür bir dosya ajana verilemez."
 }

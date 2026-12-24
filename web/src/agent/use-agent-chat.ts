@@ -109,7 +109,11 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
     async (text: string, uploadIds: string[] = []) => {
       setSendError('')
       setStatus('submitted')
-      const user: ChatMessage = { id: `local-${Date.now()}`, role: 'user', parts: [{ type: 'text', text }] }
+      const user: ChatMessage = {
+        id: `local-${Date.now()}`,
+        role: 'user',
+        parts: [...(text ? [{ type: 'text' as const, text }] : []), ...uploadIds.map((id) => ({ type: 'data-zs-upload' as const, data: { id } }))],
+      }
       state.current = { ...state.current, messages: [...state.current.messages, user] }
       setMessages(state.current.messages)
       const response = fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {

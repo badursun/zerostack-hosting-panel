@@ -23,6 +23,7 @@ import {
   useAgentSessions,
   type AgentSession,
 } from './api'
+import { DraftBar } from './draft'
 import { ChatError, Composer, MessageView } from './parts'
 import { useAgentChat } from './use-agent-chat'
 
@@ -226,10 +227,15 @@ function ChatBody({ session, initial, onDeleted }: { session: AgentSession; init
   useEffect(() => {
     if (chat.messages.length > 0) end.current?.scrollIntoView?.({ block: 'end' })
   }, [chat.messages])
-  // The session list shows the new state when a turn ends.
+  // The session list shows the new state when a turn ends; the draft bar follows the changes.
   useEffect(() => {
     if (chat.status === 'ready') void queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
   }, [chat.status, queryClient])
+  const fileEvents = chat.messages.at(-1)?.parts.filter((p) => p.type === 'data-zs-files').length ?? 0
+  const turnDone = chat.status === 'ready'
+  useEffect(() => {
+    if (fileEvents > 0 || turnDone) void queryClient.invalidateQueries({ queryKey: ['agent', 'draft', session.id] })
+  }, [fileEvents, turnDone, queryClient, session.id])
   const error = chat.sendError || chat.meta.error || (chat.meta.state === 'interrupted' || session.state === 'interrupted' ? session.error || 'agent.interrupted_restart' : '')
   return (
     <div className="-mb-4 flex min-h-full flex-col">
@@ -243,7 +249,10 @@ function ChatBody({ session, initial, onDeleted }: { session: AgentSession; init
         <div ref={end} />
       </div>
       <div className="sticky bottom-0 -mx-4 sm:-mx-6">
-        <Composer busy={chat.busy} onSend={(text) => void chat.send(text)} onStop={() => void chat.stop()} />
+        <div className="bg-background px-4 sm:px-6">
+          <DraftBar sessionId={session.id} busy={chat.busy} />
+        </div>
+        <Composer sessionId={session.id} busy={chat.busy} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
       </div>
       <div className="flex justify-end pt-2">
         <Button variant="ghost" size="sm" disabled={chat.busy} onClick={() => setConfirmDelete(true)}>

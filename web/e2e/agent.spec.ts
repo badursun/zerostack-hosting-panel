@@ -52,6 +52,38 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await expect(chat.getByText('Change the title to Hello')).toBeVisible()
   await expect(chat.getByText('No AI provider is set up for this session.', { exact: false })).toBeVisible()
 
+  // Files go with a message: chosen with the attach button (or dropped), uploaded at once.
+  await chat.locator('input[type=file]').setInputFiles({ name: 'hours.txt', mimeType: 'text/plain', buffer: Buffer.from('Mon-Fri 9-17\n') })
+  await expect(chat.getByRole('list', { name: 'Attached files' }).getByText('hours.txt')).toBeVisible()
+  await expect(chat.getByRole('button', { name: 'Send' })).toBeEnabled()
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Put these hours on the contact page')
+  await chat.getByRole('button', { name: 'Send' }).click()
+  await expect(chat.getByText('1 file attached')).toBeVisible()
+  await expect(chat.getByRole('list', { name: 'Attached files' })).toHaveCount(0)
+
+  // The draft bar (its content is given here: no model ran): changes, a read-only file, and a
+  // Publish that refuses when the live site changed meanwhile.
+  await page.route('**/api/agent/sessions/*/draft', (route) =>
+    route.fulfill({
+      json: { draft: { id: 'd1', state: 'open', base_generation: 1, expires_at: '2027-01-07T00:00:00Z' }, changes: [{ path: '/contact.html', kind: 'changed', size: 120 }] },
+    }),
+  )
+  await page.route('**/api/agent/sessions/*/draft/file?*', (route) => route.fulfill({ json: { info: { size: 20, type: 'text/html' }, text: '<p>Mon-Fri 9-17</p>' } }))
+  await page.route('**/api/agent/sessions/*/draft/publish', (route) => route.fulfill({ status: 409, json: { error: { code: 'draft.live_changed' } } }))
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Thanks')
+  await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
+  const bar = chat.getByRole('region', { name: 'Draft' })
+  await bar.getByRole('button', { name: '1 change in the draft' }).click()
+  await bar.getByRole('button', { name: '/contact.html' }).click()
+  const view = page.getByRole('dialog', { name: '/contact.html' })
+  await expect(view.getByText('<p>Mon-Fri 9-17</p>')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(view).toBeHidden()
+  await bar.getByRole('button', { name: 'Publish' }).click()
+  await expect(bar.getByText('The live site changed since the draft started, so it was not published.', { exact: false })).toBeVisible()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await page.route('**/api/agent/providers', (route) => route.fulfill({ json: { providers: [{ id: 'p1', kind: 'anthropic', name: 'Test provider', state: 'ok' }] } }))
+
   // Closed, another screen opened in the panel, opened again: the same conversation is there.
   await page.keyboard.press('Escape')
   await expect(chat).toBeHidden()
