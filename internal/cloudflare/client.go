@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -183,20 +184,74 @@ func (c *Client) VerifyToken(ctx context.Context, token string) (TokenInfo, erro
 	return info, nil
 }
 
-// ListZones returns every zone the token can read (50 per page, bounded to 100 pages).
+// zonePageWorkers is how many zone pages are asked for at the same time after the first.
+const zonePageWorkers = 4
+
+// ListZones returns every zone the token can read (50 per page, bounded to 100 pages). The first
+// page says how many there are; the rest are asked for a few at a time, so a long list takes about
+// as long as a few pages, not as all of them in a row.
 func (c *Client) ListZones(ctx context.Context, token string) ([]Zone, error) {
-	out := []Zone{}
-	for page := 1; page <= 100; page++ {
-		q := url.Values{"per_page": {"50"}, "page": {strconv.Itoa(page)}}
+	page := func(ctx context.Context, n int) ([]Zone, *apiPageInfo, error) {
+		q := url.Values{"per_page": {"50"}, "page": {strconv.Itoa(n)}}
 		var zones []Zone
 		info, err := c.do(ctx, http.MethodGet, "/zones", q, nil, token, "zone_read", &zones)
-		if err != nil {
-			return nil, err
+		return zones, info, err
+	}
+	first, info, err := page(ctx, 1)
+	if err != nil {
+		return nil, err
+	}
+	out := append([]Zone{}, first...)
+	if info == nil || len(first) == 0 || info.TotalPages <= 1 {
+		return out, nil
+	}
+	pages := min(info.TotalPages, 100)
+	rest := make([][]Zone, pages+1)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		failure error
+	)
+	next := make(chan int)
+	for range min(zonePageWorkers, pages-1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for n := range next {
+				zones, _, err := page(ctx, n)
+				if err != nil {
+					mu.Lock()
+					if failure == nil {
+						failure = err
+						cancel()
+					}
+					mu.Unlock()
+					continue
+				}
+				rest[n] = zones
+			}
+		}()
+	}
+feed:
+	for n := 2; n <= pages; n++ {
+		select {
+		case next <- n:
+		case <-ctx.Done():
+			break feed
 		}
+	}
+	close(next)
+	wg.Wait()
+	if failure != nil {
+		return nil, failure
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for _, zones := range rest[2:] {
 		out = append(out, zones...)
-		if info == nil || info.TotalPages <= page || len(zones) == 0 {
-			break
-		}
 	}
 	return out, nil
 }

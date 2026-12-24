@@ -191,6 +191,16 @@ func TestPathsRedirectsAndNotFound(t *testing.T) {
 		{testsite.AlphaHost, "/about/", 200, "", "About Alpha"},
 		{testsite.AlphaHost, "/hakkimizda.asp", 301, "/hakkimizda.html", ""},
 		{testsite.AlphaHost, "/hakkimizda.asp?id=3", 301, "/hakkimizda.html?id=3", ""},
+		// A rule for an exact query: the query does not go along; another query is not matched.
+		{testsite.AlphaHost, "/haber.asp?id=7", 301, "/hakkimizda.html", ""},
+		{testsite.AlphaHost, "/HABER.asp?id=7", 301, "/hakkimizda.html", ""},
+		{testsite.AlphaHost, "/haber.asp?id=8", 404, "", "alpha custom 404"},
+		{testsite.AlphaHost, "/haber.asp", 404, "", "alpha custom 404"},
+		// The parameters of the query in any order; a missing or extra one is another address.
+		{testsite.AlphaHost, "/urun.asp?id=3&lang=tr", 301, "/about/", ""},
+		{testsite.AlphaHost, "/urun.asp?lang=tr&id=3", 301, "/about/", ""},
+		{testsite.AlphaHost, "/urun.asp?id=3", 404, "", "alpha custom 404"},
+		{testsite.AlphaHost, "/urun.asp?id=3&lang=tr&x=1", 404, "", "alpha custom 404"},
 		{testsite.AlphaHost, "/old/", 301, "/about/", ""},
 		{testsite.AlphaHost, "/external", 308, "https://www.example.org/x", ""},
 		{testsite.AlphaHost, "/a//b/../c", 400, "", ""},

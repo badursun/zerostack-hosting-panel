@@ -30,10 +30,43 @@ func normalizeHost(host string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 }
 
-// Zone finds the DNS zone that contains host by querying NS and then SOA records at host
-// and its parent suffixes (never guessing public suffixes such as com.tr).
+// ErrNoSuchName is a DNS answer that the name does not exist (NXDOMAIN).
+var ErrNoSuchName = errors.New("no such DNS name")
+
+// Zone finds the DNS zone of the panel's own host name, for the default preview host. Unlike
+// ZoneWith it walks up only past names that exist without being a zone apex: when a name does not
+// exist or its lookup fails, the search ends without a zone. Otherwise a lookup that failed for
+// example.com.tr would make the public suffix com.tr the zone, and the preview host
+// example-preview.com.tr a name anyone could register.
 func Zone(ctx context.Context, host string) (string, error) {
-	return ZoneWithResolver(ctx, host, net.DefaultResolver)
+	return existingZone(ctx, host, net.DefaultResolver, systemZoneServers())
+}
+
+func existingZone(ctx context.Context, host string, resolver *net.Resolver, servers []string) (string, error) {
+	h := normalizeHost(host)
+	if h == "" {
+		return "", errors.New("empty host")
+	}
+	if _, err := netip.ParseAddr(h); err == nil || !strings.Contains(h, ".") {
+		return "", fmt.Errorf("no DNS zone for %q", h)
+	}
+	labels := strings.Split(h, ".")
+	for i := 0; i <= len(labels)-2; i++ {
+		candidate := strings.Join(labels[i:], ".")
+		if records, err := resolver.LookupNS(ctx, candidate); err == nil && len(records) > 0 {
+			return candidate, nil
+		}
+		// The SOA answer tells a name that exists without being a zone (go up) from one that does
+		// not exist or could not be asked (stop).
+		found, err := lookupZoneRecord(ctx, candidate, dnsmessage.TypeSOA, servers)
+		if err != nil {
+			return "", fmt.Errorf("DNS zone of %q: %s: %w", h, candidate, err)
+		}
+		if found {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("no DNS zone found for %q", h)
 }
 
 // ZoneWithResolver is Zone with an explicit resolver. NS lookups use resolver; SOA
@@ -164,8 +197,8 @@ func systemZoneServers() []string {
 }
 
 // lookupZoneRecord asks servers whether name has a record of qtype (NS or SOA). The
-// response decides for the first server that answers: NXDOMAIN or a successful response
-// without the record type means no; other errors try the next server.
+// response decides for the first server that answers: a successful response without the record
+// type means no, NXDOMAIN means no with ErrNoSuchName; other errors try the next server.
 func lookupZoneRecord(ctx context.Context, name string, qtype dnsmessage.Type, servers []string) (bool, error) {
 	if name == "" {
 		return false, errors.New("empty name")
@@ -200,7 +233,7 @@ func lookupZoneRecord(ctx context.Context, name string, qtype dnsmessage.Type, s
 		}
 		found, done, err := queryZoneServer(ctx, packed, id, qtype, server)
 		if done {
-			return found, nil
+			return found, err // ErrNoSuchName for NXDOMAIN
 		}
 		if err != nil {
 			lastErr = err
@@ -255,7 +288,7 @@ func queryZoneServer(ctx context.Context, query []byte, id uint16, qtype dnsmess
 	}
 	switch resp.Header.RCode {
 	case dnsmessage.RCodeNameError:
-		return false, true, nil
+		return false, true, ErrNoSuchName
 	case dnsmessage.RCodeSuccess:
 		for _, answer := range resp.Answers {
 			if answer.Header.Type == qtype && answer.Header.Class == dnsmessage.ClassINET {

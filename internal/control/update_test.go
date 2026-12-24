@@ -180,6 +180,7 @@ func (e *env) getJSON(cookie *http.Cookie, path string) *httptest.ResponseRecord
 }
 
 func TestUpdateCheckVerifiesAndCaches(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("new binary"), nil)
@@ -211,6 +212,7 @@ func TestUpdateCheckVerifiesAndCaches(t *testing.T) {
 }
 
 func TestUpdateCheckSignatureMismatchIsTransient(t *testing.T) {
+	t.Parallel()
 	k := newTestKey(t)
 	other := newTestKey(t)
 	for name, setup := range map[string]func(*updateServer){
@@ -253,6 +255,7 @@ func TestUpdateCheckSignatureMismatchIsTransient(t *testing.T) {
 }
 
 func TestUpdateCheckSemanticReasonsAndPrereleases(t *testing.T) {
+	t.Parallel()
 	k := newTestKey(t)
 	cases := []struct {
 		name, reason string
@@ -324,6 +327,7 @@ func TestUpdateCheckSemanticReasonsAndPrereleases(t *testing.T) {
 }
 
 func TestUpdateModesAndSupport(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("bin"), nil)
@@ -398,6 +402,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestUpdateCheckFetchFailure(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.status = http.StatusInternalServerError
@@ -414,6 +419,7 @@ func TestUpdateCheckFetchFailure(t *testing.T) {
 }
 
 func TestUpdateFetcherRefusesOtherHostsAndRedirects(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	e := newUpdateEnv(t, u, k.keys)
@@ -450,6 +456,7 @@ func TestUpdateFetcherRefusesOtherHostsAndRedirects(t *testing.T) {
 func (s *Server) updateURLForTest(u string) { s.cfg.UpdateURL = u }
 
 func TestUpdateApplyRejections(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("bin"), nil)
@@ -539,6 +546,7 @@ func TestUpdateApplyRejections(t *testing.T) {
 }
 
 func TestUpdateApplyJobInstallsTrial(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	data := []byte("#!/bin/sh\necho new\n")
@@ -636,6 +644,7 @@ func TestUpdateApplyJobInstallsTrial(t *testing.T) {
 }
 
 func TestUpdateApplyJobFailuresLeaveStateUntouched(t *testing.T) {
+	t.Parallel()
 	t.Run("asset hash mismatch", func(t *testing.T) {
 		u := newUpdateServer(t)
 		k := newTestKey(t)
@@ -731,6 +740,7 @@ func assertUpdateJobFailed(t *testing.T, e *env, want string) {
 }
 
 func TestUpdateRunReturnsRestartError(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("binary"), nil)
@@ -744,6 +754,7 @@ func TestUpdateRunReturnsRestartError(t *testing.T) {
 }
 
 func TestHealthGateMarksHealthy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if err := os.MkdirAll(launcher.Releases(e.s.cfg.DataDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -778,6 +789,7 @@ func TestHealthGateMarksHealthy(t *testing.T) {
 }
 
 func TestHealthGateTimesOutAndKeepsTrial(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if err := os.MkdirAll(launcher.Releases(e.s.cfg.DataDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -854,6 +866,7 @@ func TestTrialDelaysWriteJobsUntilHealthy(t *testing.T) {
 }
 
 func TestOffModeQueuedUpdateJobMakesNoRequests(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	raw, sig := k.release("v0.2.0", u.assetURL, []byte("bin"), nil)
@@ -929,6 +942,7 @@ func TestRunUpdatePreflightCallsSelfcheckAndOriginSelfTest(t *testing.T) {
 }
 
 func TestStaleUpdateJobIsFailedOnStart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := &config.Config{
 		DataDir: dir, PanelHost: panelHost, SecretKey: config.NewSecret("ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE="),
@@ -959,6 +973,7 @@ func TestStaleUpdateJobIsFailedOnStart(t *testing.T) {
 }
 
 func TestUpdateCheckNoReleaseIsNotAFetchFailure(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	e := newUpdateEnv(t, u, k.keys)
@@ -978,6 +993,7 @@ func TestUpdateCheckNoReleaseIsNotAFetchFailure(t *testing.T) {
 }
 
 func TestUpdateCheckMissingSignatureIsInvalidRelease(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("bin"), nil)
@@ -995,6 +1011,7 @@ func TestUpdateCheckMissingSignatureIsInvalidRelease(t *testing.T) {
 }
 
 func TestUpdateCheckSwitchesChannelsAndClearsCache(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("stable bin"), nil)
@@ -1038,6 +1055,7 @@ func TestUpdateCheckSwitchesChannelsAndClearsCache(t *testing.T) {
 }
 
 func TestUpdateChannelRejectsOlderSignedRelease(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("stable bin"), nil)
@@ -1064,6 +1082,7 @@ func updateViewFrom(t *testing.T, rec *httptest.ResponseRecorder) (updateView, e
 }
 
 func TestUpdateCheckSignatureMismatchRetriesOnNextCheck(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	u.set(k, "v0.2.0", []byte("new binary"), nil)
@@ -1095,6 +1114,7 @@ func TestUpdateCheckSignatureMismatchRetriesOnNextCheck(t *testing.T) {
 }
 
 func TestUpdateChannelURLAlreadyEndingInChannelIsNotDoubled(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, channel string
 		prerelease    bool
@@ -1131,6 +1151,7 @@ func TestUpdateChannelURLAlreadyEndingInChannelIsNotDoubled(t *testing.T) {
 }
 
 func TestUpdateViewReportsImageVersion(t *testing.T) {
+	t.Parallel()
 	u := newUpdateServer(t)
 	k := newTestKey(t)
 	e := newUpdateEnv(t, u, k.keys)

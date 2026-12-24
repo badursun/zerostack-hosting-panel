@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { CircleArrowUp, DatabaseBackup, GitBranch, Mail, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
+import { Bot, CircleArrowUp, DatabaseBackup, GitBranch, Mail, Palette, Server, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { api, ApiError } from '@/api/client'
@@ -16,7 +16,11 @@ import { isLanguage, LANGUAGES, type MessageKey } from '@/i18n/i18n'
 import { Backups } from './Backups'
 import { Cloudflare } from './Cloudflare'
 import { GitAccounts } from './GitAccounts'
+import { AgentProviders } from './AgentProviders'
+import { McpTokens } from './McpTokens'
 import { AuditSettingsSection } from './AuditSettings'
+import { KeyBackupSection } from './KeyBackup'
+import { TwoFactorSection } from './TwoFactor'
 import { Mail as MailSection } from './Mail'
 import { UpdatePage } from './UpdatePage'
 import { HoldingSettings } from './HoldingSettings'
@@ -34,6 +38,7 @@ const sections = {
   general: { label: 'settings.nav.general', icon: SlidersHorizontal, body: () => <General /> },
   security: { label: 'settings.nav.security', icon: ShieldCheck, body: () => <Security /> },
   git: { label: 'settings.nav.git', icon: GitBranch, body: () => <GitAccounts /> },
+  ai: { label: 'settings.nav.ai', icon: Bot, body: () => <AiSettings /> },
   mail: { label: 'settings.nav.mail', icon: Mail, body: () => <MailSection /> },
   backups: { label: 'settings.nav.backups', icon: DatabaseBackup, body: () => <Backups /> },
   cloudflare: { label: 'settings.nav.cloudflare', icon: CloudflareIcon, body: () => <Cloudflare /> },
@@ -94,10 +99,21 @@ function General() {
   )
 }
 
+function AiSettings() {
+  return (
+    <>
+      <AgentProviders />
+      <McpTokens />
+    </>
+  )
+}
+
 function Security() {
   return (
     <>
       <PasswordForm />
+      <TwoFactorSection />
+      <KeyBackupSection />
       <Sessions />
       <AuditSettingsSection />
     </>

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"io/fs"
@@ -239,5 +240,42 @@ func TestWrapperPrefixSibling(t *testing.T) {
 	defer plan.Close()
 	if plan.Root != "site" || strings.Join(plan.Skipped["system"], ",") != "/site2/.DS_Store" {
 		t.Fatalf("root %q skipped %v", plan.Root, plan.Skipped)
+	}
+}
+
+// Folder entries count too, and the count is checked before the ZIP reader loads the whole
+// central directory (an upload of empty folder entries must not fill the memory).
+func TestFolderEntriesAreCountedBeforeOpening(t *testing.T) {
+	for _, n := range []int{50, 70_000} { // 70,000 entries need the ZIP64 end record
+		p := filepath.Join(t.TempDir(), "folders.zip")
+		f, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := zip.NewWriter(f)
+		if fw, err := w.Create("index.html"); err == nil {
+			fw.Write(page)
+		}
+		for i := 0; i < n; i++ {
+			if _, err := w.Create(fmt.Sprintf("d%d/", i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		lim := DefaultLimits
+		lim.MaxEntries = n / 2
+		if err := checkEntryCount(p, lim); code(err) != "archive.too_many_files" {
+			t.Fatalf("%d entries, before opening: %v", n, err)
+		}
+		if _, err := Inspect(p, lim); code(err) != "archive.too_many_files" {
+			t.Fatalf("%d entries: %v", n, err)
+		}
+		lim.MaxEntries = n + 1
+		if _, err := Inspect(p, lim); err != nil {
+			t.Fatalf("%d entries within the limit: %v", n, err)
+		}
 	}
 }

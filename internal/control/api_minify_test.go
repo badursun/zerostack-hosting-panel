@@ -41,6 +41,7 @@ func minifyTestFiles() map[string]string {
 }
 
 func TestMinifyAPI(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -166,6 +167,7 @@ func progressOf(t *testing.T, e *env, cookie *http.Cookie, base, after string) m
 }
 
 func TestMinifyRunsPage(t *testing.T) {
+	t.Parallel()
 	var r minifyRuns
 	r.start("s")
 	for range maxMinifySteps + 1 {

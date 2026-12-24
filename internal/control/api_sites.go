@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -154,6 +155,10 @@ func (s *Server) saveUpload(part io.Reader) (string, error) {
 }
 
 // readZipForm reads a multipart form with text fields and one "file" part (the ZIP).
+// maxRedirectsField bounds the JSON list of first redirect rules a new site's form may carry:
+// 1000 rules of ordinary length fit with room to spare.
+const maxRedirectsField = 512 << 10
+
 func (s *Server) readZipForm(w http.ResponseWriter, r *http.Request) (map[string]string, string, error) {
 	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mt != "multipart/form-data" {
@@ -192,6 +197,17 @@ func (s *Server) readZipForm(w http.ResponseWriter, r *http.Request) (map[string
 		if name == "_file" {
 			continue
 		}
+		if name == "redirects" {
+			b, _ := io.ReadAll(io.LimitReader(part, maxRedirectsField+1))
+			if len(b) > maxRedirectsField {
+				if zipPath != "" {
+					os.Remove(zipPath)
+				}
+				return nil, "", &publish.Error{Code: "redirect.too_many", Params: map[string]any{"max": 1000}}
+			}
+			fields[name] = string(b)
+			continue
+		}
 		b, _ := io.ReadAll(io.LimitReader(part, 4096))
 		fields[name] = string(b)
 	}
@@ -214,6 +230,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	extendDeadlines(w)
 	finishProgress, onProgress := s.beginUploadProgress(r)
 	defer finishProgress()
+	onProgress = s.testOnlyPublishHold(r, onProgress)
 	fields, zipPath, err := s.readZipForm(w, r)
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -221,9 +238,17 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 	ownerNotice := fields["owner_notice"] == "1" || fields["owner_notice"] == "true"
+	var redirects []content.Redirect
+	if v := fields["redirects"]; v != "" {
+		if json.Unmarshal([]byte(v), &redirects) != nil {
+			s.writeDomainError(w, r, &publish.Error{Code: "request.invalid_form"})
+			return
+		}
+	}
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: fields["name"], Domain: fields["domain"],
 		OpensOn: fields["opens_on"], ExpiresOn: fields["expires_on"], ZipPath: zipPath, Source: fields["_file"],
-		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice, OnProgress: onProgress})
+		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice, OnProgress: onProgress,
+		Redirects: redirects, AllowExternalRedirects: s.cfg.AllowExternalRedirects})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)
@@ -274,7 +299,12 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	s.turnstileAfterSiteDeleted(context.WithoutCancel(r.Context()), r.PathValue("id"))
+	ctx := context.WithoutCancel(r.Context())
+	s.turnstileAfterSiteDeleted(ctx, r.PathValue("id"))
+	// Form messages are personal data: they go with the site, not after the general retention.
+	if err := s.forms.DeleteSiteData(ctx, r.PathValue("id")); err != nil {
+		s.log.Warn("form data of a deleted site not removed; the next prune retries", "site", r.PathValue("id"), "error", err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
@@ -601,10 +631,11 @@ func (s *Server) previewLink(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	exp := time.Now().Add(preview.TTL)
-	link := s.cfg.PreviewURL + preview.OpenPath + preview.Sign(key, site.ID, exp)
+	exp := time.Now().Add(preview.LinkTTL)
+	link := s.cfg.PreviewURL + preview.OpenPath + preview.Sign(key, site.ID, preview.PurposePreview, exp)
 	if r.Method == http.MethodGet { // the panel's own picture of the site, not worth an audit entry
-		link = s.cfg.PreviewURL + preview.ThumbPath + preview.Sign(key, site.ID, exp) + "/?g=" + strconv.FormatInt(site.Generation, 10)
+		exp = time.Now().Add(preview.TTL)
+		link = s.cfg.PreviewURL + preview.ThumbPath + preview.Sign(key, site.ID, preview.PurposeThumb, exp) + "/?g=" + strconv.FormatInt(site.Generation, 10)
 	} else {
 		s.audited(r, "site.preview", site.ID, nil, nil)
 	}

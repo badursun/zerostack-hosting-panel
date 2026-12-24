@@ -179,7 +179,7 @@ func retry(ctx context.Context, fn func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := fn()
 		var se *statusErr
-		if err == nil || errors.Is(err, ErrNoObject) || attempt == 3 || ctx.Err() != nil ||
+		if err == nil || errors.Is(err, ErrNoObject) || errors.Is(err, errListPageTooLarge) || attempt == 3 || ctx.Err() != nil ||
 			errors.As(err, &se) && se.status != http.StatusTooManyRequests && se.status < 500 {
 			return err
 		}
@@ -359,12 +359,22 @@ func (c *S3) getBytes(ctx context.Context, key string, limit int64) (sum string,
 	return sum, size, data, err
 }
 
+// A storage listing is bounded: a broken or hostile endpoint cannot fill memory with an endless
+// page or an endless chain of pages, or hold a backup, restore or update with a stalled answer.
+var (
+	listPageBytes   int64 = 8 << 20          // one page of at most 1,000 keys is far smaller
+	listMaxObjects        = 2_000_000        // more than any installation's backup holds
+	listPageTimeout       = 60 * time.Second // per page, each attempt
+)
+
+const listPageKeys = 1000
+
 // List returns every object below prefix, in key order.
 func (c *S3) List(ctx context.Context, prefix string) ([]Object, error) {
 	var out []Object
 	token := ""
 	for {
-		q := map[string]string{"list-type": "2", "prefix": prefix, "max-keys": strconv.Itoa(1000)}
+		q := map[string]string{"list-type": "2", "prefix": prefix, "max-keys": strconv.Itoa(listPageKeys)}
 		if token != "" {
 			q["continuation-token"] = token
 		}
@@ -378,7 +388,9 @@ func (c *S3) List(ctx context.Context, prefix string) ([]Object, error) {
 			NextContinuationToken string
 		}
 		err := retry(ctx, func() error {
-			res, err := c.request(ctx, http.MethodGet, "", q, nil, 0, emptySHA)
+			pctx, cancel := context.WithTimeout(ctx, listPageTimeout)
+			defer cancel()
+			res, err := c.request(pctx, http.MethodGet, "", q, nil, 0, emptySHA)
 			if err != nil {
 				return err
 			}
@@ -387,10 +399,26 @@ func (c *S3) List(ctx context.Context, prefix string) ([]Object, error) {
 				return statusError("list", res)
 			}
 			page.Contents = nil
-			return xml.NewDecoder(res.Body).Decode(&page)
+			body := &io.LimitedReader{R: res.Body, N: listPageBytes + 1}
+			if err := xml.NewDecoder(body).Decode(&page); err != nil {
+				if body.N <= 0 {
+					return errListPageTooLarge
+				}
+				return err
+			}
+			if body.N <= 0 {
+				return errListPageTooLarge
+			}
+			return nil
 		})
 		if err != nil {
 			return nil, err
+		}
+		if len(page.Contents) > listPageKeys {
+			return nil, errors.New("storage: list: page longer than asked for")
+		}
+		if len(out)+len(page.Contents) > listMaxObjects {
+			return nil, errors.New("storage: list: too many objects")
 		}
 		for _, o := range page.Contents {
 			out = append(out, Object{Key: o.Key, Size: o.Size, Modified: o.LastModified})
@@ -404,3 +432,6 @@ func (c *S3) List(ctx context.Context, prefix string) ([]Object, error) {
 		token = page.NextContinuationToken
 	}
 }
+
+// errListPageTooLarge is final: retrying the same page would read the same flood again.
+var errListPageTooLarge = errors.New("storage: list: page too large")

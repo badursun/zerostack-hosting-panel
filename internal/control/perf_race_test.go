@@ -4,12 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/jobs"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
 // Whoever asks while a job ends must see it running or see its result. Neither of both left the panel
 // on its start page for good.
+//
+// The race is between the job runner, the stored result and the performance answer, not in the
+// analysis itself: the job here stores an empty analysis through the same saveAnalysis, without the
+// worker process a real analysis starts (about 1.7 s each under -race, 60 times).
 func TestPerformanceNeverMissesTheEndOfAJob(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
+	e.s.jobs.Register(jobs.Kind{Name: JobAnalyze, MaxAttempts: 2, Lease: 2 * time.Minute, Handler: func(ctx context.Context, raw json.RawMessage) error {
+		var p perfPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return err
+		}
+		return e.s.saveAnalysis(ctx, p.SiteID, publish.Analysis{})
+	}})
 	cookie, csrf := e.login()
 	id := createZipSite(t, e, cookie, csrf, "Race", "race.example.com", map[string]string{"index.html": "<p>race</p>"})
 	for range 60 {

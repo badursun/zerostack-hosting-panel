@@ -192,7 +192,7 @@ function Domains({ site }: { site: Site }) {
           </div>
         }
       >
-        <ul aria-label={t('domains.list')} className="divide-y border">
+        <ul aria-label={t('domains.list')} className="divide-y border-y">
           {site.domains.map((d) => (
             <li key={d.name} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 px-4 py-3">
                 <div className="flex items-center gap-2">
@@ -337,9 +337,9 @@ function CloudflareRow({ status, onOpen }: { status: CloudflareSiteStatus; onOpe
     <button
       type="button"
       onClick={onOpen}
-      className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-h-14 w-full items-center gap-3 border px-4 py-3 text-start outline-none focus-visible:ring-[3px]"
+      className="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-h-14 w-full items-center gap-3 border-y px-4 py-3 text-start outline-none focus-visible:ring-[3px]"
     >
-      <BrandIcon name="cloudflare" className="size-5" />
+      <BrandIcon name="cloudflare" />
       <span className="grid min-w-0 flex-1">
         <span className="text-sm font-medium">{t('settings.nav.cloudflare')}</span>
         <span className="text-muted-foreground text-xs">{found ? t('cloudflare.found', { count: found, total: status.domains.length }) : t('cloudflare.foundNone')}</span>

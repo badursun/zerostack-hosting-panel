@@ -77,9 +77,9 @@ export function ReleasesSheet({ site, open, onClose }: { site: Site; open: boole
           toast(t('releases.rolledBack', { n: target.generation }))
         }}
       />
-      <ol className="grid gap-2">
+      <ol className="divide-y border-y">
         {(releases.data?.releases ?? []).map((r) => (
-          <li key={r.generation} className="bg-card flex flex-wrap items-center gap-3 rounded-xl border p-3">
+          <li key={r.generation} className="flex flex-wrap items-center gap-3 py-3">
             <span className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold">
               #{r.generation}
             </span>

@@ -114,6 +114,8 @@ func Build(dir string, opt Options) (*Store, error) {
 	}{
 		{Alpha, alpha, manifest.StateActive, []content.Redirect{
 			{From: "/hakkimizda.asp", To: "/hakkimizda.html", Code: 301},
+			{From: "/haber.asp?id=7", To: "/hakkimizda.html", Code: 301},
+			{From: "/urun.asp?lang=tr&id=3", To: "/about/", Code: 301},
 			{From: "/old/", To: "/about/", Code: 301},
 			{From: "/external", To: "https://www.example.org/x", Code: 308},
 		}},
@@ -168,3 +170,14 @@ func (s *Store) WriteManifest() error {
 
 // Manifest returns the in-memory manifest.
 func (s *Store) Manifest() *manifest.Manifest { return s.manifest }
+
+// WriteDraft writes a draft of site with exactly files, over its current generation (ADR-0028).
+func (s *Store) WriteDraft(site, draft string, files map[string][]byte) error {
+	ix := &content.Index{Version: content.IndexVersion, Site: site, Generation: s.manifest.Sites[site].Index, CreatedAt: MTime}
+	for p, b := range files {
+		if err := s.store.AddFile(ix, p, b, MTime); err != nil {
+			return err
+		}
+	}
+	return s.store.WriteDraft(ix, draft)
+}

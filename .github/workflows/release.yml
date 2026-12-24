@@ -33,6 +33,7 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
             version=$GITHUB_REF_NAME
+            scripts/check-whats-new.sh "$version"
           else
             version=v0.0.0-rc.1
           fi
@@ -91,13 +92,18 @@ jobs:
       - name: Check as an installation would
         run: |
           "$RUNNER_TEMP/releasesign" verify dist/release.json
-          for f in compose-standalone.yml compose-caddy.yml compose-traefik.yml Caddyfile test-site.zip; do
+          for f in compose-standalone.yml compose-caddy.yml compose-traefik.yml Caddyfile test-site.zip \
+            zerostack-mcp_darwin_arm64 zerostack-mcp_darwin_amd64 zerostack-mcp_windows_amd64.exe zerostack-mcp_linux_amd64 zerostack-mcp_linux_arm64; do
             test -s "dist/$f" || { echo "::error::$f is missing from the release"; exit 1; }
           done
+          # The MCP bridge is described for the machines MCP clients run on (release.json clients).
+          python3 -c 'import json,sys; c=json.load(open("dist/release.json")).get("clients",{}); sys.exit(0 if len(c)==5 else "release.json describes %d client binaries, not 5" % len(c))'
           (cd dist && sha256sum --check SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/zerostack_*
+          subject-path: |
+            dist/zerostack_*
+            dist/zerostack-mcp_*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed
@@ -191,7 +197,7 @@ jobs:
           case "$VERSION" in *-rc.*) kind=(--prerelease --latest=false) ;; *) kind=(--latest) ;; esac
           # Installations look at the newest release: it appears only once every file is there.
           gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file dist/NOTES.md \
-            dist/zerostack_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
+            dist/zerostack_* dist/zerostack-mcp_* dist/SHA256SUMS dist/release.json dist/release.json.sig dist/LICENSE dist/THIRD_PARTY_NOTICES \
             dist/compose-standalone.yml dist/compose-caddy.yml dist/compose-traefik.yml dist/Caddyfile dist/test-site.zip dist/IMAGE_DIGEST
           gh release edit "$VERSION" --draft=false "${kind[@]}"
       - name: Update fixed update channels

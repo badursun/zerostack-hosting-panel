@@ -131,7 +131,50 @@ func (p *Publisher) gcSiteLocked(ctx context.Context, id string, current int64, 
 			keepGens[g] = true
 		}
 	}
+	// An open draft keeps the release it started from (its change list compares with it) and
+	// every object its own index names, uploads included (ADR-0028).
+	drafts, err := p.openDrafts(ctx, id)
+	if err != nil {
+		return st, err
+	}
+	for _, base := range drafts {
+		keepGens[base] = true
+	}
 	referenced := map[string]bool{}
+	// Files given to an agent session stay until the session is deleted.
+	uploads, err := p.uploadObjects(ctx, id)
+	if err != nil {
+		return st, err
+	}
+	for _, h := range uploads {
+		referenced[h] = true
+	}
+	draftDir := filepath.Join(root, "drafts")
+	draftEntries, err := os.ReadDir(draftDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return st, err
+	}
+	for _, e := range draftEntries {
+		did := strings.TrimSuffix(e.Name(), ".json")
+		base, open := drafts[did]
+		if !open {
+			// Left by a draft that is gone, or by a crash before its row was written.
+			if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+				os.Remove(filepath.Join(draftDir, e.Name()))
+			}
+			continue
+		}
+		ix, err := p.store.ReadDraft(id, did, base)
+		if err != nil {
+			return st, err // never collect without knowing what an open draft uses
+		}
+		for _, f := range ix.Files {
+			referenced[f.SHA256] = true
+			if f.Serve != nil {
+				referenced[f.Serve.SHA256] = true
+			}
+		}
+	}
 	for g := range keepGens {
 		b, err := os.ReadFile(filepath.Join(idxDir, strconv.FormatInt(g, 10)+".json"))
 		if err != nil {

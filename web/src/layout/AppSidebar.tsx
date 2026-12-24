@@ -115,7 +115,7 @@ function NavUser() {
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent" aria-label={t('account.menu')}>
               <Avatar className="size-8 rounded-lg">
-                <AvatarFallback className="bg-primary/10 text-primary rounded-lg font-medium">{name.slice(0, 2).toUpperCase()}</AvatarFallback>
+                <AvatarFallback className="bg-muted text-muted-foreground rounded-lg font-medium">{name.slice(0, 2).toUpperCase()}</AvatarFallback>
               </Avatar>
               <div className="grid flex-1 text-start text-sm leading-tight">
                 <span className="truncate font-medium">{name}</span>

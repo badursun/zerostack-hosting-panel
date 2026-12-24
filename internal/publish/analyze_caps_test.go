@@ -106,7 +106,17 @@ func TestClipAnalyzeRefBoundsReportedReference(t *testing.T) {
 	}
 }
 
+// unhurriedAnalysis lifts the analysis's time limits for a test about its size limits: on a slow
+// or busy machine the worker could otherwise hit its time limit first (parse_timeout) and the
+// test would check the clock instead of the limit. Not for parallel tests (package variables).
+func unhurriedAnalysis(t *testing.T) {
+	worker, total := analyzeWorkerTimeout, analyzeTotalBudget
+	analyzeWorkerTimeout, analyzeTotalBudget = 10*time.Minute, 30*time.Minute
+	t.Cleanup(func() { analyzeWorkerTimeout, analyzeTotalBudget = worker, total })
+}
+
 func TestAnalyzeSkipsFileThatFailsParsing(t *testing.T) {
+	unhurriedAnalysis(t)
 	f := newFx(t)
 	// Control bytes are escaped six times in the worker's JSON reply, so this page exceeds its
 	// output limit while staying compressible enough for the upload limits.
@@ -157,6 +167,7 @@ func TestAnalyzeTextsStopsWhenBudgetIsOver(t *testing.T) {
 }
 
 func TestAnalyzeClipsLongAbsoluteLinkResult(t *testing.T) {
+	unhurriedAnalysis(t)
 	f := newFx(t)
 	var pad strings.Builder
 	for x, k := uint32(1)*2654435761, 0; k < 5000; k++ {

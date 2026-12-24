@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,12 +116,16 @@ type Index struct {
 }
 
 var (
-	siteIDPattern = regexp.MustCompile(`^s_[0-9A-Za-z]{1,64}$`)
-	hashPattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	siteIDPattern  = regexp.MustCompile(`^s_[0-9A-Za-z]{1,64}$`)
+	draftIDPattern = regexp.MustCompile(`^d_[0-9a-f]{20}$`)
+	hashPattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // ValidSiteID reports whether id is a well-formed site identifier.
 func ValidSiteID(id string) bool { return siteIDPattern.MatchString(id) }
+
+// ValidDraftID reports whether id is a well-formed draft identifier.
+func ValidDraftID(id string) bool { return draftIDPattern.MatchString(id) }
 
 // ValidHash reports whether h is a lowercase hex SHA-256.
 func ValidHash(h string) bool { return hashPattern.MatchString(h) }
@@ -203,13 +208,39 @@ func (ix *Index) Validate(site string, generation int64) error {
 	return errors.Join(errs...)
 }
 
+// RedirectKey is the lookup key of a rule's old address: the path, and for an address with a
+// query its parameters in sorted order, so that "?id=7&lang=tr" and "?lang=tr&id=7" are the same
+// old address. Values are compared as they are written (not decoded).
+func RedirectKey(from string) string {
+	path, query, ok := strings.Cut(from, "?")
+	if !ok {
+		return from
+	}
+	return path + "?" + SortQuery(query)
+}
+
+// SortQuery puts the parameters of a raw query in sorted order.
+func SortQuery(query string) string {
+	if !strings.Contains(query, "&") {
+		return query
+	}
+	params := strings.Split(query, "&")
+	slices.Sort(params)
+	return strings.Join(params, "&")
+}
+
 // Validate checks a redirect rule for safe use in a Location header.
 func (r Redirect) Validate() error {
 	if r.Code != 301 && r.Code != 308 {
 		return fmt.Errorf("code %d not allowed", r.Code)
 	}
-	if !ValidURLPath(strings.TrimSuffix(r.From, "/")+"/") && r.From != "/" {
+	from, query, hasQuery := strings.Cut(r.From, "?")
+	if !ValidURLPath(strings.TrimSuffix(from, "/")+"/") && from != "/" {
 		return fmt.Errorf("invalid from %q", r.From)
+	}
+	// An old address with a query (page.asp?id=5) matches that exact query only.
+	if hasQuery && (query == "" || len(query) > 1024 || strings.ContainsFunc(query, func(c rune) bool { return c <= 0x20 || c == 0x7f || c == '#' || c == '?' })) {
+		return fmt.Errorf("invalid query in from %q", r.From)
 	}
 	if r.To == "" || len(r.To) > 2048 || strings.ContainsFunc(r.To, func(c rune) bool { return c < 0x20 || c == 0x7f || c == ' ' }) {
 		return fmt.Errorf("invalid target")
@@ -246,6 +277,11 @@ func ObjectPath(site, hash string) string {
 func DerivedPath(site, hash, enc string) string {
 	return SiteDir(site) + "/derived/" + hash + DerivedSuffix[enc]
 }
+
+// DraftPath is where a draft's index is kept: beside the generations of its site, never in the
+// manifest, so no domain serves it (ADR-0028).
+func DraftPath(site, draft string) string { return SiteDir(site) + "/drafts/" + draft + ".json" }
+
 func IndexPath(site string, generation int64) string {
 	return SiteDir(site) + "/index/" + strconv.FormatInt(generation, 10) + ".json"
 }

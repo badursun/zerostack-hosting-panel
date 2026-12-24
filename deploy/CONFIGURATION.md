@@ -23,10 +23,12 @@ The supplied Compose files and the systemd control unit limit control (including
 | `ZEROSTACK_SESSION_MAX` | `12h` | — | Panel session absolute lifetime. |
 | `ZEROSTACK_HSTS` | `true` | — | Send Strict-Transport-Security on panel responses. |
 | `ZEROSTACK_DEV` | `false` | — | Development only: accept http:// origins for a localhost panel host. Refused for any other host. |
+| `ZEROSTACK_TEST_HOLDS` | `false` | — | Browser tests only: a request may pause a new site's publish for at most 10 seconds. Needs ZEROSTACK_DEV=true; refused otherwise. |
+| `ZEROSTACK_AGENT_SHAPES` | — | — | Development only: a folder where Test connection of an AI provider writes the shape of the vendor's answers (field names and types, no values). Needs ZEROSTACK_DEV=true; refused otherwise. |
 | `ZEROSTACK_AUDIT_RETENTION` | — | — | Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365). |
 | `ZEROSTACK_MAX_UPLOAD` | `536870912` | — | Largest accepted upload in bytes (ZIP or files), default 512 MiB. |
 | `ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS` | `false` | — | Allow site redirects to absolute https:// URLs on other hosts. |
-| `ZEROSTACK_PREVIEW_HOST` | — | — | Host that previews sites before their DNS points here (control default: one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; origin uses the published manifest; "off" disables). Needs a DNS record. |
+| `ZEROSTACK_PREVIEW_HOST` | — | — | Host that previews sites before their DNS points here (control default: one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; origin uses the published manifest; "off" disables). Needs a DNS record. A name under another registered domain keeps previewed sites' cookies away from the panel. |
 | `ZEROSTACK_PREVIEW_URL` | — | — | Base URL of the preview host as browsers reach it (default https://<preview host>). |
 | `ZEROSTACK_PROXY` | `none` | — | Reverse proxy integration: caddy, traefik or none (routes managed by hand). |
 | `ZEROSTACK_ORIGIN_UPSTREAM` | `http://127.0.0.1:8081` | — | Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081. |

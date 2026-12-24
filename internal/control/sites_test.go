@@ -45,6 +45,7 @@ func (e *env) multipart(method, path string, cookie *http.Cookie, csrf string, f
 }
 
 func TestSiteAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	site := zipBytes(t, map[string]string{"index.html": "<h1>hi</h1>", "x.asp": "<%%>"})
@@ -133,6 +134,7 @@ func TestSiteAPI(t *testing.T) {
 }
 
 func TestUploadLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.s.cfg.MaxUpload = 1024
 	cookie, csrf := e.login()
@@ -145,6 +147,7 @@ func TestUploadLimit(t *testing.T) {
 }
 
 func TestSettingsPublicLanguage(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	if rec := e.do(req{method: "PUT", path: "/api/settings", cookie: cookie, csrf: csrf, origin: origin, body: `{"public_pages_language":"xx"}`}); rec.Code != 422 {
@@ -160,6 +163,7 @@ func TestSettingsPublicLanguage(t *testing.T) {
 
 // Empty lists are JSON arrays, never null (the UI relies on it).
 func TestEmptyListsAreArrays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, _ := e.login()
 	for _, path := range []string{"/api/sites", "/api/account/sessions", "/api/audit?action=nothing."} {
@@ -167,5 +171,39 @@ func TestEmptyListsAreArrays(t *testing.T) {
 		if strings.Contains(rec.Body.String(), "null") {
 			t.Errorf("%s: %s", path, rec.Body.String())
 		}
+	}
+}
+
+// A new site's form may carry its first redirect rules (the bulk import sends them from the
+// export's site.json); bad ones refuse the site before it exists.
+func TestCreateSiteWithRedirects(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	site := zipBytes(t, map[string]string{"index.html": "<h1>hi</h1>"})
+	fields := func(domain, redirects string) map[string]string {
+		return map[string]string{"name": "Legacy", "domain": domain, "expires_on": "2027-12-17", "redirects": redirects}
+	}
+	if rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", `not json`), site); errCode(t, rec) != "request.invalid_form" {
+		t.Fatalf("bad JSON: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", `[{"from":"/a","to":"/a"}]`), site); errCode(t, rec) != "redirect.loop" {
+		t.Fatalf("loop: %d %s", rec.Code, rec.Body.String())
+	}
+	huge := `[{"from":"/a","to":"/` + strings.Repeat("b", maxRedirectsField) + `"}]`
+	if rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", huge), site); errCode(t, rec) != "redirect.too_many" {
+		t.Fatalf("huge list: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := e.multipart("POST", "/api/sites", cookie, csrf, fields("legacy.example.com", `[{"from":"/default.asp","to":"/"}]`), site)
+	if rec.Code != 201 {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Site struct{ ID string } `json:"site"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &created)
+	rec = e.do(req{method: "GET", path: "/api/sites/" + created.Site.ID + "/redirects", cookie: cookie})
+	if !strings.Contains(rec.Body.String(), `"from":"/default.asp","to":"/","code":301`) {
+		t.Fatalf("redirects: %s", rec.Body.String())
 	}
 }

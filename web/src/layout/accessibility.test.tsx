@@ -23,9 +23,9 @@ it('localizes the breadcrumb, sidebar trigger and rail names in Turkish', async 
     </I18nProvider>,
   )
   expect(await screen.findByRole('navigation', { name: 'Sayfa yolu' })).toBeInTheDocument()
-  const toggles = await screen.findAllByRole('button', { name: 'Kenar çubuğunu aç/kapat' })
+  const toggles = await screen.findAllByRole('button', { name: 'Yan menüyü aç/kapat' })
   expect(toggles).toHaveLength(2)
-  expect(toggles[1]).toHaveAttribute('title', 'Kenar çubuğunu aç/kapat')
+  expect(toggles[1]).toHaveAttribute('title', 'Yan menüyü aç/kapat')
 })
 
 it('localizes the mobile sidebar dialog name and description in Turkish', async () => {
@@ -40,8 +40,8 @@ it('localizes the mobile sidebar dialog name and description in Turkish', async 
       </SidebarProvider>
     </I18nProvider>,
   )
-  const trigger = await screen.findByRole('button', { name: 'Kenar çubuğunu aç/kapat' })
+  const trigger = await screen.findByRole('button', { name: 'Yan menüyü aç/kapat' })
   fireEvent.click(trigger)
-  const dialog = await screen.findByRole('dialog', { name: 'Kenar çubuğu' })
-  expect(dialog).toHaveAccessibleDescription('Mobil kenar çubuğunu gösterir.')
+  const dialog = await screen.findByRole('dialog', { name: 'Yan menü' })
+  expect(dialog).toHaveAccessibleDescription('Telefondaki yan menüyü gösterir.')
 })

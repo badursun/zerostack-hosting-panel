@@ -16,6 +16,7 @@ import { ErrorAlert, Field, SecretField } from '@/ui/form'
 import { Select } from '@/ui/select'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
+import { SavedWithOtherKeyMark } from './KeyBackup'
 
 const tokenPage = {
   github: 'https://github.com/settings/personal-access-tokens/new',
@@ -48,9 +49,10 @@ export function GitAccounts() {
           <ul aria-label={t('account.git.title')} className="min-w-0 divide-y border">
             {accounts.data.map((a) => (
               <li key={a.id} className="flex min-w-0 items-center gap-3 px-3 py-2.5 text-sm">
-                <BrandIcon name={a.provider} className="size-9 shrink-0" />
+                <BrandIcon name={a.provider} className="mt-0.5 shrink-0 self-start" />
                 <span className="grid min-w-0 flex-1">
                   <span className="truncate font-medium">{a.login}</span>
+                  <SavedWithOtherKeyMark name={`git.account.${a.id}`} />
                   <span className="text-muted-foreground text-xs break-words">
                     {a.host} · {t('account.git.sites', { count: a.sites })}
                   </span>

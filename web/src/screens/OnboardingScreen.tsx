@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
-import { ArrowRight, Check, CircleAlert, Cloud, DatabaseBackup, Mail as MailIcon, Minus, OctagonAlert, PartyPopper, RefreshCw, Server, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Check, CircleAlert, CircleArrowUp, Cloud, DatabaseBackup, KeyRound, Mail as MailIcon, Minus, OctagonAlert, PartyPopper, RefreshCw, Server, ShieldCheck, Smartphone, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/api/client'
-import { useCloudflareAccounts } from '@/api/hooks'
+import { useCloudflareAccounts, useKeyBackup } from '@/api/hooks'
 import type { BackupOverview, MailSettings, ServerCheck } from '@/api/types'
 import { useSession } from '@/auth/session'
 import { errorMessage } from '@/i18n/errors'
@@ -15,17 +15,19 @@ import { Logo, Wordmark } from '@/layout/Logo'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Backups } from '@/pages/Backups'
+import { KeyBackupBody } from '@/pages/KeyBackup'
 import { Cloudflare } from '@/pages/Cloudflare'
 import { Mail } from '@/pages/Mail'
+import { TwoFactorSection, useTwoFactor } from '@/pages/TwoFactor'
 import { ErrorAlert } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
 import { LanguageSwitch } from './LanguageSwitch'
 
-const steps = ['server', 'mail', 'cloudflare', 'backup', 'ready'] as const
+const steps = ['server', 'key', 'twofa', 'mail', 'cloudflare', 'backup', 'ready'] as const
 type Step = (typeof steps)[number]
-const icons: Record<Step, LucideIcon> = { server: Server, mail: MailIcon, cloudflare: Cloud, backup: DatabaseBackup, ready: PartyPopper }
+const icons: Record<Step, LucideIcon> = { server: Server, key: KeyRound, twofa: Smartphone, mail: MailIcon, cloudflare: Cloud, backup: DatabaseBackup, ready: PartyPopper }
 
 /** After the administrator was created: what the server has and lacks, then the services, each of which
  * can wait. The same cards as in the settings, so nothing has to be learned twice. */
@@ -39,7 +41,7 @@ export function OnboardingScreen() {
   const step = steps[at] ?? 'ready'
   const Icon = icons[step]
   const done = useDone()
-  const set = step === 'mail' || step === 'cloudflare' || step === 'backup' ? done[step] : true
+  const set = step === 'server' || step === 'ready' ? true : done[step]
 
   async function leave(to: string) {
     setLeaving(true)
@@ -70,9 +72,7 @@ export function OnboardingScreen() {
       <main className="mx-auto grid w-full max-w-3xl flex-1 grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 py-6 sm:py-10">
         <Steps step={at + 1} labels={steps.map((s) => t(`onboarding.${s}`))} />
         <div className="flex items-start gap-4">
-          <span className="bg-primary/10 text-primary flex size-12 shrink-0 items-center justify-center">
-            <Icon aria-hidden="true" className="size-6" />
-          </span>
+          <Icon aria-hidden="true" className="text-muted-foreground mt-0.5 size-6 shrink-0" />
           <div className="grid gap-1">
             <h1 className="text-lg font-semibold">{t(`onboarding.${step}.title`)}</h1>
             <p className="text-muted-foreground text-sm">{t(`onboarding.${step}.text`)}</p>
@@ -80,10 +80,12 @@ export function OnboardingScreen() {
         </div>
         <div key={step} className="grid grid-cols-[minmax(0,1fr)] gap-6">
           {step === 'server' && <ServerChecks onNext={() => setAt(at + 1)} />}
+          {step === 'key' && <KeyBackupBody />}
+          {step === 'twofa' && <TwoFactorSection />}
           {step === 'mail' && <Mail firstSteps />}
           {step === 'cloudflare' && <Cloudflare />}
           {step === 'backup' && <Backups />}
-          {step === 'ready' && <Summary done={done} onOpen={(s) => setAt(steps.indexOf(s))} />}
+          {step === 'ready' && <Summary done={done} leaving={leaving} onOpen={(s) => setAt(steps.indexOf(s))} onLeave={(to) => void leave(to)} />}
         </div>
       </main>
       <footer className="bg-background sticky bottom-0 border-t pb-[env(safe-area-inset-bottom)]">
@@ -113,24 +115,29 @@ export function OnboardingScreen() {
   )
 }
 
-type Done = Record<'mail' | 'cloudflare' | 'backup', boolean>
+type Done = Record<'key' | 'twofa' | 'mail' | 'cloudflare' | 'backup', boolean>
 
 /** Which services are set up, from the same answers the cards show. */
 function useDone(): Done {
   const mail = useQuery({ queryKey: ['mail', 'settings'], queryFn: () => api<MailSettings>('GET', '/api/mail/settings') })
   const accounts = useCloudflareAccounts()
+  const keyBackup = useKeyBackup()
   const backups = useQuery({ queryKey: ['backups'], queryFn: () => api<BackupOverview>('GET', '/api/backups') })
+  const twofa = useTwoFactor()
   return {
+    key: !!keyBackup.data?.confirmed,
+    twofa: !!twofa.data?.enabled,
     mail: !!mail.data?.primary && mail.data.recipients.length > 0,
     cloudflare: !!accounts.data?.length,
     backup: !!backups.data?.configured,
   }
 }
 
+// Checks in ink; only what needs a look carries a status colour (ADR-0026).
 const signs = {
-  ok: { Icon: Check, box: 'bg-[var(--status-ok)] text-white', text: 'text-muted-foreground' },
-  warn: { Icon: CircleAlert, box: 'bg-[var(--status-warn)] text-white', text: 'text-foreground' },
-  bad: { Icon: OctagonAlert, box: 'bg-[var(--status-bad)] text-white', text: 'text-[var(--status-bad-fg)]' },
+  ok: { Icon: Check, sign: 'text-foreground', text: 'text-muted-foreground' },
+  warn: { Icon: CircleAlert, sign: 'text-[var(--status-warn-fg)]', text: 'text-foreground' },
+  bad: { Icon: OctagonAlert, sign: 'text-[var(--status-bad-fg)]', text: 'text-[var(--status-bad-fg)]' },
 } as const
 const checkIds = ['storage', 'origin', 'proxy', 'address', 'panel', 'preview'] as const
 
@@ -182,7 +189,7 @@ function ServerChecks({ onNext }: { onNext: () => void }) {
         {list.length === 0
           ? checkIds.slice(0, 5).map((id) => (
               <li key={id} className="flex items-center gap-3 px-4 py-3">
-                <Skeleton className="size-6" />
+                <Skeleton className="size-[18px]" />
                 <span className="grid flex-1 gap-1">
                   <span className="text-sm font-medium">{t(`onboarding.check.${id}`)}</span>
                   <Skeleton className="h-3 w-48" />
@@ -190,12 +197,10 @@ function ServerChecks({ onNext }: { onNext: () => void }) {
               </li>
             ))
           : list.map((c) => {
-              const { Icon, box, text: color } = signs[c.status]
+              const { Icon, sign, text: color } = signs[c.status]
               return (
                 <li key={c.id} data-status={c.status} className="flex items-start gap-3 px-4 py-3">
-                  <span aria-hidden="true" className={cn('mt-0.5 flex size-6 shrink-0 items-center justify-center', box)}>
-                    <Icon className="size-4" />
-                  </span>
+                  <Icon aria-hidden="true" className={cn('mt-0.5 size-[18px] shrink-0', sign)} />
                   <span className="grid min-w-0 gap-0.5">
                     <span className="text-sm font-medium">{t(`onboarding.check.${c.id}` as MessageKey)}</span>
                     <span className={cn('text-xs break-words', color)}>{text(c)}</span>
@@ -213,15 +218,18 @@ function ServerChecks({ onNext }: { onNext: () => void }) {
   )
 }
 
-function Summary({ done, onOpen }: { done: Done; onOpen: (step: Step) => void }) {
+/** What was set up and what was left out, then what stays with the server and the updates. */
+function Summary({ done, leaving, onOpen, onLeave }: { done: Done; leaving: boolean; onOpen: (step: Step) => void; onLeave: (to: string) => void }) {
   const { t } = useI18n()
   return (
     <ul aria-label={t('onboarding.ready')} className="bg-background divide-y border">
-      {(['mail', 'cloudflare', 'backup'] as const).map((s) => (
+      {(['key', 'twofa', 'mail', 'cloudflare', 'backup'] as const).map((s) => (
         <li key={s} className="flex items-center gap-3 px-4 py-3">
-          <span aria-hidden="true" className={cn('flex size-6 shrink-0 items-center justify-center', done[s] ? 'bg-[var(--status-ok)] text-white' : 'bg-muted-foreground/25')}>
-            {done[s] ? <Check className="size-4" /> : <Minus className="size-4" />}
-          </span>
+          {done[s] ? (
+            <Check aria-hidden="true" className="text-foreground size-[18px] shrink-0" />
+          ) : (
+            <Minus aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
+          )}
           <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="text-sm font-medium">{t(`onboarding.${s}`)}</span>
             <span className="text-muted-foreground text-xs">{t(done[s] ? 'onboarding.isSet' : `onboarding.${s}.without`)}</span>
@@ -233,6 +241,23 @@ function Summary({ done, onOpen }: { done: Done; onOpen: (step: Step) => void })
           )}
         </li>
       ))}
+      <li className="flex items-center gap-3 px-4 py-3">
+        <CircleArrowUp aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-sm font-medium">{t('onboarding.updates')}</span>
+          <span className="text-muted-foreground text-xs">{t('onboarding.updates.text')}</span>
+        </span>
+        <Button type="button" variant="outline" size="sm" disabled={leaving} onClick={() => onLeave('/settings/update')}>
+          {t('onboarding.open')}
+        </Button>
+      </li>
+      <li className="flex items-center gap-3 px-4 py-3">
+        <ShieldCheck aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-sm font-medium">{t('onboarding.firewall')}</span>
+          <span className="text-muted-foreground text-xs">{t('onboarding.firewall.text')}</span>
+        </span>
+      </li>
     </ul>
   )
 }

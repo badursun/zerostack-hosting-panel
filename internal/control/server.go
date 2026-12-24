@@ -18,6 +18,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/provider"
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
 	"github.com/badursun/zerostack-hosting-panel/internal/backup"
@@ -35,6 +39,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
+	"github.com/badursun/zerostack-hosting-panel/internal/siteops"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
 	"github.com/badursun/zerostack-hosting-panel/internal/webui"
 )
@@ -57,6 +62,7 @@ type Server struct {
 	proxies        netx.Proxies
 	setup          *auth.SetupToken
 	pub            *publish.Publisher
+	ops            *siteops.Layer // shared operation layer of MCP and the site agent (ADR-0028)
 	provider       proxy.Provider
 	fetcher        *fetch.Fetcher
 	backups        atomic.Pointer[backup.Manager] // nil: storage not configured
@@ -68,6 +74,20 @@ type Server struct {
 	// domain checks (see zone_cache.go).
 	zoneCacheMu sync.Mutex
 	zoneCache   map[string]cfZoneCacheEntry
+	zoneFetches map[string]*cfZoneFetch // one listing in flight per account and token
+	// agentProv holds the site agent's providers: model lists and, in tests, fake vendors.
+	agentProv agentProviderState
+	// mcpLimits holds the per-token rate and concurrency of /mcp.
+	mcpLimits mcpLimiter
+	agent     *session.Runtime // the site agent's sessions (ADR-0028)
+	// agentProviders finds a configured model provider by id (nil: none configured yet).
+	agentProviders func(ctx context.Context, id string) (provider.Provider, error)
+	// mcpRunners runs a confirmed MCP call from its stored arguments, by tool name.
+	mcpRunnersMu sync.Mutex
+	mcpRunners   map[string]mcpRunner
+	// mcpServers are the MCP servers by set of scopes; a token lists only its tools.
+	mcpServersMu sync.Mutex
+	mcpServers   map[string]*mcp.Server
 	// domainNSLookup is a test hook for the DNS NS delegation check of Cloudflare zones;
 	// nil uses the configured/system resolver.
 	domainNSLookup func(ctx context.Context, domain string) ([]string, error)
@@ -118,7 +138,7 @@ type Server struct {
 	reserve            *spaceReserve
 	tempLock           *os.File // shared lock on control/tmp while this process runs
 	progress           uploadProgressStore
-	webhookSlots       chan struct{} // bounds simultaneous unauthenticated webhook processing
+	webhookSlots       webhookSlots // bounds simultaneous unauthenticated webhook processing
 	// Test seams: when set, Run serves on these open listeners instead of binding
 	// ControlAddr / FormsAddr, so tests never pick and release a port.
 	controlListener net.Listener
@@ -277,7 +297,6 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		healthCheckSpacing: 200 * time.Millisecond,
 		restart:            make(chan struct{}),
 		now:                time.Now,
-		webhookSlots:       make(chan struct{}, maxWebhookConcurrent),
 	}
 	s.reserve = newSpaceReserve(cfg.DataDir)
 	s.jobs.OnCrash = s.crashQuarantine
@@ -304,6 +323,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s.pub.SetClock(s.nowTime)
+	s.ops = s.newSiteOps()
 	formsStore, formsOpenErr := forms.Open(ctx, FormsDBPath(cfg.DataDir))
 	formsOpts := forms.Options{
 		Store: formsStore, Main: d, MasterKey: key, Cats: cats, Log: log,
@@ -374,7 +394,13 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 			"setup_code", s.setup.Value(), "setup_expires", expires.Format(time.RFC3339))
 	}
 	log.Info("control ready", "encryption_fingerprint", secrets.KeyID(key), "schema_version", db.SchemaVersion())
-	s.routes = append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...)
+	// Secrets saved under another (lost or replaced) key read as not set; say once which ones.
+	if lost, err := s.secrets.Unreadable(ctx); err == nil {
+		for _, u := range lost {
+			log.Warn("stored secret was saved with another key and cannot be read; enter it again in the panel", "item", u.Name, "encryption_fingerprint", u.KeyID)
+		}
+	}
+	s.routes = append(append(append(append(s.apiRoutes(), s.siteRoutes()...), s.settingsRoutes()...), s.sourceRoutes()...), s.keyBackupRoutes()...)
 	s.routes = append(append(s.routes, s.domainRoutes()...), s.gitAccountRoutes()...)
 	s.routes = append(s.routes, s.mailRoutes()...)
 	s.routes = append(s.routes, s.backupRoutes()...)
@@ -385,9 +411,22 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.formsConnectRoutes()...)
 	s.routes = append(s.routes, s.formsTurnstileRoutes()...)
 	s.routes = append(s.routes, s.onboardingRoutes()...)
+	s.routes = append(s.routes, s.whatsNewRoutes()...)
 	s.routes = append(s.routes, s.formsRoutes()...)
 	s.routes = append(s.routes, s.healthRoutes()...)
 	s.routes = append(s.routes, s.dashboardRoutes()...)
+	s.routes = append(s.routes, s.twoFactorRoutes()...)
+	s.routes = append(s.routes, s.mcpTokenRoutes()...)
+	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
+	s.routes = append(s.routes, s.agentProviderRoutes()...)
+	s.agentProviders = s.agentProvider // the providers configured under Settings → AI
+	agent, err := s.newAgentRuntime(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.agent = agent
+	s.routes = append(s.routes, s.agentRoutes()...)
+	s.routes = append(s.routes, s.agentDraftRoutes()...)
 	keepTempLock = true
 	return s, nil
 }
@@ -395,6 +434,9 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 // Close releases the database and process-wide locks.
 func (s *Server) Close() error {
 	var errs []error
+	if s.agent != nil {
+		s.agent.Close() // running turns end as interrupted before the database closes
+	}
 	if s.jobs != nil {
 		errs = append(errs, s.jobs.Close())
 	}
@@ -421,11 +463,16 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
 	s.jobs.Register(jobs.Kind{Name: JobDomainObserve, MaxAttempts: 10, Handler: s.observeJob})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {
+		// Expired drafts first, so their files are collected in the same run.
+		expired, derr := s.pub.ExpireDrafts(ctx)
+		if expired > 0 {
+			s.log.Info("drafts expired", "count", expired)
+		}
 		st, err := s.pub.GC(ctx, 10*time.Minute, s.pinned)
 		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {
 			s.log.Info("content garbage collected", "indexes", st.Indexes, "objects", st.Objects, "derived", st.Derived, "sites", st.Sites)
 		}
-		return err
+		return errors.Join(derr, err)
 	})})
 	s.jobs.Register(jobs.Kind{Name: "backup", MaxAttempts: 4, Lease: 10 * time.Minute, Handler: s.backupJob})
 	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {
@@ -476,6 +523,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	// Push webhooks authenticate with a per-site secret instead of a session (ADR-0011).
 	mux.HandleFunc("POST /hooks/git/{id}", s.gitWebhook)
+	// AI clients authenticate with an MCP token (ADR-0027); stateless, so POST only.
+	mux.Handle("POST /mcp", s.mcpHandler())
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 	})

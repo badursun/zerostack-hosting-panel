@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
@@ -633,17 +634,35 @@ func (s *Server) deployNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"report": rep})
 }
 
-// acquireWebhook bounds simultaneous webhook body reads and signature checks.
-func (s *Server) acquireWebhook() (func(), bool) {
-	if s.webhookSlots == nil {
-		return func() {}, true
-	}
-	select {
-	case s.webhookSlots <- struct{}{}:
-		return func() { <-s.webhookSlots }, true
-	default:
+// webhookSlots bounds simultaneous webhook body reads and signature checks: a few per site
+// and more for all sites, so requests held open for one site cannot stop another's pushes.
+type webhookSlots struct {
+	mu    sync.Mutex
+	all   int
+	sites map[string]int
+}
+
+// acquireWebhook takes a place for the site's webhook.
+func (s *Server) acquireWebhook(site string) (func(), bool) {
+	l := &s.webhookSlots
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.all >= maxWebhookConcurrent || l.sites[site] >= maxWebhookPerSite {
 		return nil, false
 	}
+	if l.sites == nil {
+		l.sites = map[string]int{}
+	}
+	l.all++
+	l.sites[site]++
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.all--
+		if l.sites[site]--; l.sites[site] <= 0 {
+			delete(l.sites, site)
+		}
+	}, true
 }
 
 // gitWebhook receives GitHub and GitLab push events (no session: authenticated by the
@@ -656,7 +675,10 @@ const (
 	// commits. 1.5 MiB covers the largest supported push while bounding work per request.
 	maxWebhookBody       = 1536 << 10
 	maxWebhookJSONDepth  = 64
-	maxWebhookConcurrent = 4
+	maxWebhookConcurrent = 32
+	maxWebhookPerSite    = 2
+	// webhookBodyTimeout is how long a webhook body may take to arrive; a push sends it at once.
+	webhookBodyTimeout = 5 * time.Second
 )
 
 func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
@@ -673,12 +695,16 @@ func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "request.not_found", nil)
 		return
 	}
-	release, ok := s.acquireWebhook()
+	release, ok := s.acquireWebhook(id)
 	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "webhook.busy", nil)
 		return
 	}
 	defer release()
+	// A body held back cannot keep the place: the read ends after webhookBodyTimeout.
+	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(webhookBodyTimeout)); err == nil {
+		defer http.NewResponseController(w).SetReadDeadline(time.Time{})
+	}
 	if r.ContentLength > maxWebhookBody {
 		writeError(w, http.StatusRequestEntityTooLarge, "request.too_large", map[string]any{"max": maxWebhookBody})
 		return

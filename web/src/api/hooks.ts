@@ -3,6 +3,7 @@ import { api, ApiError } from './client'
 import { uploadForm } from './upload'
 import type {
   AuditArchive,
+  McpTokens,
   AuditPage,
   AuditQuery,
   AuditSettings,
@@ -141,8 +142,27 @@ export function useReleases(id: string | null) {
   })
 }
 
+export type KeyBackup = { key_id: string; confirmed: boolean; other_key?: string[] }
+
+/** Which secret key the installation uses and whether its copy in a safe place was confirmed. */
+export function useKeyBackup() {
+  return useQuery({ queryKey: ['key-backup'], queryFn: () => api<KeyBackup>('GET', '/api/key-backup') })
+}
+
+/** Whether any of the named stored secrets was saved under another key (it reads as not set). */
+export function useSavedWithOtherKey(...names: string[]): boolean {
+  const state = useKeyBackup()
+  return names.some((n) => state.data?.other_key?.includes(n) ?? false)
+}
+
 export function useSystem() {
   return useQuery({ queryKey: ['system'], queryFn: () => api<SystemInfo>('GET', '/api/system'), staleTime: Infinity })
+}
+
+export const mcpKeys = { tokens: ['mcp', 'tokens'] as const }
+
+export function useMcpTokens() {
+  return useQuery({ queryKey: mcpKeys.tokens, queryFn: () => api<McpTokens>('GET', '/api/mcp/tokens') })
 }
 
 export const gitKeys = { accounts: ['git', 'accounts'] as const }

@@ -1,15 +1,15 @@
 import {
   CalendarClock,
-  ChevronRight,
   ExternalLink,
+  Eye,
   FileCode2,
   FileText,
   FolderOpen,
   GitBranch,
-  Eye,
   Globe,
   History,
   Mail,
+  MoreHorizontal,
   Pencil,
   Repeat2,
   Upload,
@@ -17,74 +17,60 @@ import {
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { keys, siteApi, useSiteForms } from '@/api/hooks'
 import { putQueryData } from '@/api/cache'
 import { errorMessage } from '@/i18n/errors'
 import { conflictCurrent, objectChanges } from '@/lib/conflict'
+import { openPreviewTab } from '@/lib/preview-tab'
 import { useToast } from '@/ui/toast'
-import type { Site } from '@/api/types'
+import type { Site, SiteForms } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
 import { formatDate } from '@/lib/format'
-import { cn } from '@/lib/utils'
 import { useSheetNav } from '@/ui/nav'
 import { ConfirmDialog } from '@/ui/confirm'
 import { ConflictNotice } from '@/ui/conflict'
 import { Field } from '@/ui/form'
+import { ToolCell, ToolGrid, type CellValueKind } from '@/ui/tool-grid'
 import { useRefreshSite } from './common'
 import { formsStateText } from './FormsSheet'
 import { PerformanceSummary } from './PerformanceSummary'
 import { CloudflareShortcuts } from './CloudflareShortcuts'
 import { SiteThumbnail } from './SiteThumbnail'
-import { DomainBadge, RenewalBadge, StateBadge } from '@/ui/status'
+import { StatusText, domainStatus } from '@/ui/status'
+import { dnsKind } from '@/lib/domain-state'
 
-const accent = {
-  blue: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-  violet: 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
-  emerald: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-  amber: 'bg-amber-500/12 text-amber-600 dark:text-amber-400',
-} as const
+type Translate = ReturnType<typeof useI18n>['t']
+const stateKey = { active: 'site.state.active', suspended: 'site.state.suspended', maintenance: 'site.state.maintenance' } as const
+type Value = { value?: string; valueKind?: CellValueKind }
 
-/** A Plesk-style tool tile: tinted icon, title and one line of explanation. */
-function Tile({
-  icon: Icon,
-  title,
-  description,
-  color,
-  onClick,
-}: {
-  icon: typeof Globe
-  title: string
-  description: string
-  color: keyof typeof accent
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group bg-card hover:bg-accent/60 focus-visible:ring-ring/50 flex items-center gap-3 rounded-xl border p-3 text-start transition-colors outline-none focus-visible:ring-[3px]"
-    >
-      <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg', accent[color])}>
-        <Icon aria-hidden="true" className="size-5" />
-      </span>
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-sm font-medium">{title}</span>
-        <span className="text-muted-foreground truncate text-xs">{description}</span>
-      </span>
-      <ChevronRight aria-hidden="true" className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
-    </button>
-  )
+/** The subscription's one live value: days left, in colour only when renewal is near or past.
+ * Values stay short so a cell's title is never cut; the rest is in the hint. */
+function renewalValue(t: Translate, site: Site): Value {
+  if (site.renewal === 'expired') return { value: t('site.value.expired'), valueKind: 'bad' }
+  if (site.renewal === 'due_soon') return { value: t('site.renewal.dueSoon', { count: site.days_left }), valueKind: 'warn' }
+  return { value: t('site.value.daysLeft', { count: site.days_left }) }
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="grid gap-2.5">
-      <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{title}</h3>
-      <div className="grid gap-2 sm:grid-cols-2">{children}</div>
-    </section>
-  )
+/** The forms' one live value: undelivered messages first, then what was sent, else the state. */
+function formsValue(t: Translate, forms: SiteForms | undefined): Value {
+  if (!forms) return {}
+  if (forms.state === 'off') return { value: t('forms.tile.off') }
+  if (forms.counts.failed > 0) return { value: t('site.value.failed', { count: forms.counts.failed }), valueKind: 'bad' }
+  if (forms.state === 'ready') return { value: t('site.value.sentShort', { count: forms.counts.sent_30d }) }
+  return { value: t('site.value.notSetUp'), valueKind: 'warn' }
 }
 
+/** The forms' hint: where messages go, or why they do not, and the month's count. */
+function formsHint(t: Translate, forms: SiteForms | undefined): string {
+  if (!forms) return t('forms.messages.desc')
+  if (forms.counts.failed > 0) return t('forms.tile.failed', { count: forms.counts.failed })
+  if (forms.state === 'ready') return `${formsStateText(t, forms)} · ${t('site.value.sent', { count: forms.counts.sent_30d })}`
+  return forms.state === 'off' ? t('forms.messages.desc') : formsStateText(t, forms)
+}
+
+/** The site sheet's summary (ADR-0026): what it looks like and how it is, one primary action,
+ * then every tool in a plain grid. */
 export function SiteOverview({ site }: { site: Site }) {
   const { t, lang } = useI18n()
   const { open } = useSheetNav()
@@ -92,109 +78,103 @@ export function SiteOverview({ site }: { site: Site }) {
   const [renaming, setRenaming] = useState(false)
   const forms = useSiteForms(site.id).data
   const primary = site.domains.find((d) => d.primary)
+  const domain = primary ? domainStatus(primary) : null
   const go = (panel: string, extra: Record<string, string> = {}) => open({ panel, ...extra })
-  // Open the tab synchronously (popup blockers), then send it to the signed preview link.
   async function openPreview() {
-    const tab = window.open('about:blank', '_blank')
     try {
-      const { url } = await siteApi.previewLink(site.id)
-      if (tab) {
-        tab.opener = null
-        tab.location.href = url
-      } else window.location.assign(url)
+      const where = await openPreviewTab(async () => (await siteApi.previewLink(site.id)).url, t('preview.preparing'))
+      // Previews share one origin: opening this one resets the other preview tabs.
+      if (where === 'tab') toast(t('site.previewOpened'))
     } catch (e) {
-      tab?.close()
       toast(errorMessage(t, e), 'error')
     }
   }
 
+  const state = site.state === 'active' ? 'ok' : 'muted'
+
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-7">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8">
       <RenameDialog site={site} open={renaming} onOpenChange={setRenaming} />
-      {/* What the site looks like, where it is and how it is doing */}
-      <div className="bg-muted/40 grid gap-4 rounded-xl border p-4 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]">
-        <SiteThumbnail site={site} onOpen={() => void openPreview()} />
-        <div className="grid min-w-0 content-between gap-4">
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-            <div className="flex min-w-0 items-center gap-1">
-              <p className="min-w-0 truncate font-semibold" title={site.name}>
-                {site.name}
-              </p>
-              <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label={t('site.rename')} onClick={() => setRenaming(true)}>
-                <Pencil aria-hidden="true" className="size-3.5" />
-              </Button>
-            </div>
-            {primary && (
-              <p className="text-muted-foreground min-w-0 text-sm break-all" title={primary.display}>
-                {primary.display}
-              </p>
-            )}
-            <div className="flex min-w-0 flex-wrap gap-1.5">
-              <StateBadge state={site.state} />
-              {primary && <DomainBadge domain={primary} />}
-              {site.renewal !== 'ok' && <RenewalBadge site={site} />}
-            </div>
+      {/* What the site looks like and how it is; its name and address are the sheet's title. */}
+      <div className="grid items-start gap-5 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]">
+        <div>
+          <SiteThumbnail site={site} onOpen={() => void openPreview()} />
+        </div>
+        <div className="grid min-w-0 gap-3.5">
+          <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
+            <StatusText kind={state}>{t(stateKey[site.state])}</StatusText>
+            {domain && <StatusText kind={domain.kind}>{t(domain.key)}</StatusText>}
           </div>
-          <div className="flex min-w-0 flex-wrap gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {primary && (
-              <Button asChild size="sm">
+              <Button asChild size="sm" variant={dnsKind(primary) === 'bad' ? 'outline' : 'default'}>
                 <a href={`https://${primary.name}/`} target="_blank" rel="noopener noreferrer">
                   <ExternalLink aria-hidden="true" />
                   {t('site.visit')}
                 </a>
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => void openPreview()}>
+            <Button size="sm" variant="ghost" onClick={() => void openPreview()}>
               <Eye aria-hidden="true" />
               {t('site.preview')}
             </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="pointer-fine:size-8" aria-label={t('site.more')}>
+                  <MoreHorizontal aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onSelect={() => setRenaming(true)}>
+                  <Pencil />
+                  {t('site.rename')}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
 
       <CloudflareShortcuts site={site} />
 
-      <Group title={t('site.group.hosting')}>
-        <Tile
+      <ToolGrid title={t('site.group.hosting')}>
+        <ToolCell
           icon={Globe}
-          color="emerald"
           title={t('domains.title')}
-          description={t('domains.tileDesc', { count: site.domains.length })}
+          hint={t('domains.tileDesc', { count: site.domains.length })}
+          value={t('site.value.domains', { count: site.domains.length })}
           onClick={() => go('domains')}
         />
-        <Tile
+        <ToolCell
           icon={CalendarClock}
-          color="amber"
           title={t('subscription.title')}
-          description={t('subscription.until', { date: formatDate(lang, site.expires_on) })}
+          hint={
+            site.renewal === 'expired'
+              ? `${t('site.renewal.expired', { count: -site.days_left })} · ${t('subscription.until', { date: formatDate(lang, site.expires_on) })}`
+              : t('subscription.until', { date: formatDate(lang, site.expires_on) })
+          }
+          {...renewalValue(t, site)}
           onClick={() => go('subscription')}
         />
-        <Tile
-          icon={Mail}
-          color="violet"
-          title={t('forms.title')}
-          description={forms ? formsStateText(t, forms) : t('forms.messages.desc')}
-          onClick={() => go('forms')}
+        <ToolCell icon={Mail} title={t('forms.title')} hint={formsHint(t, forms)} {...formsValue(t, forms)} onClick={() => go('forms')} />
+        <ToolCell
+          icon={FileText}
+          title={t('site.holding.title')}
+          hint={t('site.holding.tileDesc')}
+          {...(site.state === 'active' ? { value: t('site.value.holdingOff') } : { value: t('site.value.holdingOn'), valueKind: 'warn' as const })}
+          onClick={() => go('holding')}
         />
-        <Tile icon={FileText} color="amber" title={t('site.holding.title')} description={t('site.holding.tileDesc')} onClick={() => go('holding')} />
-      </Group>
+      </ToolGrid>
 
-      <Group title={t('site.group.website')}>
-        <Tile icon={FolderOpen} color="blue" title={t('site.files')} description={t('site.files.desc')} onClick={() => go('files')} />
-        <Tile
-          icon={FileCode2}
-          color="blue"
-          title={t('site.editHome')}
-          description={t('site.editHome.desc')}
-          onClick={() => go('files', { file: '/index.html' })}
-        />
-        <Tile icon={Upload} color="violet" title={t('site.replace')} description={t('site.replace.desc')} onClick={() => go('replace')} />
-        <Tile icon={GitBranch} color="violet" title={t('git.title')} description={t('git.tileDesc')} onClick={() => go('git')} />
-        <Tile icon={History} color="blue" title={t('site.releases')} description={t('site.releases.desc')} onClick={() => go('releases')} />
-        <Tile icon={Repeat2} color="violet" title={t('site.redirects')} description={t('site.redirects.desc')} onClick={() => go('redirects')} />
-      </Group>
-
-      <PerformanceSummary siteId={site.id} onOpen={() => go('performance')} />
+      <ToolGrid title={t('site.group.website')}>
+        <ToolCell icon={FolderOpen} title={t('site.files')} hint={t('site.files.desc')} onClick={() => go('files')} />
+        <ToolCell icon={FileCode2} title={t('site.editHome')} hint={t('site.editHome.desc')} onClick={() => go('files', { file: '/index.html' })} />
+        <ToolCell icon={Upload} title={t('site.replace')} hint={t('site.replace.desc')} onClick={() => go('replace')} />
+        <ToolCell icon={GitBranch} title={t('git.title')} hint={t('git.tileDesc')} onClick={() => go('git')} />
+        <ToolCell icon={History} title={t('site.releases')} hint={t('site.releases.desc')} onClick={() => go('releases')} />
+        <ToolCell icon={Repeat2} title={t('site.redirects')} hint={t('site.redirects.desc')} onClick={() => go('redirects')} />
+        <PerformanceSummary siteId={site.id} onOpen={() => go('performance')} />
+      </ToolGrid>
     </div>
   )
 }

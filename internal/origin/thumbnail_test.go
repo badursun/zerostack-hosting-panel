@@ -30,7 +30,7 @@ func TestThumbnail(t *testing.T) {
 	}
 	f.srv.Reload(true)
 	const host = "p.panel.example.com"
-	base := preview.ThumbPath + preview.Sign(key, testsite.Off, time.Now().Add(time.Hour))
+	base := preview.ThumbPath + preview.Sign(key, testsite.Off, preview.PurposeThumb, time.Now().Add(time.Hour))
 
 	rec := f.do("GET", host, base+"/")
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "suspended site") {
@@ -50,7 +50,7 @@ func TestThumbnail(t *testing.T) {
 	}
 	for _, p := range []string{
 		preview.ThumbPath + "s_off.1.x/",
-		preview.ThumbPath + preview.Sign(key, testsite.Off, time.Now().Add(-time.Minute)) + "/",
+		preview.ThumbPath + preview.Sign(key, testsite.Off, preview.PurposeThumb, time.Now().Add(-time.Minute)) + "/",
 		base + "/missing.html",
 	} {
 		if rec := f.do("GET", host, p); rec.Code != 404 {
@@ -76,7 +76,7 @@ func TestThumbnail(t *testing.T) {
 	if rec := f.do("GET", host, base+"/?g=1"); rec.Code != 200 {
 		t.Errorf("known generation: %d", rec.Code)
 	}
-	soon := preview.ThumbPath + preview.Sign(key, "s_notyetread", time.Now().Add(time.Hour)) + "/"
+	soon := preview.ThumbPath + preview.Sign(key, "s_notyetread", preview.PurposeThumb, time.Now().Add(time.Hour)) + "/"
 	if rec := f.do("GET", host, soon+"?g=1"); rec.Code != 503 || rec.Header().Get("Refresh") != "1" {
 		t.Errorf("new site: %d", rec.Code)
 	}

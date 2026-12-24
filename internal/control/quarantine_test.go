@@ -11,6 +11,7 @@ import (
 )
 
 func TestAnalyzeCrashQuarantineAndRetry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := e.createSite(cookie, csrf, "Quarantine", "quarantine.example.com")
@@ -70,6 +71,7 @@ func TestAnalyzeCrashQuarantineAndRetry(t *testing.T) {
 }
 
 func TestAnalyzeQuarantineEndsWithNewContent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	id := e.createSite(cookie, csrf, "NewContent", "newcontent.example.com")
@@ -89,6 +91,7 @@ func TestAnalyzeQuarantineEndsWithNewContent(t *testing.T) {
 }
 
 func TestSuccessfulJobResetsCrashCount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	cookie, csrf := e.login()

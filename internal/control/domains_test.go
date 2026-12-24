@@ -38,6 +38,7 @@ func (f *fakeProxy) Apply(_ context.Context, routes []proxy.Route) error {
 func (f *fakeProxy) Inspect(context.Context, proxy.Route) (bool, error) { return true, nil }
 
 func TestDomainCheckAndCertificateRetry(t *testing.T) {
+	t.Parallel()
 	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler()) // certificate for example.com only
 	defer tlsSrv.Close()
 	ours := netip.MustParseAddr("203.0.113.10")

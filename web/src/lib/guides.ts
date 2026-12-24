@@ -6,7 +6,7 @@ export const REPOSITORY_URL = 'https://github.com/badursun/zerostack-hosting-pan
 const GUIDES_DIR = 'deploy/guides'
 
 /** Guides that have a link in the panel, and the file name prefix each uses in deploy/guides. */
-export const GUIDE_NAMES = ['contact-form', 'resend', 'smtp', 'cloudflare-token', 'r2-backups'] as const
+export const GUIDE_NAMES = ['contact-form', 'resend', 'smtp', 'cloudflare-token', 'r2-backups', 'mcp-stdio'] as const
 export type GuideName = (typeof GUIDE_NAMES)[number]
 
 /** Release tags are vX.Y.Z or vX.Y.Z-rc.N. Edge images, git-describe builds and "dev" are development builds. */

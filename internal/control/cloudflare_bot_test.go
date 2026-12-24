@@ -32,6 +32,7 @@ func botApplyRec(e *env, cookie *http.Cookie, csrf, siteID string, enabled bool,
 }
 
 func TestCloudflareBotFreeEnableDisableAndImpact(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{
 		zones:   []cloudflare.Zone{{ID: "z1", Name: "webs.test"}},
@@ -155,6 +156,7 @@ func TestCloudflareBotFreeEnableDisableAndImpact(t *testing.T) {
 }
 
 func TestCloudflareBotBusinessSnapshotRestoresOnlyUntouchedFields(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{
 		zones:   []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -239,6 +241,7 @@ func TestCloudflareBotBusinessSnapshotRestoresOnlyUntouchedFields(t *testing.T) 
 }
 
 func TestCloudflareBotAlreadyEnabledExternallyAndEnterprise(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	ext := &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
@@ -288,6 +291,7 @@ func TestCloudflareBotAlreadyEnabledExternallyAndEnterprise(t *testing.T) {
 }
 
 func TestCloudflareBotFingerprintStaleAndMissingPermission(t *testing.T) {
+	t.Parallel()
 	fake := newFakeCloudflare(t)
 	acct := &fakeCFAccount{
 		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},

@@ -31,6 +31,8 @@ const maxNotFoundPage = 512 << 10
 
 // Handler serves every site from the current snapshot.
 type Handler struct {
+	used   usedLinks // preview links already opened (each works once)
+	drafts draftSites
 	snap   atomic.Pointer[snapshot]
 	files  *content.Reader
 	pages  *pages
@@ -171,6 +173,16 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 		redirect(w, r, withQuery(canonical, r.URL.RawQuery), http.StatusMovedPermanently)
 		return
 	}
+	// A rule for this query (an old page.asp?id=5, parameters in any order) goes before the rules
+	// for the path. Only a path that has such a rule builds the key: other requests with a query
+	// cost one map lookup, requests without one nothing.
+	queryRule := r.URL.RawQuery != "" && s.queryPaths != nil && s.queryPaths[strings.ToLower(p)]
+	if queryRule {
+		if rule, ok := s.redirects[p+"?"+content.SortQuery(r.URL.RawQuery)]; ok {
+			follow(w, r, rule)
+			return
+		}
+	}
 	if rule, ok := s.redirects[p]; ok {
 		follow(w, r, rule)
 		return
@@ -193,6 +205,12 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 	}
 	// Not there as it is written. Addresses from a Windows server often differ in upper and lower case.
 	folded := s.folded()
+	if queryRule {
+		if rule, ok := s.redirects[folded.Redirect(p+"?"+content.SortQuery(r.URL.RawQuery))]; ok {
+			follow(w, r, rule)
+			return
+		}
+	}
 	if rule, ok := s.redirects[folded.Redirect(p)]; ok {
 		follow(w, r, rule)
 		return
@@ -249,10 +267,11 @@ func cleanPath(r *http.Request) (decoded, canonical string, ok bool) {
 	return p, c, true
 }
 
-// follow answers with the target of a redirect rule; the query goes along unless the rule has one.
+// follow answers with the target of a redirect rule; the query goes along unless the rule has
+// one, in its target or in the old address it matched.
 func follow(w http.ResponseWriter, r *http.Request, rule content.Redirect) {
 	target := rule.To
-	if !strings.Contains(target, "?") {
+	if !strings.Contains(target, "?") && !strings.Contains(rule.From, "?") {
 		target = withQuery(target, r.URL.RawQuery)
 	}
 	redirect(w, r, target, rule.Code)
@@ -373,28 +392,57 @@ func etagMatches(header, etag string) bool {
 	return false
 }
 
+// previewClearSiteData is what opening a preview link wipes on the preview origin; cookies stay
+// (the new preview cookie is set in the same answer). Not "cache": every preview answer is
+// private, no-store, so nothing of the preview host is in the HTTP cache, and Chrome clears that
+// directive by walking its whole disk cache. With a full cache that made opening a preview take
+// 5 to 30 seconds (measured with ~4,000 cached entries: 12.7 s and more, against 0.5 s without).
+const previewClearSiteData = `"storage", "executionContexts"`
+
 // servePreview handles the preview host (ADR-0010). /_zs/preview/<token> turns a signed link
 // into a host-only cookie; every other path is served from the cookie's site, whatever its
 // state, never cached and never indexed. Without a valid cookie nothing is served.
 func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *snapshot) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Service-Worker")), "script") {
+		// Sites share the preview origin, so a worker registered by one site would see every
+		// later previewed site. Preview pages and their files may not be worker scripts.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, preview.ThumbPath); ok {
 		h.serveThumbnail(w, r, snap, rest)
 		return
 	}
 	now := time.Now()
 	if token, ok := strings.CutPrefix(r.URL.Path, preview.OpenPath); ok {
-		site, exp, valid := preview.Verify(snap.previewKey, token, now)
-		if !valid || snap.siteByID[site] == nil {
+		site, exp, valid := preview.Verify(snap.previewKey, token, preview.PurposePreview, now)
+		draft := ""
+		if !valid {
+			// A site agent's draft (ADR-0028): the link names the draft too.
+			site, draft, exp, valid = preview.VerifyDraft(snap.previewKey, token, preview.PurposeDraft, now)
+		}
+		if !valid || snap.siteByID[site] == nil || !h.used.first(token, exp, now) {
 			h.pages.write(w, r, pageNotFound, snap.publicLang)
 			return
 		}
+		// The link is spent; the browser keeps its own cookie for the length of a preview.
+		cookie := preview.Sign(snap.previewKey, site, preview.PurposeCookie, now.Add(preview.TTL))
+		if draft != "" {
+			cookie = preview.SignDraft(snap.previewKey, site, draft, preview.PurposeDraftCookie, now.Add(preview.TTL))
+		}
 		host, _ := normalizeHost(r.Host)
+		// A new preview starts clean: what the previous site left on the shared preview origin
+		// (storage, caches) is removed and its open tabs are reloaded, so they cannot read the
+		// site opened now. Sent on the preview host only, never by the panel.
+		w.Header().Set("Clear-Site-Data", previewClearSiteData)
 		http.SetCookie(w, &http.Cookie{
-			Name: preview.CookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			Name: preview.CookieName, Value: cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 			// Secure everywhere except a plain-HTTP *.localhost development setup.
 			Secure: !(r.TLS == nil && strings.HasSuffix(host, ".localhost")),
-			MaxAge: int(time.Until(exp).Seconds()),
+			MaxAge: int(preview.TTL.Seconds()),
 		})
 		w.Header().Set("Location", "/")
 		w.Header().Set("Cache-Control", "no-store")
@@ -406,8 +454,13 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, snap *sna
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return
 	}
-	id, _, valid := preview.Verify(snap.previewKey, c.Value, now)
+	id, _, valid := preview.Verify(snap.previewKey, c.Value, preview.PurposeCookie, now)
 	s := snap.siteByID[id]
+	if !valid {
+		if site, draft, _, ok := preview.VerifyDraft(snap.previewKey, c.Value, preview.PurposeDraftCookie, now); ok {
+			valid, s = true, h.drafts.get(h.files, snap, site, draft)
+		}
+	}
 	if !valid || s == nil {
 		h.pages.write(w, r, pageNotFound, snap.publicLang)
 		return

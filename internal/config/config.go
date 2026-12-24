@@ -72,10 +72,12 @@ type Config struct {
 	SessionMax             time.Duration `env:"ZEROSTACK_SESSION_MAX" default:"12h" help:"Panel session absolute lifetime."`
 	HSTS                   bool          `env:"ZEROSTACK_HSTS" default:"true" help:"Send Strict-Transport-Security on panel responses."`
 	DevMode                bool          `env:"ZEROSTACK_DEV" default:"false" help:"Development only: accept http:// origins for a localhost panel host. Refused for any other host."`
+	TestHolds              bool          `env:"ZEROSTACK_TEST_HOLDS" default:"false" help:"Browser tests only: a request may pause a new site's publish for at most 10 seconds. Needs ZEROSTACK_DEV=true; refused otherwise."`
+	AgentShapes            string        `env:"ZEROSTACK_AGENT_SHAPES" help:"Development only: a folder where Test connection of an AI provider writes the shape of the vendor's answers (field names and types, no values). Needs ZEROSTACK_DEV=true; refused otherwise."`
 	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" help:"Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365)."`
 	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
 	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
-	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (control default: one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; origin uses the published manifest; \"off\" disables). Needs a DNS record."`
+	PreviewHost            string        `env:"ZEROSTACK_PREVIEW_HOST" help:"Host that previews sites before their DNS points here (control default: one level below the panel host's DNS zone: <label>-preview.<zone> or p.<zone>; origin uses the published manifest; \"off\" disables). Needs a DNS record. A name under another registered domain keeps previewed sites' cookies away from the panel."`
 	PreviewURL             string        `env:"ZEROSTACK_PREVIEW_URL" help:"Base URL of the preview host as browsers reach it (default https://<preview host>)."`
 	Proxy                  string        `env:"ZEROSTACK_PROXY" default:"none" help:"Reverse proxy integration: caddy, traefik or none (routes managed by hand)."`
 	OriginUpstream         string        `env:"ZEROSTACK_ORIGIN_UPSTREAM" default:"http://127.0.0.1:8081" help:"Origin address as the reverse proxy reaches it, e.g. http://zerostack-origin:8081."`
@@ -273,6 +275,12 @@ func (c *Config) validate(mode Mode) []error {
 	}
 	if c.DevMode && c.PanelHost != "" && c.PanelHost != "localhost" && c.PanelHost != "127.0.0.1" {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_DEV is only allowed with ZEROSTACK_PANEL_HOST=localhost"))
+	}
+	if c.TestHolds && !c.DevMode {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_TEST_HOLDS is only allowed with ZEROSTACK_DEV=true"))
+	}
+	if c.AgentShapes != "" && !c.DevMode {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_AGENT_SHAPES is only allowed with ZEROSTACK_DEV=true"))
 	}
 	if c.SessionIdle <= 0 || c.SessionMax < c.SessionIdle {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_SESSION_IDLE must be positive and not longer than ZEROSTACK_SESSION_MAX"))

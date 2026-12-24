@@ -13,6 +13,8 @@ export type Choice = {
   aside: string
   /** Why it cannot be chosen. */
   blocked?: string
+  /** The blocked text is a done state, not a problem: it stays in the muted colour (ADR-0026). */
+  settled?: boolean
   details: string[]
 }
 
@@ -90,7 +92,7 @@ export function ChoiceList({ title, items, left, onChange }: { title: string; it
                     {item.picture ? <img src={item.picture} alt="" loading="lazy" decoding="async" className="bg-muted size-10 shrink-0 object-cover" /> : item.icon}
                     <span className={cn('grid min-w-0 flex-1 gap-0.5', !taken && 'text-muted-foreground')}>
                       <span className="font-medium break-all">{item.title}</span>
-                      <span className={cn('text-xs', item.blocked ? 'text-[var(--status-warn-fg)]' : 'text-muted-foreground')}>{item.blocked ?? item.aside}</span>
+                      <span className={cn('text-xs', item.blocked && !item.settled ? 'text-[var(--status-warn-fg)]' : 'text-muted-foreground')}>{item.blocked ?? item.aside}</span>
                     </span>
                   </label>
                   {item.details.length > 0 && (

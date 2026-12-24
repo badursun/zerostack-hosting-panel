@@ -37,6 +37,7 @@ func (e *env) createSite(cookie *http.Cookie, csrf, name, domain string) string 
 }
 
 func TestFromURL(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	zipSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -150,16 +151,31 @@ func TestGitDeployAndWebhook(t *testing.T) {
 	if rec := hookReq(big, map[string]string{"X-Gitlab-Token": hook.Secret}); rec.Code != http.StatusRequestEntityTooLarge || errCode(t, rec) != "request.too_large" {
 		t.Fatalf("oversized webhook body: %d %s", rec.Code, rec.Body.String())
 	}
-	// Concurrent webhook work is bounded; the extra request is refused without reading it.
-	for i := 0; i < maxWebhookConcurrent; i++ {
-		e.s.webhookSlots <- struct{}{}
-	}
-	rec = hookReq(push, map[string]string{"X-Gitlab-Token": hook.Secret})
-	for i := 0; i < maxWebhookConcurrent; i++ {
-		<-e.s.webhookSlots
-	}
-	if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "webhook.busy" {
-		t.Fatalf("busy webhooks: %d %s", rec.Code, rec.Body.String())
+	// Concurrent webhook work is bounded per site and for all sites; the extra request is
+	// refused without reading it.
+	for _, fill := range []struct {
+		site string
+		n    int
+	}{{id, maxWebhookPerSite}, {"", maxWebhookConcurrent}} {
+		var releases []func()
+		for i := 0; i < fill.n; i++ {
+			site := fill.site
+			if site == "" {
+				site = fmt.Sprintf("s_other%d", i)
+			}
+			release, ok := e.s.acquireWebhook(site)
+			if !ok {
+				t.Fatalf("place %d for %q refused", i, site)
+			}
+			releases = append(releases, release)
+		}
+		rec = hookReq(push, map[string]string{"X-Gitlab-Token": hook.Secret})
+		for _, release := range releases {
+			release()
+		}
+		if rec.Code != http.StatusServiceUnavailable || errCode(t, rec) != "webhook.busy" {
+			t.Fatalf("busy webhooks (%q): %d %s", fill.site, rec.Code, rec.Body.String())
+		}
 	}
 }
 
@@ -171,6 +187,7 @@ func (f failingBody) Read([]byte) (int, error) {
 }
 
 func TestWebhookUnknownOrSourcelessSiteDoesNotReadBody(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	siteID := e.createSite(cookie, csrf, "NoSource", "nosource.example.com")

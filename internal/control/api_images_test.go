@@ -13,6 +13,7 @@ import (
 )
 
 func TestConvertSiteImages(t *testing.T) {
+	t.Parallel() // its own panel; only the sequential tests change package state
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	ctx := context.Background()
@@ -76,6 +77,7 @@ func TestConvertSiteImages(t *testing.T) {
 }
 
 func TestImageRunsStopAndPage(t *testing.T) {
+	t.Parallel()
 	var r imageRuns
 	ctx, cancel := context.WithCancel(context.Background())
 	r.start("s", cancel)

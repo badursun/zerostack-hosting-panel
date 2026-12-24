@@ -240,3 +240,29 @@ func TestOriginDoesNotResolveDefaultPreviewHost(t *testing.T) {
 		t.Fatalf("origin resolved preview host %q after %d DNS lookups; it uses the published manifest", cfg.PreviewHost, calls)
 	}
 }
+
+func TestTestHoldsNeedDevelopmentMode(t *testing.T) {
+	base := map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "localhost", "ZEROSTACK_SECRET_KEY": testKey,
+		"ZEROSTACK_TEST_HOLDS": "true"}
+	if _, err := Load(ModeControl, env(base), ""); err == nil || !strings.Contains(err.Error(), "ZEROSTACK_TEST_HOLDS") {
+		t.Fatalf("test holds without development mode: %v", err)
+	}
+	base["ZEROSTACK_DEV"] = "true"
+	cfg, err := Load(ModeControl, env(base), "")
+	if err != nil || !cfg.TestHolds {
+		t.Fatalf("test holds in development mode: %+v %v", cfg, err)
+	}
+}
+
+func TestAgentShapesNeedDevelopmentMode(t *testing.T) {
+	base := map[string]string{"ZEROSTACK_DATA_DIR": "/d", "ZEROSTACK_PANEL_HOST": "localhost", "ZEROSTACK_SECRET_KEY": testKey,
+		"ZEROSTACK_AGENT_SHAPES": "/tmp/shapes"}
+	if _, err := Load(ModeControl, env(base), ""); err == nil || !strings.Contains(err.Error(), "ZEROSTACK_AGENT_SHAPES") {
+		t.Fatalf("shape recording without development mode: %v", err)
+	}
+	base["ZEROSTACK_DEV"] = "true"
+	cfg, err := Load(ModeControl, env(base), "")
+	if err != nil || cfg.AgentShapes != "/tmp/shapes" {
+		t.Fatalf("shape recording in development mode: %+v %v", cfg, err)
+	}
+}

@@ -29,10 +29,11 @@ type Entry struct {
 	Details map[string]any `json:"details"`
 }
 
-// ActionGroup returns the group of an action code: the part before the first dot
-// ("site.create" -> "site"), or the whole code when there is no dot.
+// ActionGroup returns the group of an action code: the part before the first dot or colon
+// ("site.create" -> "site", the MCP tool call "mcp:read_file" -> "mcp"), or the whole code when
+// there is neither.
 func ActionGroup(action string) string {
-	if i := strings.IndexByte(action, '.'); i > 0 {
+	if i := strings.IndexAny(action, ".:"); i > 0 {
 		return action[:i]
 	}
 	return action

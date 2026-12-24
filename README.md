@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Lightweight, self-hosted static website hosting panel, built for web agencies</strong><br>
   Deploy, manage and maintain many static websites on your own server, without a traditional hosting stack.<br>
-  <em>Static by default.</em>
+  <em>Static by default. Intelligent on demand.</em>
 </p>
 
 <p align="center"><sub>self-hosted · open source · static-first · agency-focused</sub></p>
@@ -28,17 +28,18 @@
 <p align="center"><sub>The ZeroStack panel — Overview with the side menu (sample data).</sub></p>
 
 > [!IMPORTANT]
-> `v0.1.0` is the first stable release of ZeroStack. This list says what has been tried outside our own tests and what
+> `v0.2.0` is the current stable release of ZeroStack. This list says what has been tried outside our own tests and what
 > has not, so you can judge it for your own sites.
 >
 > Tried on a real server or with a real account: installation behind Traefik; signed updates from the panel between
-> the release candidates (rc.1 to rc.4) and going back to the version before by hand; publishing from Git; writing a
+> the release candidates (rc.1 to rc.4), and from `v0.1.0`, and going back to the version before by hand; publishing from Git; writing a
 > proxied A record in Cloudflare DNS and checking the Cloudflare edge certificate; contact-form delivery over SMTP and
 > the Turnstile check of a visitor; WebP conversion, redirects of the old addresses of a dynamic site and pages in old
-> Turkish encodings; and a backup to Cloudflare R2 with a single-site restore.
+> Turkish encodings; a backup to Cloudflare R2 with a single-site restore; and the site agent with Anthropic and OpenAI
+> accounts, from the request to the published release.
 >
-> Not tried yet: a benchmark on a rented server, so there are no speed or capacity figures; bringing everything back
-> from R2 on a clean server; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
+> Not tried yet: a benchmark on an isolated server, so there are no speed or capacity figures; bringing everything back
+> from R2 on a clean server; the site agent with OpenCode Go; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
 > Cloudflare cache and switching on Under attack mode or bot protection; and installation on a server of its own or
 > behind Caddy outside our automated container tests.
 
@@ -107,6 +108,48 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 The **control** process runs the admin panel and writes a publication manifest. The **origin** process only reads that manifest and the site files and answers `GET`/`HEAD`. Public traffic never touches the database or the panel.
 
+## Site agent
+
+Open the agent from any screen of the panel, pick a site, say what should change ("put the new opening hours on the
+contact page") and add the files or photos it needs: several at once, dragged in, or from the camera on a phone.
+
+<p align="center">
+  <img src="assets/screenshots/agent-en.webp" alt="Site agent sheet beside the panel: a request, the files the agent read and changed, its answer, and the draft with three changed files and the Preview and Publish buttons" width="70%">
+  <img src="assets/screenshots/agent-phone-en.webp" alt="The same agent conversation on a phone, with the list of changed files and the Publish button" width="25%">
+  <br><sub>The site agent on a desktop and a phone, with a sample conversation</sub>
+</p>
+
+- **Only in a draft** — the agent reads and changes the site's files in its own draft, never the live site. It cannot
+  reach other sites, settings, passwords or form messages, and it has no shell.
+- **You publish** — under the chat you see the changed files, open one read-only and preview the draft on the preview
+  host. Nothing goes live until you press **Publish**; if the live site changed meanwhile, publishing refuses instead of
+  overwriting it. Every published draft is a normal release you can roll back.
+- **Your own provider** — Anthropic (Claude), OpenAI or OpenCode Go with your own API key under Settings → AI; you pick the
+  model. Token counts come from the provider; money is shown only when the provider reports it, or as an estimate with
+  the date of its prices.
+- **Keeps working** — a conversation runs on the server: close the browser and it goes on, open it on another device and
+  it is there.
+
+The agent is new in this release. It has been tried with real Anthropic and OpenAI accounts; OpenCode Go is not
+confirmed yet.
+
+## AI access, two-factor sign-in, many sites at once
+
+- **AI access (MCP)** — Connect Claude Code, Claude Desktop, Cursor or another MCP client in one click under
+  Settings → AI, and paste the line it shows. The client can read your sites and files, change them, publish,
+  roll back and suspend or resume sites, as far as the token allows: each token has its rights (read, content, publish,
+  suspend and resume), its sites and an expiry, and can be revoked at once. Every change is a normal release you can roll back,
+  every call is in the audit log, and with *Confirm before publishing* what the client would publish waits for you in the panel.
+  Deleting sites, settings, passwords and form messages are out of its reach. Clients that only start a local program
+  use the small `zerostack-mcp` program from the release.
+- **Two-factor sign-in** — Codes from an authenticator app, with ten one-time recovery codes; off until you turn it on.
+- **Many sites at once** — Drop several ZIPs on **New site** in the panel, or let `zerostack admin import-sites` create a
+  site from every ZIP of a folder. The separate site
+  export tool (`tools/siteexport`) turns an old site into such a ZIP, with the redirects from its old addresses,
+  `page.asp?id=7` style included.
+- **Keep your key safe** — The panel asks you to keep a copy of the secret key, `zerostack admin rotate-key` changes it,
+  and `zerostack restore --sites-only` brings the sites back from a backup even when the key is lost.
+
 ## What is in the v0.1 scope
 
 The first stable release, `v0.1.0`, includes:
@@ -115,7 +158,7 @@ The first stable release, `v0.1.0`, includes:
 - **Fast static HTML hosting** — precompressed Brotli and Gzip, strong ETags, `304` responses, Range support, safe cache headers and immutable fingerprinted assets; the origin keeps serving if the panel is down.
 - **Caddy and Traefik hosting integration** — routes domains through the Caddy Admin API or Traefik file provider without touching other applications' routes; DNS/TLS state is shown in the panel.
 - **Contact forms that send e-mail** — add one script line and one attribute, or let the panel find the broken forms of a site and connect them. Messages go to the owner of the site through your SMTP or Resend account; what cannot be delivered is kept and sent again. Signed one-time tokens, a trap field, limits per visitor and site, quarantine instead of silent loss, and optional Cloudflare Turnstile.
-- **Made for old sites** — per-site 301/308 rules such as `/about.asp` → `/about.html`, links that differ only in upper and lower case as Windows servers accept them, and pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other encodings with the right letters.
+- **Made for old sites** — per-site 301/308 rules such as `/about.asp` → `/about.html` or `/news.asp?id=7` → `/news-7.html`, links that differ only in upper and lower case as Windows servers accept them, and pages in windows-125x, ISO-8859-x, Shift_JIS, GBK and other encodings with the right letters.
 - **An overview first** — sites and subscriptions, requests and data of 24 hours, 7 and 30 days, the load of the server, what ends next and what needs a look. Only sums are counted, never a visitor's address or the pages they open.
 - **Suspend, resume and maintenance** — a real `503 Service Unavailable` with a page of your own: plain, with your logo or with your contact details. Maintenance can end by itself at a time you choose, even while the panel is down; files are kept.
 - **Hosting renewal tracking** — expiry dates, one-click "extend 1 year", and 30/7/1-day reminders through SMTP and/or Resend with fallback, for you and, if you want, for the owner of the site; sites are never suspended automatically.
@@ -158,7 +201,8 @@ The first stable release, `v0.1.0`, includes:
 | P11 | Cloudflare integration | ✅ Done (v0.1.0) |
 | P12 | Contact forms by e-mail, notices to site owners | ✅ Done (v0.1.0) |
 | P13 | Help for moving old sites, health of all sites, dashboard | ✅ Done (v0.1.0) |
-| Next | Benchmark on a rented server, recovery from R2 on a clean server, security hardening (`v0.1.x`) | ⬜ Planned |
+| P14 | Simpler panel, AI access (MCP), site agent, two-factor sign-in, key safety, bulk import, security hardening | ✅ Done, in the next release |
+| Next | Benchmark on an isolated server, recovery from R2 on a clean server | ⬜ Planned |
 
 ## Install
 
@@ -186,7 +230,7 @@ Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deplo
 
 ### Is ZeroStack ready for production?
 
-`v0.1.0` is the first stable release: you can use it for your own static websites, with its limits in mind. It has one administrator account and no customer accounts. It is a young project that has run on few real servers; the list at the top of this page says what has not been tried yet. Until `v1.0.0`, only the latest release receives security fixes, so keep it up to date, and connect a backup before you rely on it. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases. More: [Running ZeroStack](deploy/OPERATIONS.md) and [SECURITY.md](SECURITY.md).
+`v0.2.0` is the current stable release: you can use it for your own static websites, with its limits in mind. It has one administrator account and no customer accounts. It is a young project that has run on few real servers; the list at the top of this page says what has not been tried yet. Until `v1.0.0`, only the latest release receives security fixes, so keep it up to date, and connect a backup before you rely on it. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases. More: [Running ZeroStack](deploy/OPERATIONS.md) and [SECURITY.md](SECURITY.md).
 
 ### Do contact forms work on a static site?
 

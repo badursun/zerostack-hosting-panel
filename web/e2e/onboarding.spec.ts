@@ -21,6 +21,18 @@ test('the first steps after an installation', async ({ page }, info) => {
   const warning = page.getByRole('status').filter({ hasText: 'You can go on' })
   await expect(warning.getByRole('button', { name: 'Continue' })).toBeVisible()
   await warning.getByRole('button', { name: 'Continue' }).click()
+  // The secret key: its ID is shown, the key itself never.
+  await expect(page.getByRole('heading', { name: 'Copy the secret key to a safe place' })).toBeVisible()
+  await expect(page.getByText('Without this key a backup cannot be fully restored.').first()).toBeVisible()
+  // Another browser of the same run may have confirmed it already; the server is shared.
+  const confirmedBefore = await page.getByRole('main').getByText('The copy of this key is confirmed.').isVisible()
+  if (!confirmedBefore) await expect(page.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+  await page.getByRole('button', { name: confirmedBefore ? 'Continue' : 'Later' }).click()
+  // Two-factor sign-in: the same card as in the settings, and it can wait.
+  await expect(page.getByRole('heading', { name: 'Turn on two-factor sign-in' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Turn on two-factor sign-in' })).toBeVisible()
+  await fits()
+  await page.getByRole('button', { name: 'Later' }).click()
   await expect(page.getByRole('heading', { name: 'Reminders by e-mail' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('02-mail.png'), fullPage: true })
   await fits()
@@ -33,10 +45,24 @@ test('the first steps after an installation', async ({ page }, info) => {
   await expect(page.getByRole('heading', { name: 'Daily backups' })).toBeVisible()
   await page.getByRole('button', { name: 'Later' }).click()
   await expect(page.getByRole('heading', { name: 'Ready. You can start.' })).toBeVisible()
+  // The checklist: two-factor sign-in left out, the updates one click away, the server's own part named.
+  const ready = page.getByRole('list', { name: 'Ready' })
+  await expect(ready.getByRole('listitem').filter({ hasText: 'Two-factor sign-in' })).toContainText('A password alone opens the panel')
+  await expect(ready.getByRole('listitem').filter({ hasText: 'Updates' }).getByRole('button', { name: 'Open' })).toBeVisible()
+  await expect(ready.getByRole('listitem').filter({ hasText: 'Firewall and SSH' })).toContainText('Only ports 22, 80 and 443 open')
   await page.screenshot({ path: info.outputPath('03-ready.png'), fullPage: true })
   await fits()
   // What was left out is one click away.
   await page.getByRole('button', { name: 'Set up' }).first().click()
+  if (!confirmedBefore) {
+    await expect(page.getByRole('heading', { name: 'Copy the secret key to a safe place' })).toBeVisible()
+    await page.getByLabel('I copied the key to a safe place away from this server').check()
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(page.getByRole('main').getByText('The copy of this key is confirmed.')).toBeVisible()
+    await page.getByRole('button', { name: 'Continue' }).click()
+  }
+  await expect(page.getByRole('heading', { name: 'Turn on two-factor sign-in' })).toBeVisible()
+  await page.getByRole('button', { name: 'Later' }).click()
   await expect(page.getByRole('heading', { name: 'Reminders by e-mail' })).toBeVisible()
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Later' }).click()
   await page.getByRole('button', { name: 'Create the first site' }).click()

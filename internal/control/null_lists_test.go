@@ -22,6 +22,7 @@ import (
 // names are preceded by a dot, arrays by "[]" (without an index), e.g. ".domains[].proxied".
 var intentionalNulls = map[string]string{
 	".domains[].proxied": "proxy state is unknown until Cloudflare answers",
+	".models[].price":    "the vendor publishes no price for this model and the user set none",
 	".analysis":          "no analysis has run for this site yet",
 	".optimization":      "Optimize has not run for this site yet",
 	".loadtest":          "no load test has run for this site yet",
@@ -75,10 +76,14 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/zones",
 		"/api/sites",
 		"/api/git/accounts",
+		"/api/mcp/tokens",
+		"/api/mcp/confirmations",
 		"/api/mail/settings",
 		"/api/mail/log",
 		"/api/update",
 		"/api/forms/summary",
+		"/api/agent/providers",
+		"/api/agent/sessions",
 	} {
 		rec := bare.do(req{method: "GET", path: path, cookie: bareCookie})
 		assertNoUnexpectedNulls(t, "bare install", path, rec)
@@ -114,6 +119,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/health/sites",
 		"/api/session",
 		"/api/account/sessions",
+		"/api/account/2fa",
 		"/api/audit?q=no-such-entry-for-this-test",
 		"/api/audit/settings",
 		"/api/audit/retention/impact?days=30",
@@ -122,6 +128,8 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/settings",
 		"/api/system",
 		"/api/git/accounts",
+		"/api/mcp/tokens",
+		"/api/mcp/confirmations",
 		"/api/mail/settings",
 		"/api/mail/log",
 		"/api/backups",
@@ -130,6 +138,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/zones",
 		"/api/update",
 		"/api/forms/summary",
+		"/api/key-backup",
 	} {
 		check("empty", path)
 	}
@@ -262,6 +271,8 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/cloudflare/zones",
 		"/api/cloudflare/dns/preview?domain=fresh.example.com",
 		"/api/git/accounts",
+		"/api/mcp/tokens",
+		"/api/mcp/confirmations",
 		"/api/git/accounts/g_lists/repos",
 		"/api/git/accounts/g_lists/branches?repo=owner/repo",
 		"/api/mail/settings",
@@ -300,9 +311,19 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	}
 	check("with an archive", "/api/audit/archives")
 
+	// An agent session with one turn (no provider configured: it ends at once).
+	siteForAgent := e.createSite(cookie, csrf, "Agent nulls", "agent-nulls.example.com")
+	rec = e.do(req{method: "POST", path: "/api/agent/sessions", cookie: cookie, csrf: csrf, origin: origin, body: `{"site_id":"` + siteForAgent + `"}`})
+	agentID, _ := decodeBody(t, rec)["id"].(string)
+	e.do(req{method: "POST", path: "/api/agent/sessions/" + agentID + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"hello"}`})
+	check("with an agent session", "/api/agent/sessions")
+	check("with an agent session", "/api/agent/sessions/"+agentID)
+	check("with an agent draft", "/api/agent/sessions/"+agentID+"/draft")
+	check("with an agent draft", "/api/agent/sessions/"+agentID+"/draft/file?path=/index.html")
+
 	// Every GET route the panel can call is exercised above, except binary downloads.
 	covered := map[string]bool{
-		"/api/health": true, "/api/session": true, "/api/account/sessions": true, "/api/audit": true,
+		"/api/health": true, "/api/session": true, "/api/account/sessions": true, "/api/account/2fa": true, "/api/audit": true,
 		"/api/sites": true, "/api/sites/{id}": true, "/api/sites/{id}/redirects": true, "/api/sites/{id}/files": true,
 		"/api/sites/{id}/files/text": true, "/api/sites/{id}/releases": true, "/api/sites/{id}/thumbnail": true,
 		"/api/settings": true, "/api/system": true, "/api/sites/{id}/source": true,
@@ -318,12 +339,17 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/forms": true, "/api/sites/{id}/forms/messages": true,
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
 		"/api/sites/{id}/forms/turnstile": true, "/api/dashboard": true,
-		"/api/sites/{id}/holding": true,
+		"/api/sites/{id}/holding": true, "/api/key-backup": true, "/api/mcp/tokens": true, "/api/mcp/confirmations": true,
+		// The agent provider answers are checked with a fake vendor in agent_providers_test.go.
+		"/api/agent/providers": true, "/api/agent/providers/{id}/models": true, "/api/agent/providers/{id}/quota": true,
+		"/api/agent/sessions": true, "/api/agent/sessions/{id}": true,
+		"/api/agent/sessions/{id}/draft": true, "/api/agent/sessions/{id}/draft/file": true,
 	}
 	binary := map[string]string{
-		"/api/sites/{id}/files/raw":  "binary file download",
-		"/api/audit/archives/{name}": "binary archive download",
-		"/api/holding/preview":       "HTML holding page preview",
+		"/api/sites/{id}/files/raw":       "binary file download",
+		"/api/audit/archives/{name}":      "binary archive download",
+		"/api/holding/preview":            "HTML holding page preview",
+		"/api/agent/sessions/{id}/stream": "SSE event stream",
 	}
 	for _, rt := range e.s.routes {
 		if rt.method != http.MethodGet {

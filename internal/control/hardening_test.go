@@ -25,6 +25,7 @@ func createFastAdmin(t *testing.T, e *env) {
 }
 
 func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	const n = 100
@@ -51,6 +52,7 @@ func TestParallelWrongLoginsReserveAtMostFiveSlots(t *testing.T) {
 }
 
 func TestForeignFailuresDoNotLockOutAdministrator(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	for i := 0; i < 100; i++ {
@@ -68,6 +70,7 @@ func TestForeignFailuresDoNotLockOutAdministrator(t *testing.T) {
 }
 
 func TestPasswordResetFromShellClearsLockout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	if _, err := e.s.db.W.Exec(`UPDATE admin SET password_changed_at = ? WHERE id = 1`, time.Now().Add(-time.Hour).UnixMilli()); err != nil {
@@ -98,6 +101,7 @@ func TestPasswordResetFromShellClearsLockout(t *testing.T) {
 }
 
 func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	for i := 0; i < 300; i++ {
@@ -130,9 +134,14 @@ func TestRejectedLoginAuditSharesOneRowWithCounter(t *testing.T) {
 }
 
 func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	e.s.limiter.GlobalDelay = 0
+	// The cap holds per 10-minute window; on the wall clock the loop could cross a window boundary
+	// and start a fresh cap (CI: 130 rows across 12:10:00). A fixed time keeps it in one window.
+	now := time.Date(2026, 12, 24, 12, 5, 0, 0, time.UTC)
+	e.s.now = func() time.Time { return now }
 	for i := 0; i < 130; i++ {
 		e.do(req{method: "POST", path: "/api/session", origin: origin, remote: fmt.Sprintf("198.51.%d.7:1", i+1),
 			body: `{"username":"admin","password":"wrong password 123"}`})
@@ -147,6 +156,7 @@ func TestAnonymousDenialAuditHasRowCap(t *testing.T) {
 }
 
 func TestWebhookDenialsShareOneRowPerTarget(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, target := range []string{"s_a", "s_b"} {
 		for i := 0; i < 50; i++ {
@@ -179,6 +189,7 @@ func TestWebhookDenialsShareOneRowPerTarget(t *testing.T) {
 }
 
 func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	createFastAdmin(t, e)
 	path := filepath.Join(t.TempDir(), "reserve")
@@ -205,6 +216,7 @@ func TestRejectedLoginsDoNotReleaseSpaceReserve(t *testing.T) {
 }
 
 func TestAnonymousDenialOverflowUsesNeutralTargetAndAddress(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := e.s.nowTime()
 	for i := 0; i < auditAnonRowCap+25; i++ {
@@ -239,6 +251,7 @@ func TestAnonymousDenialOverflowUsesNeutralTargetAndAddress(t *testing.T) {
 }
 
 func TestAuthenticatedRequestsRefuseNonSameOriginFetchSite(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, _ := e.login()
 	for _, site := range []string{"same-site", "cross-site"} {

@@ -10,7 +10,7 @@ import { useI18n } from '@/i18n/provider'
 import { cloudflareErrorText } from '@/lib/cloudflare'
 import { attackPermissionMissing, botPermissionMissing } from '@/lib/cloudflare-protection'
 import { Notice } from '@/ui/notice'
-import { ToolRow } from '@/ui/tool'
+import { ToolList, ToolRow } from '@/ui/tool'
 import { TokenCheck } from '@/pages/CloudflareToken'
 import { CloudflareAttackSheet } from './CloudflareAttack'
 import { CloudflareBotSheet } from './CloudflareBot'
@@ -94,7 +94,7 @@ export function CloudflareProtectionTools({ siteId, status }: { siteId: string; 
 
   return (
     <>
-      <div className="grid gap-3">
+      <ToolList>
         <ToolRow
           icon={ShieldAlert}
           tint="amber"
@@ -117,7 +117,7 @@ export function CloudflareProtectionTools({ siteId, status }: { siteId: string; 
             else setTool('bot')
           }}
         />
-      </div>
+      </ToolList>
       <CloudflareAttackSheet
         siteId={siteId}
         attack={data.attack}

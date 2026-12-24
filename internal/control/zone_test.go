@@ -93,6 +93,7 @@ func fakeZoneResolver(t *testing.T, nsZones, soaZones map[string]bool) string {
 }
 
 func TestZoneForHostUsesCloudflareThenDNSThenStatic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// A zone from a connected Cloudflare account wins, even when it is a sub-zone the static
@@ -133,6 +134,7 @@ func TestZoneForHostUsesCloudflareThenDNSThenStatic(t *testing.T) {
 }
 
 func TestZoneSuggestionMatchesPreviewRule(t *testing.T) {
+	t.Parallel()
 	// The suggestion the API returns comes from previewhost.PreviewFor, the same rule the
 	// installer and control use for the default preview host:
 	// panel one level below the zone -> <first label>-preview.<zone>; panel == zone -> p.<zone>.
@@ -153,6 +155,7 @@ func TestZoneSuggestionMatchesPreviewRule(t *testing.T) {
 }
 
 func TestZoneForHostCachesCloudflareZonesAndInvalidates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fake := newFakeCloudflare(t)
 	fake.add("tok-one", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "team.example.com"}}})
@@ -225,5 +228,84 @@ func TestZoneForHostCachesCloudflareZonesAndInvalidates(t *testing.T) {
 	}
 	if got := e.s.zoneForHost(ctx, "x.other.example.com"); got != "other.example.com" || ct.calls.Load() != 6 {
 		t.Fatalf("after token change: zone=%q calls=%d", got, ct.calls.Load())
+	}
+}
+
+// slowZonesTransport holds every zone listing for a while, as a slow Cloudflare API would.
+type slowZonesTransport struct {
+	base  http.RoundTripper
+	delay time.Duration
+	calls atomic.Int32
+}
+
+func (s *slowZonesTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodGet && r.URL.Path == "/zones" {
+		s.calls.Add(1)
+		select {
+		case <-time.After(s.delay):
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+	}
+	return s.base.RoundTrip(r)
+}
+
+// A check whose short budget ends while Cloudflare is still listing zones goes on without them, but
+// the listing is not cut off with it: it finishes, fills the cache, and the next check uses it
+// without asking again. Callers at the same time share one listing.
+func TestSlowZoneListingOutlivesAShortCheck(t *testing.T) {
+	fake := newFakeCloudflare(t)
+	fake.add("tok-slow", &fakeCFAccount{zones: []cloudflare.Zone{{ID: "z1", Name: "team.example.com"}}})
+	e := newCFEnv(t, fake)
+	cookie, csrf := e.login()
+	if rec := cfPost(e, cookie, csrf, "/api/cloudflare/accounts", `{"token":"tok-slow"}`); rec.Code != 201 {
+		t.Fatalf("connect: %d %s", rec.Code, rec.Body.String())
+	}
+	base := fake.srv.Client().Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	slow := &slowZonesTransport{base: base, delay: 300 * time.Millisecond}
+	e.s.cf = cloudflare.NewClient(fake.srv.URL, &http.Client{Transport: slow})
+	e.s.invalidateCFZoneCache()
+	accounts, err := e.s.cloudflareAccounts(context.Background())
+	if err != nil || len(accounts) != 1 {
+		t.Fatalf("accounts=%v err=%v", accounts, err)
+	}
+
+	short := func() string {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		_, code := e.s.cachedCFZones(ctx, accounts[0])
+		return code
+	}
+	if code := short(); code != cloudflare.CodeTimeout {
+		t.Fatalf("short check: code %q, want %q", code, cloudflare.CodeTimeout)
+	}
+	if code := short(); code != cloudflare.CodeTimeout {
+		t.Fatalf("second short check: code %q", code)
+	}
+	if got := slow.calls.Load(); got != 1 {
+		t.Fatalf("zone listings = %d, want one shared listing", got)
+	}
+	// The listing goes on and fills the cache; a check after it gets the zones at once.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		zones, code := e.s.cachedCFZones(ctx, accounts[0])
+		cancel()
+		if code == "" && len(zones) == 1 && zones[0].ID == "z1" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("zones never cached: %v %q", zones, code)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := slow.calls.Load(); got != 1 {
+		t.Fatalf("zone listings = %d after the cache filled, want 1", got)
+	}
+	if got := e.s.zoneForHost(context.Background(), "a.team.example.com"); got != "team.example.com" {
+		t.Fatalf("zoneForHost = %q", got)
 	}
 }

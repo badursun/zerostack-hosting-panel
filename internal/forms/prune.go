@@ -37,16 +37,22 @@ func (s *Service) Prune(ctx context.Context) (PruneStats, error) {
 	}
 
 	retention := map[string]int{}
-	rows, err := s.main.R.QueryContext(ctx, `SELECT id, forms_settings FROM sites WHERE deleted_at IS NULL`)
+	deleted := map[string]bool{}
+	rows, err := s.main.R.QueryContext(ctx, `SELECT id, forms_settings, deleted_at FROM sites`)
 	if err != nil {
 		return st, err
 	}
 	for rows.Next() {
 		var id string
 		var raw sql.NullString
-		if err := rows.Scan(&id, &raw); err != nil {
+		var deletedAt sql.NullInt64
+		if err := rows.Scan(&id, &raw, &deletedAt); err != nil {
 			rows.Close()
 			return st, err
+		}
+		if deletedAt.Valid {
+			deleted[id] = true
+			continue
 		}
 		days := DefaultRetentionDays
 		if raw.Valid {
@@ -59,6 +65,19 @@ func (s *Service) Prune(ctx context.Context) (PruneStats, error) {
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return st, err
+	}
+	for id := range deleted {
+		if err := ctx.Err(); err != nil {
+			return st, err
+		}
+		var n int64
+		if err := s.store.R.QueryRowContext(ctx, `SELECT count(*) FROM form_messages WHERE site_id = ?`, id).Scan(&n); err != nil {
+			return st, err
+		}
+		if err := s.DeleteSiteData(ctx, id); err != nil {
+			return st, err
+		}
+		st.Deleted += n
 	}
 	// Include sites deleted from the panel that still have old form rows.
 	siteIDs := map[string]bool{}
@@ -172,4 +191,27 @@ func updateIDs(ctx context.Context, store *Store, queryWithPlaceholder string, i
 	}
 	_, err := store.W.ExecContext(ctx, q, args...)
 	return err
+}
+
+// DeleteSiteData removes every stored form message, mail log row, trap count, health row
+// and Turnstile secret of a deleted site, so deleted sites do not keep personal data until
+// the general retention passes.
+func (s *Service) DeleteSiteData(ctx context.Context, siteID string) error {
+	if s == nil {
+		return nil
+	}
+	if s.store != nil {
+		for _, table := range []string{"form_messages", "form_mail_log", "form_trap_counts", "form_turnstile_health"} {
+			if _, err := s.store.W.ExecContext(ctx, `DELETE FROM `+table+` WHERE site_id = ?`, siteID); err != nil {
+				return err
+			}
+		}
+	}
+	if s.secrets != nil {
+		if err := s.secrets.Delete(ctx, TurnstileSecretName(siteID)); err != nil {
+			return err
+		}
+	}
+	s.InvalidateSite(siteID)
+	return nil
 }

@@ -35,7 +35,7 @@ func rec(t *testing.T, l *Log, at time.Time, actor, ip, action, target, result s
 }
 
 func TestActionGroup(t *testing.T) {
-	for in, want := range map[string]string{"auth.login": "auth", "site.create": "site", "backup.run": "backup", "plain": "plain", ".x": ".x"} {
+	for in, want := range map[string]string{"auth.login": "auth", "site.create": "site", "backup.run": "backup", "plain": "plain", ".x": ".x", "mcp:read_file": "mcp", "mcp.token_created": "mcp"} {
 		if got := ActionGroup(in); got != want {
 			t.Errorf("ActionGroup(%q)=%q want %q", in, got, want)
 		}

@@ -14,7 +14,7 @@ import { ErrorAlert } from '@/ui/form'
 import { useSheetNav } from '@/ui/nav'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
-import { AmountBars, ToolIntro, ToolRow, ToolRunning } from '@/ui/tool'
+import { AmountBars, ToolIntro, ToolList, ToolRow, ToolRunning } from '@/ui/tool'
 import { ImagesSheet } from './ImagesSheet'
 import { MinifySheet } from './MinifySheet'
 import { LoadTestSheet } from './LoadTestSheet'
@@ -59,81 +59,83 @@ export function PerformanceSheet({ site, open, onClose }: { site: Site; open: bo
       )}
       {data && !perf.isError && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-          <ToolRow
-            icon={ScanSearch}
-            tint="blue"
-            title={t('performance.analysis.title')}
-            description={t('performance.analysis.desc')}
-            state={state(
-              'analysis',
-              data.pending.analyze,
-              data.failed?.analyze,
-              data.analysis ? (problems ? { kind: 'warn', text: t('performance.state.problems', { count: problems }) } : { kind: 'ok', text: t('performance.state.noProblems') }) : undefined,
-            )}
-            onClick={() => setTool('analysis')}
-          />
-          <ToolRow
-            icon={Images}
-            tint="amber"
-            title={t('images.title')}
-            description={t('images.desc')}
-            state={state(
-              'images',
-              !!data.pending.images,
-              data.failed?.images,
-              data.images && (data.images.result.converted > 0 || data.images.result.generation >= site.generation)
-                ? { kind: 'ok', text: data.images.result.converted > 0 ? t('performance.state.saved', { bytes: formatBytes(lang, data.images.result.before_bytes - data.images.result.after_bytes) }) : t('performance.state.optimal') }
-                : undefined,
-            )}
-            onClick={() => setTool('images')}
-          />
-          <ToolRow
-            icon={FileCode2}
-            tint="blue"
-            title={t('minify.title')}
-            description={t('minify.desc')}
-            state={state(
-              'minify',
-              !!data.pending.minify,
-              data.failed?.minify,
-              data.minify_enabled
-                ? {
-                    kind: 'ok',
-                    text:
-                      data.minify && data.minify.result.enabled && data.minify.result.generation >= site.generation && data.minify.result.before_bytes > data.minify.result.after_bytes
-                        ? t('performance.state.saved', { bytes: formatBytes(lang, data.minify.result.before_bytes - data.minify.result.after_bytes) })
-                        : t('minify.state.on'),
-                  }
-                : undefined,
-            )}
-            onClick={() => setTool('minify')}
-          />
-          <ToolRow
-            icon={Zap}
-            tint="violet"
-            title={t('performance.optimize.title')}
-            description={t('performance.optimize.desc')}
-            state={state(
-              'optimize',
-              data.pending.optimize,
-              data.failed?.optimize,
-              data.optimization ? { kind: 'ok', text: saved > 0 ? t('performance.state.saved', { bytes: formatBytes(lang, saved) }) : t('performance.state.optimal') } : undefined,
-            )}
-            onClick={() => setTool('optimize')}
-          />
-          <ToolRow
-            icon={Activity}
-            tint="emerald"
-            title={t('performance.loadtest.title')}
-            description={t('performance.loadtest.desc')}
-            state={state(
-              'loadtest',
-              data.pending.loadtest || load?.state === 'queued' || load?.state === 'running',
-              load?.state === 'failed',
-              load?.result ? { kind: load.result.overall.errors > 0 ? 'warn' : 'ok', text: formatMs(lang, load.result.overall.p95_ms) } : undefined,
-            )}
-            onClick={() => setTool('loadtest')}
-          />
+          <ToolList>
+            <ToolRow
+              icon={ScanSearch}
+              tint="blue"
+              title={t('performance.analysis.title')}
+              description={t('performance.analysis.desc')}
+              state={state(
+                'analysis',
+                data.pending.analyze,
+                data.failed?.analyze,
+                data.analysis ? (problems ? { kind: 'warn', text: t('performance.state.problems', { count: problems }) } : { kind: 'ok', text: t('performance.state.noProblems') }) : undefined,
+              )}
+              onClick={() => setTool('analysis')}
+            />
+            <ToolRow
+              icon={Images}
+              tint="amber"
+              title={t('images.title')}
+              description={t('images.desc')}
+              state={state(
+                'images',
+                !!data.pending.images,
+                data.failed?.images,
+                data.images && (data.images.result.converted > 0 || data.images.result.generation >= site.generation)
+                  ? { kind: 'ok', text: data.images.result.converted > 0 ? t('performance.state.saved', { bytes: formatBytes(lang, data.images.result.before_bytes - data.images.result.after_bytes) }) : t('performance.state.optimal') }
+                  : undefined,
+              )}
+              onClick={() => setTool('images')}
+            />
+            <ToolRow
+              icon={FileCode2}
+              tint="blue"
+              title={t('minify.title')}
+              description={t('minify.desc')}
+              state={state(
+                'minify',
+                !!data.pending.minify,
+                data.failed?.minify,
+                data.minify_enabled
+                  ? {
+                      kind: 'ok',
+                      text:
+                        data.minify && data.minify.result.enabled && data.minify.result.generation >= site.generation && data.minify.result.before_bytes > data.minify.result.after_bytes
+                          ? t('performance.state.saved', { bytes: formatBytes(lang, data.minify.result.before_bytes - data.minify.result.after_bytes) })
+                          : t('minify.state.on'),
+                    }
+                  : undefined,
+              )}
+              onClick={() => setTool('minify')}
+            />
+            <ToolRow
+              icon={Zap}
+              tint="violet"
+              title={t('performance.optimize.title')}
+              description={t('performance.optimize.desc')}
+              state={state(
+                'optimize',
+                data.pending.optimize,
+                data.failed?.optimize,
+                data.optimization ? { kind: 'ok', text: saved > 0 ? t('performance.state.saved', { bytes: formatBytes(lang, saved) }) : t('performance.state.optimal') } : undefined,
+              )}
+              onClick={() => setTool('optimize')}
+            />
+            <ToolRow
+              icon={Activity}
+              tint="emerald"
+              title={t('performance.loadtest.title')}
+              description={t('performance.loadtest.desc')}
+              state={state(
+                'loadtest',
+                data.pending.loadtest || load?.state === 'queued' || load?.state === 'running',
+                load?.state === 'failed',
+                load?.result ? { kind: load.result.overall.errors > 0 ? 'warn' : 'ok', text: formatMs(lang, load.result.overall.p95_ms) } : undefined,
+              )}
+              onClick={() => setTool('loadtest')}
+            />
+          </ToolList>
           <AnalysisSheet site={site} data={data} open={open && tool === 'analysis'} onClose={back} next={next === 'images' || next === 'optimize' ? next : null} onNext={setTool} />
           <ImagesSheet site={site} data={data} open={open && tool === 'images'} onClose={back} />
           <MinifySheet site={site} data={data} open={open && tool === 'minify'} onClose={back} />
@@ -159,7 +161,7 @@ function useStart(siteId: string, start: (id: string) => Promise<unknown>) {
 const levels: Record<FindingLevel, { Icon: typeof Info; color: string; title: MessageKey }> = {
   bad: { Icon: OctagonAlert, color: 'text-[var(--status-bad-fg)]', title: 'performance.level.bad' },
   warn: { Icon: CircleAlert, color: 'text-[var(--status-warn-fg)]', title: 'performance.level.warn' },
-  info: { Icon: Info, color: 'text-primary', title: 'performance.level.info' },
+  info: { Icon: Info, color: 'text-muted-foreground', title: 'performance.level.info' },
 }
 
 function AnalysisSheet({ site, data, open, onClose, next, onNext }: { site: Site; data: SitePerformance; open: boolean; onClose: () => void; next: 'images' | 'optimize' | null; onNext: (tool: Tool) => void }) {
@@ -307,7 +309,7 @@ function FileMap({ result }: { result: PerformanceAnalysis }) {
                   {t(`performance.kind.${kind}`)} <span className="text-muted-foreground text-xs font-normal tabular-nums">{k.files}</span>
                 </span>
                 <span className="text-xs font-medium tabular-nums">{formatBytes(lang, k.transfer)}</span>
-                <svg aria-hidden="true" viewBox="0 0 100 2" preserveAspectRatio="none" className="text-primary col-start-2 col-end-4 h-1 w-full">
+                <svg aria-hidden="true" viewBox="0 0 100 2" preserveAspectRatio="none" className="text-foreground/60 col-start-2 col-end-4 h-1 w-full">
                   <rect width="100" height="2" className="text-muted fill-current" />
                   <rect width={Math.max(1, (k.transfer / most) * 100)} height="2" fill="currentColor" />
                 </svg>

@@ -19,6 +19,7 @@ import (
 )
 
 func TestSiteAPIRefusesInvalidArchiveNameWith422(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie, csrf := e.login()
 	for _, name := range []string{"a?b.html", "a#b.html"} {
@@ -37,6 +38,7 @@ func TestSiteAPIRefusesInvalidArchiveNameWith422(t *testing.T) {
 }
 
 func TestDiskFullIsMappedOnceTo507(t *testing.T) {
+	t.Parallel()
 	s := &Server{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for _, err := range []error{
 		syscall.ENOSPC,
@@ -67,6 +69,7 @@ func TestDiskFullIsMappedOnceTo507(t *testing.T) {
 }
 
 func TestDiskFullErrorCode(t *testing.T) {
+	t.Parallel()
 	if got := errorCode(fmt.Errorf("git checkout: %w", syscall.ENOSPC)); got != "disk_full" {
 		t.Fatalf("source error code: %q", got)
 	}
@@ -76,6 +79,7 @@ func TestDiskFullErrorCode(t *testing.T) {
 }
 
 func TestSetupWriteFailureIsNotAlreadyDone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// A full database while creating the first administrator must be reported as disk_full,
 	// not as "an administrator already exists" (nobody could sign in then).

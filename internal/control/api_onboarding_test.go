@@ -15,6 +15,7 @@ import (
 )
 
 func TestOnboardingChecks(t *testing.T) {
+	t.Parallel()
 	site := httptest.NewServer(http.NotFoundHandler()) // the site server knows no such host, but answers
 	defer site.Close()
 	e := newEnvWith(t, func(c *config.Config) { c.PublicIPs = "192.0.2.10"; c.OriginUpstream = site.URL })

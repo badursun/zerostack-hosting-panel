@@ -22,6 +22,7 @@ import { useToast } from '@/ui/toast'
 import { useRefreshSite } from './common'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
 import { ReportView } from './upload'
+import { SavedWithOtherKey } from '@/pages/KeyBackup'
 
 /** Deploy from Git (ADR-0011): repository, branch, folder, deploy key, push webhook. */
 export function GitSheet({ site, open, onClose }: { site: Site; open: boolean; onClose: () => void }) {
@@ -33,6 +34,7 @@ export function GitSheet({ site, open, onClose }: { site: Site; open: boolean; o
   })
   return (
     <StackableSheet open={open} onOpenChange={(o) => !o && onClose()} title={t('git.title')} size="lg" loading={open && source.isPending}>
+      <SavedWithOtherKey names={[`git.key.${site.id}`, `git.hook.${site.id}`]} />
       {source.isError && <ErrorAlert message={errorMessage(t, source.error)} />}
       {source.data && <GitForm key={site.id} site={site} source={source.data} />}
     </StackableSheet>

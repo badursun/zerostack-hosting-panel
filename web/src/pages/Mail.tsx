@@ -27,6 +27,7 @@ import { Select } from '@/ui/select'
 import { Status } from '@/ui/status'
 import { useToast } from '@/ui/toast'
 import { SettingsCard } from './SettingsCard'
+import { SavedWithOtherKey } from './KeyBackup'
 
 const key = ['mail', 'settings'] as const
 const other = (p: MailProvider): MailProvider => (p === 'smtp' ? 'resend' : 'smtp')
@@ -181,6 +182,9 @@ function Services({ saved }: { saved: MailSettings }) {
   }
   return (
     <SettingsCard title={t('mail.services')} description={t('mail.services.hint')}>
+      <div className="mb-3 empty:hidden">
+        <SavedWithOtherKey names={['mail.smtp.password', 'mail.resend.api_key']} />
+      </div>
       {conflict && (
         <div className="mb-3">
           <ConflictNotice changes={conflict.changes} onReload={reload} onApplyMine={applyMine} busy={reorder.isPending} />
@@ -195,7 +199,7 @@ function Services({ saved }: { saved: MailSettings }) {
             return (
               <li key={p} aria-label={brand[p]} className={cn('grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border p-3', !on && 'bg-muted/40')}>
                 <div className="flex min-w-0 items-start gap-3">
-                  <span aria-hidden="true" className={cn('flex size-8 shrink-0 items-center justify-center text-sm font-semibold', on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
+                  <span aria-hidden="true" className={cn('flex size-8 shrink-0 items-center justify-center text-sm font-semibold', on ? 'border text-foreground' : 'bg-muted text-muted-foreground')}>
                     {on ? place + 1 : '–'}
                   </span>
                   <span className="grid min-w-0 flex-1">

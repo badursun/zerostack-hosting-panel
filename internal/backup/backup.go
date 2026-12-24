@@ -50,17 +50,26 @@ type Manager struct {
 	Log    *slog.Logger
 	// AllowExternal permits restoring redirects to other hosts (the installation's policy).
 	AllowExternal bool
-	key           []byte
+	key           []byte // the older shared backup key: manifest MACs and older database copies
+	master        []byte // ZEROSTACK_SECRET_KEY, for the per-purpose keys of new files
+	olderFormat   bool   // tests: write the database copy as releases before the bound format did
 	now           func() time.Time
 
-	busy sync.Mutex // one backup or restore at a time
-	pins sync.Map   // site id → generation being archived
+	busy     sync.Mutex // one backup or restore at a time
+	pins     sync.Map   // site id → generation being archived
+	verified sync.Map   // archive key → when its bytes were last checked against the checksum
 }
 
 // New creates a manager; master is ZEROSTACK_SECRET_KEY.
 func New(store *S3, prefix string, d *db.DB, pub *publish.Publisher, tmpDir string, master []byte, log *slog.Logger) *Manager {
 	return &Manager{Store: store, Prefix: strings.Trim(prefix, "/"), DB: d, Pub: pub, Dir: tmpDir, Log: log,
-		key: secrets.Derive(master, "backup"), now: time.Now}
+		key: secrets.Derive(master, "backup"), master: master, now: time.Now}
+}
+
+// objectName is the last part of a storage key: what an encrypted file is bound to, so it opens
+// under its own name whatever the storage prefix.
+func objectName(key string) string {
+	return key[strings.LastIndex(key, "/")+1:]
 }
 
 // ErrBusy means a backup or restore is already running.
@@ -79,6 +88,9 @@ type Archive struct {
 	Key    string `json:"key"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	// Format of an encrypted archive: "bound" for the per-purpose format. The signed manifest
+	// records it, so a file in the older format is refused where a bound one was written.
+	Format string `json:"format,omitempty"`
 }
 
 // SiteBackup is one site in a restore point.
@@ -303,6 +315,34 @@ func (m *Manager) run(ctx context.Context) (Result, error) {
 	return res, nil
 }
 
+// archiveVerifyEvery is how often an archive that is reused unchanged is downloaded and checked
+// against its checksum: the size alone does not show that someone with access to the storage
+// swapped it for other bytes of the same length.
+const archiveVerifyEvery = 7 * 24 * time.Hour
+
+// archiveUnchanged tells whether a reused archive still has its bytes. It downloads it only when
+// it was not checked within archiveVerifyEvery (and once after the panel starts).
+func (m *Manager) archiveUnchanged(ctx context.Context, a Archive, work string) (bool, error) {
+	if at, ok := m.verified.Load(a.Key); ok && m.now().Sub(at.(time.Time)) < archiveVerifyEvery {
+		return true, nil
+	}
+	path := filepath.Join(work, "verify-"+a.SHA256[:16]+".zip")
+	defer os.Remove(path)
+	sum, size, err := m.Store.GetFile(ctx, a.Key, path, a.Size)
+	if errors.Is(err, ErrNoObject) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if sum != a.SHA256 || size != a.Size {
+		m.verified.Delete(a.Key)
+		return false, nil
+	}
+	m.verified.Store(a.Key, m.now())
+	return true, nil
+}
+
 // nextID names a restore point after the current time, but always after the newest one in
 // storage: two runs in one second or a clock that was set back must neither overwrite a
 // restore point nor make the new one look like the oldest.
@@ -312,7 +352,7 @@ func (m *Manager) nextID(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(ids) > 0 {
+	if ids = m.notAhead(ids); len(ids) > 0 {
 		newest, err := time.Parse(snapshotLayout, ids[0])
 		if err != nil {
 			return "", err
@@ -436,8 +476,16 @@ func (m *Manager) backupSite(ctx context.Context, reader *content.Reader, work, 
 	if err == nil {
 		size, err := m.Store.Size(ctx, key)
 		if err == nil && size == known.Size {
-			sb.Archive = known
-			return sb, 0, nil
+			same, verr := m.archiveUnchanged(ctx, known, work)
+			if verr != nil {
+				return sb, 0, verr
+			}
+			if same {
+				sb.Archive = known
+				return sb, 0, nil
+			}
+			// Changed in the storage behind our back: upload it again below.
+			m.Log.Warn("a stored site archive no longer matches its checksum; uploading it again", "site", id)
 		}
 		if err != nil && !errors.Is(err, ErrNoObject) {
 			return sb, 0, err
@@ -452,6 +500,7 @@ func (m *Manager) backupSite(ctx context.Context, reader *content.Reader, work, 
 	if sb.Archive, err = m.put(ctx, key, path, sum); err != nil {
 		return sb, 0, err
 	}
+	m.verified.Store(key, m.now()) // just written: its bytes are the ones we checked
 	_, err = m.DB.W.ExecContext(ctx, `INSERT INTO backup_archives (site_id, fingerprint, sha256, size) VALUES (?, ?, ?, ?)
 		ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, size = excluded.size`, id, sb.Fingerprint, sum, sb.Archive.Size)
 	return sb, sb.Archive.Size, err
@@ -515,7 +564,13 @@ func (m *Manager) backupControl(ctx context.Context, plain, id string) (Archive,
 	}
 	defer out.Close()
 	h := sha256.New()
-	enc, err := encrypt(io.MultiWriter(out, h), m.key)
+	// Bound to its purpose and its file name, so no other encrypted file can stand in for it.
+	var enc io.WriteCloser
+	if m.olderFormat {
+		enc, err = encrypt(io.MultiWriter(out, h), m.key)
+	} else {
+		enc, err = encryptFor(io.MultiWriter(out, h), m.master, PurposeDatabase, objectName(m.controlKey(id)))
+	}
 	if err != nil {
 		return Archive{}, err
 	}
@@ -526,5 +581,9 @@ func (m *Manager) backupControl(ctx context.Context, plain, id string) (Archive,
 	if err := errors.Join(gz.Close(), enc.Close(), out.Close()); err != nil {
 		return Archive{}, err
 	}
-	return m.put(ctx, m.controlKey(id), path, hex.EncodeToString(h.Sum(nil)))
+	a, err := m.put(ctx, m.controlKey(id), path, hex.EncodeToString(h.Sum(nil)))
+	if err == nil && !m.olderFormat {
+		a.Format = FormatBound
+	}
+	return a, err
 }

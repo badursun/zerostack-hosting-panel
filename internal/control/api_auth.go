@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -20,6 +21,15 @@ type sessionInfo struct {
 	BusinessTimezone string `json:"business_timezone,omitempty"`
 	// Onboarding: the first steps after the installation are not done yet.
 	Onboarding bool `json:"onboarding,omitempty"`
+	// Version is the running version; WhatsNewSeen the release whose "What's new" the
+	// administrator closed last (empty before the first one).
+	Version      string `json:"version,omitempty"`
+	WhatsNewSeen string `json:"whats_new_seen,omitempty"`
+}
+
+func (s *Server) signedIn(ctx context.Context, username, csrf string) sessionInfo {
+	return sessionInfo{Authenticated: true, Username: username, CSRFToken: csrf, BusinessTimezone: s.businessTimezone(),
+		Onboarding: s.onboardingOpen(ctx), Version: s.updateVersion, WhatsNewSeen: s.whatsNewSeen(ctx)}
 }
 
 func (s *Server) businessTimezone() string {
@@ -32,9 +42,22 @@ func (s *Server) businessTimezone() string {
 	return "UTC"
 }
 
+// auditActorKey carries the actor of a request that has no session yet: the user a successful
+// sign-in is for.
+type auditActorKey struct{}
+
 func (s *Server) record(r *http.Request, action, target, result string, details map[string]any) {
 	actor := "admin"
-	if sessionID(r) == "" && action != "auth.logout" {
+	if name, ok := r.Context().Value(auditActorKey{}).(string); ok && name != "" {
+		actor = name
+	} else if p := mcpPrincipalFrom(r.Context()); p != nil {
+		// A handler called through /mcp: the token is the actor (ADR-0027).
+		actor = "mcp:" + p.Name
+		if details == nil {
+			details = map[string]any{}
+		}
+		details["via"], details["token"] = "mcp", p.ID
+	} else if sessionID(r) == "" && action != "auth.logout" {
 		actor = "anonymous"
 	}
 	e := audit.Entry{At: s.nowTime(), Actor: actor, IP: s.clientIP(r), Action: action, Target: target, Result: result, Details: details}
@@ -53,7 +76,7 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(s.cookieName()); err == nil && s.auth.Touch(r.Context(), c.Value) == nil {
 		a, err := s.auth.GetAdmin(r.Context())
 		if err == nil {
-			writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: a.Username, CSRFToken: s.auth.CSRFToken(c.Value), BusinessTimezone: s.businessTimezone(), Onboarding: s.onboardingOpen(r.Context())})
+			writeJSON(w, http.StatusOK, s.signedIn(r.Context(), a.Username, s.auth.CSRFToken(c.Value)))
 			return
 		}
 	}
@@ -68,6 +91,9 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// The second step, when it is on: a code from the app or one of the recovery codes.
+	Code         string `json:"code"`
+	RecoveryCode string `json:"recovery_code"`
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username string) {
@@ -77,16 +103,15 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, username s
 		return
 	}
 	s.setSessionCookie(w, id)
-	writeJSON(w, http.StatusOK, sessionInfo{Authenticated: true, Username: username, CSRFToken: s.auth.CSRFToken(id), BusinessTimezone: s.businessTimezone(), Onboarding: s.onboardingOpen(r.Context())})
+	writeJSON(w, http.StatusOK, s.signedIn(r.Context(), username, s.auth.CSRFToken(id)))
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	ip := s.clientIP(r)
 	var c credentials
 	if !readJSON(w, r, &c) {
 		return
 	}
-	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok {
 		writeRateLimited(w, wait)
 		s.record(r, "auth.login", "", audit.Denied, map[string]any{"reason": "rate_limited"})
@@ -101,11 +126,47 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "auth.invalid_credentials", nil)
 		return
 	}
+	tf, err := s.auth.GetTwoFactor(r.Context())
+	if err != nil {
+		attempt.Cancel()
+		s.writeInternal(w, r, err)
+		return
+	}
+	via := ""
+	if tf.Enabled {
+		reason, err := s.secondFactor(r.Context(), c.Code, c.RecoveryCode)
+		switch {
+		case err != nil:
+			attempt.Cancel()
+			s.writeInternal(w, r, err)
+			return
+		case reason == "missing":
+			// The password was right; the panel now asks for the code. Not a failure.
+			attempt.Cancel()
+			writeError(w, http.StatusUnauthorized, "auth.code_required", nil)
+			return
+		case reason != "":
+			attempt.Fail()
+			s.record(r, "auth.login", "", audit.Failed, map[string]any{"reason": reason})
+			writeError(w, http.StatusUnauthorized, "auth.invalid_code", nil)
+			return
+		}
+		via = "totp"
+		if c.RecoveryCode != "" {
+			via = "recovery_code"
+		}
+	}
 	attempt.Succeed()
 	s.syncLimiterPassword(r.Context())
 	done := s.recoverySpace()
 	defer done()
-	s.record(r, "auth.login", "", audit.OK, nil)
+	var details map[string]any
+	if via != "" {
+		details = map[string]any{"second_factor": via}
+	}
+	// A sign-in that succeeded is the user's own; a failed one stays anonymous and never records
+	// the name that was typed.
+	s.record(r.WithContext(context.WithValue(r.Context(), auditActorKey{}, c.Username)), "auth.login", "", audit.OK, details)
 	s.startSession(w, r, c.Username)
 }
 
@@ -146,8 +207,7 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "setup.invalid_language", nil)
 		return
 	}
-	ip := s.clientIP(r)
-	attempt, _, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, _, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok || !s.setup.Consume(req.Token) {
 		if attempt != nil {
 			attempt.Fail()
@@ -176,6 +236,9 @@ func (s *Server) createAdmin(w http.ResponseWriter, r *http.Request) {
 	if err := s.setOnboarding(r.Context(), true); err != nil {
 		s.log.Error("cannot open the first steps", "error", err)
 	}
+	if err := s.markWhatsNewSeen(r.Context()); err != nil {
+		s.log.Error("cannot store the version as seen", "error", err)
+	}
 	s.startSession(w, r, req.Username)
 }
 
@@ -202,8 +265,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		s.writeInternal(w, r, err)
 		return
 	}
-	ip := s.clientIP(r)
-	attempt, wait, ok := s.beginAuthAttempt(r.Context(), ip)
+	attempt, wait, ok := s.beginAuthAttempt(r.Context(), s.attemptAddress(r))
 	if !ok {
 		writeRateLimited(w, wait)
 		return

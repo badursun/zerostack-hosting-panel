@@ -16,6 +16,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
+	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
@@ -28,10 +29,13 @@ import (
 const adminUsage = `Usage:
   zerostack admin create [--username NAME] [--password-stdin]  create the single administrator
   zerostack admin reset-password [--password-stdin]           set a new password, end all sessions
+  zerostack admin disable-2fa                                  turn off two-factor sign-in, end all sessions
   zerostack admin gen-key                                      print a new ZEROSTACK_SECRET_KEY
   zerostack admin key-id                                       print the configured key's ID
+  zerostack admin rotate-key [--dry-run] < new.key             re-encrypt stored secrets under a new key (stop control first)
   zerostack admin rollback [--restore-database]                return to the release before the last update
   zerostack admin remove-routes [--yes]                       remove ZeroStack's routes from the existing proxy (stop control first)
+  zerostack admin import-sites [--dry-run] <folder|zip>        add one site per ZIP, with the export tool's site.json (stop control first)
 `
 
 func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
@@ -62,8 +66,14 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		return 0
 	case "rollback":
 		return adminRollback(rest, stdout, stderr)
+	case "rotate-key":
+		return adminRotateKey(rest, stdin, stdout, stderr)
+	case "import-sites":
+		return adminImportSites(rest, stdout, stderr)
 	case "remove-routes":
 		return adminRemoveRoutes(rest, stdin, stdout, stderr)
+	case "disable-2fa":
+		return adminDisable2FA(rest, stdout, stderr)
 	case "create", "reset-password":
 	default:
 		fmt.Fprint(stderr, adminUsage)
@@ -105,6 +115,9 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		err = store.CreateAdmin(ctx, *username, password)
 		if err == nil {
 			_ = log.Record(ctx, audit.Entry{Actor: "cli", Action: "auth.setup", Target: *username, Result: audit.OK})
+			if err := control.MarkReleaseSeen(ctx, d.W, buildinfo.Version); err != nil {
+				fmt.Fprintln(stderr, "cannot store the version as seen:", err)
+			}
 			fmt.Fprintf(stdout, "administrator %q created\n", *username)
 		}
 	case "reset-password":
@@ -117,6 +130,67 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	return 0
+}
+
+// adminDisable2FA is the way back in when the authenticator app and the recovery codes are lost:
+// it turns the second sign-in step off, forgets its secret and recovery codes and ends every
+// session. It needs no secret key (the secret is deleted, not read).
+func adminDisable2FA(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("admin disable-2fa", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configFile := fs.String("config", "", "env file with ZEROSTACK_* settings")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	cfg, err := config.Load(config.ModeAdmin, os.LookupEnv, *configFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "invalid configuration:\n%v\n", err)
+		return 1
+	}
+	if code, done := useInstalledRelease(cfg, append([]string{"admin", "disable-2fa"}, args...), stderr); done {
+		return code
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, control.DBPath(cfg.DataDir))
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer d.Close()
+	tx, err := d.W.BeginTx(ctx, nil)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer tx.Rollback()
+	var at int64
+	if err := tx.QueryRowContext(ctx, `SELECT totp_enabled_at FROM admin WHERE id = 1`).Scan(&at); err != nil {
+		fmt.Fprintln(stderr, "no administrator:", err)
+		return 1
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM secrets WHERE name IN ('auth.totp', 'auth.totp.pending')`); err == nil {
+		err = auth.DisableTwoFactorTx(ctx, tx)
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `DELETE FROM sessions`)
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	} else {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_ = audit.New(d.W, d.R).Record(ctx, audit.Entry{Actor: "cli", Action: "auth.2fa_disable", Result: audit.OK, Details: map[string]any{"was_on": at > 0}})
+	if at == 0 {
+		fmt.Fprintln(stdout, "two-factor sign-in was already off; all sessions ended")
+	} else {
+		fmt.Fprintln(stdout, "two-factor sign-in turned off; all sessions ended")
 	}
 	return 0
 }

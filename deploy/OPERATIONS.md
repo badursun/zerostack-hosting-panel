@@ -30,9 +30,77 @@ the route is gone when Caddy loads that file again. `docker compose logs control
 | `ZEROSTACK_SECRET_KEY` from `.env` | Stored secrets and the database backup can only be read with it. Nobody can recover it. |
 | Address, bucket and keys of the backup storage | A new server needs them to get the backups. |
 
-Do not change the key of a running installation: what was stored with the old one cannot be read any more.
+Without `ZEROSTACK_SECRET_KEY` a backup cannot be fully restored. The panel asks for a copy after the setup
+(Settings > Security > Secret key) and reminds you on the overview until you confirm it.
 `docker compose exec control zerostack admin key-id` prints a short ID of the key, to compare a copy
 without showing the key itself.
+
+### Changing the secret key
+
+Do not just replace the key in `.env`: what was stored with the old one could not be read any more. Change it
+with `admin rotate-key`, which encrypts every stored secret (mail, Cloudflare, backup storage, Git and Turnstile
+keys, webhook secrets) and the stored form messages again under the new key:
+
+```sh
+docker compose run --rm --no-deps -T control admin gen-key > new.key   # keep this file until the end
+docker compose stop control origin
+docker compose run --rm --no-deps -T control admin rotate-key --dry-run < new.key
+docker compose run --rm --no-deps -T control admin rotate-key < new.key
+```
+
+Then put the content of `new.key` into `.env` as `ZEROSTACK_SECRET_KEY`, start with `docker compose up -d`, copy
+the new key to a safe place, confirm it in the panel and delete `new.key`. The command refuses while control is
+running. It ends every session and records the change in the audit log with the IDs of both keys. If it stops
+half-way, run the same command with the same new key again: what is already under the new key is skipped.
+
+**Backups.** Restore points and archived audit months made before the change stay in the storage and open only with
+the old key, whichever release wrote them (each file's own key is derived from `ZEROSTACK_SECRET_KEY`); the panel
+marks them as taken with a different key, and retention removes them once three new ones exist. Take a backup right
+after the change. Keep the old key as long as you may need an older restore point: on a new server it is recovered
+with the old key (see **After losing the server**), and the key can be changed again afterwards.
+
+### If the key is lost
+
+- **The server is still there.** Sites, settings and backups in the storage stay as they are. Put a new key into
+  `.env` (`admin gen-key`) and start again: the panel cannot read what was stored with the old key, so enter the
+  stored passwords and keys again (mail, Cloudflare, backup storage, Git accounts, Turnstile). The overview says how many,
+  Settings > Security lists them, and each affected setting is marked; the log of control names them once at start. Form messages that
+  were waiting cannot be read any more. Restore points made with the old key cannot be used; take a new backup.
+- **The server is gone too.** The database in the backups cannot be read without the key, so the full `restore`
+  cannot bring the installation back. The site files are stored unencrypted, and the sites come back with them:
+  install ZeroStack on the new server as usual (with a new key), put the storage into `.env` as in **After losing
+  the server**, then run
+
+  ```sh
+  docker compose stop control origin
+  docker compose run --rm --no-deps control restore --sites-only --dry-run
+  docker compose run --rm --no-deps control restore --sites-only --trust-storage
+  docker compose up -d
+  ```
+
+  The first command lists the sites of the newest restore point (`--snapshot ID` picks another) and changes
+  nothing. Without the old key the restore point cannot be verified, so the second command needs
+  `--trust-storage`: use it only with your own storage. Every site comes back with its files, name, domains, dates,
+  redirects and form settings; each archive is checked against its checksum, and a site that fails does not stop
+  the others (run the command again for it). Settings, the mail, Cloudflare and backup storage connections, Git
+  accounts and deploy keys, Turnstile keys, form messages and the audit log are lost; set them up again in the
+  panel.
+
+## Securing the server
+
+At its end the installer prints a few recommendations, only those that apply. It reads the firewall
+(`ufw status`, `firewall-cmd --state`), the public listeners (`ss -ltn`) and the SSH settings (`sshd -T`), and
+changes none of them:
+
+- **Firewall.** Only SSH, 80 and 443 need to be reachable. With ufw: `ufw allow OpenSSH`, `ufw allow 80,443/tcp`,
+  `ufw enable`. Ports that Docker publishes go around ufw's rules, so close a container's port in its own
+  Compose file, or filter at your provider. Let SSH through before you turn a firewall on.
+- **SSH.** Sign in with a key, then set `PasswordAuthentication no` in `/etc/ssh/sshd_config` and reload sshd.
+  Keep the current session open until a new one with the key works.
+- **In the panel.** Turn on two-factor sign-in (Settings → Security), copy the secret key (see above), connect
+  backup storage (Settings → Backups) and install updates when the panel shows one (Settings → Update).
+
+The panel's first steps list the same items; the panel itself cannot see the firewall or SSH from its container.
 
 ## Updates
 
@@ -54,7 +122,7 @@ Sites stay online all the time.
 Update it to a release with:
 
 ```sh
-TAG=v0.1.0
+TAG=v0.2.0
 digest=$(curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")
 case "$digest" in sha256:*) ;; *) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
 hex=${digest#sha256:}
@@ -143,6 +211,29 @@ put the old key in `.env` and run it again. The administrator, the
 settings and all sites come back; then point the DNS records to the new server. Moving to another server
 works the same way: make a backup in the panel first, and stop the old installation.
 
+## Bringing many sites in at once
+
+In the panel, pick or drop several ZIPs on **New site** (with their `.site.json` files, if the export tool made
+them). Each ZIP gets a row with its name and domain filled in; taken and repeated domains are marked. **Import**
+creates the sites two at a time, each with its redirects, and the panel stays running. The command below does the
+same for a folder on the server, which is handier for very many or very large ZIPs.
+
+Put one ZIP per site in a folder: either the output of the site export tool (`tools/siteexport`, a ZIP and its
+`.site.json` with name, domain and the redirects from the old addresses), or ZIPs named after their domain
+(`example.com.zip`). Then, with control stopped:
+
+```sh
+docker compose stop control origin
+docker compose run --rm --no-deps -v "$PWD/exports:/exports:ro" control admin import-sites --dry-run /exports
+docker compose run --rm --no-deps -v "$PWD/exports:/exports:ro" control admin import-sites /exports
+docker compose up -d
+```
+
+Each ZIP becomes a site, published like a new site in the panel, with its redirects and an end date one year
+from today. A domain that is already a site is skipped, so the command can run again after fixing a failed one.
+A site whose redirects are refused (a loop, a repeated old address) is not created, the same as in the panel.
+A single ZIP that holds the ZIPs works too. Control checks the domains and makes the routes when it starts.
+
 ## Forgotten password
 
 ```sh
@@ -150,6 +241,29 @@ docker compose exec control zerostack admin reset-password
 ```
 
 It asks for the new password and signs out everyone. The panel can stay open meanwhile.
+
+**Too many wrong passwords.** After five wrong passwords from one address (IPv6: one /64) that address waits,
+first a minute, then longer up to an hour; after twenty from one range (IPv4 /24, IPv6 /48) the whole range waits,
+except an address that signed in successfully during the last day. `reset-password` ends every wait.
+
+**Panel behind a CDN.** When the panel's address goes through a CDN such as Cloudflare's proxy, every request
+arrives from the CDN's servers. Add the CDN's address ranges to `ZEROSTACK_TRUSTED_PROXIES` (beside the local
+proxy), so the limits above count the visitor's address from `X-Forwarded-For` and not the CDN's. Without this,
+anyone using the same CDN servers shares your limits.
+
+## Lost authenticator app
+
+When two-factor sign-in is on, a recovery code (saved when it was turned on) signs in instead of the
+app's code; each code works once. If the phone and the recovery codes are both lost:
+
+```sh
+docker compose exec control zerostack admin disable-2fa
+```
+
+It turns two-factor sign-in off, forgets its key and recovery codes and signs out everyone; the password
+stays. Turn it on again in Settings → Security. The app's key is stored encrypted under
+`ZEROSTACK_SECRET_KEY` and moves with `admin rotate-key`; after restoring with another key only a recovery
+code or this command gets in.
 
 ## When something is wrong
 
@@ -168,6 +282,11 @@ docker compose logs --tail 100 origin     # the sites
   makes a new code until there is an administrator.
 - **A domain has no certificate:** the site's "Domains and SSL" says what is missing. Most often its DNS does
   not point to this server yet.
+- **The panel answers "431 Request Header Fields Too Large":** the browser sends too many cookies. A previewed
+  site can set cookies for the whole domain (`example.com`) that the panel and the preview host share, and the
+  browser then sends them to the panel too. Delete the cookies of that domain in the browser's site settings and
+  reload. To rule it out, put previews under a domain of their own: set `ZEROSTACK_PREVIEW_HOST` to a name of
+  another registered domain (for example `preview.example.net`, with its DNS record and certificate) and restart.
 - **Everything else:** Settings > Server > "Open the setup steps" checks storage, web server, DNS and
   certificate of the panel.
 

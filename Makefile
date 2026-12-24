@@ -38,18 +38,35 @@ dev: ## Run control on 127.0.0.1:8080 (run `pnpm --dir web dev` alongside for th
 	ZEROSTACK_SECRET_KEY=$${ZEROSTACK_SECRET_KEY:-ZGV2LW9ubHktbm90LWEtc2VjcmV0LTMyLWJ5dGVzISE=} ZEROSTACK_LOG_FORMAT=text ZEROSTACK_DEV=true \
 	go run ./cmd/zerostack control
 
+# Parallel tests per package: enough to finish the control tests well within the package timeout,
+# few enough to leave a shared machine usable.
+TEST_PARALLEL ?= 4
+# Every Go test runs (-count=1) locally, on pull requests to main and in the release. CI towards
+# develop sets GO_TEST_COUNT= so Go's test cache skips the packages whose inputs did not change.
+GO_TEST_COUNT ?= -count=1
+
 .PHONY: go-check
-go-check: ## Go formatting, vet, staticcheck, race tests, vulnerability scan
+go-check: ## Go formatting, go.mod tidiness, vet, staticcheck, race tests, vulnerability scan
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
+	@go mod tidy -diff || { echo "go.mod/go.sum are not tidy: run go mod tidy"; exit 1; }
 	go vet ./...
 	go tool staticcheck ./...
-	go test -race -tags nodynamic -count=1 ./...
+	go test -race -tags nodynamic $(GO_TEST_COUNT) -parallel $(TEST_PARALLEL) ./...
 	go tool govulncheck ./...
+
+# VITEST_CHANGED=<git ref> (CI towards develop): only the unit tests related to the files changed
+# since that ref; vitest runs them all when its config or the dependencies changed.
+VITEST_CHANGED ?=
 
 .PHONY: web-check
 web-check: ## Web lint, i18n, typecheck, tests, build, production dependency audit
 	$(PNPM) audit --prod
+ifeq ($(VITEST_CHANGED),)
 	$(PNPM) check
+else
+	$(PNPM) lint && $(PNPM) i18n:check && $(PNPM) typecheck && \
+	$(PNPM) exec vitest run --changed $(VITEST_CHANGED) --passWithNoTests && $(PNPM) build
+endif
 
 .PHONY: notices
 notices: ## Regenerate THIRD_PARTY_NOTICES from the Go and web dependencies
@@ -57,8 +74,12 @@ notices: ## Regenerate THIRD_PARTY_NOTICES from the Go and web dependencies
 	mv THIRD_PARTY_NOTICES.tmp THIRD_PARTY_NOTICES
 
 .PHONY: notices-check
-notices-check: ## Fail if THIRD_PARTY_NOTICES is out of date
+notices-check: ## Fail if THIRD_PARTY_NOTICES is out of date (NOTICES=buildable: only if it cannot be made)
+ifeq ($(NOTICES),buildable)
+	@scripts/third-party-notices.py > /dev/null
+else
 	@scripts/third-party-notices.py | diff -u THIRD_PARTY_NOTICES - || { echo "THIRD_PARTY_NOTICES is stale; run: make notices"; exit 1; }
+endif
 
 .PHONY: systemd-check
 systemd-check: ## Verify the systemd units with systemd-analyze (Linux)
@@ -109,6 +130,10 @@ e2e: build ## Browser tests (Playwright) against the real binary
 screenshots: build ## Take the README screenshots again (Playwright, sample data) into assets/screenshots
 	scripts/readme-screenshots.sh
 
+.PHONY: ui-shots
+ui-shots: build ## Screenshot matrix for UI review: LABEL=before|after (default before) into .project/ui-shots/<LABEL>; index.html compares two
+	UI_SHOTS_LABEL=$(or $(LABEL),before) scripts/sample-panel.sh node scripts/ui-shots.mjs
+
 .PHONY: site
 site: ## Build the project page into site/dist (needs Node 24, no packages)
 	node site/build.mjs
@@ -120,6 +145,14 @@ site-preview: site ## Build the project page and serve it on http://127.0.0.1:87
 .PHONY: final-check
 final-check: ## Run every check, smoke test, rehearsal and browser project once (FINAL_CHECK_JOBS limits parallelism)
 	scripts/final-check.sh
+
+.PHONY: siteexport
+siteexport: ## Build the separate site export tool (tools/siteexport; not part of the ZeroStack binary)
+	cd tools/siteexport && go build -o ../../bin/siteexport .
+
+.PHONY: siteexport-test
+siteexport-test: ## Tests of the site export tool (needs Chrome or Chromium for the browser test)
+	cd tools/siteexport && go test -count=1 ./...
 
 .PHONY: smoke
 smoke: build ## End-to-end smoke test of the real binary (control + origin)
@@ -150,6 +183,10 @@ release-files: web ## Release binaries, checksums and unsigned description in di
 	rm -rf dist && mkdir dist
 	set -e; for arch in amd64 arm64; do \
 	  CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack_linux_$$arch ./cmd/zerostack; \
+	done
+	set -e; for p in darwin/arm64 darwin/amd64 windows/amd64 linux/amd64 linux/arm64; do \
+	  os=$${p%/*}; arch=$${p#*/}; ext=; if [ $$os = windows ]; then ext=.exe; fi; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS_BUILD) -o dist/zerostack-mcp_$${os}_$$arch$$ext ./cmd/zerostack-mcp; \
 	done
 	cp deploy/compose/standalone/compose.yml dist/compose-standalone.yml
 	cp deploy/compose/caddy/compose.yml dist/compose-caddy.yml

@@ -7,6 +7,18 @@ export function auditActionLabel(t: Translate, action: string): string {
   return label === key ? action : label
 }
 
+/** Who did it: the agent and MCP clients by name, everyone else as recorded. */
+export function auditActorLabel(t: Translate, actor: string, siteName?: string): string {
+  if (actor.startsWith('agent:')) return [t('agent.title'), siteName].filter(Boolean).join(' · ')
+  if (actor.startsWith('mcp:')) return `MCP · ${actor.slice('mcp:'.length)}`
+  return actor
+}
+
+/** The name of an entry's result. */
+export function auditResultLabel(result: string): MessageKey {
+  return result === 'ok' ? 'audit.result.ok' : result === 'denied' ? 'audit.result.denied' : 'audit.result.failed'
+}
+
 type AuditStateEntry = { id: number; action: string; target: string; result: string; details?: Record<string, unknown> }
 
 /** The state a site was in before each successful state action on the loaded page, oldest first. */
@@ -39,7 +51,7 @@ export function auditEntryActionLabel(t: Translate, entry: AuditStateEntry, stat
 /** The actions the control handlers write, grouped for the filter menu. The key is also the
  * bare group name the API accepts as an action filter. */
 export const auditActionGroups: { key: string; label: MessageKey; actions: readonly string[] }[] = [
-  { key: 'auth', label: 'audit.filter.auth', actions: ['auth.login', 'auth.logout', 'auth.setup', 'auth.password_change', 'auth.sessions_revoked'] },
+  { key: 'auth', label: 'audit.filter.auth', actions: ['auth.login', 'auth.logout', 'auth.setup', 'auth.password_change', 'auth.sessions_revoked', 'auth.2fa_setup', 'auth.2fa_enable', 'auth.2fa_disable', 'auth.2fa_recovery'] },
   {
     key: 'site',
     label: 'audit.filter.sites',
@@ -65,7 +77,7 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
       'site.loadtest',
     ],
   },
-  { key: 'file', label: 'audit.filter.files', actions: ['file.write', 'file.upload', 'file.mkdir', 'file.rename', 'file.delete'] },
+  { key: 'file', label: 'audit.filter.files', actions: ['file.write', 'file.upload', 'file.mkdir', 'file.rename', 'file.move', 'file.delete'] },
   { key: 'domain', label: 'audit.filter.domains', actions: ['domain.certificate'] },
   { key: 'git', label: 'audit.filter.git', actions: ['git.account_connected', 'git.account_removed'] },
   { key: 'settings', label: 'audit.filter.settings', actions: ['settings.update', 'health.check'] },
@@ -74,6 +86,65 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
   { key: 'mail', label: 'audit.filter.mail', actions: ['mail.test'] },
   { key: 'update', label: 'audit.filter.update', actions: ['update.check', 'update.apply', 'update.settings'] },
   { key: 'audit', label: 'audit.filter.audit', actions: ['audit.archive_download'] },
+  {
+    key: 'mcp',
+    label: 'audit.filter.mcp',
+    actions: [
+      'mcp.token_created',
+      'mcp.token_revoked',
+      'mcp.auth',
+      'mcp:list_sites',
+      'mcp:site_status',
+      'mcp:list_files',
+      'mcp:read_file',
+      'mcp:search',
+      'mcp:list_releases',
+      'mcp:job_status',
+      'mcp:site_report',
+      'mcp.confirmation_confirmed',
+      'mcp.confirmation_rejected',
+      'mcp:redirects_get',
+      'mcp:holding_get',
+      'mcp:confirmation_status',
+      'mcp:write_file',
+      'mcp:delete_file',
+      'mcp:rename_file',
+      'mcp:make_dir',
+      'mcp:replace_site_zip',
+      'mcp:replace_site_url',
+      'mcp:deploy_git',
+      'mcp:redirects_set',
+      'mcp:holding_set',
+      'mcp:rollback',
+      'mcp:purge_cache',
+      'mcp:analyze',
+      'mcp:optimize',
+      'mcp:set_site_state',
+    ],
+  },
+  {
+    key: 'agent',
+    label: 'audit.filter.agent',
+    actions: [
+      'agent.session_created',
+      'agent.message',
+      'agent.turn',
+      'agent.stopped',
+      'agent.model_changed',
+      'agent.session_deleted',
+      'agent.upload',
+      'file.place_upload',
+      'images.resize',
+      'draft.create',
+      'draft.preview',
+      'draft.publish',
+      'draft.discard',
+      'agent.provider_added',
+      'agent.provider_changed',
+      'agent.provider_checked',
+      'agent.provider_removed',
+    ],
+  },
 ]
 
 export const auditResults = ['', 'ok', 'failed', 'denied'] as const

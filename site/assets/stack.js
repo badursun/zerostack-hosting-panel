@@ -1,6 +1,7 @@
 // The stack of blocks in the first section, drawn with plain WebGL2 and no library.
 // It starts as a full hosting stack, loses what a static site does not need and then follows the
-// scroll position through the three parts that are left. Nothing is drawn while nothing moves.
+// scroll position through the three parts that are left. A fourth block, the guest, comes down at the end
+// and stays above the others without touching them. Nothing is drawn while nothing moves.
 
 const H = 0.42 // height of a block
 const GAP = 0.012
@@ -12,6 +13,7 @@ const ORANGE = [0.8, 0.108, 0.026]
 const BLUE = [0.013, 0.122, 0.5]
 const YELLOW = [0.92, 0.47, 0.012]
 const GREY = [0.165, 0.155, 0.15]
+const PAPER = [0.8, 0.74, 0.68]
 const LIGHT_INK = [1, 1, 1]
 const DARK_INK = [0.02, 0.016, 0.012]
 
@@ -199,8 +201,8 @@ function labelTexture(gl, texts, font) {
 }
 
 /**
- * labels: { control, origin, data, extra: [5 texts] }. font: a loaded font family.
- * Resolves to scroll(0..3), still(boolean), again() or null when WebGL2 is missing.
+ * labels: { control, origin, data, guest, extra: [5 texts] }. font: a loaded font family.
+ * Resolves to scroll(0..4), still(boolean), again() or null when WebGL2 is missing.
  */
 export async function createStack(canvas, labels, font) {
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'low-power' })
@@ -220,7 +222,9 @@ export async function createStack(canvas, labels, font) {
     make(e[4], GREY, LIGHT_INK, -0.05),
     make(labels.control, ORANGE, DARK_INK, -0.2, 2),
   ]
-  const texture = labelTexture(gl, blocks.map((b) => b.label), font)
+  const guest = Object.assign(make(labels.guest, PAPER, DARK_INK, 0.26), { x: 0, y: 0, z: 0, yaw: 0, tilt: 0, alpha: 0, dim: 1 })
+  const everything = [...blocks, guest]
+  const texture = labelTexture(gl, everything.map((b) => b.label), font)
 
   const mesh = blockGeometry(), count = mesh.length / 8
   const floor = new Float32Array([[-9, -9], [-9, 9], [9, 9], [-9, -9], [9, 9], [9, -9]].flatMap(([x, z]) => [x, 0, z, 0, 1, 0, -1, -1]))
@@ -261,7 +265,12 @@ export async function createStack(canvas, labels, font) {
   }
 
   const focusOf = (b) => (b.keep < 0 ? 0 : clamp(1 - Math.abs(step - (3 - b.keep))))
-  const spread = () => smooth(step) * 0.5
+  const here = () => smooth((step - 3.12) / 0.8) // the guest: 0 is away, 1 is above the stack
+  const spread = () => smooth(step) * 0.5 * (1 - here())
+  function visit(top) {
+    const h = here(), away = 1 - h
+    Object.assign(guest, { alpha: clamp(h * 2.4), x: 0.1 - away * 2.6, y: top + 0.46 + away * 1.5, z: 0.12 + away * 0.9, yaw: guest.rest - away * 1.1, tilt: 0.07 + away * 0.26 })
+  }
 
   function advance(dt) {
     let busy = false
@@ -305,25 +314,27 @@ export async function createStack(canvas, labels, font) {
       b.yaw = b.rest * (0.35 + 0.65 * settled) * (1 - 0.6 * f)
       b.x = f * 0.16
       b.z = f * 0.42
-      b.dim = 1 - focused * 0.68 * (1 - f)
+      b.dim = 1 - focused * (0.68 - 0.34 * here()) * (1 - f)
     })
+    visit(floorAt)
     return busy || clock < LEAVE_FROM + leaving.length * LEAVE_EVERY + 1.2
   }
 
   function finish() { // the last picture, without the way there
     clock = 99
-    step = wanted
+    step = Math.round(wanted)
     let at = 0
     blocks.forEach((b) => {
       if (b.keep < 0) { b.gone = true; b.alpha = 0; return }
       const f = focusOf(b)
-      Object.assign(b, { gone: false, alpha: 1, x: 0, z: 0, y: at, vy: 0, tilt: 0, yaw: b.rest, dim: 1 - smooth(step) * 0.68 * (1 - f) })
+      Object.assign(b, { gone: false, alpha: 1, x: 0, z: 0, y: at, vy: 0, tilt: 0, yaw: b.rest, dim: 1 - smooth(step) * (0.68 - 0.34 * here()) * (1 - f) })
       at += H + GAP
     })
+    visit(at)
   }
 
   /* ---- drawing ---- */
-  const tallness = () => blocks.reduce((m, b) => (b.gone ? m : Math.max(m, b.y + H)), 0)
+  const tallness = () => blocks.reduce((m, b) => (b.gone ? m : Math.max(m, b.y + H)), here() * (guest.y + H))
   let camera = null
 
   function draw(dt) {
@@ -344,7 +355,7 @@ export async function createStack(canvas, labels, font) {
     const shiftY = wide ? -0.06 + f * 0.13 : -0.44 + f * 0.86
     const view = mul(perspective(FOV, aspect, 0.5, 60, shiftX, shiftY), lookAt(eye, [0, camera.y, 0]))
     // Blocks that fade out are drawn last, over the solid ones.
-    const seen = blocks.filter((b) => b.alpha > 0.004).sort((a, b) => (a.alpha < 1) - (b.alpha < 1))
+    const seen = everything.filter((b) => b.alpha > 0.004).sort((a, b) => (a.alpha < 1) - (b.alpha < 1))
     const model = (b, mirror) => place(b.x, b.y, b.z, b.yaw, b.tilt, mirror)
 
     // 1. what the light sees
@@ -369,14 +380,14 @@ export async function createStack(canvas, labels, font) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture); gl.uniform1i(u.uLabels, 0)
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shadow); gl.uniform1i(u.uShadow, 1)
     gl.uniformMatrix4fv(u.uView, false, view); gl.uniformMatrix4fv(u.uLight, false, light)
-    gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uSun, sun); gl.uniform1f(u.uRows, blocks.length)
+    gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uSun, sun); gl.uniform1f(u.uRows, everything.length)
     const paint = (mirror) => {
       gl.frontFace(mirror ? gl.CW : gl.CCW)
       gl.uniform1f(u.uMirror, mirror ? 1 : 0); gl.uniform1i(u.uKind, 0)
       for (const b of seen) {
         gl.uniformMatrix4fv(u.uModel, false, model(b, mirror))
         gl.uniform3fv(u.uColor, b.color); gl.uniform3fv(u.uInk, b.ink)
-        gl.uniform1f(u.uAlpha, b.alpha); gl.uniform1f(u.uDim, b.dim); gl.uniform1f(u.uRow, blocks.indexOf(b))
+        gl.uniform1f(u.uAlpha, b.alpha); gl.uniform1f(u.uDim, b.dim); gl.uniform1f(u.uRow, everything.indexOf(b))
         gl.drawArrays(gl.TRIANGLES, 0, count)
       }
     }

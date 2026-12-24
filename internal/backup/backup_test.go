@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -576,5 +578,119 @@ func TestBackupCarriesOwnerAndFormsFields(t *testing.T) {
 	}
 	if owner != "owner@example.com" || notice != 1 || enabled != 1 || gotSettings != settings {
 		t.Fatalf("restored metadata: %q %d %d %q", owner, notice, enabled, gotSettings)
+	}
+}
+
+// D9: a restore point planted far in the future in the storage neither decides the next names
+// nor the newest point, and retention still runs.
+func TestFutureRestorePointIsIgnored(t *testing.T) {
+	f := newFx(t)
+	a := f.site("a.example.com", "A1")
+	f.s3.Objects["zs/snapshots/99991231T235959Z/manifest.json"] = []byte("x")
+	f.backup()
+	f.p.DeployContent(ctx, a, f.zip("A2"), "replace", "")
+	f.backup()
+	ids, err := f.m.SnapshotIDs(ctx)
+	if err != nil || len(ids) != 3 || ids[0] != "99991231T235959Z" {
+		t.Fatalf("ids %v %v", ids, err)
+	}
+	latest, err := f.m.LatestSnapshotID(ctx)
+	if err != nil || latest != ids[1] || !(ids[2] < ids[1]) {
+		t.Fatalf("latest %q of %v: %v", latest, ids, err)
+	}
+	if _, err := f.m.Snapshot(ctx, latest); err != nil {
+		t.Fatalf("newest real point unreadable: %v", err)
+	}
+	if _, err := f.m.Prune(ctx); err != nil {
+		t.Fatalf("retention stopped by the planted point: %v", err)
+	}
+	res, err := f.m.Restore(ctx, latest, []string{a}, false)
+	if err != nil || res[0].Err != nil || f.html(f.p, a) != "A2" {
+		t.Fatalf("restore: %+v %v", res, err)
+	}
+}
+
+// D9: an archive swapped in the storage for other bytes of the same size is found and uploaded
+// again within a week, instead of being reused while the backup reports success.
+func TestSwappedArchiveIsUploadedAgain(t *testing.T) {
+	f := newFx(t)
+	a := f.site("a.example.com", "A1")
+	if up := f.backup(); len(up) != 1 {
+		t.Fatalf("first run uploaded %v", up)
+	}
+	if up := f.backup(); len(up) != 0 {
+		t.Fatalf("unchanged site uploaded again at once: %v", up)
+	}
+	key := f.s3.Keys("zs/sites/" + a + "/")[0]
+	f.s3.Objects[key] = bytes.Repeat([]byte{0}, len(f.s3.Objects[key]))
+	f.now = f.now.Add(archiveVerifyEvery)
+	if up := f.backup(); len(up) != 1 || up[0] != key {
+		t.Fatalf("swapped archive not uploaded again: %v", up)
+	}
+	ids, _ := f.m.SnapshotIDs(ctx)
+	f.p.DeployContent(ctx, a, f.zip("live"), "replace", "")
+	if res, err := f.m.Restore(ctx, ids[0], []string{a}, false); err != nil || res[0].Err != nil || f.html(f.p, a) != "A1" {
+		t.Fatalf("restore after the swap: %+v %v", res, err)
+	}
+}
+
+// Restore points written before the bound format sit beside newer ones: both kinds of database
+// copy open, and a recovery from either works.
+func TestRestorePointsInBothFormatsRecover(t *testing.T) {
+	f := newFx(t)
+	f.site("a.example.com", "A1")
+	f.m.olderFormat = true
+	f.backup()
+	f.m.olderFormat = false
+	f.site("b.example.com", "B1")
+	f.backup()
+	ids, err := f.m.SnapshotIDs(ctx)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("restore points %v %v", ids, err)
+	}
+	magics := map[string]bool{}
+	for k, b := range f.s3.Objects {
+		if strings.Contains(k, "/control/") {
+			magics[string(b[:6])] = true
+		}
+	}
+	if !magics[cryptMagic] || !magics[cryptMagicV2] {
+		t.Fatalf("expected one database copy in each format, got %v", magics)
+	}
+	for i, id := range ids {
+		dir := t.TempDir()
+		m := New(f.m.Store, "zs", nil, nil, filepath.Join(dir, "control", "tmp"), master, quiet)
+		rec, err := m.Recover(ctx, id, filepath.Join(dir, "control", "zerostack.db"), false, quiet, func(d *db.DB) (*publish.Publisher, error) {
+			return publish.New(d, dir, "panel.example.org", time.UTC, quiet)
+		})
+		if err != nil || rec == nil || len(rec.Sites) == 0 {
+			t.Fatalf("restore point %d (%s): %+v %v", i, id, rec, err)
+		}
+	}
+}
+
+// A restore point whose signed manifest says the database copy is in the bound format does not
+// accept an older-format copy in its place, even one with matching checksum and size.
+func TestBoundRestorePointRefusesOlderCopy(t *testing.T) {
+	f := newFx(t)
+	f.site("a.example.com", "A1")
+	f.backup()
+	ids, _ := f.m.SnapshotIDs(ctx)
+	snap, err := f.m.Snapshot(ctx, ids[0])
+	if err != nil || snap.Control.Format != FormatBound {
+		t.Fatalf("manifest format %q %v", snap.Control.Format, err)
+	}
+	// An older-format copy put in its place, with the checksum and size the manifest would need.
+	var old bytes.Buffer
+	w, _ := encrypt(&old, f.m.key)
+	w.Write([]byte("an older database copy"))
+	w.Close()
+	f.s3.Objects[snap.Control.Key] = old.Bytes()
+	sum := sha256.Sum256(old.Bytes())
+	a := snap.Control
+	a.SHA256, a.Size = hex.EncodeToString(sum[:]), int64(old.Len())
+	err = f.m.recoverDB(ctx, a, filepath.Join(t.TempDir(), "zerostack.db"))
+	if code(err) != "restore.archive_damaged" {
+		t.Fatalf("older copy in a bound restore point: %v", err)
 	}
 }

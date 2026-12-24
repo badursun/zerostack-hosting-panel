@@ -25,12 +25,12 @@ func Fold(ix *Index) *Folded {
 		add(f.files, p)
 	}
 	for _, r := range ix.Redirects {
-		add(f.redirects, r.From)
+		add(f.redirects, RedirectKey(r.From))
 	}
 	return f
 }
 
-// Redirect returns the From of the rule that is meant with path, or "".
+// Redirect returns the key (RedirectKey) of the rule that is meant with path, or "".
 func (f *Folded) Redirect(path string) string { return f.redirects[strings.ToLower(path)] }
 
 // File returns the address of the file or folder that is meant with path, or "".

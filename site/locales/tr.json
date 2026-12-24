@@ -10,6 +10,8 @@
     "label": "Ana menü",
     "features": "Özellikler",
     "panel": "Panel",
+    "architecture": "Mimari",
+    "demand": "Ajan",
     "install": "Kurulum",
     "compare": "Karşılaştırma",
     "faq": "Sorular",
@@ -32,22 +34,29 @@
     "control": "Control",
     "origin": "Origin",
     "data": "SQLite",
+    "guest": "Ajan",
     "extra": ["PHP", "Veritabanı sunucusu", "Posta sunucusu", "FTP", "Node ortamı"]
   },
   "parts": {
     "title": "Geriye üç parça kalır.",
     "items": [
-      { "name": "Control", "text": "İşinizi yaptığınız panel. ZIP, URL veya Git push’unu alır, dosyaları denetler ve bir sürüm olarak yayınlar." },
+      { "name": "Control", "text": "İşinizi yaptığınız panel. ZIP, URL veya Git push’unu alır, dosyaları kontrol eder ve bir sürüm olarak yayınlar." },
       { "name": "Origin", "text": "Ziyaretçinin ulaştığı parça. Yalnızca yayınlanmış dosyaları okur, veritabanına ve panele dokunmaz. Panel kapalıyken de sunmaya devam eder." },
-      { "name": "SQLite", "text": "Siteler, alan adları, yenileme tarihleri ve ayarlar tek dosyada durur. Kurulacak ya da güncellenecek bir veritabanı sunucusu yoktur." }
+      { "name": "SQLite", "text": "Siteler, alan adları, yenileme tarihleri ve ayarlar tek dosyada durur. Kurulacak ya da güncellenecek bir veritabanı sunucusu yoktur." },
+      { "name": "Ajan", "text": "Dördüncü blok yalnızca siz çağırınca gelir. Değişikliği kendi cümlenizle istersiniz; taslağı hazırlar ve kenara çekilir. Neyin yayına gireceğine siz karar verirsiniz.", "link": "Nasıl çalıştığını görün" }
     ]
   },
-  "say": "Bazı siteler yılda iki kez değişir ama her ziyarette PHP ve veritabanı çalıştırır. Dinamik olmaları hiç gerekmiyordu. Burada yalnızca birer dosyalar.",
+  "say": "Bazı siteler yılda iki kez değişir ama her ziyarette PHP ve veritabanı çalıştırır. Dinamik olmaları hiç gerekmiyordu. Burada yalnızca dosyadan ibaretler.",
   "features": {
+    "inside": {
+      "title": "İçeride nasıl çalışıyor",
+      "text": "Bir isteği makinenin içinde izleyin, ziyaretçi gelmeden neyin hazırlandığını görün ve içeri girmeyi deneyin.",
+      "link": "İçine bakın"
+    },
     "title": "Yayına çıktıktan sonra bir müşteri sitesine ne lazımsa",
     "publish": {
       "title": "ZIP, URL veya Git’ten yayınlayın",
-      "text": "Her arşiv önce denetlenir, sonra tek adımda yayına girer. Ziyaretçi yarım kalmış bir yükleme görmez.",
+      "text": "Her arşiv önce kontrol edilir, sonra tek adımda yayına girer. Ziyaretçi yarım kalmış bir yükleme görmez.",
       "window": "Yeni site",
       "tabs": ["ZIP dosyası", "URL", "Git"],
       "busy": "Kontrol ediliyor ve yayına alınıyor…",
@@ -80,7 +89,7 @@
     },
     "forms": {
       "title": "PHP’siz iletişim formu",
-      "text": "Bir satır betik ve bir öznitelik ekleyin. Mesaj denetlenir ve site sahibine e-postayla gider.",
+      "text": "Sayfaya tek satır kod, forma da bir HTML özniteliği ekleyin. Mesaj kontrol edilir ve site sahibine e-postayla gider.",
       "name": "Ad",
       "message": "Mesaj",
       "typedName": "Deniz",
@@ -105,7 +114,7 @@
     },
     "backups": {
       "title": "Yedekler kendi bucket’ınızda",
-      "text": "Cloudflare R2, MinIO veya AWS S3. Yalnızca değişenler yüklenir, tek bir siteyi de geri getirebilirsiniz.",
+      "text": "Cloudflare R2, MinIO veya AWS S3. Yalnızca değişenler yüklenir, tek bir siteyi de geri yükleyebilirsiniz.",
       "window": "Geri yükleme noktaları",
       "sites": ["Harbor Bakery", "Cedar Gallery", "Meadow Portfolio", "Örnek Atölye"],
       "legend": "o gün yüklendi"
@@ -115,39 +124,133 @@
       "items": [
         "Tarayıcıda dosya yöneticisi ve kod düzenleyici",
         "DNS yönlenmeden önce imzalı önizleme bağlantısı",
-        "Gerçek 503 yanıtlı bakım ve askı sayfaları",
+        "Askıda ve bakımda 503 yanıtlı bekletme sayfası",
         "Kırık bağlantı taraması, görselleri WebP’ye çevirme",
         "Cloudflare DNS değişikliğini yapılmadan önce gösterme",
-        "Çalışmazsa kendini geri alan imzalı güncellemeler",
+        "Çalışmazsa eskisine dönen imzalı güncellemeler",
+        "Doğrulama uygulamasıyla iki aşamalı giriş",
+        "Bir klasör dolusu ZIP’ten siteleri birden oluşturma",
         "Tamamen klavyeyle kullanım, Türkçe ve İngilizce"
       ]
     }
   },
   "panel": {
-    "title": "İçine bir bakın",
+    "title": "Panele göz atın",
     "text": "Panelin gerçek ekranları, örnek verilerle.",
     "label": "Panel ekranları",
     "tabs": [
-      { "name": "Genel bakış", "image": "overview", "text": "Bütün siteler, trafikleri ve sırada bitecekler.", "alt": "Site sayıları, trafik grafiği, sunucu yükü ve en yoğun siteleri gösteren Genel bakış sayfası" },
+      { "name": "Genel bakış", "image": "overview", "text": "Bütün siteler, trafikleri ve süresi yaklaşanlar.", "alt": "Site sayıları, trafik grafiği, sunucu yükü ve en yoğun siteleri gösteren Genel bakış sayfası" },
       { "name": "Tek site", "image": "site-summary", "text": "Bir sitenin alan adları, formları, sürümleri ve dosyaları tek yerde.", "alt": "Önizleme, alan adı, Cloudflare, abonelik, formlar, dosyalar ve sürümlerle bir sitenin özeti" },
       { "name": "Dosyalar", "image": "file-manager", "text": "FTP olmadan gezin, düzenleyin, yükleyin.", "alt": "Bir sitenin klasör ve dosyalarını listeleyen dosya yöneticisi" },
       { "name": "Turnstile", "image": "forms-turnstile", "text": "Cloudflare’de ne değişecek, değişmeden önce görün.", "alt": "Widget’ı ve alan adını önce ve sonra haliyle gösteren Turnstile koruması ekranı" }
     ]
   },
+  "demand": {
+    "title": ["Varsayılan olarak statik.", "İstediğinizde akıllı."],
+    "text": "Siteleriniz düz dosya olarak kalır, ziyaretçileriniz hiçbir yapay zekâyla karşılaşmaz. Bir şey değişecekse ajanı panelin herhangi bir ekranından açar, ne istediğinizi kendi cümlenizle söyler, gerekiyorsa fotoğraf ya da dosya eklersiniz. Tarayıcıyı kapatsanız da taslakta çalışmaya devam eder.",
+    "note": "Ajan yeni. Gerçek Anthropic ve OpenAI hesaplarıyla denendi; OpenCode Go ile çalıştığı henüz doğrulanmadı. Aşağıdaki fırın bir örnek; bu sayfa hiçbir yapay zekâya bağlı değil.",
+    "ask": "Bir şey isteyin",
+    "agentLabel": "İstedikten sonra olanlar",
+    "live": "Yayında",
+    "draft": "Taslak",
+    "publish": "Yayınla",
+    "discard": "Taslağı at",
+    "changes": ["Taslakta 1 değişiklik", "Taslakta {n} değişiklik"],
+    "kinds": { "created": "Eklendi", "changed": "Değişti" },
+    "back": "#14’e geri dönün",
+    "says": {
+      "idle": "Çalışan bir şey yok. #14 düz dosyalar olarak yayında.",
+      "working": "Ajan taslakta çalışıyor. Ziyaretçileriniz hâlâ #14’ü görüyor.",
+      "ready": "Taslak sizi bekliyor. Ziyaretçileriniz hâlâ #14’ü görüyor.",
+      "done": "#15 yayında. Ajanın işi bitti, ziyaretçilerinize giden yine düz bir dosya.",
+      "thrown": "Taslak silindi. #14 yayında kalıyor.",
+      "back": "#14 yeniden yayında."
+    },
+    "steps": [
+      "Siz istersiniz",
+      "Ajan dosyaları okur",
+      "Taslakta değiştirir",
+      "Siz önizlersiniz",
+      "Siz yayınlarsınız"
+    ],
+    "jobs": [
+      {
+        "ask": "Artık pazarları da açığız, 10.00–14.00.",
+        "plan": "İletişim sayfasında tek satır.",
+        "files": "iletisim.html",
+        "changed": [["iletisim.html", "changed"]],
+        "path": "/iletisim.html",
+        "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
+        "title": "Çalışma saatleri",
+        "rows": [["Pazartesi–Cuma", "08.00–18.00"], ["Cumartesi", "09.00–16.00"], ["Pazar", "Kapalı", "10.00–14.00"]]
+      },
+      {
+        "ask": "Fiyat sayfası ekle: ekşi mayalı 90, çavdar 105, baget 45 lira.",
+        "plan": "Yeni bir sayfa ve menüde ona giden bir bağlantı.",
+        "files": "fiyatlar.html, index.html, iletisim.html",
+        "changed": [["fiyatlar.html", "created"], ["index.html", "changed"], ["iletisim.html", "changed"]],
+        "path": "/fiyatlar.html",
+        "nav": ["Ana sayfa", "Ekmekler", "İletişim"],
+        "add": "Fiyatlar",
+        "title": ["Sayfa bulunamadı", "Fiyatlar"],
+        "rows": [["Ekşi mayalı", "", "90 TL"], ["Çavdar ekmeği", "", "105 TL"], ["Baget", "", "45 TL"]]
+      },
+      {
+        "ask": "Bu fotoğrafları galerinin sonuna ekle, boyutlarını da küçült.",
+        "with": ["cevizli.jpg", "zeytinli.jpg", "misir.jpg"],
+        "plan": "Galeride şimdilik üç fotoğraf var.",
+        "files": "galeri.html ve üç yeni fotoğraf",
+        "changed": [["galeri.html", "changed"], ["fotograflar/cevizli.jpg", "created"], ["fotograflar/zeytinli.jpg", "created"], ["fotograflar/misir.jpg", "created"]],
+        "path": "/galeri.html",
+        "nav": ["Ana sayfa", "Galeri", "İletişim"],
+        "title": "Galeri",
+        "photos": ["Ekşi mayalı", "Çavdar", "Baget", "Cevizli", "Zeytinli", "Mısır"]
+      }
+    ],
+    "mcp": {
+      "title": "Ya da zaten kullandığınız araçtan isteyin",
+      "text": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Claude Code, Claude Desktop, Cursor ya da başka bir MCP istemcisini panelden bağlarsınız; kendi asistanınız sitelerinizi yönetir: içeriği değiştirir, yayınlar, önceki sürüme döner, siteyi askıya alıp yeniden yayına alır.",
+      "rule": "Her token’ın ne yapabileceğini, hangi sitelere ulaşacağını ve ne kadar geçerli olacağını siz seçersiniz, istediğinizde iptal edersiniz. “Yayından önce onay” açıksa değişiklikler, siz yayınlayana kadar panelde bekler. Site silme, ayarlar ve kayıtlı anahtarlar sizde kalır.",
+      "window": "Kendi yapay zekâ uygulamanız",
+      "chat": [
+        ["you", "Bu ay hangi sitelerin süresi doluyor?"],
+        ["tool", "ZeroStack: site listesi"],
+        ["app", "İkisinin: Harbor Bakery 12 gün, Cedar Gallery 19 gün sonra."],
+        ["you", "Cedar Gallery’nin sitesine ayın 1’inde kapalı olduğunu yaz ve yayınla."],
+        ["tool", "ZeroStack: içerik değişti, #9 yayınlandı"],
+        ["app", "#9 yayında. Beğenmezseniz #8’e geri dönebilirim."]
+      ],
+      "may": "Bu token’ın yetkileri",
+      "rights": [["Okuma", true], ["İçerik", true], ["Yayın", true], ["Askıya alma ve sürdürme", false]],
+      "off": "kapalı"
+    },
+    "rules": {
+      "title": "Sınırları baştan belli",
+      "text": "Yerleşik ajan ve MCP ile bağlanan uygulamalar için geçerli olanlar.",
+      "items": [
+        { "name": "Ziyaretçinin karşısına çıkmaz", "text": "Origin yalnızca dosya gönderir. Hiçbir ziyaret bir modeli beklemez." },
+        { "name": "Kendiliğinden yayına girmez", "text": "Ajan yalnızca taslakta çalışır. Değişen dosyaları ve önizlemeyi görür, sonra yayınlar ya da taslağı atarsınız. Yayındaki site bu arada değiştiyse üzerine yazılmaz, yayın durur. MCP ile bağlanan bir uygulama için değişikliğe izin veren bir token gerekir; “Yayından önce onay” açıksa değişiklik sizi bekler." },
+        { "name": "Yalnızca seçtiğiniz siteler", "text": "Ajan yalnızca seçtiğiniz sitenin dosyalarına ulaşır. Token’ı da belirli sitelerle sınırlayabilirsiniz. İkisi de sunucunuzda komut çalıştıramaz." },
+        { "name": "Gizli bilgiler dışarıda kalır", "text": "Kayıtlı anahtarlar ve form mesajları modele gönderilmez, MCP üzerinden de verilmez. Ajanın okuduğu site dosyaları ise seçtiğiniz sağlayıcıya gider." },
+        { "name": "Anahtar da sağlayıcı da sizin", "text": "Ajan, Anthropic, OpenAI ya da OpenCode Go’daki kendi API anahtarınızla çalışır; modeli siz seçersiniz. İsterseniz her sağlayıcıya günlük sınır koyarsınız. Anahtar yoksa ajan çalışmaz." },
+        { "name": "Tek tıkla geri", "text": "Yayınlanan değişiklik sıradan bir sürümdür, bir öncekine dönebilirsiniz. Yapılan her işlem denetim kaydında kalır." }
+      ]
+    }
+  },
   "install": {
     "title": "Tek komut. Bir şeyi değiştirmeden önce sorar.",
-    "text": "Kurucu önce Linux sunucunuza bakar. Orada Docker içinde Caddy veya Traefik çalışıyorsa ZeroStack onun yanına kurulur ve proxy yeniden başlatılmaz.",
+    "text": "Kurulum aracı önce Linux sunucunuza bakar. Orada Docker içinde Caddy veya Traefik çalışıyorsa ZeroStack onun yanına kurulur ve proxy yeniden başlatılmaz.",
     "label": "Sunucunuz",
     "tabs": ["Boş sunucu", "Traefik’in yanına", "Caddy’nin yanına"],
     "copy": "Komutu kopyala",
     "copied": "Kopyalandı",
     "check": "Yalnızca bakmak mı istiyorsunuz? Bu komut planı gösterir, hiçbir şeyi değiştirmez:",
-    "short": "Kurucunun kısaltılmış çıktısı (kurucu İngilizcedir).",
+    "short": "Kurulum aracının kısaltılmış çıktısı (araç İngilizcedir).",
     "byhand": "Elle kurulum (İngilizce):",
-    "guides": ["Kendi sunucusunda", "Caddy", "Traefik", "Docker olmadan"]
+    "guides": ["Boş sunucu", "Caddy", "Traefik", "Docker olmadan"]
   },
   "compare": {
-    "title": "Şu an kullandığınızın yanında",
+    "title": "Şu an kullandıklarınızla karşılaştırın",
     "text": "İfadeler geneldir: bir ürünün sundukları sürüme, plana ve kuruluma bağlıdır.",
     "label": "Ürünler",
     "heads": ["Statik siteler için genellikle yaptığı", "ZeroStack’in yaptığı", "ZeroStack’in bilerek yapmadığı"]
@@ -163,23 +266,280 @@
     "items": [
       { "q": "Üretim için hazır mı?", "a": "Kararlı bir sürümü var ve sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği yukarıdaki listede yazar. `v1.0.0`’a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır. Şimdilik yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın." },
       { "q": "cPanel’in yerini tutar mı?", "a": "Statik siteler için evet. PHP, MySQL, posta kutusu, DNS barındırma, bayi hesabı veya faturalama gerekiyorsa cPanel, Plesk ya da başka bir geleneksel panel kullanın. ZeroStack bunları bilerek dışarıda bırakır." },
-      { "q": "Caddy veya Traefik’in yerini mi alır?", "a": "Hayır. Zaten çalıştırdığınız proxy’yi kullanır, HTTPS de o proxy’de kalır. Sunucuda proxy yoksa kurucu kendi Caddy’sini getirir." },
-      { "q": "PHP veya Node.js çalıştırır mı?", "a": "Hayır. Düz HTML, CSS ve JavaScript dosyalarını sunar. Astro, Hugo veya başka bir üreticinin çıktısını yayınlayabilirsiniz: çıktıyı bir Git deposunda, dalda veya klasörde tutun, her push yayına girsin." },
+      { "q": "Caddy veya Traefik’in yerini mi alır?", "a": "Hayır. Zaten çalıştırdığınız proxy’yi kullanır, HTTPS de o proxy’de kalır. Sunucuda proxy yoksa kurulum aracı Caddy’yi de kurar." },
+      { "q": "PHP veya Node.js çalıştırır mı?", "a": "Hayır. Düz HTML, CSS ve JavaScript dosyalarını sunar. Astro, Hugo veya başka bir statik site oluşturucunun çıktısını yayınlayabilirsiniz: çıktıyı bir Git deposunda, dalda veya klasörde tutun, her push yayına girsin." },
+      { "q": "ZeroStack yapay zekâ kullanıyor mu?", "a": "Yalnızca siz isterseniz. Siteleriniz düz dosyalardır, hiçbir ziyaret bir modelden geçmez. Panelde isteğe bağlı bir ajan var: siteyi taslakta değiştirir, siz yayınlarsınız. Bunun için Ayarlar → Yapay zekâ altında Anthropic, OpenAI ya da OpenCode Go’dan aldığınız kendi API anahtarınızı girersiniz; o zamana kadar hiçbir şey yapmaz. Yenidir: gerçek Anthropic ve OpenAI hesaplarıyla denendi, OpenCode Go ile çalıştığı henüz doğrulanmadı. Kendi asistanınızı MCP ile de bağlayabilirsiniz." },
+      { "q": "MCP ile neler yapabilirim?", "a": "MCP, yapay zekâ uygulamalarını başka programlara bağlayan açık bir standarttır. Zaten kullandığınız asistan ZeroStack’teki sitelerinizi yönetebilir: içeriği değiştirir, yayınlar, önceki sürüme döner, siteyi askıya alıp yeniden yayına alır. Panelde bir token oluşturur, ne yapabileceğini seçersiniz. Değişiklik yeni bir sürüm olarak yayına girer; “Yayından önce onay” açıksa önce sizi bekler. Her işlem denetim kaydına yazılır. Site silme, ayarlar ve kayıtlı anahtarlar erişiminin dışında kalır." },
       { "q": "WordPress veya başka bir dinamik siteyi buraya taşıyabilir miyim?", "a": "Yalnızca sayfa gösteriyorsa evet. Önce bir dışa aktarma aracıyla statik kopyasını çıkarın ve onu yayınlayın; ZeroStack siteyi sizin yerinize dönüştürmez. Yönlendirmeler eski adresleri çalışır tutar, iletişim formları yeniden bağlanabilir. Mağaza, üye girişi ve yorumlar sunucuda çalışan bir program ister; o siteleri olduğu yerde bırakın." },
-      { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı denetler ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
+      { "q": "Arka uç olmadan iletişim formu nasıl çalışır?", "a": "Sayfa düz HTML kalır. Form kendi sunucunuza gönderilir; sunucu mesajı kontrol eder ve SMTP ya da Resend hesabınızla site sahibine iletir. Mesajı dışarıdan bir form servisi görmez." },
       { "q": "Müşterilerim giriş yapabilir mi?", "a": "Hayır. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Açarsanız müşteriler kendi siteleriyle ilgili bildirimleri e-postayla alır." },
-      { "q": "Güncelleme nasıl işler?", "a": "Panel imzalı sürümleri denetler ve neyin değiştiğini gösterir. Ne zaman kuracağınıza siz karar verirsiniz. Yeni sürüm düzgün açılmazsa eskisi kendiliğinden geri gelir." },
+      { "q": "Güncellemeler nasıl çalışır?", "a": "Panel imzalı yeni sürüm olup olmadığına bakar ve neyin değiştiğini gösterir. Ne zaman kuracağınıza siz karar verirsiniz. Yeni sürüm düzgün açılmazsa eskisi kendiliğinden geri gelir." },
       { "q": "Ücreti ne kadar?", "a": "Ücretsiz. AGPL-3.0 lisanslı açık kaynaktır. Değiştirilmiş bir sürümünü ağ hizmeti olarak sunarsanız değişikliklerinizi yayınlamanız gerekir." }
     ]
   },
   "end": {
-    "title": "Varsayılan olarak statik.",
+    "title": ["Varsayılan olarak statik.", "İstediğinizde akıllı."],
     "text": "Her sürüm örnek bir siteyle gelir; bir müşteriyi taşımadan önce hepsini deneyebilirsiniz.",
     "install": "Kurun",
     "example": "Örnek siteyi indirin"
   },
+  "architecture": {
+    "meta": {
+      "title": "ZeroStack’in içi: mimari, performans ve güvenlik",
+      "description": "İki ayrı süreç var ve ziyaretçinin ulaştığı yalnızca okur. Bir isteğin nasıl yanıtlandığını, yayın anında neyin hazırlandığını ve bir saldırının nerede durduğunu görün."
+    },
+    "hero": {
+      "title": ["Bir parça yazar.", "Diğeri yalnızca okur."],
+      "text": "ZeroStack, iki ayrı süreç olarak çalışan tek bir programdır. Control, işinizi yaptığınız paneldir. Origin ziyaretçilere yanıt verir ve panelin veritabanını hiç açmaz.",
+      "request": "Bir isteği izleyin",
+      "security": "İçeri girmeyi deneyin",
+      "alt": "Makinenin yukarıdan görünüşü: istekler sokaktan proxy’ye, oradan yayınlanmış dosyaları okuyan origin’e gider. Arkada control ve SQLite durur; dosyaları control yazar."
+    },
+    "scene": {
+      "proxy": "Proxy",
+      "proxySmall": "Caddy veya Traefik",
+      "origin": "Origin",
+      "originSmall": "siteleri sunar",
+      "control": "Control",
+      "controlSmall": "panel",
+      "data": "SQLite",
+      "reads": "okur",
+      "writes": "yazar",
+      "wallOrigin": "origin’in konteyneri",
+      "wallControl": "control’ün konteyneri",
+      "agent": "Ajan",
+      "agentSmall": "çağrılınca",
+      "draft": "taslak"
+    },
+    "parts": [
+      {
+        "name": "Bir ziyaretçi gelir",
+        "text": "Proxy’niz isteği origin’e verir. Origin siteyi ve dosyayı bellekte bulur, yalnızca o dosyayı açar ve gönderir. Veritabanı bu yolun üzerinde değildir."
+      },
+      {
+        "name": "Panel durur",
+        "text": "Control yeniden başlayabilir, güncellenebilir ya da bozulabilir. Origin diskteki son yayınlanmış durumla çalışır, siteleriniz açık kalır."
+      },
+      {
+        "name": "Siz yayınlarsınız",
+        "text": "Control yalnızca değişen dosyaları yazar ve her birine içeriğinden türetilen bir ad verir. Sonra tek bir küçük dosyayı, manifest’i değiştirir. O ana kadar ziyaretçi eski sürümü, o andan sonra yenisini görür."
+      },
+      {
+        "name": "Her biri kendi konteynerinde",
+        "text": "Origin yayınlanmış dosyaları okuyabilir ama yazamaz. Panelin veritabanı onun konteynerine hiç bağlanmaz."
+      },
+      {
+        "name": "Ajan çağrılınca gelir",
+        "text": "Control’ün içinde, kendi taslağında çalışır; yayındaki dosyalara dokunmaz. Yapabildikleri belirli dosya işlemleridir, komut satırı yoktur. Bir çalışma en geç 30 dakikada ya da modele 50 çağrıda biter. Ziyaretçilerinizin geçtiği yolun üzerinde değildir."
+      }
+    ],
+    "request": {
+      "title": "Bir isteği izleyin",
+      "text": "Bir ziyaret seçin ve origin’in neyi kontrol ettiğine bakın. Yanıtlar programın kendisinden alındı; sunulan site, her sürümle gelen örnek sitedir. Yalnızca önemli başlıklar gösterilir.",
+      "label": "Ziyaretler",
+      "sent": "{plain} baytın {sent} baytı gönderildi",
+      "steps": ["Yöntem", "Adres", "Yol", "Yönlendirme", "Dosya", "Yanıt"],
+      "visits": {
+        "first": {
+          "name": "İlk ziyaret",
+          "steps": [
+            "`GET`. Burada `GET` ve `HEAD` dışındaki her şey reddedilir.",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz. Sitenin dışına çıkmaya çalışan bir şey yok.",
+            "Bu adres için kural yok.",
+            "Origin’in bellekte tuttuğu dosya listesinde bulundu.",
+            "Tarayıcı Brotli’yi anlıyor, bu yüzden önceden sıkıştırılmış kopya gidiyor."
+          ],
+          "result": "Bu ziyaretçi için hiçbir şey sıkıştırılmadı. O iş bir kez, site yayınlanırken yapıldı."
+        },
+        "again": {
+          "name": "Sonraki ziyaret",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Bu adres için kural yok.",
+            "Bulundu, tarayıcıda zaten bu sürüm var.",
+            "“Değişmedi.” Origin dosyayı açmaz bile."
+          ],
+          "result": "Sayfa tarayıcının kendi kopyasından açılır."
+        },
+        "hashed": {
+          "name": "Adında hash olan dosya",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Bu adres için kural yok.",
+            "Bulundu. Adında hash var, yani içeriği hiç değişmez.",
+            "Sıkıştırılmış kopya, bir yıl saklama izniyle."
+          ],
+          "result": "Tarayıcı bu dosyayı bir yıl boyunca yeniden sormak zorunda kalmaz."
+        },
+        "old": {
+          "name": "Eski bir adres",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Kuralınız `/about.php` adresini `/about.html` adresine gönderiyor.",
+            "",
+            "Yeni adrese kalıcı yönlendirme."
+          ],
+          "result": "Dinamik bir site statik olduktan sonra da eski bağlantılar ve yer imleri çalışır."
+        },
+        "alone": {
+          "name": "Panel kapalı",
+          "steps": [
+            "`GET`",
+            "Alan adı sitelerinizden birine ait.",
+            "Temiz.",
+            "Bu adres için kural yok.",
+            "Origin’in diskten okuduğu listede bulundu.",
+            "Öncekiyle aynı sıkıştırılmış kopya."
+          ],
+          "result": "Bu kayıt için control kapatıldı ve origin onsuz yeniden başlatıldı. Yanıt baytı baytına aynı."
+        }
+      }
+    },
+    "speed": {
+      "title": "İş bir kez, yayınlarken yapılır",
+      "text": "Dinamik bir site, sayfalarını her ziyaretçi için yeniden kurar. ZeroStack her dosyayı siz yayınlarken hazırlar. Sonrasında yalnızca göndermesi gerekir.",
+      "size": "{file}, bayt olarak",
+      "home": "Ana sayfa",
+      "plain": "Yüklendiği gibi",
+      "facts": [
+        {
+          "name": "Bellekte aranır",
+          "text": "Alan adları, dosya listeleri ve yönlendirmeler bellekte durur. Origin bir dosyayı ancak göndermesi gerekince açar."
+        },
+        {
+          "name": "Tarayıcıda saklanır",
+          "text": "Adında hash olan dosya bir yıl saklanabilir. Geri kalan her şey için tarayıcı önce sorar, bu yüzden değişiklik hemen görünür."
+        },
+        { "name": "Tek adımda değişir", "text": "Yeni sürüm, tek bir küçük dosya değişince yayına girer. Origin bu dosyaya her saniye bakar." },
+        { "name": "Bozuk dosya siteyi kapatmaz", "text": "O küçük dosya hasar görürse origin son sağlam sürümle devam eder." }
+      ],
+      "none": {
+        "title": "Burada hız rakamı yok.",
+        "text": "ZeroStack’in performansı izole bir sunucuda henüz ölçülmedi, bu yüzden bu sayfa rakam vermiyor. Panelde her site için, kendi sunucunuzu ölçen bir yük testi var."
+      }
+    },
+    "security": {
+      "title": "İçeri girmeyi deneyin",
+      "text": "Sık görülen sekiz deneme ve her birinin aldığı yanıt. Hepsi programdan kaydedildi.",
+      "label": "Denemeler",
+      "again": "Yeniden at",
+      "by": "Durduran:",
+      "tries": "Altı yanlış parolaya verilen yanıtlar",
+      "attempts": {
+        "climb": {
+          "name": "Klasörün dışına çıkmak",
+          "by": "Origin",
+          "text": "Yol, herhangi bir şey aranmadan önce kontrol edilir. Dosya adı olarak da hiç kullanılmaz: origin yalnızca sitenin kendi listesindekileri açar."
+        },
+        "secret": {
+          "name": "Gizli bir dosya istemek",
+          "by": "Origin",
+          "text": "Yüklenen arşivde gerçekten bir .env dosyası vardı. Yükleme kontrolü onu dışarıda bıraktı, yani bulunacak bir şey yok. Ziyaretçi sitenin kendi 404 sayfasını görür."
+        },
+        "write": {
+          "name": "Siteye veri göndermek",
+          "by": "Origin",
+          "text": "Origin yalnızca GET ve HEAD bilir. İletişim formları kendi yolundan gider, buradan hiç geçmez."
+        },
+        "stranger": {
+          "name": "Paneli müşterinin adresinde aramak",
+          "by": "Origin",
+          "text": "Müşterinin alan adı yalnızca origin’e gider ve panel orada değildir. Panel kendi adresinde yanıt verir, diğer adresleri reddeder."
+        },
+        "zipslip": {
+          "name": "Arşive kaçak yol koymak",
+          "by": "Yükleme kontrolü",
+          "text": "Arşivdeki bir dosya iki klasör yukarıya yazılmaya çalışıyor. Yalnızca o dosya değil, yüklemenin tamamı reddedilir."
+        },
+        "bomb": {
+          "name": "ZIP bombası yüklemek",
+          "by": "Yükleme kontrolü",
+          "text": "Küçücük bir arşivde 64 MB sıfır. Kontrol önce sıkıştırılmış boyutla açılmış boyutu karşılaştırır, arşivi açarken de yeniden sayar."
+        },
+        "foreign": {
+          "name": "Başka bir siteden komut göndermek",
+          "by": "Panel",
+          "text": "Panelde oturumunuz açık ve başka bir site sizin adınıza komut gönderiyor. Bu kayıtta doğru çerez ve doğru token bile vardı. Panel yine reddeder, çünkü istek yabancı bir adresten geliyor."
+        },
+        "guess": {
+          "name": "Parolayı tahmin etmek",
+          "by": "Panel",
+          "text": "Beş yanlış paroladan sonra bu adres beklemek zorunda: önce bir dakika, sonra her seferinde daha uzun, en fazla bir saat."
+        }
+      }
+    },
+    "rights": {
+      "title": "Yine de bir şey geçerse",
+      "text": "Kurulum aracı control’ü ve origin’i olabildiğince az yetkiyle başlatır. Bu satırlar kullandığı Compose dosyasından alındı.",
+      "link": "Dosyanın tamamını okuyun",
+      "lines": {
+        "user": "Sıradan bir kullanıcı, asla root değil.",
+        "readonly": "Program kendi konteynerini değiştiremez.",
+        "caps": "Linux’un verebildiği özel yetkilerin hiçbiri yok.",
+        "privileges": "Sonradan yetki kazanmanın yolu da yok.",
+        "content": "Origin sitelerinizi okuyabilir ama yazamaz.",
+        "memory": "Bir parça bütün sunucunun belleğini tüketemez."
+      }
+    },
+    "secrets": {
+      "title": "Gizli bilgiler nasıl saklanır",
+      "items": [
+        { "name": "Parolanız", "text": "Yalnızca Argon2id özeti olarak. Tek bir tahmini kontrol etmek 64 MiB bellek ister." },
+        { "name": "Oturumunuz", "text": "En geç 12 saat sonra biter. JavaScript çerezi okuyamaz ve çerez yalnızca HTTPS üzerinden gider." },
+        {
+          "name": "Posta, yedek ve Cloudflare anahtarları",
+          "text": "Veritabanında XChaCha20-Poly1305 ile şifreli durur. Bunların anahtarı sunucunuzdaki ayarlardadır; veritabanında ya da yedekte bulunmaz."
+        },
+        { "name": "Yedekteki veritabanı", "text": "Sunucunuzdan çıkmadan önce şifrelenir." }
+      ]
+    },
+    "update": {
+      "title": "Güncelleme önce kendini kanıtlar",
+      "text": "Yeni bir sürüm, sitelerinizi sunmadan önce dört kontrolden geçer. Ona bozuk bir tane verin.",
+      "label": "Güncelleme türü",
+      "good": "Sağlam güncelleme",
+      "forged": "Değiştirilmiş dosya",
+      "sick": "Açılmayan sürüm",
+      "steps": [
+        { "name": "İmza", "text": "Sürümün tanımı projenin anahtarıyla imzalanmış olmalı." },
+        { "name": "SHA-256 özeti", "text": "Programın boyutu ve SHA-256 özeti bu tanımla aynı olmalı." },
+        { "name": "Deneme", "text": "Veritabanı kopyalanır. Ardından yeni sürümü yalnızca control başlatır." },
+        { "name": "Sağlık", "text": "Control sağlıklı olduğunu bildirince origin de geçer." }
+      ],
+      "ends": {
+        "good": "Origin açık portu devralır, hiçbir ziyaretçi geri çevrilmez.",
+        "forged": "SHA-256 özeti tutmaz. Yeni sürüm hiç başlatılmaz.",
+        "sick": "İki başarısız denemeden sonra eski sürüm ve veritabanının kopyası geri gelir. Origin yeni sürümü hiç kullanmamış olur."
+      }
+    },
+    "limits": {
+      "title": "Sizi nelerden korumaz",
+      "text": "Bunları kurmadan önce bilmeniz daha iyi.",
+      "report": "Güvenlik açığını özel olarak bildirin",
+      "items": [
+        "Bu sürümde yalnızca güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın.",
+        "Tek yönetici hesabı vardır. İki aşamalı giriş, siz ayarlardan açana kadar kapalıdır.",
+        "Yedekte yalnızca veritabanı şifrelidir. Site dosyaları ve site listesi şifrelenmez.",
+        "Güvenlik duvarı değildir. İstek yağmuruna karşı koruma, proxy’nizin ya da Cloudflare gibi bir hizmetin işidir.",
+        "Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir."
+      ]
+    },
+    "end": {
+      "title": "Buradaki her kural açık kodda.",
+      "text": "Bu sayfadaki yanıtlar {recorded} ile kaydedildi. Aynı kaydı kendiniz de alabilirsiniz, bunu yapan kod depoda duruyor.",
+      "install": "Kurun",
+      "code": "Koda bakın"
+    }
+  },
   "footer": {
-    "privacy": "Bu sayfa çerez bırakmaz.",
+    "privacy": "Bu sayfa çerez kullanmaz.",
     "groups": [
       { "title": "Proje", "links": [["Kaynak kod", ""], ["Sürümler", "/releases"], ["Değişiklikler", "/blob/main/CHANGELOG.md"], ["Lisans", "/blob/main/LICENSE"]] },
       { "title": "Rehberler", "links": [["ZeroStack’i işletmek (İngilizce)", "/blob/main/deploy/OPERATIONS.md"], ["Bütün ayarlar (İngilizce)", "/blob/main/deploy/CONFIGURATION.md"], ["İletişim formları", "/blob/main/deploy/guides/contact-form.tr.md"], ["R2’ye yedek", "/blob/main/deploy/guides/r2-backups.tr.md"], ["Cloudflare token’ı", "/blob/main/deploy/guides/cloudflare-token.tr.md"]] },

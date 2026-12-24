@@ -32,8 +32,14 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
   const created = page.locator('li').filter({ hasText: 'Create site' }).first()
   await expect(created).toContainText(name)
   await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
-  await created.getByText('Details').click()
-  await expect(created.getByText('File count')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('00-table.png') })
+  await created.getByRole('button', { name: 'Details' }).click()
+  const entry = page.getByRole('dialog', { name: 'Create site' })
+  await expect(entry.getByText('File count')).toBeVisible()
+  await expect(entry.getByText('site.create', { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('00-entry.png') })
+  await page.keyboard.press('Escape')
+  await expect(entry).toHaveCount(0)
 
   if (phone) await page.getByRole('button', { name: /^Filters/ }).click()
   const actionFilter = page.getByRole('combobox', { name: 'Action', exact: true })
@@ -47,10 +53,9 @@ test('audit log: filters, cursor paging, details and retention', async ({ page }
 
   await page.getByLabel('Search').fill('no-such-user-xyz')
   await expect(page.getByText('No entries match these filters.')).toBeVisible()
-  // Sign-ins have no session yet, so their actor is anonymous; panel changes are by admin.
-  await page.getByLabel('Search').fill('anonymous')
-  await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
+  // A successful sign-in names its user, like the panel changes made afterwards.
   await page.getByLabel('Search').fill('admin')
+  await expect(page.locator('li').filter({ hasText: 'Sign in' }).first()).toBeVisible()
   await expect(page.locator('li').filter({ hasText: 'Create site' }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters' }).click()
 
