@@ -7,7 +7,7 @@ import { useAudit, useSites } from '@/api/hooks'
 import type { AuditEntry } from '@/api/types'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
-import { auditEntryActionLabel, auditResultLabel, auditStateBefore, readAuditFilters, writeAuditFilters, type AuditFiltersValue } from '@/lib/audit'
+import { auditActorLabel, auditEntryActionLabel, auditResultLabel, auditStateBefore, readAuditFilters, writeAuditFilters, type AuditFiltersValue } from '@/lib/audit'
 import { useDebounced } from '@/lib/debounce'
 import { formatDateTime } from '@/lib/format'
 import { usePages } from '@/lib/pages'
@@ -21,7 +21,7 @@ import { AuditFilters } from './AuditFilters'
 const PAGE_SIZE = 50
 
 // One row of the table; on a narrow screen its cells fold into two lines.
-const columns = 'lg:grid-cols-[11rem_6rem_minmax(0,4fr)_minmax(0,5fr)_5rem_6rem]'
+const columns = 'lg:grid-cols-[11rem_minmax(6rem,3fr)_minmax(0,4fr)_minmax(0,5fr)_5rem_6rem]'
 
 /** The audit trail: filter by date, action, result or site, one page at a time. */
 export function AuditPage() {
@@ -103,7 +103,11 @@ export function AuditPage() {
                       <li key={e.id} className={cn('grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-3 py-1.5 text-sm', columns)}>
                         <span className="text-muted-foreground order-4 col-span-2 flex min-w-0 gap-x-2 text-xs lg:contents lg:text-sm">
                           <span className="shrink-0 whitespace-nowrap lg:order-1">{formatDateTime(lang, e.at)}</span>
-                          <span className="max-w-[30%] shrink-0 truncate lg:order-2 lg:max-w-none">{e.actor}</span>
+                          <span className="max-w-[45%] shrink-0 truncate lg:order-2 lg:max-w-none">
+                            {auditActorLabel(t, e.actor)}
+                            {/* On a phone the target beside it already names the site. */}
+                            {e.actor.startsWith('agent:') && siteNames.has(e.target) && <span className="max-lg:hidden"> · {siteNames.get(e.target)}</span>}
+                          </span>
                           <span className="min-w-0 truncate lg:order-4">{[target, path].filter(Boolean).join(' · ')}</span>
                         </span>
                         <span className="order-1 min-w-0 truncate font-medium lg:order-3">{auditEntryActionLabel(t, e, stateBefore.get(e.id))}</span>

@@ -295,6 +295,7 @@
   "audit.target": "Hedef",
   "audit.time": "Zaman",
   "audit.ip": "IP adresi",
+  "audit.actorName": "Kayıttaki kullanıcı adı",
   "audit.actionName": "Kayıttaki işlem adı",
   "audit.loading": "Yenileniyor…",
   "audit.noMatches": "Bu filtrelerle eşleşen kayıt yok.",

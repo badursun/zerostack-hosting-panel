@@ -295,6 +295,7 @@
   "audit.target": "Target",
   "audit.time": "Time",
   "audit.ip": "IP address",
+  "audit.actorName": "User name in the log",
   "audit.actionName": "Action name in the log",
   "audit.loading": "Refreshing…",
   "audit.noMatches": "No entries match these filters.",
