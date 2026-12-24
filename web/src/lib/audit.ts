@@ -7,6 +7,11 @@ export function auditActionLabel(t: Translate, action: string): string {
   return label === key ? action : label
 }
 
+/** The name of an entry's result. */
+export function auditResultLabel(result: string): MessageKey {
+  return result === 'ok' ? 'audit.result.ok' : result === 'denied' ? 'audit.result.denied' : 'audit.result.failed'
+}
+
 type AuditStateEntry = { id: number; action: string; target: string; result: string; details?: Record<string, unknown> }
 
 /** The state a site was in before each successful state action on the loaded page, oldest first. */
