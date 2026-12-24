@@ -16,6 +16,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
+	"github.com/badursun/zerostack-hosting-panel/internal/buildinfo"
 	"github.com/badursun/zerostack-hosting-panel/internal/config"
 	"github.com/badursun/zerostack-hosting-panel/internal/control"
 	"github.com/badursun/zerostack-hosting-panel/internal/db"
@@ -114,6 +115,9 @@ func admin(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		err = store.CreateAdmin(ctx, *username, password)
 		if err == nil {
 			_ = log.Record(ctx, audit.Entry{Actor: "cli", Action: "auth.setup", Target: *username, Result: audit.OK})
+			if err := control.MarkReleaseSeen(ctx, d.W, buildinfo.Version); err != nil {
+				fmt.Fprintln(stderr, "cannot store the version as seen:", err)
+			}
 			fmt.Fprintf(stdout, "administrator %q created\n", *username)
 		}
 	case "reset-password":

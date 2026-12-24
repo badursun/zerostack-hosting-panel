@@ -1,0 +1,18 @@
+{
+  "en": [
+    "A calmer panel: one accent colour, plain lists and a quiet status. Everything is still where it was.",
+    "Connect an AI client such as Claude Code or Cursor in one click (Settings → AI access). You choose what it may do, and you can approve each publish yourself.",
+    "Two-factor sign-in with an authenticator app, with recovery codes for a lost phone (Settings → Security).",
+    "The panel asks you to keep a copy of the secret key, and your sites can be brought back even if the key is lost.",
+    "Many sites at once: one site from each ZIP file.",
+    "Safer previews, contact forms, sign-in and backups."
+  ],
+  "tr": [
+    "Daha sade bir panel: tek vurgu rengi, düz listeler ve sakin durum göstergeleri. Her şey yine eski yerinde.",
+    "Claude Code ya da Cursor gibi bir yapay zekâ istemcisini tek tıkla bağlayın (Ayarlar → Yapay zekâ erişimi). Neler yapabileceğini siz seçersiniz; her yayını kendiniz onaylayabilirsiniz.",
+    "Doğrulama uygulamasıyla iki aşamalı giriş; telefon kaybolursa diye kurtarma kodları da var (Ayarlar → Güvenlik).",
+    "Panel gizli anahtarın bir kopyasını saklamanızı ister; anahtar kaybolsa bile siteleriniz geri yüklenebilir.",
+    "Birçok site bir arada: her ZIP dosyasından bir site.",
+    "Önizlemeler, iletişim formları, giriş ve yedekler daha güvenli."
+  ]
+}

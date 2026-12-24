@@ -13,6 +13,9 @@ export type SessionInfo = {
   business_timezone?: string
   /** The first steps after the installation are open. */
   onboarding?: boolean
+  /** The running version, and the release whose "What's new" the administrator closed last. */
+  version?: string
+  whats_new_seen?: string
 }
 
 type SessionValue = {
@@ -24,6 +27,8 @@ type SessionValue = {
   setup: (token: string, username: string, password: string, language: string) => Promise<void>
   /** Opens the first steps again, or ends them. */
   setOnboarding: (open: boolean) => Promise<void>
+  /** Stores on the server that the "What's new" of the running version was seen. */
+  markWhatsNewSeen: () => Promise<void>
   logout: () => Promise<void>
 }
 
@@ -79,6 +84,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setOnboarding: async (open) => {
         await api('PUT', '/api/onboarding', { open })
         setSession((s) => (s ? { ...s, onboarding: open } : s))
+      },
+      markWhatsNewSeen: async () => {
+        const { whats_new_seen } = await api<{ whats_new_seen: string }>('POST', '/api/whats-new/seen')
+        setSession((s) => (s ? { ...s, whats_new_seen } : s))
       },
       logout: async () => {
         clearAllDrafts()
