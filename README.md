@@ -113,6 +113,12 @@ The **control** process runs the admin panel and writes a publication manifest. 
 Open the agent from any screen of the panel, pick a site, say what should change ("put the new opening hours on the
 contact page") and add the files or photos it needs: several at once, dragged in, or from the camera on a phone.
 
+<p align="center">
+  <img src="assets/screenshots/agent-en.webp" alt="Site agent sheet beside the panel: a request, the files the agent read and changed, its answer, and the draft with three changed files and the Preview and Publish buttons" width="70%">
+  <img src="assets/screenshots/agent-phone-en.webp" alt="The same agent conversation on a phone, with the list of changed files and the Publish button" width="25%">
+  <br><sub>The site agent on a desktop and a phone, with a sample conversation</sub>
+</p>
+
 - **Only in a draft** — the agent reads and changes the site's files in its own draft, never the live site. It cannot
   reach other sites, settings, passwords or form messages, and it has no shell.
 - **You publish** — under the chat you see the changed files, open one read-only and preview the draft on the preview

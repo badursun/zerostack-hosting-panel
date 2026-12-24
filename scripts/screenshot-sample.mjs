@@ -175,6 +175,65 @@ export async function useSampleData(page) {
   })
 }
 
+const conversation = {
+  en: {
+    title: 'Sunday opening hours',
+    ask: 'Put the new Sunday hours on the contact page, 10:00 to 14:00, and add this photo to the gallery.',
+    answer: 'Both are in the draft: the contact page lists **Sunday, 10:00 to 14:00**, and the photo is the last one in the gallery, made smaller for the web.\n\nLook at the preview; nothing is live until you publish.',
+  },
+  tr: {
+    title: 'Pazar çalışma saatleri',
+    ask: 'Yeni pazar saatlerini iletişim sayfasına koy, 10:00–14:00; bu fotoğrafı da galeriye ekle.',
+    answer: 'İkisi de taslakta: iletişim sayfasında **Pazar, 10:00–14:00** yazıyor; fotoğraf web için küçültüldü ve galerinin sonuna eklendi.\n\nÖnizlemeye bakın; siz yayınlamadan hiçbir şey canlıya çıkmaz.',
+  },
+}
+
+/** An agent session that ended with a draft. No AI provider is asked: the conversation is sample data. */
+export async function useSampleAgent(page, lang) {
+  const { title, ask, answer } = conversation[lang]
+  const session = {
+    id: 'sample',
+    site_id: samples.find((s) => s.name === 'Harbor Bakery').id,
+    provider_id: 'sample',
+    model: 'claude-haiku-5-5',
+    title,
+    state: 'idle',
+    turn: 1,
+    draft_id: 'sample',
+    draft_changes: 3,
+    usage: { input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 },
+    error: '',
+    created_at: now,
+    updated_at: now,
+  }
+  const step = (name, path, i) => ({ type: `tool-${name}`, toolCallId: `step-${i}`, state: 'output-available', input: { path } })
+  const steps = [
+    ['read_file', 'contact.html'],
+    ['write_file', 'contact.html'],
+    ['place_upload', 'images/bread.webp'],
+    ['write_file', 'gallery.html'],
+  ].map(([name, path], i) => step(name, path, i))
+  const messages = [
+    { id: 'ask', role: 'user', parts: [{ type: 'text', text: ask }, { type: 'data-zs-upload', data: { id: 'sample' } }] },
+    { id: 'answer', role: 'assistant', parts: [...steps, { type: 'text', text: answer }] },
+  ]
+  const answers = {
+    '': { session, messages, last_event_id: 0 },
+    '/draft': {
+      draft: { id: 'sample', state: 'open', base_generation: 1, expires_at: new Date(now + 14 * DAY).toISOString() },
+      changes: [
+        { path: 'contact.html', kind: 'changed' },
+        { path: 'gallery.html', kind: 'changed' },
+        { path: 'images/bread.webp', kind: 'created' },
+      ],
+    },
+  }
+  await page.route('**/api/agent/sessions', (route) => route.fulfill({ json: { sessions: [session] } }))
+  await page.route('**/api/agent/sessions/sample/stream', (route) => route.fulfill({ status: 204 }))
+  for (const [path, json] of Object.entries(answers)) await page.route(`**/api/agent/sessions/sample${path}`, (route) => route.fulfill({ json }))
+  return title
+}
+
 /** Refuses a picture that names this computer, its user, or any address outside example.com. */
 export async function checkPrivacy(page, name) {
   const text = await page.locator('body').innerText()
