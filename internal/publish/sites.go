@@ -204,6 +204,10 @@ type CreateInput struct {
 	OwnerEmail  string
 	OwnerNotice bool
 	OnProgress  Progress
+	// Redirects are the site's first redirect rules, checked before anything is uploaded and
+	// published with its content (the bulk import brings them from the export's site.json).
+	Redirects              []content.Redirect
+	AllowExternalRedirects bool
 }
 
 // Create publishes a new site from a ZIP. Nothing is visible until everything succeeded;
@@ -229,6 +233,13 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 	}
 	opens, expires, err := parseDates(in.OpensOn, in.ExpiresOn)
 	if err != nil {
+		return Site{}, Report{}, err
+	}
+	redirects := slices.Clone(in.Redirects)
+	if redirects == nil {
+		redirects = []content.Redirect{}
+	}
+	if err := checkRedirects(redirects, in.AllowExternalRedirects); err != nil {
 		return Site{}, Report{}, err
 	}
 	if taken, err := p.domainTaken(ctx, domain, ""); err != nil {
@@ -262,7 +273,7 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 	if in.OwnerNotice {
 		ownerNotice = 1
 	}
-	_, err = p.commit(commitCtx, id, 0, change{files: files, redirects: &[]content.Redirect{}, reason: "create", source: in.Source, tx: func(t *sql.Tx) error {
+	_, err = p.commit(commitCtx, id, 0, change{files: files, redirects: &redirects, reason: "create", source: in.Source, tx: func(t *sql.Tx) error {
 		if _, err := t.ExecContext(commitCtx, `INSERT INTO sites (id, name, state, opens_on, expires_on, created_at, updated_at, owner_email, owner_notice)
 			VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)`, id, name, opens.String(), expires.String(), now, now, ownerEmail, ownerNotice); err != nil {
 			return err
@@ -273,7 +284,7 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 			}
 			return err
 		}
-		return nil
+		return insertRedirects(commitCtx, t, id, redirects)
 	}})
 	if err != nil {
 		var n int
@@ -720,15 +731,20 @@ func (p *Publisher) setRedirects(ctx context.Context, id, version string, check 
 		if _, err := t.ExecContext(ctx, `DELETE FROM site_redirects WHERE site_id = ?`, id); err != nil {
 			return err
 		}
-		for i, r := range rules {
-			if _, err := t.ExecContext(ctx, `INSERT INTO site_redirects (site_id, from_path, to_target, code, position) VALUES (?, ?, ?, ?, ?)`,
-				id, r.From, r.To, r.Code, i); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertRedirects(ctx, t, id, rules)
 	}})
 	return err
+}
+
+// insertRedirects stores a site's rules in their order.
+func insertRedirects(ctx context.Context, t *sql.Tx, id string, rules []content.Redirect) error {
+	for i, r := range rules {
+		if _, err := t.ExecContext(ctx, `INSERT INTO site_redirects (site_id, from_path, to_target, code, position) VALUES (?, ?, ?, ?, ?)`,
+			id, r.From, r.To, r.Code, i); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Redirects returns a site's rules.

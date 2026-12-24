@@ -86,6 +86,22 @@ with the old key (see **After losing the server**), and the key can be changed a
   accounts and deploy keys, Turnstile keys, form messages and the audit log are lost; set them up again in the
   panel.
 
+## Securing the server
+
+At its end the installer prints a few recommendations, only those that apply. It reads the firewall
+(`ufw status`, `firewall-cmd --state`), the public listeners (`ss -ltn`) and the SSH settings (`sshd -T`), and
+changes none of them:
+
+- **Firewall.** Only SSH, 80 and 443 need to be reachable. With ufw: `ufw allow OpenSSH`, `ufw allow 80,443/tcp`,
+  `ufw enable`. Ports that Docker publishes go around ufw's rules, so close a container's port in its own
+  Compose file, or filter at your provider. Let SSH through before you turn a firewall on.
+- **SSH.** Sign in with a key, then set `PasswordAuthentication no` in `/etc/ssh/sshd_config` and reload sshd.
+  Keep the current session open until a new one with the key works.
+- **In the panel.** Turn on two-factor sign-in (Settings → Security), copy the secret key (see above), connect
+  backup storage (Settings → Backups) and install updates when the panel shows one (Settings → Update).
+
+The panel's first steps list the same items; the panel itself cannot see the firewall or SSH from its container.
+
 ## Updates
 
 The release installer and its `SHA256SUMS` come from the GitHub release; that GitHub release is the trust anchor for Docker installs, while the release signing key protects `release.json` for the in-app updater.
@@ -197,6 +213,11 @@ works the same way: make a backup in the panel first, and stop the old installat
 
 ## Bringing many sites in at once
 
+In the panel, pick or drop several ZIPs on **New site** (with their `.site.json` files, if the export tool made
+them). Each ZIP gets a row with its name and domain filled in; taken and repeated domains are marked. **Import**
+creates the sites two at a time, each with its redirects, and the panel stays running. The command below does the
+same for a folder on the server, which is handier for very many or very large ZIPs.
+
 Put one ZIP per site in a folder: either the output of the site export tool (`tools/siteexport`, a ZIP and its
 `.site.json` with name, domain and the redirects from the old addresses), or ZIPs named after their domain
 (`example.com.zip`). Then, with control stopped:
@@ -210,6 +231,7 @@ docker compose up -d
 
 Each ZIP becomes a site, published like a new site in the panel, with its redirects and an end date one year
 from today. A domain that is already a site is skipped, so the command can run again after fixing a failed one.
+A site whose redirects are refused (a loop, a repeated old address) is not created, the same as in the panel.
 A single ZIP that holds the ZIPs works too. Control checks the domains and makes the routes when it starts.
 
 ## Forgotten password

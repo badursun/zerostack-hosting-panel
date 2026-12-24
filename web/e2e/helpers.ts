@@ -37,7 +37,7 @@ export function siteZip(title: string): Buffer {
 
 /** Leaves the busiest sites out of the side menu: they come once a minute, and their names there would make
  * names on the page ambiguous. sidebar.spec.ts tests them. */
-async function quietSidebar(page: Page) {
+export async function quietSidebar(page: Page) {
   await page.route('**/api/dashboard', async (route) => {
     const answer = await route.fetch().catch(() => null)
     if (!answer) return

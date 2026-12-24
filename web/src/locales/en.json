@@ -1768,6 +1768,7 @@
   "audit.action.update.settings": "Change update settings",
   "audit.action.update.rollback": "Roll back an update",
   "onboarding.server": "Server",
+  "onboarding.twofa": "Two-factor sign-in",
   "onboarding.key": "Secret key",
   "onboarding.mail": "E-mail",
   "onboarding.cloudflare": "Cloudflare",
@@ -1778,6 +1779,9 @@
   "onboarding.key.title": "Copy the secret key to a safe place",
   "onboarding.key.text": "Without this key a backup cannot be fully restored. Nobody can make it again.",
   "onboarding.key.without": "The key is not copied: a backup cannot be fully restored without it",
+  "onboarding.twofa.title": "Turn on two-factor sign-in",
+  "onboarding.twofa.text": "A stolen password alone then does not open the panel. You need an authenticator app on your phone.",
+  "onboarding.twofa.without": "A password alone opens the panel",
   "onboarding.mail.title": "Reminders by e-mail",
   "onboarding.mail.text": "Add SMTP or Resend and who gets the mail. You hear from it before a site expires.",
   "onboarding.mail.without": "No reminders before a site expires",
@@ -1789,6 +1793,11 @@
   "onboarding.backup.without": "Nothing is kept outside this server",
   "onboarding.ready.title": "Ready. You can start.",
   "onboarding.ready.text": "What you left out can be set up later in the settings.",
+  "onboarding.updates": "Updates",
+  "onboarding.updates.text": "The panel looks for a new version every night. You install it in Settings → Update.",
+  "onboarding.firewall": "Firewall and SSH",
+  "onboarding.firewall.text": "Only ports 22, 80 and 443 open, and SSH sign-in with a key, not a password. The panel cannot see this from its container; the installer checks it at the end.",
+  "onboarding.open": "Open",
   "onboarding.skipAll": "Skip all",
   "onboarding.next": "Continue",
   "onboarding.later": "Later",
@@ -2534,5 +2543,38 @@
   "site.previewOpened": "Preview opened in a new tab. Other open preview tabs reload and show this site.",
   "guide.label.mcp-stdio": "MCP stdio bridge guide, opens in a new tab",
   "mcp.client.stdio": "Other (stdio)",
-  "mcp.client.stdio.where": "Install zerostack-mcp, then run in a terminal"
+  "mcp.client.stdio.where": "Install zerostack-mcp, then run in a terminal",
+  "new.zipManyHint": "Several ZIPs at once make one site each; add the site.json files of the export tool to bring names, domains and redirects.",
+  "bulk.reading": "Reading the files…",
+  "bulk.intro": {
+    "one": "{count} ZIP, one site. Check the name and the domain, then import.",
+    "other": "{count} ZIPs, one site each. Check the names and domains, then import them."
+  },
+  "bulk.noZips": "There is no ZIP among the files.",
+  "bulk.import": {
+    "one": "Import {count} site",
+    "other": "Import {count} sites"
+  },
+  "bulk.retry": {
+    "one": "Try {count} site again",
+    "other": "Try {count} sites again"
+  },
+  "bulk.remove": "Leave this one out",
+  "bulk.waiting": "Waiting",
+  "bulk.published": "{name} is published on {domain}.",
+  "bulk.summary": "{done} added, {failed} failed.",
+  "bulk.stopped": "Stopped. Sites already published stay; check the sites list.",
+  "bulk.fixRows": "Fix or leave out the marked sites first.",
+  "bulk.noName": "Enter a site name.",
+  "bulk.noDomain": "Enter the domain.",
+  "bulk.duplicate": "{domain} is used twice in this list.",
+  "bulk.badManifest": "{file} is not a site file of the export tool.",
+  "bulk.redirects": {
+    "one": "{count} redirect comes with it.",
+    "other": "{count} redirects come with it."
+  },
+  "bulk.redirectsCut": "Only the first {max} of {count} redirects come with it.",
+  "whatsNew.title": "What's new in v{version}",
+  "whatsNew.changelog": "Full change log",
+  "whatsNew.gotIt": "Got it"
 }

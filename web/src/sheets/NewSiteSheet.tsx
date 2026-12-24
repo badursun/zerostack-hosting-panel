@@ -20,6 +20,7 @@ import { useSheetNav } from '@/ui/nav'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
+import { BulkImport } from './BulkImport'
 import { DomainSetup } from './DomainSetup'
 import { NewSiteDns, type DnsApproval } from './NewSiteDns'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
@@ -161,6 +162,7 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
   const [confirming, setConfirming] = useState(false)
   const [updatingDns, setUpdatingDns] = useState(false)
   const [dns, setDns] = useState<{ error?: unknown } | null>(null)
+  const [bulk, setBulk] = useState<File[] | null>(null)
 
   const abortCreate = useCallback(async (): Promise<CloseOutcome> => {
     cancelledRef.current = true
@@ -282,6 +284,8 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
     if (pendingRef.current === run) pendingRef.current = null
   }
 
+  if (bulk) return <BulkImport files={bulk} onClose={onClose} guardRef={guardRef} />
+
   if (result) {
     return (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -367,8 +371,9 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
       )}
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">{t('new.zip')}</span>
-        <SourcePicker id="site-zip" kind={kind} onKind={setKind} file={file} onFile={setFile} url={url} onUrl={setUrl} disabled={busy} git={<RepoPicker value={repo} onChange={setPicked} />} />
+        <SourcePicker id="site-zip" kind={kind} onKind={setKind} file={file} onFile={setFile} onFiles={setBulk} url={url} onUrl={setUrl} disabled={busy} git={<RepoPicker value={repo} onChange={setPicked} />} />
         <p className="text-muted-foreground text-xs">{t('new.zipHint')}</p>
+        {kind === 'zip' && <p className="text-muted-foreground text-xs">{t('new.zipManyHint')}</p>}
       </div>
       {busy && (
         <Progress

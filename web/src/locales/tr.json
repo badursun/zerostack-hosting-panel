@@ -1763,6 +1763,7 @@
   "audit.action.update.settings": "Güncelleme ayarlarını değiştir",
   "audit.action.update.rollback": "Güncellemeden önceki sürüme dön",
   "onboarding.server": "Sunucu",
+  "onboarding.twofa": "İki aşamalı giriş",
   "onboarding.key": "Gizli anahtar",
   "onboarding.mail": "E-posta",
   "onboarding.cloudflare": "Cloudflare",
@@ -1773,6 +1774,9 @@
   "onboarding.key.title": "Gizli anahtarı güvenli bir yere kopyalayın",
   "onboarding.key.text": "Bu anahtar olmadan yedekten tam geri yükleme yapılamaz. Kimse onu yeniden üretemez.",
   "onboarding.key.without": "Anahtar kopyalanmadı: o olmadan yedekten tam geri yükleme yapılamaz",
+  "onboarding.twofa.title": "İki aşamalı girişi açın",
+  "onboarding.twofa.text": "Böylece çalınan bir parola tek başına paneli açamaz. Telefonunuzda bir doğrulama uygulaması gerekir.",
+  "onboarding.twofa.without": "Paneli tek başına parola açar",
   "onboarding.mail.title": "E-posta ile hatırlatma",
   "onboarding.mail.text": "SMTP ya da Resend ekleyin, kime gideceğini yazın. Bir sitenin süresi dolmadan haberiniz olur.",
   "onboarding.mail.without": "Site süresi dolmadan hatırlatma gelmez",
@@ -1784,6 +1788,11 @@
   "onboarding.backup.without": "Bu sunucunun dışında kopya olmaz",
   "onboarding.ready.title": "Hazırsınız, başlayabilirsiniz.",
   "onboarding.ready.text": "Atladıklarınızı sonra ayarlardan kurabilirsiniz.",
+  "onboarding.updates": "Güncellemeler",
+  "onboarding.updates.text": "Panel her gece yeni bir sürüm olup olmadığına bakar. Kurulumu Ayarlar → Güncelleme’den yaparsınız.",
+  "onboarding.firewall": "Güvenlik duvarı ve SSH",
+  "onboarding.firewall.text": "Yalnızca 22, 80 ve 443 portları açık olsun, SSH’a parolayla değil anahtarla girilsin. Panel bunu kendi konteynerinden göremez; kurulum aracı sonunda kontrol eder.",
+  "onboarding.open": "Aç",
   "onboarding.skipAll": "Tümünü atla",
   "onboarding.next": "Devam et",
   "onboarding.later": "Sonra yaparım",
@@ -2526,5 +2535,38 @@
   "site.previewOpened": "Önizleme yeni sekmede açıldı. Açık olan diğer önizleme sekmeleri yenilenir ve bu siteyi gösterir.",
   "guide.label.mcp-stdio": "MCP stdio köprüsü rehberi, yeni sekmede açılır",
   "mcp.client.stdio": "Diğer (stdio)",
-  "mcp.client.stdio.where": "zerostack-mcp'yi kurun, sonra terminalde çalıştırın"
+  "mcp.client.stdio.where": "zerostack-mcp'yi kurun, sonra terminalde çalıştırın",
+  "new.zipManyHint": "Birden fazla ZIP seçerseniz her biri ayrı site olur; ad, alan adı ve yönlendirmeler için dışa aktarma aracının site.json dosyalarını da ekleyin.",
+  "bulk.reading": "Dosyalar okunuyor…",
+  "bulk.intro": {
+    "one": "{count} ZIP, bir site. Adı ve alan adını kontrol edip içe aktarın.",
+    "other": "{count} ZIP, her biri ayrı site. Adları ve alan adlarını kontrol edip içe aktarın."
+  },
+  "bulk.noZips": "Dosyalar arasında ZIP yok.",
+  "bulk.import": {
+    "one": "{count} siteyi içe aktar",
+    "other": "{count} siteyi içe aktar"
+  },
+  "bulk.retry": {
+    "one": "{count} siteyi yeniden dene",
+    "other": "{count} siteyi yeniden dene"
+  },
+  "bulk.remove": "Bunu dahil etme",
+  "bulk.waiting": "Sırada",
+  "bulk.published": "{name}, {domain} adresinde yayına alındı.",
+  "bulk.summary": "{done} eklendi, {failed} başarısız.",
+  "bulk.stopped": "Durduruldu. Yayına alınmış siteler kalır; site listesine bakın.",
+  "bulk.fixRows": "Önce işaretli siteleri düzeltin ya da dahil etmeyin.",
+  "bulk.noName": "Site adını girin.",
+  "bulk.noDomain": "Alan adını girin.",
+  "bulk.duplicate": "{domain} bu listede iki kez var.",
+  "bulk.badManifest": "{file}, dışa aktarma aracının site dosyası değil.",
+  "bulk.redirects": {
+    "one": "{count} yönlendirme de eklenir.",
+    "other": "{count} yönlendirme de eklenir."
+  },
+  "bulk.redirectsCut": "{count} yönlendirmenin yalnızca ilk {max} tanesi eklenir.",
+  "whatsNew.title": "v{version} sürümünde neler yeni",
+  "whatsNew.changelog": "Tüm değişiklikler",
+  "whatsNew.gotIt": "Anladım"
 }

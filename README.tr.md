@@ -119,7 +119,8 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
   sürümdeki küçük `zerostack-mcp` programını kullanır.
 - **İki aşamalı giriş** — Doğrulama uygulamasından kodlar ve on tek kullanımlık kurtarma kodu; siz açana kadar
   kapalıdır.
-- **Birçok site birden** — `zerostack admin import-sites` bir klasördeki her ZIP'ten bir site oluşturur. Ayrı site dışa
+- **Birçok site birden** — Paneldeki **Yeni site** penceresine birden fazla ZIP bırakın ya da `zerostack admin import-sites`
+  bir klasördeki her ZIP'ten bir site oluştursun. Ayrı site dışa
   aktarma aracı (`tools/siteexport`), eski bir siteyi eski adreslerinden yönlendirmeleriyle (`sayfa.asp?id=7` türü
   dahil) böyle bir ZIP'e çevirir.
 - **Anahtarınız güvende** — Panel gizli anahtarın bir kopyasını saklamanızı ister, `zerostack admin rotate-key` anahtarı
