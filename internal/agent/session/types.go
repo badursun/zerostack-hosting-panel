@@ -19,6 +19,15 @@ type Part struct {
 	ToolCall   *ToolCall   `json:"tool_call,omitempty"`
 	ToolResult *ToolResult `json:"tool_result,omitempty"`
 	Upload     string      `json:"upload,omitempty"` // upload id attached to a user message
+	Note       *Note       `json:"note,omitempty"`   // something the panel did, told to the model
+}
+
+// Note is an event of the panel the model must know at its next turn, such as the draft being
+// moved onto the live site. Text is what the model reads; Kind and Files are for the chat.
+type Note struct {
+	Kind  string   `json:"kind"`
+	Text  string   `json:"text"`
+	Files []string `json:"files,omitempty"`
 }
 
 type ToolCall struct {

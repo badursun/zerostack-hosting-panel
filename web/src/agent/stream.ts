@@ -39,6 +39,12 @@ export function applyPart(messages: ChatMessage[], meta: StreamMeta, part: Strea
       return { messages: closeStreaming(messages), meta: { ...meta, finishReason: String(part.finishReason ?? 'stop') } }
     case 'error':
       return { messages, meta: { ...meta, error: String(part.errorText ?? 'agent.failed') } }
+    case 'data-zs-note': {
+      // Something the panel did (the draft moved onto the live site), as its own line.
+      const note = part.data as ChatMessage | undefined
+      if (!note?.id || messages.some((m) => m.id === note.id)) return { messages, meta }
+      return { messages: [...messages, { ...note, role: 'user' }], meta }
+    }
     case 'data-zs-user': {
       // The user's message of a turn, for a device that did not send it. The device that sent it
       // already shows it (as a local message, which the server's one replaces).

@@ -208,6 +208,14 @@ func (s *Server) updateAgentDraft(w http.ResponseWriter, r *http.Request) {
 		s.writeAgentDraftError(w, r, err)
 		return
 	}
+	// The agent learns it at its next turn (it would otherwise ask what happened).
+	text := "The owner updated the draft from the live site; it now starts from the current live release."
+	if len(up.Conflicts) > 0 {
+		text += " These files were changed on the live site too, so the draft now has their live version and the earlier change to them is gone: " + strings.Join(up.Conflicts, ", ") + "."
+	}
+	if err := s.agent.AddNote(r.Context(), sess.ID, session.Note{Kind: "draft_updated", Text: text, Files: up.Conflicts}); err != nil {
+		s.log.Error("cannot add the draft update to the agent session", "session", sess.ID, "error", err)
+	}
 	writeJSON(w, http.StatusOK, up)
 }
 

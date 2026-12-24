@@ -270,3 +270,25 @@ func title(text string) string {
 	}
 	return string([]rune(text)[:59]) + "…"
 }
+
+// AddNote puts something the panel did into the conversation: the model reads it at its next
+// turn, and an open chat shows it as a short line. A running session gets no note (the caller
+// refuses to change the draft while a turn runs).
+func (r *Runtime) AddNote(ctx context.Context, id string, note Note) error {
+	s, err := r.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := r.addMessage(ctx, id, s.Turn, Message{Role: "user", Parts: []Part{{Note: &note}}}, Usage{}); err != nil {
+		return err
+	}
+	list, err := r.Messages(ctx, id)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	ui := UIMessages(id, list[len(list)-1:])
+	if len(ui) == 1 {
+		r.addEvent(ctx, id, s.Turn, map[string]any{"type": "data-zs-note", "data": ui[0]})
+	}
+	return nil
+}

@@ -84,10 +84,17 @@ func toProviderMessages(list []session.Message) []provider.Message {
 			case p.ToolResult != nil:
 				pm.Parts = append(pm.Parts, provider.Part{Type: provider.PartToolResult, ToolResult: &provider.ToolResult{
 					CallID: p.ToolResult.CallID, Name: names[p.ToolResult.CallID], Output: p.ToolResult.Output, IsError: p.ToolResult.IsError}})
+			case p.Note != nil:
+				pm.Parts = append(pm.Parts, provider.Part{Type: provider.PartText, Text: "[Note from the panel, not from the owner: " + p.Note.Text + "]"})
 			case p.Upload != "":
 				// The file itself stays in the session's uploads; the model places it with its tools.
 				pm.Parts = append(pm.Parts, provider.Part{Type: provider.PartText, Text: fmt.Sprintf("[The owner attached a file: upload %s. See list_uploads and place_upload.]", p.Upload)})
 			}
+		}
+		// Two user messages in a row (a panel note, then the owner's message) go as one.
+		if last := len(out) - 1; last >= 0 && pm.Role == provider.RoleUser && out[last].Role == provider.RoleUser && len(out[last].Raw) == 0 {
+			out[last].Parts = append(out[last].Parts, pm.Parts...)
+			continue
 		}
 		out = append(out, pm)
 	}

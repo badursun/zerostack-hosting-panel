@@ -110,6 +110,8 @@ export function UsageLine({ usage }: { usage: AgentUsage }) {
 }
 
 export function MessageView({ message }: { message: ChatMessage }) {
+  const note = message.parts.find((p) => p.type === 'data-zs-note') as { data: { kind: string; files?: string[] } } | undefined
+  if (note) return <NoteLine kind={note.data.kind} files={note.data.files ?? []} />
   if (message.role === 'user') {
     const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
     const files = message.parts.filter((p) => p.type === 'data-zs-upload').length
@@ -136,6 +138,18 @@ export function MessageView({ message }: { message: ChatMessage }) {
 function UploadCount({ count }: { count: number }) {
   const { t } = useI18n()
   return <span className="text-muted-foreground text-xs">{t('agent.filesAttached', { count })}</span>
+}
+
+/** What the panel did in the session, as a quiet line between the messages. */
+function NoteLine({ kind, files }: { kind: string; files: string[] }) {
+  const { t } = useI18n()
+  if (kind !== 'draft_updated') return null
+  return (
+    <p className="text-muted-foreground border-y py-2 text-center text-xs" role="note">
+      {t('agent.note.draftUpdated')}
+      {files.length > 0 && <> {t('agent.note.keptLive', { files: files.join(', ') })}</>}
+    </p>
+  )
 }
 
 /** A stream or send error, in words. */
