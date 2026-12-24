@@ -30,8 +30,8 @@ make site-preview  # builds it and serves it on http://127.0.0.1:8790/
 - Every movement stops with the system's "reduce motion" setting and with the button at the bottom of the page.
 - Without JavaScript the page still shows all of its text.
 - Describe only what the released panel does, in the panel's own words; the example of the agent and the part about MCP
-  follow `agent.*` and `mcp.*` in `web/src/locales`. The page says that the agent has not been tried with real provider
-  accounts; change that sentence only after it was.
+  follow `agent.*` and `mcp.*` in `web/src/locales`. The page says with which provider the agent was really tried;
+  change that together with the READMEs and the changelog, and only after a real run.
 - No speed or capacity figures as long as there is no benchmark on an isolated server.
 - The architecture page shows only recorded answers. Run `record.py` again when the program answers differently, and
   never write an answer by hand. What ZeroStack does not protect from stays on the page.

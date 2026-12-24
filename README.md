@@ -35,10 +35,11 @@
 > the release candidates (rc.1 to rc.4) and going back to the version before by hand; publishing from Git; writing a
 > proxied A record in Cloudflare DNS and checking the Cloudflare edge certificate; contact-form delivery over SMTP and
 > the Turnstile check of a visitor; WebP conversion, redirects of the old addresses of a dynamic site and pages in old
-> Turkish encodings; and a backup to Cloudflare R2 with a single-site restore.
+> Turkish encodings; a backup to Cloudflare R2 with a single-site restore; and the site agent with an Anthropic account,
+> from the request to the published release.
 >
 > Not tried yet: a benchmark on an isolated server, so there are no speed or capacity figures; bringing everything back
-> from R2 on a clean server; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
+> from R2 on a clean server; the site agent with OpenAI and OpenCode Go; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
 > Cloudflare cache and switching on Under attack mode or bot protection; and installation on a server of its own or
 > behind Caddy outside our automated container tests.
 
@@ -123,7 +124,8 @@ contact page") and add the files or photos it needs: several at once, dragged in
 - **Keeps working** — a conversation runs on the server: close the browser and it goes on, open it on another device and
   it is there.
 
-The agent is new in this release and not yet tried with real provider accounts.
+The agent is new in this release. It has been tried with a real Anthropic account; OpenAI and OpenCode Go are not
+confirmed yet.
 
 ## AI access, two-factor sign-in, many sites at once
 
