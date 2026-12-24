@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import type { AuditEntry } from '@/api/types'
 import type { MessageKey, Translate } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
-import { auditResultLabel } from '@/lib/audit'
+import { auditActorLabel, auditResultLabel } from '@/lib/audit'
 import { formatDateTime } from '@/lib/format'
 import { useToast } from '@/ui/toast'
 
@@ -85,14 +85,16 @@ type Row = { key: string; label: string; value: string; copy?: boolean }
 export function AuditEntrySheet({ open, onOpenChange, entry: e, action, siteName }: { open: boolean; onOpenChange: (open: boolean) => void; entry: AuditEntry; action: string; siteName?: string }) {
   const { t, lang } = useI18n()
   const toast = useToast()
+  const actor = auditActorLabel(t, e.actor, siteName)
   const rows: Row[] = [
     { key: 'at', label: t('audit.time'), value: formatDateTime(lang, e.at), copy: false },
-    { key: 'actor', label: t('audit.actor'), value: e.actor },
+    { key: 'actor', label: t('audit.actor'), value: actor },
     { key: 'ip', label: t('audit.ip'), value: e.ip, copy: true },
     { key: 'result', label: t('audit.result'), value: t(auditResultLabel(e.result)) },
     { key: 'site', label: t('audit.site'), value: siteName ?? '' },
     { key: 'target', label: t('audit.target'), value: e.target, copy: true },
     { key: 'action', label: t('audit.actionName'), value: e.action, copy: true },
+    { key: 'actorName', label: t('audit.actorName'), value: actor === e.actor ? '' : e.actor, copy: true },
     ...Object.entries(e.details ?? {}).map(([key, value]) => ({ key: `details.${key}`, label: detailLabels[key] ? t(detailLabels[key]) : key, value: localisedValue(t, key, value) })),
   ].filter((row) => row.value !== '')
   return (

@@ -130,7 +130,7 @@ kameradan.
 - **Çalışmaya devam eder** — konuşma sunucuda sürer: tarayıcıyı kapatsanız da devam eder, başka bir cihazdan açtığınızda
   oradadır.
 
-Ajan bu sürümde yenidir ve gerçek bir Anthropic hesabıyla denendi; OpenAI ve OpenCode Go ile çalıştığı henüz
+Ajan bu sürümde yenidir ve gerçek Anthropic ve OpenAI hesaplarıyla denendi; OpenCode Go ile çalıştığı henüz
 doğrulanmadı.
 
 ## Yapay zekâ erişimi, iki aşamalı giriş, birçok site birden

@@ -23,7 +23,8 @@ export function AgentButton() {
     <>
       <Button
         size="icon"
-        className="fixed end-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 size-12 shadow-md md:hidden"
+        variant="outline"
+        className="bg-background fixed end-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 size-12 md:hidden"
         onClick={() => openAgent()}
         aria-label={t('agent.open')}
       >

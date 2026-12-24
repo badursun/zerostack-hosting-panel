@@ -634,6 +634,21 @@ func (l *Layer) MakeDir(ctx context.Context, p Principal, t Target, dir string) 
 	return err
 }
 
+// DraftUpdate is what UpdateDraft did.
+type DraftUpdate = publish.DraftUpdate
+
+// UpdateDraft moves a draft onto the current live release; files both changed are listed and
+// keep the live version (publish.UpdateDraftFromLive).
+func (l *Layer) UpdateDraft(ctx context.Context, p Principal, draftID string) (DraftUpdate, error) {
+	d, err := l.draftFor(ctx, p, draftID)
+	if err != nil {
+		return DraftUpdate{}, err
+	}
+	up, err := l.pub.UpdateDraftFromLive(ctx, d.SiteID, draftID)
+	l.audit(ctx, p, "draft.update", Target{SiteID: d.SiteID, DraftID: draftID}, err, map[string]any{"from": d.BaseGeneration, "to": up.Base, "conflicts": len(up.Conflicts)})
+	return up, err
+}
+
 // Edit replaces an exact piece of text in a text file: old must appear exactly once, or every
 // occurrence is replaced when all is set. Only the change travels, so a small edit in a large
 // page costs little and cannot touch the rest of it. A file with Windows line ends matches text

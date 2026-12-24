@@ -1,13 +1,13 @@
 // The pieces of the agent chat, in the manner of shadcn-style AI components but written for this
 // panel (ADR-0026): a quiet line per tool step, plain message bubbles, one prompt box.
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowUp, Paperclip, Square, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { uploadForm } from '@/api/upload'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
-import type { MessageKey } from '@/i18n/i18n'
+import type { MessageKey, Translate } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/ui/markdown'
 import { StatusText } from '@/ui/status'
@@ -16,17 +16,11 @@ import type { ChatMessage, ChatPart } from './stream'
 
 type ToolPart = Extract<ChatPart, { toolCallId: string }>
 
-const toolWords: Record<string, MessageKey> = {
-  list_files: 'agent.tool.list_files',
-  search: 'agent.tool.search',
-  read_file: 'agent.tool.read_file',
-  write_file: 'agent.tool.write_file',
-  delete_file: 'agent.tool.delete_file',
-  move_file: 'agent.tool.move_file',
-  list_uploads: 'agent.tool.list_uploads',
-  place_upload: 'agent.tool.place_upload',
-  resize_images: 'agent.tool.resize_images',
-  list_changes: 'agent.tool.list_changes',
+/** What a tool did, in words; a tool this panel does not know gets a general one. A Go test checks that every tool of the agent has a text. */
+function toolWord(t: Translate, name: string): string {
+  const key = `agent.tool.${name}` as MessageKey
+  const word = t(key)
+  return word === key ? t('agent.tool.other') : word
 }
 
 function toolPath(input: unknown): string {
@@ -40,16 +34,30 @@ function toolPath(input: unknown): string {
 export function ToolStep({ part }: { part: ToolPart }) {
   const { t } = useI18n()
   const name = part.type.slice('tool-'.length)
-  const word = toolWords[name] ? t(toolWords[name]) : name
+  const word = toolWord(t, name)
   const path = toolPath(part.input)
-  const kind = part.state === 'output-error' ? 'bad' : part.state === 'output-available' ? 'ok' : 'info'
+  // Done is plain (ADR-0026, rule 3): a grey dot; running has the accent; a failure is red and says why.
+  const kind = part.state === 'output-error' ? 'bad' : part.state === 'output-available' ? 'muted' : 'info'
+  const failure = part.state === 'output-error' ? toolError(t, part.errorText) : ''
   return (
-    <div className="text-muted-foreground flex min-w-0 items-center gap-2 text-xs" data-tool={name}>
+    <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 text-xs" data-tool={name}>
       <StatusText kind={kind}>{word}</StatusText>
       {path && <span className="min-w-0 truncate font-mono">{path}</span>}
-      {part.state === 'output-error' && part.errorText && <span className="sr-only">{part.errorText}</span>}
+      {failure && <span className="text-[var(--status-bad-fg)]">{failure}</span>}
     </div>
   )
+}
+
+/** A failed tool's reason in words: the layer answers {"error": code}. */
+function toolError(t: ReturnType<typeof useI18n>['t'], raw?: string): string {
+  let code = ''
+  try {
+    code = (JSON.parse(raw ?? '') as { error?: string }).error ?? ''
+  } catch {
+    code = ''
+  }
+  const message = code ? errorMessage(t, new ApiError(0, code)) : ''
+  return message && message !== t('errors.generic') ? message : t('agent.toolFailed')
 }
 
 function usageOf(message: ChatMessage): AgentUsage | null {
@@ -70,21 +78,35 @@ function usageOf(message: ChatMessage): AgentUsage | null {
   return total
 }
 
-/** Tokens are real figures; money only with where it came from, an estimate said as such. */
+/**
+ * Tokens are real figures; money only with where it came from, an estimate said as such. One short
+ * line ("55K tokens · 52K from cache · <$0.01 (estimate)"); the exact figures are its tooltip and
+ * accessible description.
+ */
 export function UsageLine({ usage }: { usage: AgentUsage }) {
   const { t } = useI18n()
-  const n = (v: number) => new Intl.NumberFormat(t.lang).format(v)
-  const parts = [t('agent.usage.tokens', { input: n(usage.input), output: n(usage.output) })]
-  if (usage.cache_read) parts.push(t('agent.usage.cache', { tokens: n(usage.cache_read) }))
-  if (usage.cache_write) parts.push(t('agent.usage.cacheWrite', { tokens: n(usage.cache_write) }))
+  const exact = (v: number) => new Intl.NumberFormat(t.lang).format(v)
+  const short = (v: number) => new Intl.NumberFormat(t.lang, { notation: 'compact', compactDisplay: t.lang === 'tr' ? 'long' : 'short', maximumFractionDigits: 0 }).format(v)
+  const total = usage.input + usage.output + usage.cache_write
+  const line = [t('agent.usage.total', { tokens: short(total) })]
+  if (usage.cache_read) line.push(t('agent.usage.cache', { tokens: short(usage.cache_read) }))
+  const detail = [t('agent.usage.tokens', { input: exact(usage.input), output: exact(usage.output) })]
+  if (usage.cache_read) detail.push(t('agent.usage.cache', { tokens: exact(usage.cache_read) }))
+  if (usage.cache_write) detail.push(t('agent.usage.cacheWrite', { tokens: exact(usage.cache_write) }))
   if (usage.cost !== undefined) {
     // Most turns cost a fraction of a cent: say so instead of a rounded $0.00.
     const small = usage.cost > 0 && usage.cost < 0.01
     const money = new Intl.NumberFormat(t.lang, { style: 'currency', currency: 'USD' }).format(small ? 0.01 : usage.cost)
-    if (usage.cost_source === 'api') parts.push(small ? t('agent.usage.less', { money }) : money)
-    else parts.push(t(small ? 'agent.usage.lessEstimate' : 'agent.usage.estimate', { money }))
+    const said = usage.cost_source === 'api' ? (small ? t('agent.usage.less', { money }) : money) : t(small ? 'agent.usage.lessEstimate' : 'agent.usage.estimate', { money })
+    line.push(said)
+    detail.push(said)
   }
-  return <p className="text-muted-foreground text-[11px] tabular-nums">{parts.join(' · ')}</p>
+  return (
+    <p className="text-muted-foreground text-[11px] tabular-nums" title={detail.join(' · ')}>
+      <span aria-hidden="true">{line.join(' · ')}</span>
+      <span className="sr-only">{detail.join(' · ')}</span>
+    </p>
+  )
 }
 
 export function MessageView({ message }: { message: ChatMessage }) {
@@ -137,12 +159,43 @@ const maxFiles = 20
 
 type Attachment = { key: string; name: string; state: 'uploading' | 'done' | 'error'; id?: string; error?: string }
 
+// The files waiting beside the typed text, kept in the same way; an upload that ends while
+// another view is open still arrives here.
+const noFiles: Attachment[] = []
+const waitingFiles = new Map<string, Attachment[]>()
+const fileListeners = new Set<() => void>()
+function subscribeFiles(listener: () => void) {
+  fileListeners.add(listener)
+  return () => void fileListeners.delete(listener)
+}
+function changeFiles(sessionId: string, change: (all: Attachment[]) => Attachment[]) {
+  const next = change(waitingFiles.get(sessionId) ?? noFiles)
+  if (next.length > 0) waitingFiles.set(sessionId, next)
+  else waitingFiles.delete(sessionId)
+  for (const listener of fileListeners) listener()
+}
+
 /**
  * The prompt box: Enter sends, Shift+Enter breaks the line; Stop while a turn runs. Files come by
  * the attach button (on phones it offers the camera and the gallery) or by dropping them on the
  * box; they upload at once and go with the next message.
  */
-export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessionId: string; busy: boolean; disabled?: boolean; onSend: (text: string, uploads: string[]) => void; onStop: () => void }) {
+export function Composer({
+  sessionId,
+  busy,
+  disabled,
+  quietSend,
+  onSend,
+  onStop,
+}: {
+  sessionId: string
+  busy: boolean
+  disabled?: boolean
+  /** Another button is the screen's primary one (Publish): Send is then an outline button. */
+  quietSend?: boolean
+  onSend: (text: string, uploads: string[]) => void
+  onStop: () => void
+}) {
   const { t } = useI18n()
   const [text, setTextState] = useState(() => typedText.get(sessionId) ?? '')
   const setText = (v: string) => {
@@ -150,7 +203,11 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
     if (v) typedText.set(sessionId, v)
     else typedText.delete(sessionId)
   }
-  const [files, setFiles] = useState<Attachment[]>([])
+  const files = useSyncExternalStore(
+    subscribeFiles,
+    useCallback(() => waitingFiles.get(sessionId) ?? noFiles, [sessionId]),
+  )
+  const setFiles = (change: (all: Attachment[]) => Attachment[]) => changeFiles(sessionId, change)
   const [dragging, setDragging] = useState(false)
   const [tooMany, setTooMany] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -180,7 +237,7 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
     if ((!v && ready.length === 0) || busy || disabled || uploading) return
     onSend(v, ready)
     setText('')
-    setFiles([])
+    setFiles(() => [])
     setTooMany(false)
     if (box.current) box.current.style.height = ''
   }
@@ -225,7 +282,7 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
         <div role="alert" className="grid gap-1 text-sm text-[var(--status-bad-fg)]">
           {[...new Set(refused.map((f) => f.error))].map((reason) => (
             <p key={reason} className="break-words">
-              {refused.filter((f) => f.error === reason).map((f) => f.name).join(', ')}: {reason}
+              {reason}
             </p>
           ))}
           {tooMany && <p>{t('errors.agent.too_many_files', { max: maxFiles })}</p>}
@@ -272,7 +329,7 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
             <Square />
           </Button>
         ) : (
-          <Button type="submit" size="icon" disabled={(!text.trim() && ready.length === 0) || uploading || disabled} aria-label={t('agent.send')}>
+          <Button type="submit" size="icon" variant={quietSend ? 'outline' : 'default'} disabled={(!text.trim() && ready.length === 0) || uploading || disabled} aria-label={t('agent.send')}>
             <ArrowUp />
           </Button>
         )}

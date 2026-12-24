@@ -14,7 +14,7 @@ import { formatBytes } from '@/lib/format'
 import { openPreviewTab } from '@/lib/preview-tab'
 import { ConfirmDialog } from '@/ui/confirm'
 import { useToast } from '@/ui/toast'
-import { agentDraftFile, discardAgentDraft, previewAgentDraft, publishAgentDraft, useAgentDraft, type AgentDraftChange } from './api'
+import { agentDraftFile, discardAgentDraft, previewAgentDraft, publishAgentDraft, updateAgentDraft, useAgentDraft, type AgentDraftChange } from './api'
 
 const kindWords: Record<AgentDraftChange['kind'], MessageKey> = {
   created: 'agent.draft.created',
@@ -37,6 +37,9 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
   const [publishing, setPublishing] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [error, setError] = useState('')
+  const [liveChanged, setLiveChanged] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const [conflicts, setConflicts] = useState<string[]>([])
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['agent', 'draft', sessionId] })
 
   const d = draft.data?.draft
@@ -57,14 +60,34 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
   async function publish() {
     setPublishing(true)
     setError('')
+    setLiveChanged(false)
     try {
       const rel = await publishAgentDraft(sessionId)
+      setConflicts([])
       toast(t('agent.draft.published', { n: rel.generation }))
       await refresh()
     } catch (e) {
-      setError(e instanceof ApiError && e.code === 'draft.live_changed' ? t('agent.draft.liveChanged') : errorMessage(t, e))
+      const changed = e instanceof ApiError && e.code === 'draft.live_changed'
+      setLiveChanged(changed)
+      setError(changed ? t('agent.draft.liveChanged') : errorMessage(t, e))
     } finally {
       setPublishing(false)
+    }
+  }
+
+  async function updateFromLive() {
+    setUpdating(true)
+    try {
+      const up = await updateAgentDraft(sessionId)
+      setError('')
+      setLiveChanged(false)
+      setConflicts(up.conflicts)
+      if (up.conflicts.length === 0) toast(t('agent.draft.updated'))
+      await refresh()
+    } catch (e) {
+      setError(errorMessage(t, e))
+    } finally {
+      setUpdating(false)
     }
   }
 
@@ -74,12 +97,13 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
         <button type="button" className="text-sm font-medium underline-offset-4 hover:underline" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
           {t('agent.draft.changes', { count: changes.length })}
         </button>
-        <div className="ms-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void preview()}>
+        {/* On a phone the buttons take the full width under the count, Preview and Publish side by side. */}
+        <div className="flex items-center gap-2 max-sm:w-full sm:ms-auto">
+          <Button variant="outline" size="sm" className="max-sm:flex-1" onClick={() => void preview()}>
             <ExternalLink />
             {t('agent.draft.preview')}
           </Button>
-          <Button size="sm" disabled={busy || publishing} aria-busy={publishing || undefined} onClick={() => void publish()}>
+          <Button size="sm" className="max-sm:flex-1" disabled={busy || publishing} aria-busy={publishing || undefined} onClick={() => void publish()}>
             {t('agent.draft.publish')}
           </Button>
           <DropdownMenu>
@@ -96,6 +120,23 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
       </div>
       {unfinished && <p className="text-[var(--status-warn-fg)] text-sm">{t('agent.draft.unfinished')}</p>}
       {error && <p className="text-[var(--status-bad-fg)] text-sm">{error}</p>}
+      {liveChanged && (
+        <Button variant="outline" size="sm" className="w-fit" disabled={updating} aria-busy={updating || undefined} onClick={() => void updateFromLive()}>
+          {t('agent.draft.update')}
+        </Button>
+      )}
+      {conflicts.length > 0 && (
+        <div className="grid gap-1 text-sm" role="status">
+          <p>{t('agent.draft.conflicts', { count: conflicts.length })}</p>
+          <ul className="text-muted-foreground font-mono text-xs">
+            {conflicts.map((c) => (
+              <li key={c} className="truncate">
+                {c}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {showList && (
         <ul className="divide-y border-y text-sm">
           {changes.map((c) => (
@@ -143,7 +184,7 @@ function FileView({ sessionId, path, onClose }: { sessionId: string; path: strin
     <StackableSheet open={!!path} onOpenChange={(o) => !o && onClose()} title={path ?? ''} subtitle={t('agent.draft.readOnly')} size="lg" loading={file.isPending && !!path}>
       {file.isError && <p className="text-[var(--status-bad-fg)] text-sm">{errorMessage(t, file.error)}</p>}
       {file.data?.binary && <p className="text-muted-foreground text-sm">{t('agent.draft.binary', { size: formatBytes(t.lang, file.data.info.size) })}</p>}
-      {file.data?.text !== undefined && <pre className="bg-muted overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre">{file.data.text}</pre>}
+      {file.data?.text !== undefined && <pre className="bg-muted overflow-x-auto p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap sm:break-normal sm:whitespace-pre">{file.data.text}</pre>}
     </StackableSheet>
   )
 }

@@ -5,6 +5,7 @@ import { signIn, siteZip, watchConsole } from './helpers'
 // configured in the test server, so a turn ends with that reason, which the chat shows.
 test('agent sheet: start a session and see the turn end, from any screen', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-390', 'webkit'].includes(info.project.name), 'three browsers are enough')
+  test.setTimeout(120_000) // one long tour through every part of the sheet
   const problems = watchConsole(page)
   await signIn(page)
 
@@ -40,6 +41,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   const form = page.getByRole('dialog', { name: 'New session' })
   await form.getByRole('combobox', { name: 'Site' }).click()
   await page.getByRole('option', { name }).click()
+  await expect(form.getByRole('button', { name: 'Start' })).toBeDisabled() // site chosen, provider and model not yet
   await form.getByRole('combobox', { name: 'Provider' }).click()
   await page.getByRole('option', { name: 'Test provider' }).click()
   await form.getByRole('combobox', { name: 'Model' }).click()
@@ -48,13 +50,15 @@ test('agent sheet: start a session and see the turn end, from any screen', async
 
   const chat = page.getByRole('dialog', { name: 'Site agent' })
   // The chat says which site it changes and with which model; an empty one says what to do.
-  await expect(chat.getByText(name, { exact: true })).toBeVisible()
-  await expect(chat.getByText('Model one', { exact: false }).or(chat.getByText('m1'))).toBeVisible()
+  // The header: back on the left, the session as the title (site and time until the first
+  // message), and under it the model's name (and the site, once the title is the message).
+  await expect(chat.getByRole('heading', { name: new RegExp(`^${name} · `) })).toBeVisible()
+  await expect(chat.getByText('Model one', { exact: true })).toBeVisible() // the title already names the site
   await expect(chat.getByText(`Say what should change on ${name}.`, { exact: false })).toBeVisible()
 
   // Typed text survives going back to the session list (QA #12).
   await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Change the title to Hello')
-  await chat.getByRole('button', { name: 'Sessions' }).click()
+  await chat.getByRole('button', { name: 'Back to sessions' }).click()
   await chat.getByRole('button', { name: new RegExp(name) }).first().click()
   await expect(chat.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('Change the title to Hello')
 
@@ -68,20 +72,21 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await expect(otherChat.getByText(`Say what should change on ${name}.`, { exact: false })).toBeVisible()
 
   await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
-  await expect(chat.getByText('Change the title to Hello')).toBeVisible()
+  await expect(chat.getByText('Change the title to Hello').last()).toBeVisible()
   await expect(chat.getByText('The provider of this session was removed.', { exact: false })).toBeVisible()
-  await expect(otherChat.getByText('Change the title to Hello')).toBeVisible({ timeout: 15_000 })
+  await expect(otherChat.getByText('Change the title to Hello').last()).toBeVisible({ timeout: 15_000 })
   await expect(otherChat.getByText('The provider of this session was removed.', { exact: false })).toBeVisible()
   await other.close()
 
   // The model of the session can be changed for its next turns (QA #15).
-  await chat.getByRole('button', { name: 'Change model' }).click()
+  await chat.getByRole('button', { name: 'More actions for the session' }).click()
+  await page.getByRole('menuitem', { name: 'Change model' }).click()
   const change = page.getByRole('alertdialog', { name: 'Change model' })
   await change.getByRole('combobox', { name: 'Model' }).click()
   await page.getByRole('option', { name: 'Model two' }).click()
   await change.getByRole('button', { name: 'Use this model' }).click()
   await expect(change).toBeHidden()
-  await expect(chat.getByText('m2', { exact: true })).toBeVisible()
+  await expect(chat.getByText(`${name} · Model two`, { exact: true })).toBeVisible()
 
   // The prompt box grows with its text and is small again after sending; a refused file says why.
   const box = chat.getByRole('textbox', { name: 'Message to the agent' })
@@ -94,7 +99,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await box.fill('')
   expect(await height()).toBeCloseTo(oneLine, 0)
   await chat.locator('input[type=file]').setInputFiles({ name: 'run.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ\x90\x00\x03\x00') })
-  await expect(chat.getByRole('alert')).toContainText('run.exe: This kind of file cannot be given to the agent.')
+  await expect(chat.getByRole('alert')).toHaveText('This kind of file cannot be given to the agent.')
   await chat.getByRole('button', { name: 'Remove run.exe' }).click()
   await expect(chat.getByRole('alert')).toHaveCount(0)
 
@@ -143,6 +148,8 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   finish()
   const bar = chat.getByRole('region', { name: 'Draft' })
   await expect(bar.getByRole('button', { name: 'Publish' })).toBeVisible()
+  // One primary button: while Publish shows, Send is an outline button.
+  await expect(chat.getByRole('button', { name: 'Send' })).toHaveAttribute('data-variant', 'outline')
   await expect(bar.getByText('The agent stopped before it said it was done.', { exact: false })).toHaveCount(0)
   await bar.getByRole('button', { name: '1 change in the draft' }).click()
   await bar.getByRole('button', { name: '/contact.html' }).click()
@@ -152,6 +159,12 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await expect(view).toBeHidden()
   await bar.getByRole('button', { name: 'Publish' }).click()
   await expect(bar.getByText('The live site changed since the draft started, so it was not published.', { exact: false })).toBeVisible()
+  // The way out: update the draft from live; a file both changed is named, the rest carries over.
+  await page.route('**/api/agent/sessions/*/draft/update', (route) => route.fulfill({ json: { base_generation: 3, conflicts: ['/css/site.css'] } }))
+  await bar.getByRole('button', { name: 'Update the draft from the live site' }).click()
+  await expect(bar.getByText('This file was changed on the live site too', { exact: false })).toBeVisible()
+  await expect(bar.getByText('/css/site.css')).toBeVisible()
+  await expect(bar.getByRole('button', { name: 'Update the draft from the live site' })).toHaveCount(0)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await page.route('**/api/agent/providers', (route) => route.fulfill({ json: { providers: [{ id: 'p1', kind: 'anthropic', name: 'Test provider', state: 'ok' }] } }))
 
@@ -161,8 +174,8 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   if (info.project.name === 'phone-390') await page.getByRole('button', { name: 'Toggle sidebar' }).click()
   await page.getByRole('link', { name: 'Settings' }).click()
   await open.click()
-  await expect(chat.getByText('Change the title to Hello')).toBeVisible()
-  await chat.getByRole('button', { name: 'Sessions' }).click()
+  await expect(chat.getByText('Change the title to Hello').last()).toBeVisible()
+  await chat.getByRole('button', { name: 'Back to sessions' }).click()
   await expect(chat.getByRole('button', { name: `Change the title to Hello ${name} Ready` })).toBeVisible()
   // Deleting a session is in its menu, not beside the prompt box.
   await chat.getByRole('button', { name: `Change the title to Hello ${name}` }).click()

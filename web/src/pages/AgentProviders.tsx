@@ -36,6 +36,8 @@ export type AgentProvider = {
   state: string; // unchecked | ok | a provider error code
   checked_at: number
   limits: { tokens_per_day: number; usd_per_day: number }
+  /** Today's use in the server's business time zone, which the daily limits are checked against. */
+  today?: { tokens: number; usd: number; unpriced_calls: number }
   prices: Record<string, Price>
   wires: Record<string, Wire>
   created_at: number
@@ -602,6 +604,28 @@ function ModelForm({ provider, model, onDone }: { provider: AgentProvider; model
   )
 }
 
+/** Today: tokens and money so far, as the limits count them, with the share of a limit when one
+ * is set. Money is "estimated" for vendors that do not report it, and never shown as exact. */
+export function TodayLine({ provider }: { provider: AgentProvider }) {
+  const { t, lang } = useI18n()
+  const day = provider.today
+  if (!day) return null
+  const { tokens_per_day: tokenLimit, usd_per_day: usdLimit } = provider.limits
+  const pct = (n: number, of: number) => Math.min(999, Math.round((n / of) * 100))
+  const tokensText = tokenLimit
+    ? t('agentProviders.todayTokensLimit', { tokens: tokens(lang, day.tokens), limit: tokens(lang, tokenLimit), percent: pct(day.tokens, tokenLimit) })
+    : t('agentProviders.todayTokens', { tokens: tokens(lang, day.tokens) })
+  const amount = day.usd > 0 && day.usd < 0.01 ? t('agentProviders.lessThan', { amount: money(lang, 0.01) }) : money(lang, day.usd)
+  let costText = provider.kind === 'opencode' ? amount : t('agentProviders.todayEstimated', { amount })
+  if (usdLimit) costText = t('agentProviders.todayCostLimit', { cost: costText, limit: money(lang, usdLimit), percent: pct(day.usd, usdLimit) })
+  return (
+    <div className="grid gap-0.5 text-xs">
+      <p>{t('agentProviders.today', { tokens: tokensText, cost: costText })}</p>
+      {day.unpriced_calls > 0 && <p className="text-muted-foreground">{t('agentProviders.todayUnpriced', { count: day.unpriced_calls })}</p>}
+    </div>
+  )
+}
+
 function LimitsSection({ provider }: { provider: AgentProvider }) {
   const { t } = useI18n()
   const qc = useQueryClient()
@@ -644,6 +668,7 @@ function LimitsSection({ provider }: { provider: AgentProvider }) {
       <p className="text-muted-foreground text-xs">
         {t('agentProviders.limitsHint')}
       </p>
+      <TodayLine provider={provider} />
       <div className="grid items-start gap-3 sm:grid-cols-2">
         <Field
           id="limit-tokens"

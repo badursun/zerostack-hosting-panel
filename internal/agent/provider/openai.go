@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -54,8 +55,9 @@ var openAIReasoningFamily = regexp.MustCompile(`^(o[0-9]|gpt-([5-9]|[1-9][0-9]))
 
 func openAIReasoning(id string) bool { return openAIReasoningFamily.MatchString(id) }
 
-// Models lists the key's chat models. Limits are not in OpenAI's list (0 = unknown), and there is
-// no price: a cost needs the user's own price in the settings.
+// Models lists the key's chat models, newest family and version first. Limits are not in OpenAI's
+// list (0 = unknown); prices come from the dated table where it has the model. A dated snapshot
+// (gpt-5.4-mini-2026-03-17) is left out when its alias is listed: it is the same model.
 func (o *OpenAI) Models(ctx context.Context) ([]Model, error) {
 	body, _, err := o.t.getJSON(ctx, "/v1/models", classifyOpenAI)
 	if err != nil {
@@ -69,17 +71,47 @@ func (o *OpenAI) Models(ctx context.Context) ([]Model, error) {
 	if err := json.Unmarshal(body, &list); err != nil {
 		return nil, &Error{Code: CodeFailed, Detail: "models list: " + err.Error()}
 	}
+	listed := map[string]bool{}
+	for _, m := range list.Data {
+		listed[m.ID] = true
+	}
 	var out []Model
 	for _, m := range list.Data {
 		if !openAIChatModel(m.ID) {
 			continue
 		}
+		if alias := datedSnapshot.ReplaceAllString(m.ID, ""); alias != m.ID && listed[alias] {
+			continue
+		}
 		r := openAIReasoning(m.ID)
 		images := r || strings.HasPrefix(m.ID, "gpt-4o") || strings.HasPrefix(m.ID, "gpt-4.1")
-		out = append(out, Model{ID: m.ID, Name: m.ID, Tools: true, Reasoning: r, Images: images, Wire: WireResponses})
+		out = append(out, Model{ID: m.ID, Name: m.ID, Tools: true, Reasoning: r, Images: images, Wire: WireResponses, Price: TablePrice(m.ID)})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	sort.Slice(out, func(i, j int) bool { return openAIModelLess(out[i].ID, out[j].ID) })
 	return out, nil
+}
+
+// openAIVersion splits an id into family (gpt, o), version and the rest: gpt-5.4-mini → gpt, 5.4, -mini.
+var openAIVersion = regexp.MustCompile(`^(gpt-|o)(\d+)(?:\.(\d+))?(.*)$`)
+
+// openAIModelLess orders GPT before the o-series, higher versions first, and within one version
+// the plain model before its variants (mini, nano, pro, -healthcare, ...), alphabetically.
+func openAIModelLess(a, b string) bool {
+	ma, mb := openAIVersion.FindStringSubmatch(a), openAIVersion.FindStringSubmatch(b)
+	if ma == nil || mb == nil {
+		return a < b
+	}
+	if ma[1] != mb[1] {
+		return ma[1] == "gpt-"
+	}
+	num := func(s string) int { n, _ := strconv.Atoi(s); return n }
+	if va, vb := num(ma[2]), num(mb[2]); va != vb {
+		return va > vb
+	}
+	if va, vb := num(ma[3]), num(mb[3]); va != vb {
+		return va > vb
+	}
+	return ma[4] < mb[4]
 }
 
 // Check lists the models: the list needs a valid key and costs nothing.
@@ -94,7 +126,9 @@ func (o *OpenAI) Stream(ctx context.Context, req Request, emit func(Event)) (Res
 	if err != nil {
 		return Result{}, &Error{Code: CodeFailed, Detail: err.Error()}
 	}
-	return responsesStream(ctx, o.t, "/v1/responses", body, nil, emit, classifyOpenAI)
+	res, err := responsesStream(ctx, o.t, "/v1/responses", body, nil, emit, classifyOpenAI)
+	Estimate(&res.Usage, req.Model, TablePrice(req.Model))
+	return res, err
 }
 
 // Quota: OpenAI has no balance endpoint for an inference key; the remaining requests and tokens

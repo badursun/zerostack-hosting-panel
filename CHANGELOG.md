@@ -14,7 +14,7 @@ v0.2.0 brings AI to the panel in two ways that share one set of rules: a site ag
   - The agent works only in its own **draft** of that one site, never on the live site, other sites, settings or secrets. It reads, searches and changes files (a small change in a large page replaces just that text), places the files you gave it and makes photos smaller to a longest side, with their width and height for the page.
   - Under the chat you see the changed files, open one read-only, **preview** the draft on the preview host and **publish** it yourself; the agent never publishes. If the live site changed meanwhile, publishing refuses and offers to update the draft from the live site: the draft's changes carry over, and files both changed are named. Every publish is a normal release that can be rolled back.
   - A conversation runs on the server: it goes on when the browser closes, another device follows it live, Stop keeps what already came, and a server restart marks it interrupted instead of running it again. A turn stops after 50 model calls, 30 minutes or a repeated step.
-  - Tokens are shown as the provider reports them; money only when the provider reports it, or as an estimate marked as such. Tried with a real Anthropic account; OpenAI and OpenCode Go are not confirmed yet.
+  - Tokens are shown as the provider reports them; money only when the provider reports it, or as an estimate marked as such. Tried with real Anthropic and OpenAI accounts; OpenCode Go is not confirmed yet.
 - **AI providers** — Settings → AI lists the providers like the mail services: Anthropic (Claude), OpenAI and OpenCode Go, each with its own API key (stored encrypted and covered by `rotate-key`), a connection test, the models the provider lists with their prices (from the provider, estimated with a date, your own, or none), and optional daily limits in tokens or money that stop further model calls for the day. The sheet shows today's use against the limits. No model is chosen for you; the panel remembers your last choice.
 - **AI access (MCP)** — AI clients such as Claude Code, Claude Desktop or Cursor can work with the panel over the Model Context Protocol (`POST /mcp` on the panel host). Settings → AI connects a client in one click and shows the line to paste for each client.
   - Tokens have rights (read, content, publish, suspend and resume), an optional site list and an expiry, and can be revoked at once.
@@ -33,7 +33,7 @@ v0.2.0 brings AI to the panel in two ways that share one set of rules: a site ag
 ### Changed
 
 - **Simpler panel** — one neutral palette and one accent colour for the main action of a screen; status as a small dot and a word; tools of a site in a plain two-column list with one live value each; fewer boxes. Every function stays.
-- **Audit log** — a compact table with readable action names; the details of an entry open in a sheet.
+- **Audit log** — a compact table with readable action names, showing the site agent (with its site) or the MCP client (with its token's name) that acted; the details of an entry open in a sheet.
 - **Turkish texts** — the panel, the e-mails, the README, the guides and the project page use the same word for the same thing, and words that were translated too literally are gone. A test keeps the shared word list, and another fails on Turkish texts left in English.
 - **Project page** — `site/` holds the public page of ZeroStack in English and Turkish, with an architecture page and the planned stages marked as planned.
 
