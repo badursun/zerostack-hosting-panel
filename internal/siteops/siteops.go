@@ -65,8 +65,10 @@ func (t Target) pub() publish.Target { return publish.Target{Site: t.SiteID, Dra
 const (
 	MaxListPage   = 500
 	MaxSearchHits = 100
-	MaxSearchText = 64 << 10
-	MaxReadText   = 256 << 10
+	// MaxSearchHitsMCP is the MCP search tool's limit (ADR-0027).
+	MaxSearchHitsMCP = 200
+	MaxSearchText    = 64 << 10
+	MaxReadText      = 256 << 10
 )
 
 // Entry is one file of a listing.
@@ -337,13 +339,18 @@ func (l *Layer) Search(ctx context.Context, p Principal, t Target, q string, o S
 	if err := l.allow(ctx, p, t, readAccess); err != nil {
 		return nil, false, err
 	}
+	// The agent's answers go to a model and stay small; an MCP client keeps its own limit.
+	most := MaxSearchHits
+	if p.Kind != KindAgent {
+		most = MaxSearchHitsMCP
+	}
 	n := o.MaxHits
-	if n <= 0 || n > MaxSearchHits {
-		n = MaxSearchHits
+	if n <= 0 || n > most {
+		n = most
 	}
 	hits, truncated, err := l.pub.SearchTextIn(ctx, t.pub(), q, n)
-	if err != nil {
-		return nil, false, err
+	if err != nil || p.Kind != KindAgent {
+		return hits, truncated, err
 	}
 	size := 0
 	for i, h := range hits {
@@ -393,6 +400,9 @@ func (l *Layer) Read(ctx context.Context, p Principal, t Target, path string, r 
 
 // Write creates or replaces a file.
 func (l *Layer) Write(ctx context.Context, p Principal, t Target, path string, data []byte) (Change, error) {
+	if len(data) > publish.MaxEditableBytes {
+		return Change{}, &publish.Error{Code: "files.too_large"}
+	}
 	if err := l.allow(ctx, p, t, writeAccess); err != nil {
 		l.audit(ctx, p, "file.write", t, err, map[string]any{"path": path})
 		return Change{}, err
@@ -431,7 +441,7 @@ func (l *Layer) Move(ctx context.Context, p Principal, t Target, from, to string
 		return Change{}, err
 	}
 	err := l.pub.RenameIn(actorCtx(ctx, p), t.pub(), from, to)
-	l.audit(ctx, p, "file.move", t, err, map[string]any{"from": from, "to": to})
+	l.audit(ctx, p, "file.rename", t, err, map[string]any{"from": from, "to": to})
 	if err != nil {
 		return Change{}, err
 	}
@@ -579,4 +589,47 @@ const MaxResizeImages = 50
 // DeleteSessionData removes an agent session's open draft and its files (session delete).
 func (l *Layer) DeleteSessionData(ctx context.Context, sessionID string) error {
 	return l.pub.DeleteSessionData(ctx, sessionID)
+}
+
+// ListAll returns every file and empty folder of a target (the MCP list_files tool and the
+// panel's file manager; the agent pages with List).
+func (l *Layer) ListAll(ctx context.Context, p Principal, t Target) (publish.Listing, error) {
+	if err := l.allow(ctx, p, t, readAccess); err != nil {
+		return publish.Listing{}, err
+	}
+	return l.pub.ListFilesIn(ctx, t.pub())
+}
+
+// ReadText returns a whole text file as the editor opens it (at most publish.MaxEditableBytes).
+func (l *Layer) ReadText(ctx context.Context, p Principal, t Target, path string) (string, Entry, error) {
+	if err := l.allow(ctx, p, t, readAccess); err != nil {
+		return "", Entry{}, err
+	}
+	return l.pub.ReadTextIn(ctx, t.pub(), path)
+}
+
+// WriteIfMatch creates or replaces a text file only when ifMatch is its current ETag ("" to
+// create a new file): a stale client never overwrites newer content.
+func (l *Layer) WriteIfMatch(ctx context.Context, p Principal, t Target, path, ifMatch string, data []byte) (Entry, error) {
+	if len(data) > publish.MaxEditableBytes {
+		return Entry{}, &publish.Error{Code: "files.too_large"}
+	}
+	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		l.audit(ctx, p, "file.write", t, err, map[string]any{"path": path})
+		return Entry{}, err
+	}
+	fi, err := l.pub.WriteFileIn(actorCtx(ctx, p), t.pub(), path, ifMatch, data)
+	l.audit(ctx, p, "file.write", t, err, map[string]any{"path": path})
+	return fi, err
+}
+
+// MakeDir creates an empty folder.
+func (l *Layer) MakeDir(ctx context.Context, p Principal, t Target, dir string) error {
+	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		l.audit(ctx, p, "file.mkdir", t, err, map[string]any{"path": dir})
+		return err
+	}
+	err := l.pub.MakeDirIn(actorCtx(ctx, p), t.pub(), dir)
+	l.audit(ctx, p, "file.mkdir", t, err, map[string]any{"path": dir})
+	return err
 }

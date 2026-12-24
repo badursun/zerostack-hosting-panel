@@ -6,11 +6,11 @@ import (
 	"encoding/base64"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"strconv"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/content"
 	"github.com/badursun/zerostack-hosting-panel/internal/holding"
+	"github.com/badursun/zerostack-hosting-panel/internal/siteops"
 )
 
 // The writing tools of M3 (ADR-0027). content: files, whole-site replace, Git deploy, redirects
@@ -88,7 +88,6 @@ const replaceAll = "replace-all"
 
 func (s *Server) addMCPWriteTools(server mcpToolset) {
 	s.addMCPConfirmationTool(server)
-	files := func(id string) string { return "/api/sites/" + id + "/files" }
 
 	// Reading what the writing tools need: versions of redirects and holding page.
 	addMCPTool(s, server, mcpTool[mcpSiteIn]{
@@ -111,31 +110,34 @@ func (s *Server) addMCPWriteTools(server mcpToolset) {
 		description: "Create or replace one text file and publish the site with it as a new release. Give the etag of the file you read; with dry_run nothing is published.",
 		run: func(ctx context.Context, p *mcpPrincipal, in mcpWriteFileIn) (any, error) {
 			if in.DryRun {
-				return s.mcpWriteDryRun(ctx, in)
+				return s.mcpWriteDryRun(ctx, p, in)
 			}
-			return s.mcpCallJSON(ctx, s.writeText, http.MethodPut, files(in.Site)+"/text", site(in.Site), url.Values{"path": {in.Path}},
-				map[string]string{"content": in.Content, "etag": in.ETag})
+			fi, err := s.ops.WriteIfMatch(ctx, p.ops(), siteops.Target{SiteID: in.Site}, in.Path, in.ETag, []byte(in.Content))
+			return s.mcpOpAnswer(map[string]any{"file": fi}, err)
 		},
 	})
 	addMCPTool(s, server, mcpTool[mcpPathIn]{
 		name: "delete_file", scope: scopeContent, site: siteOf[mcpPathIn], publishes: true,
 		description: "Delete a file or a folder with everything in it; the site is published without it as a new release.",
 		run: func(ctx context.Context, p *mcpPrincipal, in mcpPathIn) (any, error) {
-			return s.mcpCall(ctx, s.removeFile, http.MethodDelete, files(in.Site), site(in.Site), url.Values{"path": {in.Path}})
+			_, err := s.ops.Delete(ctx, p.ops(), siteops.Target{SiteID: in.Site}, in.Path)
+			return s.mcpOpAnswer(map[string]any{"deleted": in.Path}, err)
 		},
 	})
 	addMCPTool(s, server, mcpTool[mcpRenameIn]{
 		name: "rename_file", scope: scopeContent, site: siteOf[mcpRenameIn], publishes: true,
 		description: "Rename or move a file or folder; published as a new release.",
 		run: func(ctx context.Context, p *mcpPrincipal, in mcpRenameIn) (any, error) {
-			return s.mcpCallJSON(ctx, s.renameFile, http.MethodPost, files(in.Site)+"/rename", site(in.Site), nil, map[string]string{"from": in.From, "to": in.To})
+			_, err := s.ops.Move(ctx, p.ops(), siteops.Target{SiteID: in.Site}, in.From, in.To)
+			return s.mcpOpAnswer(map[string]any{"path": in.To}, err)
 		},
 	})
 	addMCPTool(s, server, mcpTool[mcpPathIn]{
 		name: "make_dir", scope: scopeContent, site: siteOf[mcpPathIn], publishes: true,
 		description: "Create an empty folder; published as a new release.",
 		run: func(ctx context.Context, p *mcpPrincipal, in mcpPathIn) (any, error) {
-			return s.mcpCallJSON(ctx, s.makeDir, http.MethodPost, files(in.Site)+"/mkdir", site(in.Site), nil, map[string]string{"path": in.Path})
+			err := s.ops.MakeDir(ctx, p.ops(), siteops.Target{SiteID: in.Site}, in.Path)
+			return s.mcpOpAnswer(map[string]any{"path": in.Path}, err)
 		},
 	})
 	addMCPTool(s, server, mcpTool[mcpZipIn]{
@@ -247,8 +249,8 @@ func (s *Server) addMCPWriteTools(server mcpToolset) {
 
 // mcpWriteDryRun says what write_file would do: create or replace, the sizes, and a conflict if
 // the etag is not the file's current one.
-func (s *Server) mcpWriteDryRun(ctx context.Context, in mcpWriteFileIn) (any, error) {
-	listing, err := s.mcpCall(ctx, s.listFiles, http.MethodGet, "/api/sites/"+in.Site+"/files", site(in.Site), nil)
+func (s *Server) mcpWriteDryRun(ctx context.Context, p *mcpPrincipal, in mcpWriteFileIn) (any, error) {
+	listing, err := s.mcpOpAnswer(s.ops.ListAll(ctx, p.ops(), siteops.Target{SiteID: in.Site}))
 	if err != nil {
 		return nil, err
 	}
