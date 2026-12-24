@@ -1,0 +1,462 @@
+// Package siteops is the one operation layer through which MCP clients and the site agent reach
+// a site's files (ADR-0028). It holds the policy: who may read or change which site, live or in
+// a draft. Paths are site-relative and cleaned by the publish package; every change is audited
+// with the principal as the actor.
+package siteops
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+)
+
+// Principal kinds.
+const (
+	KindAdmin = "admin" // the panel's administrator
+	KindMCP   = "mcp"   // an MCP token
+	KindAgent = "agent" // a site agent session
+)
+
+// MCP scopes (ADR-0027).
+const (
+	ScopeRead      = "read"
+	ScopeContent   = "content"
+	ScopePublish   = "publish"
+	ScopeLifecycle = "lifecycle"
+)
+
+// Principal is who asks.
+type Principal struct {
+	Kind    string
+	ID      string   // token id or session id
+	Name    string   // shown in the audit log and the release list: the token's name
+	Scopes  []string // mcp only; an agent has the fixed rules below
+	SiteIDs []string // mcp: optional list (empty = every site); agent: exactly one
+}
+
+// Actor is how the audit log and the release list name the principal.
+func (p Principal) Actor() string {
+	switch p.Kind {
+	case KindMCP:
+		return "mcp:" + p.Name
+	case KindAgent:
+		return "agent:" + p.ID
+	}
+	return "admin"
+}
+
+// Target is where an operation reads and writes: the live site, or one draft.
+type Target struct {
+	SiteID  string
+	DraftID string // "" = live
+}
+
+func (t Target) pub() publish.Target { return publish.Target{Site: t.SiteID, Draft: t.DraftID} }
+
+// Limits of one call (ADR-0028): they keep what reaches a model small.
+const (
+	MaxListPage   = 500
+	MaxSearchHits = 100
+	MaxSearchText = 64 << 10
+	MaxReadText   = 256 << 10
+)
+
+// Entry is one file of a listing.
+type Entry = publish.FileInfo
+
+// Page selects part of a listing.
+type Page struct {
+	Offset int
+	Limit  int // 0 or more than MaxListPage: MaxListPage
+}
+
+// Listing is one page of a target's files.
+type Listing struct {
+	Files []Entry  `json:"files"`
+	Dirs  []string `json:"dirs"`
+	Total int      `json:"total"`
+	Next  int      `json:"next,omitempty"` // offset of the next page; 0 at the end
+}
+
+// Range selects part of a text file, in bytes of its UTF-8 text.
+type Range struct {
+	Offset int
+	Length int // 0 or more than MaxReadText: MaxReadText
+}
+
+// File is what Read returns: the text of a text file (or a part of it), metadata otherwise.
+type File struct {
+	Info Entry  `json:"info"`
+	Text string `json:"text,omitempty"`
+	// Binary: not text; only Info is filled.
+	Binary bool `json:"binary,omitempty"`
+	// Next is the offset of the rest of the text when Text is a part; 0 at the end.
+	Next int `json:"next,omitempty"`
+	Size int `json:"text_size,omitempty"` // bytes of the whole text
+}
+
+// Hit is one search result.
+type Hit = publish.SearchHit
+
+// SearchOpts tunes a search.
+type SearchOpts struct {
+	MaxHits int // 0 or more than MaxSearchHits: MaxSearchHits
+}
+
+// Change is what an operation changed.
+type Change struct {
+	Path string `json:"path"`
+	Kind string `json:"kind"` // created | changed | deleted | moved
+	To   string `json:"to,omitempty"`
+	Size int64  `json:"size,omitempty"`
+}
+
+// Draft is a draft as the layer shows it.
+type Draft = publish.Draft
+
+// DraftChange is one file a draft adds, changes or removes.
+type DraftChange = publish.DraftChange
+
+// Release is a published draft.
+type Release struct {
+	SiteID     string `json:"site_id"`
+	Generation int64  `json:"generation"`
+}
+
+// Recorder writes one audit entry. err nil means the operation succeeded.
+type Recorder func(ctx context.Context, actor, action, target string, err error, details map[string]any)
+
+// Layer implements the operations over a publisher.
+type Layer struct {
+	pub    *publish.Publisher
+	record Recorder
+}
+
+// New returns the layer. record may be nil (tests).
+func New(pub *publish.Publisher, record Recorder) *Layer {
+	if record == nil {
+		record = func(context.Context, string, string, string, error, map[string]any) {}
+	}
+	return &Layer{pub: pub, record: record}
+}
+
+// ErrDenied: the principal may not do this. The message never says whether the thing exists.
+var ErrDenied = &publish.Error{Code: "access.denied"}
+
+func (p Principal) has(scope string) bool { return slices.Contains(p.Scopes, scope) }
+
+func (p Principal) seesSite(site string) bool {
+	switch p.Kind {
+	case KindAdmin:
+		return true
+	case KindAgent:
+		return len(p.SiteIDs) == 1 && p.SiteIDs[0] == site
+	case KindMCP:
+		return len(p.SiteIDs) == 0 || slices.Contains(p.SiteIDs, site)
+	}
+	return false
+}
+
+type access int
+
+const (
+	readAccess access = iota
+	writeAccess
+)
+
+// allow is the policy table of ADR-0028.
+func (l *Layer) allow(ctx context.Context, p Principal, t Target, a access) error {
+	if t.SiteID == "" || !p.seesSite(t.SiteID) {
+		return ErrDenied
+	}
+	switch p.Kind {
+	case KindAdmin:
+		return nil
+	case KindMCP:
+		if t.DraftID != "" {
+			return ErrDenied // an MCP token never reaches a draft
+		}
+		if a == writeAccess {
+			if !p.has(ScopeContent) {
+				return ErrDenied
+			}
+			return nil
+		}
+		if !p.has(ScopeRead) {
+			return ErrDenied
+		}
+		return nil
+	case KindAgent:
+		if t.DraftID == "" {
+			if a == writeAccess {
+				return ErrDenied // the agent never writes live
+			}
+			return nil
+		}
+		return l.ownDraft(ctx, p, t.SiteID, t.DraftID)
+	}
+	return ErrDenied
+}
+
+// ownDraft checks that draft belongs to the agent session p and to site.
+func (l *Layer) ownDraft(ctx context.Context, p Principal, site, draft string) error {
+	d, err := l.pub.GetDraft(ctx, draft)
+	if err != nil {
+		if errors.Is(err, publish.ErrDraftNotFound) {
+			return ErrDenied
+		}
+		return err
+	}
+	if d.SiteID != site || d.SessionID != p.ID {
+		return ErrDenied
+	}
+	return nil
+}
+
+// draftFor checks access to a draft by id for drafts operations and returns it.
+func (l *Layer) draftFor(ctx context.Context, p Principal, draft string) (Draft, error) {
+	d, err := l.pub.GetDraft(ctx, draft)
+	if err != nil {
+		if errors.Is(err, publish.ErrDraftNotFound) && p.Kind != KindAdmin {
+			return Draft{}, ErrDenied
+		}
+		return Draft{}, err
+	}
+	switch p.Kind {
+	case KindAdmin:
+		return d, nil
+	case KindAgent:
+		if p.seesSite(d.SiteID) && d.SessionID == p.ID {
+			return d, nil
+		}
+	}
+	return Draft{}, ErrDenied
+}
+
+func (l *Layer) audit(ctx context.Context, p Principal, action string, t Target, err error, details map[string]any) {
+	if details == nil {
+		details = map[string]any{}
+	}
+	if t.DraftID != "" {
+		details["draft"] = t.DraftID
+	}
+	if p.Kind == KindMCP {
+		details["via"], details["token"] = "mcp", p.ID
+	}
+	l.record(ctx, p.Actor(), action, t.SiteID, err, details)
+}
+
+// actorCtx names the principal on releases made under ctx.
+func actorCtx(ctx context.Context, p Principal) context.Context {
+	if p.Kind == KindAdmin {
+		return ctx
+	}
+	return publish.WithActor(ctx, p.Actor())
+}
+
+// CreateDraft starts the agent session's draft of a site from its live generation; an admin may
+// start one without a session.
+func (l *Layer) CreateDraft(ctx context.Context, p Principal, siteID string) (Draft, error) {
+	if p.Kind != KindAgent && p.Kind != KindAdmin || !p.seesSite(siteID) {
+		return Draft{}, ErrDenied
+	}
+	session := ""
+	if p.Kind == KindAgent {
+		session = p.ID
+	}
+	d, err := l.pub.CreateDraft(ctx, siteID, session)
+	l.audit(ctx, p, "draft.create", Target{SiteID: siteID, DraftID: d.ID}, err, nil)
+	return d, err
+}
+
+// GetDraft returns a draft: site, base generation, state and expiry.
+func (l *Layer) GetDraft(ctx context.Context, p Principal, id string) (Draft, error) {
+	return l.draftFor(ctx, p, id)
+}
+
+// DiscardDraft deletes a draft.
+func (l *Layer) DiscardDraft(ctx context.Context, p Principal, id string) error {
+	d, err := l.draftFor(ctx, p, id)
+	if err != nil {
+		return err
+	}
+	err = l.pub.DiscardDraft(ctx, d.SiteID, id)
+	l.audit(ctx, p, "draft.discard", Target{SiteID: d.SiteID, DraftID: id}, err, nil)
+	return err
+}
+
+// List returns one page of a target's files, in path order.
+func (l *Layer) List(ctx context.Context, p Principal, t Target, dir string, page Page) (Listing, error) {
+	if err := l.allow(ctx, p, t, readAccess); err != nil {
+		return Listing{}, err
+	}
+	all, err := l.pub.ListFilesIn(ctx, t.pub())
+	if err != nil {
+		return Listing{}, err
+	}
+	prefix := ""
+	if d := strings.Trim(dir, "/"); d != "" {
+		prefix = "/" + d + "/"
+	}
+	files := make([]Entry, 0, len(all.Files))
+	for _, f := range all.Files {
+		if strings.HasPrefix(f.Path, prefix) {
+			files = append(files, f)
+		}
+	}
+	out := Listing{Files: []Entry{}, Dirs: []string{}, Total: len(files)}
+	for _, d := range all.Dirs {
+		if strings.HasPrefix(d+"/", prefix) {
+			out.Dirs = append(out.Dirs, d)
+		}
+	}
+	limit := page.Limit
+	if limit <= 0 || limit > MaxListPage {
+		limit = MaxListPage
+	}
+	start := min(max(page.Offset, 0), len(files))
+	end := min(start+limit, len(files))
+	out.Files = append(out.Files, files[start:end]...)
+	if end < len(files) {
+		out.Next = end
+	}
+	return out, nil
+}
+
+// Search finds the lines of the target's text files that contain q.
+func (l *Layer) Search(ctx context.Context, p Principal, t Target, q string, o SearchOpts) ([]Hit, bool, error) {
+	if err := l.allow(ctx, p, t, readAccess); err != nil {
+		return nil, false, err
+	}
+	n := o.MaxHits
+	if n <= 0 || n > MaxSearchHits {
+		n = MaxSearchHits
+	}
+	hits, truncated, err := l.pub.SearchTextIn(ctx, t.pub(), q, n)
+	if err != nil {
+		return nil, false, err
+	}
+	size := 0
+	for i, h := range hits {
+		size += len(h.Path) + len(h.Text) + 16
+		if size > MaxSearchText {
+			return hits[:i], true, nil
+		}
+	}
+	return hits, truncated, nil
+}
+
+// Read returns a text file's text, at most MaxReadText bytes from r's offset; a file that is
+// not text gives its metadata only.
+func (l *Layer) Read(ctx context.Context, p Principal, t Target, path string, r *Range) (File, error) {
+	if err := l.allow(ctx, p, t, readAccess); err != nil {
+		return File{}, err
+	}
+	text, fi, err := l.pub.ReadTextIn(ctx, t.pub(), path)
+	if err != nil {
+		var pe *publish.Error
+		if errors.As(err, &pe) && pe.Code == "files.not_text" {
+			return File{Info: fi, Binary: true}, nil
+		}
+		return File{Info: fi}, err
+	}
+	out := File{Info: fi, Size: len(text)}
+	off, length := 0, MaxReadText
+	if r != nil {
+		off = min(max(r.Offset, 0), len(text))
+		if r.Length > 0 && r.Length < MaxReadText {
+			length = r.Length
+		}
+	}
+	for off > 0 && off < len(text) && !utf8.RuneStart(text[off]) {
+		off-- // never start inside a character
+	}
+	end := min(off+length, len(text))
+	for end > off && end < len(text) && !utf8.RuneStart(text[end]) {
+		end-- // nor end inside one
+	}
+	out.Text = text[off:end]
+	if end < len(text) {
+		out.Next = end
+	}
+	return out, nil
+}
+
+// Write creates or replaces a file.
+func (l *Layer) Write(ctx context.Context, p Principal, t Target, path string, data []byte) (Change, error) {
+	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		return Change{}, err
+	}
+	kind, etag := "created", ""
+	if f, fi, err := l.pub.OpenFileIn(ctx, t.pub(), path); err == nil {
+		f.Close()
+		kind, etag = "changed", fi.ETag
+	}
+	fi, err := l.pub.WriteFileIn(actorCtx(ctx, p), t.pub(), path, etag, data)
+	l.audit(ctx, p, "file.write", t, err, map[string]any{"path": path, "size": len(data)})
+	if err != nil {
+		return Change{}, err
+	}
+	return Change{Path: fi.Path, Kind: kind, Size: fi.Size}, nil
+}
+
+// Delete removes a file, or a folder with everything below it.
+func (l *Layer) Delete(ctx context.Context, p Principal, t Target, path string) (Change, error) {
+	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		return Change{}, err
+	}
+	err := l.pub.RemoveIn(actorCtx(ctx, p), t.pub(), path)
+	l.audit(ctx, p, "file.delete", t, err, map[string]any{"path": path})
+	if err != nil {
+		return Change{}, err
+	}
+	return Change{Path: path, Kind: "deleted"}, nil
+}
+
+// Move renames a file or a folder.
+func (l *Layer) Move(ctx context.Context, p Principal, t Target, from, to string) (Change, error) {
+	if err := l.allow(ctx, p, t, writeAccess); err != nil {
+		return Change{}, err
+	}
+	err := l.pub.RenameIn(actorCtx(ctx, p), t.pub(), from, to)
+	l.audit(ctx, p, "file.move", t, err, map[string]any{"from": from, "to": to})
+	if err != nil {
+		return Change{}, err
+	}
+	return Change{Path: from, Kind: "moved", To: to}, nil
+}
+
+// Changes lists what a draft adds, changes and removes against the release it started from.
+func (l *Layer) Changes(ctx context.Context, p Principal, draftID string) ([]DraftChange, error) {
+	d, err := l.draftFor(ctx, p, draftID)
+	if err != nil {
+		return nil, err
+	}
+	return l.pub.DraftChanges(ctx, d.SiteID, draftID)
+}
+
+// Publish makes a draft live. Only the administrator publishes, from the panel; never a tool.
+// It refuses with publish.ErrLiveChanged when live moved on since the draft started.
+func (l *Layer) Publish(ctx context.Context, p Principal, draftID string) (Release, error) {
+	if p.Kind != KindAdmin {
+		return Release{}, ErrDenied
+	}
+	d, err := l.draftFor(ctx, p, draftID)
+	if err != nil {
+		return Release{}, err
+	}
+	source := "agent"
+	if d.SessionID != "" {
+		source = "agent:" + d.SessionID
+	}
+	gen, err := l.pub.PublishDraft(ctx, d.SiteID, draftID, source)
+	l.audit(ctx, p, "draft.publish", Target{SiteID: d.SiteID, DraftID: draftID}, err, map[string]any{"generation": gen, "base": d.BaseGeneration})
+	if err != nil {
+		return Release{}, err
+	}
+	return Release{SiteID: d.SiteID, Generation: gen}, nil
+}

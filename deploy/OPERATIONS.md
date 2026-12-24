@@ -86,6 +86,22 @@ with the old key (see **After losing the server**), and the key can be changed a
   accounts and deploy keys, Turnstile keys, form messages and the audit log are lost; set them up again in the
   panel.
 
+## Securing the server
+
+At its end the installer prints a few recommendations, only those that apply. It reads the firewall
+(`ufw status`, `firewall-cmd --state`), the public listeners (`ss -ltn`) and the SSH settings (`sshd -T`), and
+changes none of them:
+
+- **Firewall.** Only SSH, 80 and 443 need to be reachable. With ufw: `ufw allow OpenSSH`, `ufw allow 80,443/tcp`,
+  `ufw enable`. Ports that Docker publishes go around ufw's rules, so close a container's port in its own
+  Compose file, or filter at your provider. Let SSH through before you turn a firewall on.
+- **SSH.** Sign in with a key, then set `PasswordAuthentication no` in `/etc/ssh/sshd_config` and reload sshd.
+  Keep the current session open until a new one with the key works.
+- **In the panel.** Turn on two-factor sign-in (Settings → Security), copy the secret key (see above), connect
+  backup storage (Settings → Backups) and install updates when the panel shows one (Settings → Update).
+
+The panel's first steps list the same items; the panel itself cannot see the firewall or SSH from its container.
+
 ## Updates
 
 The release installer and its `SHA256SUMS` come from the GitHub release; that GitHub release is the trust anchor for Docker installs, while the release signing key protects `release.json` for the in-app updater.

@@ -1551,6 +1551,40 @@ PY
   ok "a privileged port that cannot be bound without root is not reported as busy, and TIME_WAIT is not busy"
 }
 
+check_security_advice() { # the advice at the end: only what applies, at most six lines, read only
+  (cd "$TMP" && python3 - <<'PY'
+import installer
+ss = """LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*
+LISTEN 0 4096 127.0.0.1:5432 0.0.0.0:*
+LISTEN 0 4096 [::1]:6379 [::]:*
+LISTEN 0 4096 172.17.0.1:9000 0.0.0.0:*
+LISTEN 0 4096 [::]:3306 [::]:*
+LISTEN 0 4096 *:8443 *:*
+LISTEN 0 4096 [fe80::1%eth0]:7000 [::]:*
+"""
+assert installer.public_listening_ports(ss) == {22, 3306, 8443}, installer.public_listening_ports(ss)
+env = "/opt/zerostack/.env"
+# Nothing to change on the server: the panel's own lines only, the key line kept word for word.
+tips = installer.security_advice(env, (80, 443), firewall="ufw", listening={22, 80, 443}, sshd={"passwordauthentication": "no"})
+assert len(tips) == 4, tips
+assert not any("firewall" in t or "SSH" in t for t in tips), tips
+assert f"Keep a copy of {env} in a safe place: stored secrets and the database backup cannot be read without its secret key." in tips
+assert any("two-factor sign-in" in t for t in tips) and any("Settings → Backups" in t for t in tips) and any("Settings → Update" in t for t in tips)
+# Everything open: no firewall, other public ports, SSH on another port with passwords.
+tips = installer.security_advice(env, (8081, 8444), firewall="", listening={2222, 80, 443, 3306, 8081, 8444}, sshd={"port": ["2222"], "passwordauthentication": "yes"})
+assert len(tips) == 6, tips
+assert tips[0] == "No firewall (ufw or firewalld) is active and 3306 also listens publicly. Unless your provider filters traffic, let only 80, 443 and 2222 through.", tips[0]
+assert tips[1].startswith("SSH accepts passwords."), tips[1]
+# An active firewall with an extra port; an unknown firewall (not Linux) says nothing about it.
+tips = installer.security_advice(env, (80, 443), firewall="firewalld", listening={22, 8080}, sshd={})
+assert tips[0] == "8080 also listens publicly. Check that firewalld lets only 22, 80 and 443 through.", tips[0]
+tips = installer.security_advice(env, (80, 443), firewall=None, listening=set(), sshd={})
+assert len(tips) == 4 and not any("firewall" in t for t in tips), tips
+PY
+  ) || die "security advice"
+  ok "the advice at the end names only what applies: firewall, other public ports, SSH passwords, then the panel's steps"
+}
+
 check_one_installation() { # what counts as ZeroStack being here
   (cd "$TMP" && python3 - <<'PYTHON'
 import os, tempfile
@@ -2210,6 +2244,7 @@ check_installer_security_helpers
 check_traefik_discovery
 check_version_and_ref
 check_port_helpers
+check_security_advice
 check_one_installation
 check_requirements
 

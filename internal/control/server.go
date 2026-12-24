@@ -452,11 +452,16 @@ func (s *Server) registerJobs() {
 	s.jobs.Register(jobs.Kind{Name: "proxy.reconcile", MaxAttempts: 10, Handler: s.reconcile})
 	s.jobs.Register(jobs.Kind{Name: JobDomainObserve, MaxAttempts: 10, Handler: s.observeJob})
 	s.jobs.Register(jobs.Kind{Name: "content.gc", Lease: 30 * time.Minute, Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {
+		// Expired drafts first, so their files are collected in the same run.
+		expired, derr := s.pub.ExpireDrafts(ctx)
+		if expired > 0 {
+			s.log.Info("drafts expired", "count", expired)
+		}
 		st, err := s.pub.GC(ctx, 10*time.Minute, s.pinned)
 		if st.Indexes+st.Objects+st.Derived+st.Sites > 0 {
 			s.log.Info("content garbage collected", "indexes", st.Indexes, "objects", st.Objects, "derived", st.Derived, "sites", st.Sites)
 		}
-		return err
+		return errors.Join(derr, err)
 	})})
 	s.jobs.Register(jobs.Kind{Name: "backup", MaxAttempts: 4, Lease: 10 * time.Minute, Handler: s.backupJob})
 	s.jobs.Register(jobs.Kind{Name: "maintenance.jobs", Handler: s.withRecoverySpaceJob(func(ctx context.Context, _ json.RawMessage) error {

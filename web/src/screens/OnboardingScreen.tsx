@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
-import { ArrowRight, Check, CircleAlert, Cloud, DatabaseBackup, KeyRound, Mail as MailIcon, Minus, OctagonAlert, PartyPopper, RefreshCw, Server, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Check, CircleAlert, CircleArrowUp, Cloud, DatabaseBackup, KeyRound, Mail as MailIcon, Minus, OctagonAlert, PartyPopper, RefreshCw, Server, ShieldCheck, Smartphone, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/api/client'
@@ -18,15 +18,16 @@ import { Backups } from '@/pages/Backups'
 import { KeyBackupBody } from '@/pages/KeyBackup'
 import { Cloudflare } from '@/pages/Cloudflare'
 import { Mail } from '@/pages/Mail'
+import { TwoFactorSection, useTwoFactor } from '@/pages/TwoFactor'
 import { ErrorAlert } from '@/ui/form'
 import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
 import { LanguageSwitch } from './LanguageSwitch'
 
-const steps = ['server', 'key', 'mail', 'cloudflare', 'backup', 'ready'] as const
+const steps = ['server', 'key', 'twofa', 'mail', 'cloudflare', 'backup', 'ready'] as const
 type Step = (typeof steps)[number]
-const icons: Record<Step, LucideIcon> = { server: Server, key: KeyRound, mail: MailIcon, cloudflare: Cloud, backup: DatabaseBackup, ready: PartyPopper }
+const icons: Record<Step, LucideIcon> = { server: Server, key: KeyRound, twofa: Smartphone, mail: MailIcon, cloudflare: Cloud, backup: DatabaseBackup, ready: PartyPopper }
 
 /** After the administrator was created: what the server has and lacks, then the services, each of which
  * can wait. The same cards as in the settings, so nothing has to be learned twice. */
@@ -40,7 +41,7 @@ export function OnboardingScreen() {
   const step = steps[at] ?? 'ready'
   const Icon = icons[step]
   const done = useDone()
-  const set = step === 'key' || step === 'mail' || step === 'cloudflare' || step === 'backup' ? done[step] : true
+  const set = step === 'server' || step === 'ready' ? true : done[step]
 
   async function leave(to: string) {
     setLeaving(true)
@@ -80,10 +81,11 @@ export function OnboardingScreen() {
         <div key={step} className="grid grid-cols-[minmax(0,1fr)] gap-6">
           {step === 'server' && <ServerChecks onNext={() => setAt(at + 1)} />}
           {step === 'key' && <KeyBackupBody />}
+          {step === 'twofa' && <TwoFactorSection />}
           {step === 'mail' && <Mail firstSteps />}
           {step === 'cloudflare' && <Cloudflare />}
           {step === 'backup' && <Backups />}
-          {step === 'ready' && <Summary done={done} onOpen={(s) => setAt(steps.indexOf(s))} />}
+          {step === 'ready' && <Summary done={done} leaving={leaving} onOpen={(s) => setAt(steps.indexOf(s))} onLeave={(to) => void leave(to)} />}
         </div>
       </main>
       <footer className="bg-background sticky bottom-0 border-t pb-[env(safe-area-inset-bottom)]">
@@ -113,7 +115,7 @@ export function OnboardingScreen() {
   )
 }
 
-type Done = Record<'key' | 'mail' | 'cloudflare' | 'backup', boolean>
+type Done = Record<'key' | 'twofa' | 'mail' | 'cloudflare' | 'backup', boolean>
 
 /** Which services are set up, from the same answers the cards show. */
 function useDone(): Done {
@@ -121,8 +123,10 @@ function useDone(): Done {
   const accounts = useCloudflareAccounts()
   const keyBackup = useKeyBackup()
   const backups = useQuery({ queryKey: ['backups'], queryFn: () => api<BackupOverview>('GET', '/api/backups') })
+  const twofa = useTwoFactor()
   return {
     key: !!keyBackup.data?.confirmed,
+    twofa: !!twofa.data?.enabled,
     mail: !!mail.data?.primary && mail.data.recipients.length > 0,
     cloudflare: !!accounts.data?.length,
     backup: !!backups.data?.configured,
@@ -214,11 +218,12 @@ function ServerChecks({ onNext }: { onNext: () => void }) {
   )
 }
 
-function Summary({ done, onOpen }: { done: Done; onOpen: (step: Step) => void }) {
+/** What was set up and what was left out, then what stays with the server and the updates. */
+function Summary({ done, leaving, onOpen, onLeave }: { done: Done; leaving: boolean; onOpen: (step: Step) => void; onLeave: (to: string) => void }) {
   const { t } = useI18n()
   return (
     <ul aria-label={t('onboarding.ready')} className="bg-background divide-y border">
-      {(['key', 'mail', 'cloudflare', 'backup'] as const).map((s) => (
+      {(['key', 'twofa', 'mail', 'cloudflare', 'backup'] as const).map((s) => (
         <li key={s} className="flex items-center gap-3 px-4 py-3">
           {done[s] ? (
             <Check aria-hidden="true" className="text-foreground size-[18px] shrink-0" />
@@ -236,6 +241,23 @@ function Summary({ done, onOpen }: { done: Done; onOpen: (step: Step) => void })
           )}
         </li>
       ))}
+      <li className="flex items-center gap-3 px-4 py-3">
+        <CircleArrowUp aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-sm font-medium">{t('onboarding.updates')}</span>
+          <span className="text-muted-foreground text-xs">{t('onboarding.updates.text')}</span>
+        </span>
+        <Button type="button" variant="outline" size="sm" disabled={leaving} onClick={() => onLeave('/settings/update')}>
+          {t('onboarding.open')}
+        </Button>
+      </li>
+      <li className="flex items-center gap-3 px-4 py-3">
+        <ShieldCheck aria-hidden="true" className="text-muted-foreground size-[18px] shrink-0" />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-sm font-medium">{t('onboarding.firewall')}</span>
+          <span className="text-muted-foreground text-xs">{t('onboarding.firewall.text')}</span>
+        </span>
+      </li>
     </ul>
   )
 }

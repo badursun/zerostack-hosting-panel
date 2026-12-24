@@ -55,7 +55,10 @@ const (
 
 func init() {
 	workerproc.Configure("image", 1)
-	workerproc.Main("image", MaxBytes, imageWorkerMemory, func(_ string, data []byte) ([]byte, error) {
+	workerproc.Main("image", MaxBytes, imageWorkerMemory, func(arg string, data []byte) ([]byte, error) {
+		if o, ok := parseResizeArg(arg); ok {
+			return encodeResizeReply(resizeLocal(data, o)), nil
+		}
 		out, skip := convertLocal(data)
 		return encodeWorkerReply(out, skip), nil
 	})

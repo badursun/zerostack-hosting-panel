@@ -180,6 +180,49 @@ func (s Store) WriteIndex(ix *Index) error {
 	return fsutil.WriteFileAtomic(p, b, 0o644)
 }
 
+// WriteDraft writes a draft's index, replacing the one before. Its Generation is the base
+// generation the draft started from.
+func (s Store) WriteDraft(ix *Index, draft string) error {
+	if !ValidDraftID(draft) {
+		return fmt.Errorf("invalid draft id %q", draft)
+	}
+	if err := ix.Validate(ix.Site, ix.Generation); err != nil {
+		return err
+	}
+	b, err := json.Marshal(ix)
+	if err != nil {
+		return err
+	}
+	p := s.abs(DraftPath(ix.Site, draft))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(p, b, 0o644)
+}
+
+// ReadDraft reads a draft's index.
+func (s Store) ReadDraft(site, draft string, base int64) (*Index, error) {
+	if !ValidDraftID(draft) {
+		return nil, fmt.Errorf("invalid draft id %q", draft)
+	}
+	b, err := os.ReadFile(s.abs(DraftPath(site, draft)))
+	if err != nil {
+		return nil, err
+	}
+	return ParseIndex(b, site, base)
+}
+
+// RemoveDraft deletes a draft's index; its objects go with the next garbage collection.
+func (s Store) RemoveDraft(site, draft string) error {
+	if !ValidDraftID(draft) {
+		return fmt.Errorf("invalid draft id %q", draft)
+	}
+	if err := os.Remove(s.abs(DraftPath(site, draft))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // Compress produces brotli and gzip derivatives for data at the given brotli quality and
 // returns only those that are at least 5% smaller than the source.
 func Compress(data []byte, brotliQuality int) map[string][]byte {
