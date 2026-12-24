@@ -41,6 +41,9 @@ dev: ## Run control on 127.0.0.1:8080 (run `pnpm --dir web dev` alongside for th
 # Parallel tests per package: enough to finish the control tests well within the package timeout,
 # few enough to leave a shared machine usable.
 TEST_PARALLEL ?= 4
+# Every Go test runs (-count=1) locally, on pull requests to main and in the release. CI towards
+# develop sets GO_TEST_COUNT= so Go's test cache skips the packages whose inputs did not change.
+GO_TEST_COUNT ?= -count=1
 
 .PHONY: go-check
 go-check: ## Go formatting, go.mod tidiness, vet, staticcheck, race tests, vulnerability scan
@@ -48,13 +51,22 @@ go-check: ## Go formatting, go.mod tidiness, vet, staticcheck, race tests, vulne
 	@go mod tidy -diff || { echo "go.mod/go.sum are not tidy: run go mod tidy"; exit 1; }
 	go vet ./...
 	go tool staticcheck ./...
-	go test -race -tags nodynamic -count=1 -parallel $(TEST_PARALLEL) ./...
+	go test -race -tags nodynamic $(GO_TEST_COUNT) -parallel $(TEST_PARALLEL) ./...
 	go tool govulncheck ./...
+
+# VITEST_CHANGED=<git ref> (CI towards develop): only the unit tests related to the files changed
+# since that ref; vitest runs them all when its config or the dependencies changed.
+VITEST_CHANGED ?=
 
 .PHONY: web-check
 web-check: ## Web lint, i18n, typecheck, tests, build, production dependency audit
 	$(PNPM) audit --prod
+ifeq ($(VITEST_CHANGED),)
 	$(PNPM) check
+else
+	$(PNPM) lint && $(PNPM) i18n:check && $(PNPM) typecheck && \
+	$(PNPM) exec vitest run --changed $(VITEST_CHANGED) --passWithNoTests && $(PNPM) build
+endif
 
 .PHONY: notices
 notices: ## Regenerate THIRD_PARTY_NOTICES from the Go and web dependencies

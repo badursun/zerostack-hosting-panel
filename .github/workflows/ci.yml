@@ -1,7 +1,9 @@
 # Tests only. Nothing is built for distribution here: images are built on `main` (build.yml).
 # A pull request that changes only documentation or the project site (scripts/ci-changes.sh)
-# skips the install, integration and browser tests; hygiene and check always run, and so does
-# everything on a push to develop.
+# skips the install, integration and browser tests; hygiene and check always run.
+# A push to develop runs hygiene and check only: the merged pull request ran the rest.
+# Towards develop, check reuses Go's cached test results for packages whose inputs did not change
+# and runs only the unit tests related to the change; towards main every test runs.
 name: CI
 
 on:
@@ -43,8 +45,9 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
+          # A push to develop: the merged pull request ran the install, integration and browser tests.
           if [ "$EVENT" != pull_request ]; then
-            echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "heavy=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # When the list cannot be read, everything runs.
           if ! paths="$(git diff --name-only HEAD^1 HEAD)"; then
@@ -56,11 +59,36 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-latest
+    env:
+      # Towards main every test runs; towards develop and on its pushes cached results count.
+      CACHED: ${{ github.base_ref != 'main' }}
     steps:
+      # The whole history: file times from commits (below) and the base of a pull request (HEAD^1).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+      # The Go build cache holds the test results. setup-go keys its cache on go.sum alone and never
+      # updates it, so the results would stay those of the first run. This one is saved by every
+      # push to develop under a new key and restored by the pull requests from the newest one.
+      - name: Restore the Go caches
+        if: env.CACHED == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-check-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-check-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-check-${{ runner.os }}-
+      - name: File times from commits
+        if: env.CACHED == 'true'
+        run: scripts/ci-restore-mtime.sh
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
@@ -72,7 +100,26 @@ jobs:
       # Dependabot cannot refresh THIRD_PARTY_NOTICES. Towards develop it is enough that the file can
       # be made; a pull request to main and the release (release.yml) need the current one.
       - name: make ci-check
-        run: make ci-check NOTICES=${{ github.base_ref != 'main' && 'buildable' || 'current' }}
+        env:
+          NOTICES: ${{ github.base_ref != 'main' && 'buildable' || 'current' }}
+          PR: ${{ github.event_name == 'pull_request' }}
+        run: |
+          args=(NOTICES="$NOTICES")
+          if [ "$CACHED" = true ]; then
+            args+=(GO_TEST_COUNT=)
+            # A pull request is checked out as its merge commit: the first parent is develop.
+            [ "$PR" = true ] && args+=(VITEST_CHANGED=HEAD^1)
+          fi
+          make ci-check "${args[@]}"
+      - name: Save the Go caches
+        if: env.CACHED == 'true' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-check-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
       - name: systemd units
         run: make systemd-check
 
