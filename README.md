@@ -28,18 +28,18 @@
 <p align="center"><sub>The ZeroStack panel — Overview with the side menu (sample data).</sub></p>
 
 > [!IMPORTANT]
-> `v0.1.0` is the first stable release of ZeroStack. This list says what has been tried outside our own tests and what
+> `v0.2.0` is the current stable release of ZeroStack. This list says what has been tried outside our own tests and what
 > has not, so you can judge it for your own sites.
 >
 > Tried on a real server or with a real account: installation behind Traefik; signed updates from the panel between
-> the release candidates (rc.1 to rc.4) and going back to the version before by hand; publishing from Git; writing a
+> the release candidates (rc.1 to rc.4), and from `v0.1.0`, and going back to the version before by hand; publishing from Git; writing a
 > proxied A record in Cloudflare DNS and checking the Cloudflare edge certificate; contact-form delivery over SMTP and
 > the Turnstile check of a visitor; WebP conversion, redirects of the old addresses of a dynamic site and pages in old
-> Turkish encodings; a backup to Cloudflare R2 with a single-site restore; and the site agent with an Anthropic account,
-> from the request to the published release.
+> Turkish encodings; a backup to Cloudflare R2 with a single-site restore; and the site agent with Anthropic and OpenAI
+> accounts, from the request to the published release.
 >
 > Not tried yet: a benchmark on an isolated server, so there are no speed or capacity figures; bringing everything back
-> from R2 on a clean server; the site agent with OpenAI and OpenCode Go; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
+> from R2 on a clean server; the site agent with OpenCode Go; Resend delivery; creating and installing a Cloudflare origin certificate, purging the
 > Cloudflare cache and switching on Under attack mode or bot protection; and installation on a server of its own or
 > behind Caddy outside our automated container tests.
 
@@ -230,7 +230,7 @@ Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deplo
 
 ### Is ZeroStack ready for production?
 
-`v0.1.0` is the first stable release: you can use it for your own static websites, with its limits in mind. It has one administrator account and no customer accounts. It is a young project that has run on few real servers; the list at the top of this page says what has not been tried yet. Until `v1.0.0`, only the latest release receives security fixes, so keep it up to date, and connect a backup before you rely on it. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases. More: [Running ZeroStack](deploy/OPERATIONS.md) and [SECURITY.md](SECURITY.md).
+`v0.2.0` is the current stable release: you can use it for your own static websites, with its limits in mind. It has one administrator account and no customer accounts. It is a young project that has run on few real servers; the list at the top of this page says what has not been tried yet. Until `v1.0.0`, only the latest release receives security fixes, so keep it up to date, and connect a backup before you rely on it. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases. More: [Running ZeroStack](deploy/OPERATIONS.md) and [SECURITY.md](SECURITY.md).
 
 ### Do contact forms work on a static site?
 
