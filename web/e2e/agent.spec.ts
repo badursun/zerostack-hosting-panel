@@ -50,7 +50,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Change the title to Hello')
   await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
   await expect(chat.getByText('Change the title to Hello')).toBeVisible()
-  await expect(chat.getByText('No AI provider is set up for this session.', { exact: false })).toBeVisible()
+  await expect(chat.getByText('The provider of this session was removed.', { exact: false })).toBeVisible()
 
   // Files go with a message: chosen with the attach button (or dropped), uploaded at once.
   await chat.locator('input[type=file]').setInputFiles({ name: 'hours.txt', mimeType: 'text/plain', buffer: Buffer.from('Mon-Fri 9-17\n') })
