@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Web ajansları için hafif, kendi sunucunuzda çalışan statik web sitesi barındırma paneli</strong><br>
   Çok sayıda statik web sitesini geleneksel bir barındırma yığını olmadan kendi sunucunuzda yayınlayın, yönetin ve sürdürün.<br>
-  <em>Varsayılan olarak statik.</em>
+  <em>Varsayılan olarak statik. İstediğinizde akıllı.</em>
 </p>
 
 <p align="center"><sub>kendi sunucunuzda · açık kaynak · statik öncelikli · ajans odaklı</sub></p>
@@ -107,10 +107,29 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 **control** süreci yönetim panelini çalıştırır ve bir yayın manifesti yazar. **origin** süreci yalnızca bu manifesti ve site dosyalarını okur; `GET`/`HEAD` isteklerini yanıtlar. Site trafiği veritabanına veya panele hiç dokunmaz.
 
+## Site ajanı
+
+Ajanı panelin herhangi bir ekranından açın, bir site seçin, neyin değişeceğini söyleyin ("yeni çalışma saatlerini
+iletişim sayfasına koy") ve gereken dosyaları ya da fotoğrafları ekleyin: birden fazla, sürükleyerek ya da telefonda
+kameradan.
+
+- **Yalnızca taslakta** — ajan sitenin dosyalarını kendi taslağında okur ve değiştirir, canlı siteye hiç dokunmaz. Başka
+  sitelere, ayarlara, parolalara ve form mesajlarına erişemez; komut satırı yoktur.
+- **Yayını siz yaparsınız** — sohbetin altında değişen dosyaları görür, birini salt okunur açar ve taslağı önizleme
+  adresinde önizlersiniz. Siz **Yayınla**'ya basmadan hiçbir şey canlıya çıkmaz; canlı site bu arada değiştiyse yayın,
+  üzerine yazmak yerine reddedilir. Yayınlanan her taslak, önceki sürüme dönülebilen normal bir sürümdür.
+- **Kendi sağlayıcınız** — Ayarlar → Yapay zekâ altında kendi API anahtarınızla Anthropic (Claude), OpenAI ya da OpenCode
+  Go; modeli siz seçersiniz. Token sayıları sağlayıcıdan gelir; tutar yalnızca sağlayıcı bildirdiğinde ya da fiyatların
+  tarihiyle birlikte tahmini olarak gösterilir.
+- **Çalışmaya devam eder** — konuşma sunucuda sürer: tarayıcıyı kapatsanız da devam eder, başka bir cihazdan açtığınızda
+  oradadır.
+
+Ajan bu sürümde yenidir ve henüz her sağlayıcının gerçek hesaplarıyla denenmedi.
+
 ## Yapay zekâ erişimi, iki aşamalı giriş, birçok site birden
 
 - **Yapay zekâ erişimi (MCP)** — Claude Code, Claude Desktop, Cursor ya da başka bir MCP istemcisini Ayarlar →
-  Yapay zekâ erişimi (MCP) bölümünde tek tıkla bağlayın ve gösterilen satırı yapıştırın. İstemci, token'ın izin verdiği
+  Yapay zekâ bölümünde tek tıkla bağlayın ve gösterilen satırı yapıştırın. İstemci, token'ın izin verdiği
   kadarıyla sitelerinizi ve dosyalarını okuyabilir, değiştirebilir, yayınlayabilir, önceki sürüme dönebilir, siteleri
   askıya alıp yeniden açabilir: her token'ın kendi izinleri (okuma, içerik, yayın, askıya alma ve sürdürme), siteleri ve süresi
   vardır, hemen iptal edilebilir. Her değişiklik önceki sürüme dönülebilen normal bir sürümdür, her çağrı denetim
@@ -177,7 +196,7 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 | P11 | Cloudflare entegrasyonu | ✅ Tamamlandı (v0.1.0) |
 | P12 | E-postayla iletişim formları, site sahibine bildirim | ✅ Tamamlandı (v0.1.0) |
 | P13 | Eski siteleri taşımaya yardım, bütün sitelerin durumu, dashboard | ✅ Tamamlandı (v0.1.0) |
-| P14 | Daha sade panel, yapay zekâ erişimi (MCP), iki aşamalı giriş, anahtar güvenliği, toplu içe aktarma, güvenlik sıkılaştırmaları | ✅ Tamamlandı, sonraki sürümde |
+| P14 | Daha sade panel, yapay zekâ erişimi (MCP), site ajanı, iki aşamalı giriş, anahtar güvenliği, toplu içe aktarma, güvenlik sıkılaştırmaları | ✅ Tamamlandı, sonraki sürümde |
 | Sıradaki | İzole bir sunucuda performans ölçümü, temiz bir sunucuda her şeyi R2'den geri yükleme | ⬜ Planlandı |
 
 ## Kurulum

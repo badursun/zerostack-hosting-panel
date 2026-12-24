@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Lightweight, self-hosted static website hosting panel, built for web agencies</strong><br>
   Deploy, manage and maintain many static websites on your own server, without a traditional hosting stack.<br>
-  <em>Static by default.</em>
+  <em>Static by default. Intelligent on demand.</em>
 </p>
 
 <p align="center"><sub>self-hosted · open source · static-first · agency-focused</sub></p>
@@ -107,10 +107,28 @@ Internet ── Caddy / Traefik ──┬── panel.example.com ── zerosta
 
 The **control** process runs the admin panel and writes a publication manifest. The **origin** process only reads that manifest and the site files and answers `GET`/`HEAD`. Public traffic never touches the database or the panel.
 
+## Site agent
+
+Open the agent from any screen of the panel, pick a site, say what should change ("put the new opening hours on the
+contact page") and add the files or photos it needs: several at once, dragged in, or from the camera on a phone.
+
+- **Only in a draft** — the agent reads and changes the site's files in its own draft, never the live site. It cannot
+  reach other sites, settings, passwords or form messages, and it has no shell.
+- **You publish** — under the chat you see the changed files, open one read-only and preview the draft on the preview
+  host. Nothing goes live until you press **Publish**; if the live site changed meanwhile, publishing refuses instead of
+  overwriting it. Every published draft is a normal release you can roll back.
+- **Your own provider** — Anthropic (Claude), OpenAI or OpenCode Go with your own API key under Settings → AI; you pick the
+  model. Token counts come from the provider; money is shown only when the provider reports it, or as an estimate with
+  the date of its prices.
+- **Keeps working** — a conversation runs on the server: close the browser and it goes on, open it on another device and
+  it is there.
+
+The agent is new in this release and has not been tried with every provider's real accounts yet.
+
 ## AI access, two-factor sign-in, many sites at once
 
 - **AI access (MCP)** — Connect Claude Code, Claude Desktop, Cursor or another MCP client in one click under
-  Settings → AI access (MCP), and paste the line it shows. The client can read your sites and files, change them, publish,
+  Settings → AI, and paste the line it shows. The client can read your sites and files, change them, publish,
   roll back and suspend or resume sites, as far as the token allows: each token has its rights (read, content, publish,
   suspend and resume), its sites and an expiry, and can be revoked at once. Every change is a normal release you can roll back,
   every call is in the audit log, and with *Confirm before publishing* what the client would publish waits for you in the panel.
@@ -175,7 +193,7 @@ The first stable release, `v0.1.0`, includes:
 | P11 | Cloudflare integration | ✅ Done (v0.1.0) |
 | P12 | Contact forms by e-mail, notices to site owners | ✅ Done (v0.1.0) |
 | P13 | Help for moving old sites, health of all sites, dashboard | ✅ Done (v0.1.0) |
-| P14 | Simpler panel, AI access (MCP), two-factor sign-in, key safety, bulk import, security hardening | ✅ Done, in the next release |
+| P14 | Simpler panel, AI access (MCP), site agent, two-factor sign-in, key safety, bulk import, security hardening | ✅ Done, in the next release |
 | Next | Benchmark on an isolated server, recovery from R2 on a clean server | ⬜ Planned |
 
 ## Install

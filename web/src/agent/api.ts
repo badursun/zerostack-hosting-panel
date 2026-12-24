@@ -51,7 +51,7 @@ export function useAgentSession(id: string | null) {
   })
 }
 
-/** Configured providers (Settings → AI providers). An empty list until one is added. */
+/** Configured providers (Settings → AI). An empty list until one is added. */
 export function useAgentProviders(enabled: boolean) {
   return useQuery({
     queryKey: agentKeys.providers,
