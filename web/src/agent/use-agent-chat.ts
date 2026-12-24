@@ -11,12 +11,12 @@ const retryDelays = [500, 1000, 2000, 4000, 8000]
  * or a reload never stops it. A dropped stream is resumed from the last event id; a view that
  * opens on a running session replays the turn from its start.
  */
-export function useAgentChat(sessionId: string, initial: ChatMessage[], running: boolean) {
+export function useAgentChat(sessionId: string, initial: ChatMessage[], running: boolean, options: { lastEventId?: number; active?: boolean } = {}) {
   const [messages, setMessages] = useState<ChatMessage[]>(initial)
   const [meta, setMeta] = useState<StreamMeta>({})
   const [status, setStatus] = useState<ChatStatus>(running ? 'reconnecting' : 'ready')
   const [sendError, setSendError] = useState<string>('')
-  const lastId = useRef<string>('')
+  const lastId = useRef<string>(options.lastEventId !== undefined ? String(options.lastEventId) : '')
   const controller = useRef<AbortController | null>(null)
   const state = useRef({ messages: initial, meta: {} as StreamMeta })
 
@@ -29,9 +29,10 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
     setStatus('streaming')
   }, [])
 
-  // Follows the stream until [DONE], resuming after a drop with Last-Event-ID.
+  // Follows the stream until [DONE], resuming after a drop with Last-Event-ID. A quiet look (the
+  // idle check for other devices) changes nothing when it fails or finds nothing new.
   const follow = useCallback(
-    async (first: Promise<Response> | null) => {
+    async (first: Promise<Response> | null, quiet = false) => {
       controller.current?.abort()
       const abort = new AbortController()
       controller.current = abort
@@ -52,6 +53,7 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
           res = new Response(null, { status: 599 })
         }
         pending = null
+        if (quiet && !res.ok) return
         if (res.status === 204) {
           setStatus('ready')
           return
@@ -95,6 +97,17 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
     if (openedRunning.current) void follow(null)
     return () => controller.current?.abort()
   }, [follow])
+
+  // An idle chat that is on screen looks for turns started elsewhere (another device) every few
+  // seconds; a running one follows its stream anyway.
+  const active = options.active ?? true
+  useEffect(() => {
+    if (!active || status !== 'ready') return
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void follow(null, true)
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [active, status, follow])
 
   // Back from the background (phone screen off): pick up what was missed.
   useEffect(() => {

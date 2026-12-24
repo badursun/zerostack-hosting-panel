@@ -10,6 +10,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/agent/provider"
 	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
+	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
 
 // The site agent's sessions (ADR-0028, contract 3). Turns run in the background in
@@ -77,6 +78,7 @@ func (s *Server) agentRoutes() []route {
 		{http.MethodPost, "/api/agent/sessions/{id}/messages", true, s.postAgentMessage},
 		{http.MethodGet, "/api/agent/sessions/{id}/stream", true, s.streamAgentSession},
 		{http.MethodPost, "/api/agent/sessions/{id}/stop", true, s.stopAgentSession},
+		{http.MethodPut, "/api/agent/sessions/{id}/model", true, s.setAgentSessionModel},
 	}
 }
 
@@ -101,7 +103,24 @@ func (s *Server) listAgentSessions(w http.ResponseWriter, r *http.Request) {
 		s.writeAgentError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": list})
+	// A session whose draft waits with changes says so in the list (QA #14).
+	type item struct {
+		session.Session
+		DraftChanges int `json:"draft_changes"`
+	}
+	out := make([]item, len(list))
+	for i, sess := range list {
+		out[i] = item{Session: sess}
+		if sess.DraftID == "" || sess.Running() {
+			continue
+		}
+		if d, err := s.ops.GetDraft(r.Context(), adminPrincipal, sess.DraftID); err == nil && d.State == publish.DraftOpen {
+			if changes, err := s.ops.Changes(r.Context(), adminPrincipal, sess.DraftID); err == nil {
+				out[i].DraftChanges = len(changes)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": out})
 }
 
 func (s *Server) createAgentSession(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +161,14 @@ func (s *Server) getAgentSession(w http.ResponseWriter, r *http.Request) {
 		s.writeAgentError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": sess, "messages": session.UIMessages(id, msgs)})
+	// The newest event id lets the chat follow from here: a turn started on another device shows
+	// up without opening the session again (QA #10).
+	last, err := s.agent.LastEvent(r.Context(), id)
+	if err != nil {
+		s.writeAgentError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": sess, "messages": session.UIMessages(id, msgs), "last_event_id": last})
 }
 
 func (s *Server) deleteAgentSession(w http.ResponseWriter, r *http.Request) {
@@ -236,4 +262,34 @@ func (s *Server) stopAgentSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audited(r, "agent.stopped", "", nil, map[string]any{"session": id})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// setAgentSessionModel changes the provider and model of a session from its next turn on (QA #15).
+func (s *Server) setAgentSessionModel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var in struct {
+		Provider string `json:"provider_id"`
+		Model    string `json:"model"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Provider == "" || in.Model == "" || len(in.Provider) > 100 || len(in.Model) > 200 {
+		writeError(w, http.StatusUnprocessableEntity, "request.invalid_form", nil)
+		return
+	}
+	sess, err := s.agent.Get(r.Context(), id)
+	if err == nil && sess.Running() {
+		err = session.ErrBusy
+	}
+	if err == nil {
+		err = s.agent.SetModel(r.Context(), id, in.Provider, in.Model)
+	}
+	s.audited(r, "agent.model_changed", sess.SiteID, err, map[string]any{"session": id, "provider": in.Provider, "model": in.Model})
+	if err != nil {
+		s.writeAgentError(w, r, err)
+		return
+	}
+	sess, _ = s.agent.Get(r.Context(), id)
+	writeJSON(w, http.StatusOK, sess)
 }

@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { StackableSheet } from '@/components/sheets'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { ApiError } from '@/api/client'
 import { useSites } from '@/api/hooks'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -16,6 +17,7 @@ import {
   agentKeys,
   createAgentSession,
   deleteAgentSession,
+  setAgentModel,
   lastChoice,
   rememberChoice,
   useAgentModels,
@@ -91,7 +93,7 @@ function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOp
     <StackableSheet open={open} onOpenChange={onOpenChange} title={title} size="md" keepMounted stackId="agent" actions={actions}>
       {view.kind === 'list' && <SessionList active={open} onOpen={(id) => setView({ kind: 'chat', id })} onNew={() => setView({ kind: 'new' })} />}
       {view.kind === 'new' && <NewSession key={view.siteId ?? ''} siteId={view.siteId} onCreated={(id) => setView({ kind: 'chat', id })} />}
-      {view.kind === 'chat' && <Chat key={view.id} id={view.id} />}
+      {view.kind === 'chat' && <Chat key={view.id} id={view.id} active={open} />}
     </StackableSheet>
   )
 }
@@ -115,7 +117,11 @@ function SessionList({ active, onOpen, onNew }: { active: boolean; onOpen: (id: 
               <span className="truncate text-sm font-medium">{s.title || t('agent.untitled')}</span>
               <span className="flex min-w-0 items-center gap-3">
                 <span className="text-muted-foreground truncate text-xs">{siteName(s.site_id)}</span>
-                <StatusText kind={stateKind(s.state)}>{t(stateWords[s.state])}</StatusText>
+                {s.state === 'idle' && (s.draft_changes ?? 0) > 0 ? (
+                  <StatusText kind="info">{t('agent.state.draftWaiting', { count: s.draft_changes ?? 0 })}</StatusText>
+                ) : (
+                  <StatusText kind={stateKind(s.state)}>{t(stateWords[s.state])}</StatusText>
+                )}
               </span>
             </button>
           </li>
@@ -245,20 +251,34 @@ function SessionMenu({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   )
 }
 
-function Chat({ id }: { id: string }) {
+function Chat({ id, active }: { id: string; active: boolean }) {
   const { t } = useI18n()
   const session = useAgentSession(id)
   if (session.isPending) return <p className="text-muted-foreground text-sm">{t('sheet.loading')}</p>
   if (session.isError) return <ChatError code="agent.session_not_found" />
   const s = session.data.session
-  return <ChatBody session={s} initial={session.data.messages} />
+  return <ChatBody session={s} initial={session.data.messages} lastEventId={session.data.last_event_id} active={active} />
 }
 
-function ChatBody({ session, initial }: { session: AgentSession; initial: Parameters<typeof useAgentChat>[1] }) {
+function ChatBody({
+  session: initialSession,
+  initial,
+  lastEventId,
+  active,
+}: {
+  session: AgentSession
+  initial: Parameters<typeof useAgentChat>[1]
+  lastEventId: number
+  active: boolean
+}) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
+  const sites = useSites()
+  const [session, setSession] = useState(initialSession)
+  const [changeModel, setChangeModel] = useState(false)
   const running = session.state === 'running' || session.state === 'stopping'
-  const chat = useAgentChat(session.id, initial, running)
+  const chat = useAgentChat(session.id, initial, running, { lastEventId, active })
+  const siteName = sites.data?.find((x) => x.id === session.site_id)?.name ?? session.site_id
   const end = useRef<HTMLDivElement>(null)
   // Follows the conversation as it grows.
   useEffect(() => {
@@ -275,10 +295,20 @@ function ChatBody({ session, initial }: { session: AgentSession; initial: Parame
   }, [fileEvents, turnDone, queryClient, session.id])
   // How the last turn ended: from the stream, or from the session when the chat opened later.
   const unfinished = chat.meta.finishReason ? chat.meta.finishReason !== 'stop' : session.error !== ''
-  const error = chat.sendError || chat.meta.error || (chat.meta.state === 'interrupted' || session.state === 'interrupted' ? session.error || 'agent.interrupted_restart' : '')
+  const error = chat.sendError || chat.meta.error || endCode(chat.meta) || (chat.meta.finishReason ? '' : session.error)
   return (
     <div className="-mb-4 flex min-h-full flex-col">
+      {/* Which site this chat changes, and with which model (QA #7). */}
+      <p className="text-muted-foreground mb-4 flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
+        <span className="text-foreground truncate font-medium">{siteName}</span>
+        <span aria-hidden="true">·</span>
+        <span className="truncate">{session.model || t('agent.modelPick')}</span>
+        <button type="button" className="underline-offset-4 hover:underline disabled:opacity-50" disabled={chat.busy} onClick={() => setChangeModel(true)}>
+          {t('agent.changeModel')}
+        </button>
+      </p>
       <div className="flex-1 space-y-5 pb-4" aria-live="polite">
+        {chat.messages.length === 0 && !chat.busy && <p className="text-muted-foreground text-sm">{t('agent.emptyChat', { site: siteName })}</p>}
         {chat.messages.map((m) => (
           <MessageView key={m.id} message={m} />
         ))}
@@ -293,6 +323,71 @@ function ChatBody({ session, initial }: { session: AgentSession; initial: Parame
         </div>
         <Composer sessionId={session.id} busy={chat.busy} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
       </div>
+      <ModelDialog open={changeModel} onOpenChange={setChangeModel} session={session} onChanged={setSession} />
     </div>
   )
 }
+/** The code to show for how the last turn ended, when it did not end normally. */
+function endCode(meta: { finishReason?: string; reason?: string }): string {
+  if (!meta.finishReason || meta.finishReason === 'stop') return ''
+  if (meta.reason === 'stopped') return 'agent.stopped'
+  if (meta.reason?.startsWith('agent.')) return meta.reason
+  return meta.finishReason === 'interrupted' ? 'agent.interrupted_restart' : ''
+}
+
+/** Another provider or model for the session's next turns (QA #15). */
+function ModelDialog({ open, onOpenChange, session, onChanged }: { open: boolean; onOpenChange: (o: boolean) => void; session: AgentSession; onChanged: (s: AgentSession) => void }) {
+  const { t } = useI18n()
+  const providers = useAgentProviders(open)
+  const [provider, setProvider] = useState(session.provider_id)
+  const [model, setModel] = useState(session.model)
+  const models = useAgentModels(open ? provider : '')
+  const known = providers.data?.some((p) => p.id === provider)
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('agent.changeModel')}
+      description={t('agent.changeModelText')}
+      confirmLabel={t('agent.changeModelConfirm')}
+      onConfirm={async () => {
+        if (!known || !model) throw new ApiError(422, 'request.invalid_form')
+        const s = await setAgentModel(session.id, provider, model)
+        rememberChoice(provider, model)
+        onChanged(s)
+      }}
+    >
+      <div className="grid gap-3">
+        <div className="grid gap-1.5">
+          <label htmlFor="agent-change-provider" className="text-sm font-medium">
+            {t('agent.provider')}
+          </label>
+          <Select
+            id="agent-change-provider"
+            value={known ? provider : ''}
+            onChange={(v) => {
+              setProvider(v)
+              setModel('')
+            }}
+            placeholder={t('agent.providerPick')}
+            options={(providers.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <label htmlFor="agent-change-model" className="text-sm font-medium">
+            {t('agent.model')}
+          </label>
+          <Select
+            id="agent-change-model"
+            value={models.data?.some((m) => m.id === model) ? model : ''}
+            onChange={setModel}
+            disabled={!known}
+            placeholder={t('agent.modelPick')}
+            options={(models.data ?? []).filter((m) => m.tools).map((m) => ({ value: m.id, label: m.name || m.id }))}
+          />
+        </div>
+      </div>
+    </ConfirmDialog>
+  )
+}
+

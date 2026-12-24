@@ -122,6 +122,9 @@ export function ChatError({ code }: { code: string }) {
   return <p className="text-[var(--status-bad-fg)] text-sm">{errorMessage(t, new ApiError(0, code))}</p>
 }
 
+/** What was typed but not sent, per session, while the panel is open (QA #12). */
+const typedText = new Map<string, string>()
+
 /** The box grows with its text, up to its max height; then it scrolls. */
 function grow(el: HTMLTextAreaElement | null) {
   if (!el) return
@@ -141,7 +144,12 @@ type Attachment = { key: string; name: string; state: 'uploading' | 'done' | 'er
  */
 export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessionId: string; busy: boolean; disabled?: boolean; onSend: (text: string, uploads: string[]) => void; onStop: () => void }) {
   const { t } = useI18n()
-  const [text, setText] = useState('')
+  const [text, setTextState] = useState(() => typedText.get(sessionId) ?? '')
+  const setText = (v: string) => {
+    setTextState(v)
+    if (v) typedText.set(sessionId, v)
+    else typedText.delete(sessionId)
+  }
   const [files, setFiles] = useState<Attachment[]>([])
   const [dragging, setDragging] = useState(false)
   const [tooMany, setTooMany] = useState(false)

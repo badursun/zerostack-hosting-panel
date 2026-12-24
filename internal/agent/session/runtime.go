@@ -301,6 +301,10 @@ func (r *Runtime) runTurn(ctx context.Context, s Session) {
 	ctx, cancelTimeout := context.WithTimeoutCause(ctx, r.cfg.TurnTimeout, errTurnTimeout)
 	defer cancelTimeout()
 
+	// The user's message as an event too, so another device that follows the session shows it.
+	if user, err := r.lastUser(store, s.ID); err == nil {
+		t.emit(map[string]any{"type": "data-zs-user", "data": user})
+	}
 	t.emit(map[string]any{"type": "start", "messageId": fmt.Sprintf("%s-%d", s.ID, s.Turn)})
 	t.emit(map[string]any{"type": "data-zs-state", "data": map[string]any{"state": StateRunning}})
 	result, reason := r.loop(ctx, t, &report)
@@ -566,4 +570,21 @@ func closeOpenCalls(msgs []Message) []Message {
 		out = append(out, results)
 	}
 	return out
+}
+
+// lastUser is the newest user message in the UI shape, for the data-zs-user event.
+func (r *Runtime) lastUser(ctx context.Context, id string) (UIMessage, error) {
+	list, err := r.Messages(ctx, id)
+	if err != nil {
+		return UIMessage{}, err
+	}
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i].Role == "user" {
+			ui := UIMessages(id, list[i:i+1])
+			if len(ui) == 1 {
+				return ui[0], nil
+			}
+		}
+	}
+	return UIMessage{}, ErrNotFound
 }

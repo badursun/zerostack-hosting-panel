@@ -123,6 +123,7 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
       'agent.message',
       'agent.turn',
       'agent.stopped',
+      'agent.model_changed',
       'agent.session_deleted',
       'agent.upload',
       'file.place_upload',

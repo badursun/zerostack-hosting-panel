@@ -2771,6 +2771,15 @@
   "preview.preparing": "Önizleme hazırlanıyor…",
   "agent.draft.working": "Ajan taslak üzerinde çalışıyor. Önizle ve Yayınla, iş bitince gelir.",
   "agent.draft.unfinished": "Ajan işi bitirdiğini söylemeden durdu. Yayınlamadan önce değişikliklere ve önizlemeye bakın.",
+  "agent.state.draftWaiting": {
+    "one": "Taslak bekliyor · {count} değişiklik",
+    "other": "Taslak bekliyor · {count} değişiklik"
+  },
+  "agent.changeModel": "Modeli değiştir",
+  "agent.changeModelText": "Bu oturumun sonraki mesajları burada seçtiğiniz sağlayıcı ve modeli kullanır. Konuşma ve taslak olduğu gibi kalır.",
+  "agent.changeModelConfirm": "Bu modeli kullan",
+  "agent.emptyChat": "{site} sitesinde neyin değişeceğini söyleyin. Dosya ya da fotoğraf ekleyebilirsiniz; ajan, sizin yayınlayacağınız bir taslakta çalışır.",
+  "audit.action.agent.model_changed": "Ajanın modelini değiştirme",
   "agentProviders.modelsLoading": "Liste yükleniyor…",
   "agentProviders.modelCount": {
     "one": "{count} model",

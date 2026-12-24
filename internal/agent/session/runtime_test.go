@@ -158,7 +158,7 @@ func TestTurnWithToolCall(t *testing.T) {
 		t.Fatalf("usage: %+v", s.Usage)
 	}
 	got := strings.Join(partTypes(t, r, s.ID, 0), ",")
-	want := "start,data-zs-state,start-step,text-start,text-delta,text-end,tool-input-start,tool-input-available,data-zs-usage,tool-output-available,finish-step," +
+	want := "data-zs-user,start,data-zs-state,start-step,text-start,text-delta,text-end,tool-input-start,tool-input-available,data-zs-usage,tool-output-available,finish-step," +
 		"start-step,text-start,text-delta,text-end,data-zs-usage,finish-step,data-zs-state,finish"
 	if got != want {
 		t.Fatalf("events:\n got %s\nwant %s", got, want)
