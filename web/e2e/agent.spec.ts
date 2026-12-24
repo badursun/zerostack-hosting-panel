@@ -142,6 +142,8 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   })
   await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Thanks')
   await expect(chat.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('Thanks')
+  // The turn before has ended (Send, not Stop): a message is only taken when no turn runs.
+  await expect(chat.getByRole('button', { name: 'Send' })).toBeVisible()
   await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
   await expect(chat.getByText('The agent is working on the draft. Preview and Publish come when it is done.')).toBeVisible()
   await expect(chat.getByRole('button', { name: 'Publish' })).toHaveCount(0)

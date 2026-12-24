@@ -78,6 +78,15 @@ describe('data-zs-user', () => {
   })
 })
 
+describe('data-zs-note', () => {
+  it('adds what the panel did as its own message, once', () => {
+    const note = { id: 's-u7', role: 'user', parts: [{ type: 'data-zs-note', data: { kind: 'draft_updated', files: ['/a.html'] } }] }
+    const once = run([{ type: 'data-zs-note', data: note }])
+    expect(once.messages).toEqual([note])
+    expect(run([{ type: 'data-zs-note', data: note }], once.messages).messages).toHaveLength(1)
+  })
+})
+
 describe('sseParser', () => {
   it('reads ids and data across chunk borders and skips pings', () => {
     const parse = sseParser()

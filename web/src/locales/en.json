@@ -2819,5 +2819,7 @@
   "agentProviders.todayUnpriced": {
     "one": "{count} call without a known price is not in the amount.",
     "other": "{count} calls without a known price are not in the amount."
-  }
+  },
+  "agent.note.draftUpdated": "The draft was updated from the live site.",
+  "agent.note.keptLive": "The live version was kept for: {files}."
 }

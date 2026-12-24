@@ -226,6 +226,10 @@ func TestAgentTurnWritesItsDraft(t *testing.T) {
 	if rec := e.do(req{method: "POST", path: base + "/draft/update", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"conflicts":[]`) {
 		t.Fatalf("update from live: %d %s", rec.Code, rec.Body.String())
 	}
+	// The session tells the chat, and the agent at its next turn, that the draft moved.
+	if got := e.do(req{method: "GET", path: base, cookie: cookie}).Body.String(); !strings.Contains(got, `"type":"data-zs-note"`) || !strings.Contains(got, `"kind":"draft_updated"`) {
+		t.Fatalf("no note in the session: %s", got)
+	}
 	if rec := e.do(req{method: "POST", path: base + "/draft/publish", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 200 {
 		t.Fatalf("publish after the update: %d %s", rec.Code, rec.Body.String())
 	}
@@ -238,6 +242,16 @@ func TestAgentTurnWritesItsDraft(t *testing.T) {
 	// The next turn starts a new draft from the live site, and that one publishes.
 	fake.reqs = nil
 	e.do(req{method: "POST", path: base + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"Again"}`})
+	// The note and the owner's message reach the model as one user message.
+	first := fake.reqs[0].Messages
+	var said []string
+	for _, p := range first[len(first)-1].Parts {
+		said = append(said, p.Text)
+	}
+	if first[len(first)-1].Role != "user" || !strings.Contains(strings.Join(said, "|"), "[Note from the panel, not from the owner: The owner updated the draft from the live site") ||
+		!strings.Contains(strings.Join(said, "|"), "Again") {
+		t.Fatalf("the next turn's last message: %+v", first[len(first)-1])
+	}
 	rec = e.do(req{method: "POST", path: base + "/draft/publish", cookie: cookie, csrf: csrf, origin: origin})
 	if rec.Code != 200 {
 		t.Fatalf("publish: %d %s", rec.Code, rec.Body.String())

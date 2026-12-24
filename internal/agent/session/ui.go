@@ -40,6 +40,8 @@ func UIMessages(sessionID string, list []StoredMessage) []UIMessage {
 					msg.Parts = append(msg.Parts, map[string]any{"type": "text", "text": p.Text})
 				case p.Upload != "":
 					msg.Parts = append(msg.Parts, map[string]any{"type": "data-zs-upload", "data": map[string]any{"id": p.Upload}})
+				case p.Note != nil:
+					msg.Parts = append(msg.Parts, map[string]any{"type": "data-zs-note", "data": map[string]any{"kind": p.Note.Kind, "files": nonNil(p.Note.Files)}})
 				}
 			}
 			out = append(out, msg)
@@ -78,4 +80,11 @@ func nonEmpty(b json.RawMessage) json.RawMessage {
 		return json.RawMessage("{}")
 	}
 	return b
+}
+
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
 }
