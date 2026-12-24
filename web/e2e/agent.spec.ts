@@ -5,6 +5,7 @@ import { signIn, siteZip, watchConsole } from './helpers'
 // configured in the test server, so a turn ends with that reason, which the chat shows.
 test('agent sheet: start a session and see the turn end, from any screen', async ({ page }, info) => {
   test.skip(!['desktop', 'phone-390', 'webkit'].includes(info.project.name), 'three browsers are enough')
+  test.setTimeout(120_000) // one long tour through every part of the sheet
   const problems = watchConsole(page)
   await signIn(page)
 
