@@ -7,6 +7,11 @@ export function auditActionLabel(t: Translate, action: string): string {
   return label === key ? action : label
 }
 
+/** The name of an entry's result. */
+export function auditResultLabel(result: string): MessageKey {
+  return result === 'ok' ? 'audit.result.ok' : result === 'denied' ? 'audit.result.denied' : 'audit.result.failed'
+}
+
 type AuditStateEntry = { id: number; action: string; target: string; result: string; details?: Record<string, unknown> }
 
 /** The state a site was in before each successful state action on the loaded page, oldest first. */
@@ -65,7 +70,7 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
       'site.loadtest',
     ],
   },
-  { key: 'file', label: 'audit.filter.files', actions: ['file.write', 'file.upload', 'file.mkdir', 'file.rename', 'file.delete'] },
+  { key: 'file', label: 'audit.filter.files', actions: ['file.write', 'file.upload', 'file.mkdir', 'file.rename', 'file.move', 'file.delete'] },
   { key: 'domain', label: 'audit.filter.domains', actions: ['domain.certificate'] },
   { key: 'git', label: 'audit.filter.git', actions: ['git.account_connected', 'git.account_removed'] },
   { key: 'settings', label: 'audit.filter.settings', actions: ['settings.update', 'health.check'] },
@@ -110,7 +115,29 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
       'mcp:set_site_state',
     ],
   },
-  { key: 'agent', label: 'audit.filter.agent', actions: ['agent.session_created', 'agent.message', 'agent.turn', 'agent.stopped', 'agent.session_deleted'] },
+  {
+    key: 'agent',
+    label: 'audit.filter.agent',
+    actions: [
+      'agent.session_created',
+      'agent.message',
+      'agent.turn',
+      'agent.stopped',
+      'agent.model_changed',
+      'agent.session_deleted',
+      'agent.upload',
+      'file.place_upload',
+      'images.resize',
+      'draft.create',
+      'draft.preview',
+      'draft.publish',
+      'draft.discard',
+      'agent.provider_added',
+      'agent.provider_changed',
+      'agent.provider_checked',
+      'agent.provider_removed',
+    ],
+  },
 ]
 
 export const auditResults = ['', 'ok', 'failed', 'denied'] as const

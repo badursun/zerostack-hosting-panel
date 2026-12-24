@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -71,7 +71,7 @@ export const agentProviderApi = {
     api<{ providers: AgentProvider[] }>('GET', '/api/agent/providers').then(
       (r) => r.providers,
     ),
-  add: (body: { kind: Kind; name: string; key: string }) =>
+  add: (body: { kind: Kind; key: string }) =>
     api<AgentProvider>('POST', '/api/agent/providers', body),
   patch: (
     id: string,
@@ -136,9 +136,9 @@ export function AgentProviders() {
   const toast = useToast()
   const providers = useAgentProviders()
   const [adding, setAdding] = useState(false)
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, setOpen] = useState<{ id: string; models: boolean } | null>(null)
   const [removing, setRemoving] = useState<AgentProvider | null>(null)
-  const current = providers.data?.find((p) => p.id === open) ?? null
+  const current = providers.data?.find((p) => p.id === open?.id) ?? null
   return (
     <SettingsCard
       title={t('agentProviders.title')}
@@ -182,7 +182,7 @@ export function AgentProviders() {
                   <SavedWithOtherKeyMark name={`agent.provider.${p.id}.key`} />
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  {t(`agentProviders.kind.${p.kind}`)} ·{' '}
+                  {!p.name.startsWith(t(`agentProviders.kind.${p.kind}`)) && `${t(`agentProviders.kind.${p.kind}`)} · `}
                   <span className="font-mono">{p.key_hint}</span>
                 </span>
               </span>
@@ -190,7 +190,7 @@ export function AgentProviders() {
                 variant="outline"
                 size="sm"
                 aria-label={t('agentProviders.openLabel', { name: p.name })}
-                onClick={() => setOpen(p.id)}
+                onClick={() => setOpen({ id: p.id, models: false })}
               >
                 {t('agentProviders.open')}
               </Button>
@@ -214,9 +214,10 @@ export function AgentProviders() {
       >
         {adding && (
           <AddProvider
-            onAdded={(id) => {
+            onAdded={(id, ok) => {
               setAdding(false)
-              setOpen(id)
+              // A working key shows what it offers at once.
+              setOpen({ id, models: ok })
             }}
           />
         )}
@@ -225,12 +226,10 @@ export function AgentProviders() {
         open={!!current}
         onOpenChange={(o) => !o && setOpen(null)}
         title={current?.name ?? ''}
-        subtitle={
-          current ? t(`agentProviders.kind.${current.kind}`) : undefined
-        }
+        subtitle={current && !current.name.startsWith(t(`agentProviders.kind.${current.kind}`)) ? t(`agentProviders.kind.${current.kind}`) : undefined}
         size="lg"
       >
-        {current && <ProviderDetails provider={current} />}
+        {current && <ProviderDetails key={current.id} provider={current} showModels={!!open?.models} />}
       </StackableSheet>
       <ConfirmDialog
         open={!!removing}
@@ -249,20 +248,16 @@ export function AgentProviders() {
   )
 }
 
-function AddProvider({ onAdded }: { onAdded: (id: string) => void }) {
+function AddProvider({ onAdded }: { onAdded: (id: string, ok: boolean) => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const toast = useToast()
   const [kind, setKind] = useState<Kind>('anthropic')
-  const [name, setName] = useState('')
   const [key, setKey] = useState('')
   const add = useMutation({
     mutationFn: async () => {
-      const p = await agentProviderApi.add({
-        kind,
-        name: name.trim() || t(`agentProviders.kind.${kind}`),
-        key: key.trim(),
-      })
+      // The vendor is the name; the server numbers a second account of it.
+      const p = await agentProviderApi.add({ kind, key: key.trim() })
       // Test the new key at once; the answer shows in the provider's sheet.
       const checked = await agentProviderApi.check(p.id).catch(() => undefined)
       return { p, checked }
@@ -271,7 +266,7 @@ function AddProvider({ onAdded }: { onAdded: (id: string) => void }) {
       await qc.invalidateQueries({ queryKey: listKey })
       if (checked) applyCheck(qc, p.id, checked)
       toast(t('agentProviders.added'))
-      onAdded(p.id)
+      onAdded(p.id, checked?.state === 'ok')
     },
   })
   return (
@@ -296,14 +291,6 @@ function AddProvider({ onAdded }: { onAdded: (id: string) => void }) {
           }))}
         />
       </div>
-      <Field
-        id="agent-provider-name"
-        label={t('agentProviders.name')}
-        value={name}
-        placeholder={t(`agentProviders.kind.${kind}`)}
-        maxLength={60}
-        onChange={(e) => setName(e.target.value)}
-      />
       <SecretField
         id="agent-provider-key"
         label={t('agentProviders.key')}
@@ -324,7 +311,7 @@ function AddProvider({ onAdded }: { onAdded: (id: string) => void }) {
   )
 }
 
-function ProviderDetails({ provider }: { provider: AgentProvider }) {
+function ProviderDetails({ provider, showModels }: { provider: AgentProvider; showModels: boolean }) {
   const { t, lang } = useI18n()
   const qc = useQueryClient()
   const check = useMutation({
@@ -371,10 +358,11 @@ function ProviderDetails({ provider }: { provider: AgentProvider }) {
           message={check.isError ? errorMessage(t, check.error) : ''}
         />
       </section>
-      {provider.state === 'ok' && (
+      {/* A refused key has nothing to list; any other state may still answer (a busy vendor). */}
+      {provider.state !== 'key_refused' && provider.state !== 'no_credit' && (
         <>
           <QuotaSection provider={provider} />
-          <ModelsSection provider={provider} />
+          <ModelsSection provider={provider} startOpen={showModels} />
         </>
       )}
       <LimitsSection provider={provider} />
@@ -431,143 +419,93 @@ function money(lang: string, n: number) {
   }).format(n)
 }
 
-function ModelsSection({ provider }: { provider: AgentProvider }) {
-  const { t, lang } = useI18n()
+/** One short line in the provider's sheet; the list itself opens in its own sheet above it, so
+ * no long list sits in the settings. */
+function ModelsSection({ provider, startOpen }: { provider: AgentProvider; startOpen: boolean }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!startOpen) return
+    // After the provider's sheet has taken its place, so the list stacks above it.
+    const id = requestAnimationFrame(() => setOpen(true))
+    return () => cancelAnimationFrame(id)
+  }, [startOpen])
   const models = useQuery({
     queryKey: ['agent', 'models', provider.id],
     queryFn: () => agentProviderApi.models(provider.id),
   })
-  const [pricing, setPricing] = useState<AgentModel | null>(null)
-  const vendor = t(`agentProviders.kind.${provider.kind}`)
-  const unknown = t('agentProviders.unknown')
   return (
-    <section className="grid min-w-0 gap-2">
-      <h3 className="text-sm font-medium">{t('agentProviders.models')}</h3>
-      <p className="text-muted-foreground text-xs">
-        {t('agentProviders.modelsHint')}
-      </p>
-      {models.isPending && <Skeleton className="h-24 w-full" />}
+    <section className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-sm font-medium">{t('agentProviders.models')}</span>
+        <span className="text-muted-foreground text-xs">
+          {models.isPending ? t('agentProviders.modelsLoading') : models.data ? t('agentProviders.modelCount', { count: models.data.models.length }) : ''}
+        </span>
+      </span>
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {t('agentProviders.showModels')}
+      </Button>
       {models.isError && <ErrorAlert message={errorMessage(t, models.error)} />}
-      {models.data && (
-        <ul
-          aria-label={t('agentProviders.models')}
-          className="max-h-96 min-w-0 divide-y overflow-y-auto overscroll-contain border-y"
-        >
-          {models.data.models.map((m) => (
-            <li
-              key={m.id}
-              className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
-            >
-              <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className="font-medium break-words">{m.name}</span>
-                <span className="text-muted-foreground text-xs">
-                  {t('agentProviders.limits', {
-                    context: m.context ? tokens(lang, m.context) : unknown,
-                    output: m.max_output ? tokens(lang, m.max_output) : unknown,
-                  })}
-                  {!m.tools && ` · ${t('agentProviders.noTools')}`}
-                </span>
-                <span className="text-muted-foreground text-xs">
-                  {m.price
-                    ? `${t('agentProviders.price', { input: money(lang, m.price.input), output: money(lang, m.price.output) })} · ${
-                        m.price.source === 'api'
-                          ? t('agentProviders.priceSource.api', { vendor })
-                          : m.price.source === 'user'
-                            ? t('agentProviders.priceSource.user')
-                            : t('agentProviders.priceSource.table', {
-                                date: m.price.date,
-                              })
-                      }`
-                    : t('agentProviders.noPrice')}
-                </span>
-              </span>
-              {provider.kind === 'opencode' && (
-                <WireSelect provider={provider} model={m} />
-              )}
-              {m.price?.source !== 'api' && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setPricing(m)}
-                >
-                  {t('agentProviders.setPrice')}
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <StackableSheet
-        open={!!pricing}
-        onOpenChange={(o) => !o && setPricing(null)}
-        title={
-          pricing ? t('agentProviders.priceTitle', { model: pricing.name }) : ''
-        }
-        size="sm"
-      >
-        {pricing && (
-          <PriceForm
-            provider={provider}
-            model={pricing}
-            onDone={() => setPricing(null)}
-          />
-        )}
+      <StackableSheet open={open} onOpenChange={setOpen} title={t('agentProviders.modelsTitle', { name: provider.name })} size="md">
+        {open && <ModelList provider={provider} models={models.data?.models} pending={models.isPending} />}
       </StackableSheet>
     </section>
   )
 }
 
-function WireSelect({
-  provider,
-  model,
-}: {
-  provider: AgentProvider
-  model: AgentModel
-}) {
-  const { t } = useI18n()
-  const qc = useQueryClient()
-  const save = useMutation({
-    mutationFn: (wire: Wire) =>
-      agentProviderApi.patch(provider.id, {
-        wires: { ...provider.wires, [model.id]: wire },
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: listKey })
-      void qc.invalidateQueries({ queryKey: ['agent', 'models', provider.id] })
-    },
-  })
-  const wires: Wire[] = ['messages', 'responses', 'chat']
+/** Model — price, one compact line each. A price the user set is plain; otherwise its source is
+ * muted: from the vendor, estimated with its date, or none. Tapping a line sets a price. */
+function ModelList({ provider, models, pending }: { provider: AgentProvider; models?: AgentModel[]; pending: boolean }) {
+  const { t, lang } = useI18n()
+  const [editing, setEditing] = useState<AgentModel | null>(null)
+  const vendor = t(`agentProviders.kind.${provider.kind}`)
+  if (pending || !models) return <Skeleton className="h-40 w-full" />
+  const pair = (p: { input: number; output: number }) => `${money(lang, p.input)} / ${money(lang, p.output)}`
   return (
-    <Select
-      aria-label={t('agentProviders.wireLabel', { model: model.name })}
-      className="w-40"
-      value={model.wire}
-      disabled={save.isPending}
-      onChange={(v) => save.mutate(v as Wire)}
-      options={wires.map((w) => ({
-        value: w,
-        label: t(`agentProviders.wire.${w}`),
-      }))}
-    />
+    <div className="grid min-w-0 gap-3">
+      <p className="text-muted-foreground text-xs">{t('agentProviders.modelsHint')}</p>
+      <ul aria-label={t('agentProviders.models')} className="min-w-0 divide-y border-y">
+        {models.map((m) => {
+          const own = provider.prices[m.id]
+          const source = !m.price
+            ? t('agentProviders.noPrice')
+            : m.price.source === 'api'
+              ? `${pair(m.price)} · ${t('agentProviders.priceSource.api', { vendor })}`
+              : `${pair(m.price)} · ${t('agentProviders.priceSource.table', { date: m.price.date })}`
+          return (
+            <li key={m.id}>
+              <button
+                type="button"
+                onClick={() => setEditing(m)}
+                aria-label={t('agentProviders.editModel', { model: m.name })}
+                className="hover:bg-muted/50 focus-visible:ring-ring/50 flex w-full min-w-0 items-baseline justify-between gap-3 px-1 py-2 text-start text-sm outline-none focus-visible:ring-[3px] pointer-coarse:min-h-11"
+              >
+                <span className="min-w-0 truncate font-medium">{m.name}</span>
+                {own ? (
+                  <span className="shrink-0 text-xs tabular-nums">{pair(own)}</span>
+                ) : (
+                  <span className="text-muted-foreground min-w-0 shrink truncate text-xs tabular-nums">{source}</span>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="text-muted-foreground text-xs">{t('agentProviders.pricePer')}</p>
+      <StackableSheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title={editing?.name ?? ''} size="sm">
+        {editing && <ModelForm provider={provider} model={editing} onDone={() => setEditing(null)} />}
+      </StackableSheet>
+    </div>
   )
 }
 
-function PriceForm({
-  provider,
-  model,
-  onDone,
-}: {
-  provider: AgentProvider
-  model: AgentModel
-  onDone: () => void
-}) {
-  const { t } = useI18n()
+/** A model's details and the user's own price (optional); for OpenCode also its format. */
+function ModelForm({ provider, model, onDone }: { provider: AgentProvider; model: AgentModel; onDone: () => void }) {
+  const { t, lang } = useI18n()
   const qc = useQueryClient()
   const toast = useToast()
   const own = provider.prices[model.id]
-  const start = own ??
-    model.price ?? { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+  const start = own ?? { input: '', output: '', cache_read: '', cache_write: '' }
   const [v, setV] = useState({
     input: String(start.input),
     output: String(start.output),
@@ -575,20 +513,23 @@ function PriceForm({
     cache_write: String(start.cache_write),
   })
   const num = (s: string) => Number(s.replace(',', '.'))
-  const valid = Object.values(v).every(
-    (s) => s.trim() !== '' && Number.isFinite(num(s)) && num(s) >= 0,
-  )
+  const valid = Object.values(v).every((s) => s.trim() !== '' && Number.isFinite(num(s)) && num(s) >= 0)
+  const unknown = t('agentProviders.unknown')
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: listKey })
+    await qc.invalidateQueries({ queryKey: ['agent', 'models', provider.id] })
+  }
   const save = useMutation({
-    mutationFn: (prices: AgentProvider['prices']) =>
-      agentProviderApi.patch(provider.id, { prices }),
+    mutationFn: (prices: AgentProvider['prices']) => agentProviderApi.patch(provider.id, { prices }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: listKey })
-      await qc.invalidateQueries({
-        queryKey: ['agent', 'models', provider.id],
-      })
+      await refresh()
       toast(t('agentProviders.saved'))
       onDone()
     },
+  })
+  const wire = useMutation({
+    mutationFn: (w: Wire) => agentProviderApi.patch(provider.id, { wires: { ...provider.wires, [model.id]: w } }),
+    onSuccess: refresh,
   })
   const fields = ['input', 'output', 'cache_read', 'cache_write'] as const
   return (
@@ -600,30 +541,44 @@ function PriceForm({
         const date = new Date().toISOString().slice(0, 10)
         save.mutate({
           ...provider.prices,
-          [model.id]: {
-            input: num(v.input),
-            output: num(v.output),
-            cache_read: num(v.cache_read),
-            cache_write: num(v.cache_write),
-            date,
-          },
+          [model.id]: { input: num(v.input), output: num(v.output), cache_read: num(v.cache_read), cache_write: num(v.cache_write), date },
         })
       }}
     >
-      <p className="text-muted-foreground text-sm">
-        {t('agentProviders.priceHint')}
+      <p className="text-muted-foreground text-xs">
+        {t('agentProviders.limits', {
+          context: model.context ? tokens(lang, model.context) : unknown,
+          output: model.max_output ? tokens(lang, model.max_output) : unknown,
+        })}
+        {!model.tools && ` · ${t('agentProviders.noTools')}`}
       </p>
-      {fields.map((f) => (
-        <Field
-          key={f}
-          id={`price-${f}`}
-          label={t(`agentProviders.priceField.${f}`)}
-          inputMode="decimal"
-          value={v[f]}
-          onChange={(e) => setV({ ...v, [f]: e.target.value })}
-        />
-      ))}
-      <ErrorAlert message={save.isError ? errorMessage(t, save.error) : ''} />
+      {provider.kind === 'opencode' && (
+        <div className="grid gap-1.5">
+          <span className="text-sm font-medium">{t('agentProviders.wireLabel', { model: model.name })}</span>
+          <Select
+            aria-label={t('agentProviders.wireLabel', { model: model.name })}
+            value={model.wire}
+            disabled={wire.isPending}
+            onChange={(w) => wire.mutate(w as Wire)}
+            options={(['messages', 'responses', 'chat'] as Wire[]).map((w) => ({ value: w, label: t(`agentProviders.wire.${w}`) }))}
+          />
+        </div>
+      )}
+      <p className="text-muted-foreground text-sm">{t('agentProviders.priceHint')}</p>
+      <div className="grid grid-cols-2 gap-3">
+        {fields.map((f) => (
+          <Field
+            key={f}
+            id={`price-${f}`}
+            label={t(`agentProviders.priceField.${f}`)}
+            inputMode="decimal"
+            placeholder={model.price ? String(model.price[f]) : ''}
+            value={v[f]}
+            onChange={(e) => setV({ ...v, [f]: e.target.value })}
+          />
+        ))}
+      </div>
+      <ErrorAlert message={save.isError ? errorMessage(t, save.error) : wire.isError ? errorMessage(t, wire.error) : ''} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={!valid || save.isPending}>
           {t('common.save')}

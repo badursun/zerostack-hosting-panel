@@ -170,6 +170,21 @@ func TestAgentTurnWritesItsDraft(t *testing.T) {
 	if !out.IsError || !strings.Contains(out.Output, `"error"`) {
 		t.Fatalf("refused tool: %+v", out)
 	}
+	// The list says a draft waits with changes; the session carries its newest event id; the
+	// model can be changed for the next turn.
+	if list := e.do(req{method: "GET", path: "/api/agent/sessions", cookie: cookie}).Body.String(); !strings.Contains(list, `"draft_changes":1`) {
+		t.Fatalf("list: %s", list)
+	}
+	if got := decodeBody(t, e.do(req{method: "GET", path: "/api/agent/sessions/" + id, cookie: cookie})); got["last_event_id"].(float64) <= 0 {
+		t.Fatalf("last_event_id: %v", got["last_event_id"])
+	}
+	if rec := e.do(req{method: "PUT", path: "/api/agent/sessions/" + id + "/model", cookie: cookie, csrf: csrf, origin: origin, body: `{"provider_id":"p1","model":"m2"}`}); rec.Code != 200 || decodeBody(t, rec)["model"] != "m2" {
+		t.Fatalf("change model: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "PUT", path: "/api/agent/sessions/" + id + "/model", cookie: cookie, csrf: csrf, origin: origin, body: `{"provider_id":"p1"}`}); rec.Code != 422 {
+		t.Fatalf("model missing: %d", rec.Code)
+	}
+
 	// The chat's draft bar: the change list and a read-only view of the changed file.
 	base := "/api/agent/sessions/" + id
 	var draft struct {

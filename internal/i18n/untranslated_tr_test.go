@@ -31,7 +31,7 @@ var sameInBothLanguages = map[string]string{
 	"Bucket": "S3 term", "Access Key ID": "S3 field", "Secret Access Key": "S3 field",
 	"p50": "unit", "p95": "unit", "p99": "unit", "br": "encoding", "gzip": "encoding",
 	"Site": "Turkish word", "Model": "Turkish word", "Port": "Turkish word", "Plan": "Turkish word", "Plan: ": "Turkish word",
-	"Logo": "Turkish word", "Disk": "Turkish word", "Test": "Turkish word", "Widget": "Turkish usage",
+	"Logo": "Turkish word", "Disk": "Turkish word", " model": "Turkish word (after a count)", "Test": "Turkish word", "Widget": "Turkish usage",
 	"Claude Code": "product", "Claude Desktop": "product", "Cursor": "product",
 	"Claude, ":  "product name in the default MCP token name",
 	"Anthropic": "AI vendor", "OpenAI": "AI vendor", "OpenCode Go": "AI vendor's service",

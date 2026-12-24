@@ -39,6 +39,15 @@ export function applyPart(messages: ChatMessage[], meta: StreamMeta, part: Strea
       return { messages: closeStreaming(messages), meta: { ...meta, finishReason: String(part.finishReason ?? 'stop') } }
     case 'error':
       return { messages, meta: { ...meta, error: String(part.errorText ?? 'agent.failed') } }
+    case 'data-zs-user': {
+      // The user's message of a turn, for a device that did not send it. The device that sent it
+      // already shows it (as a local message, which the server's one replaces).
+      const user = part.data as ChatMessage | undefined
+      if (!user?.id || messages.some((m) => m.id === user.id)) return { messages, meta }
+      const last = messages.at(-1)
+      if (last?.role === 'user' && last.id.startsWith('local-')) return { messages: [...messages.slice(0, -1), { ...user, role: 'user' }], meta }
+      return { messages: [...messages, { ...user, role: 'user' }], meta }
+    }
     case 'data-zs-state': {
       const data = (part.data ?? {}) as { state?: string; reason?: string }
       return { messages, meta: { ...meta, state: data.state, reason: data.reason || undefined } }
