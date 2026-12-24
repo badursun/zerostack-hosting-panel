@@ -99,3 +99,30 @@ export function rememberChoice(provider: string, model: string) {
     // private mode: nothing to remember
   }
 }
+
+export type AgentDraftChange = { path: string; kind: 'created' | 'changed' | 'deleted'; size: number }
+export type AgentDraft = { id: string; state: 'open' | 'published' | 'discarded' | 'expired'; base_generation: number; expires_at: string; published_generation?: number }
+export type AgentUpload = { id: string; name: string; size: number; media_type: string }
+
+export function useAgentDraft(id: string) {
+  return useQuery({
+    queryKey: ['agent', 'draft', id] as const,
+    queryFn: () => api<{ draft: AgentDraft | null; changes: AgentDraftChange[] }>('GET', `/api/agent/sessions/${enc(id)}/draft`),
+  })
+}
+
+export function agentDraftFile(id: string, path: string) {
+  return api<{ text?: string; binary?: boolean; info: { size: number; type: string } }>('GET', `/api/agent/sessions/${enc(id)}/draft/file?path=${enc(path)}`)
+}
+
+export function previewAgentDraft(id: string) {
+  return api<{ url: string }>('POST', `/api/agent/sessions/${enc(id)}/draft/preview`)
+}
+
+export function publishAgentDraft(id: string) {
+  return api<{ site_id: string; generation: number }>('POST', `/api/agent/sessions/${enc(id)}/draft/publish`)
+}
+
+export function discardAgentDraft(id: string) {
+  return api<void>('POST', `/api/agent/sessions/${enc(id)}/draft/discard`)
+}

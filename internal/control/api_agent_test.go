@@ -1,14 +1,18 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"mime/multipart"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/agent/provider"
 	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
+	"github.com/badursun/zerostack-hosting-panel/internal/siteops"
 )
 
 // Without a configured provider a turn still runs to its end: the stream reports the reason and
@@ -166,11 +170,64 @@ func TestAgentTurnWritesItsDraft(t *testing.T) {
 	if !out.IsError || !strings.Contains(out.Output, `"error"`) {
 		t.Fatalf("refused tool: %+v", out)
 	}
+	// The chat's draft bar: the change list and a read-only view of the changed file.
+	base := "/api/agent/sessions/" + id
+	var draft struct {
+		Draft   struct{ ID, State string }
+		Changes []struct{ Path, Kind string }
+	}
+	if err := json.Unmarshal(e.do(req{method: "GET", path: base + "/draft", cookie: cookie}).Body.Bytes(), &draft); err != nil ||
+		draft.Draft.State != "open" || len(draft.Changes) != 1 || draft.Changes[0].Path != "/index.html" || draft.Changes[0].Kind != "changed" {
+		t.Fatalf("draft: %v %+v", err, draft)
+	}
+	if rec := e.do(req{method: "GET", path: base + "/draft/file?path=/index.html", cookie: cookie}); !strings.Contains(rec.Body.String(), `\u003ch1\u003eHello`) {
+		t.Fatalf("draft file: %d %s", rec.Code, rec.Body.String())
+	}
+	// Files given with a message stay private to the session.
+	var up bytes.Buffer
+	mw := multipart.NewWriter(&up)
+	fw, _ := mw.CreateFormFile("files", "notes.txt")
+	fw.Write([]byte("opening hours: 9-17\n"))
+	mw.Close()
+	hr := httptest.NewRequest("POST", base+"/uploads", &up)
+	hr.Host, hr.RemoteAddr = panelHost, "192.0.2.1:1"
+	hr.Header.Set("Content-Type", mw.FormDataContentType())
+	hr.Header.Set("Origin", origin)
+	hr.Header.Set("X-CSRF-Token", csrf)
+	hr.AddCookie(cookie)
+	urec := httptest.NewRecorder()
+	e.h.ServeHTTP(urec, hr)
+	if urec.Code != 200 || !strings.Contains(urec.Body.String(), "notes.txt") {
+		t.Fatalf("upload: %d %s", urec.Code, urec.Body.String())
+	}
+	// Live changed meanwhile: publishing refuses and nothing is overwritten.
+	if _, err := e.s.ops.Write(context.Background(), adminPrincipal, siteops.Target{SiteID: site}, "/other.html", []byte("<p>other</p>")); err != nil {
+		t.Fatal(err)
+	}
+	if rec := e.do(req{method: "POST", path: base + "/draft/publish", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 409 || !strings.Contains(rec.Body.String(), "draft.live_changed") {
+		t.Fatalf("publish over a changed site: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(req{method: "POST", path: base + "/draft/discard", cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 204 {
+		t.Fatalf("discard: %d %s", rec.Code, rec.Body.String())
+	}
+	// The next turn starts a new draft from the live site, and that one publishes.
+	fake.reqs = nil
+	e.do(req{method: "POST", path: base + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"Again"}`})
+	rec = e.do(req{method: "POST", path: base + "/draft/publish", cookie: cookie, csrf: csrf, origin: origin})
+	if rec.Code != 200 {
+		t.Fatalf("publish: %d %s", rec.Code, rec.Body.String())
+	}
+	live = e.do(req{method: "GET", path: "/api/sites/" + site + "/files/text?path=/index.html", cookie: cookie})
+	if !strings.Contains(live.Body.String(), "Hello") {
+		t.Fatalf("published file: %s", live.Body.String())
+	}
+	sess = decodeBody(t, e.do(req{method: "GET", path: base, cookie: cookie}))["session"].(map[string]any)
+
 	// Deleting the session takes its draft with it.
 	if rec := e.do(req{method: "DELETE", path: "/api/agent/sessions/" + id, cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 204 {
 		t.Fatalf("delete: %d", rec.Code)
 	}
-	if _, err := e.s.ops.GetDraft(context.Background(), agentPrincipal(id, site), sess["draft_id"].(string)); err == nil {
-		t.Fatal("the draft is still there")
+	if d, err := e.s.ops.GetDraft(context.Background(), agentPrincipal(id, site), sess["draft_id"].(string)); err == nil && d.State == "open" {
+		t.Fatal("the draft is still open")
 	}
 }

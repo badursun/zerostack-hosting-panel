@@ -1,0 +1,146 @@
+// The draft bar under a session: what the agent changed, a read-only look at a file, the preview
+// and one Publish. The agent never publishes; this is the only way its work goes live.
+import { useState } from 'react'
+import { ExternalLink, MoreHorizontal } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '@/api/client'
+import { StackableSheet } from '@/components/sheets'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { errorMessage } from '@/i18n/errors'
+import { useI18n } from '@/i18n/provider'
+import type { MessageKey } from '@/i18n/i18n'
+import { formatBytes } from '@/lib/format'
+import { ConfirmDialog } from '@/ui/confirm'
+import { useToast } from '@/ui/toast'
+import { agentDraftFile, discardAgentDraft, previewAgentDraft, publishAgentDraft, useAgentDraft, type AgentDraftChange } from './api'
+
+const kindWords: Record<AgentDraftChange['kind'], MessageKey> = {
+  created: 'agent.draft.created',
+  changed: 'agent.draft.changed',
+  deleted: 'agent.draft.deleted',
+}
+
+export function DraftBar({ sessionId, busy }: { sessionId: string; busy: boolean }) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const queryClient = useQueryClient()
+  const draft = useAgentDraft(sessionId)
+  const [showList, setShowList] = useState(false)
+  const [file, setFile] = useState<string | null>(null)
+  const [publishing, setPublishing] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [error, setError] = useState('')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['agent', 'draft', sessionId] })
+
+  const d = draft.data?.draft
+  if (!d) return null
+  if (d.state === 'expired') return <p className="text-muted-foreground border-t pt-3 text-sm">{t('agent.draft.expired')}</p>
+  if (d.state === 'published') return <p className="text-muted-foreground border-t pt-3 text-sm">{t('agent.draft.published', { n: d.published_generation ?? 0 })}</p>
+  const changes = draft.data?.changes ?? []
+  if (d.state !== 'open' || changes.length === 0) return null
+
+  async function preview() {
+    const tab = window.open('about:blank', '_blank')
+    try {
+      const { url } = await previewAgentDraft(sessionId)
+      if (tab) {
+        tab.opener = null
+        tab.location.href = url
+      } else window.location.assign(url)
+    } catch (e) {
+      tab?.close()
+      toast(errorMessage(t, e), 'error')
+    }
+  }
+  async function publish() {
+    setPublishing(true)
+    setError('')
+    try {
+      const rel = await publishAgentDraft(sessionId)
+      toast(t('agent.draft.published', { n: rel.generation }))
+      await refresh()
+    } catch (e) {
+      setError(e instanceof ApiError && e.code === 'draft.live_changed' ? t('agent.draft.liveChanged') : errorMessage(t, e))
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  return (
+    <section className="grid gap-2 border-t pt-3" aria-label={t('agent.draft.title')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="text-sm font-medium underline-offset-4 hover:underline" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
+          {t('agent.draft.changes', { count: changes.length })}
+        </button>
+        <div className="ms-auto flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void preview()}>
+            <ExternalLink />
+            {t('agent.draft.preview')}
+          </Button>
+          <Button size="sm" disabled={busy || publishing} aria-busy={publishing || undefined} onClick={() => void publish()}>
+            {t('agent.draft.publish')}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-8" aria-label={t('agent.draft.more')} disabled={busy}>
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setConfirmDiscard(true)}>{t('agent.draft.discard')}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      {error && <p className="text-[var(--status-bad-fg)] text-sm">{error}</p>}
+      {showList && (
+        <ul className="divide-y border-y text-sm">
+          {changes.map((c) => (
+            <li key={c.path} className="flex min-w-0 items-center gap-3 py-2">
+              {c.kind === 'deleted' ? (
+                <span className="min-w-0 flex-1 truncate font-mono text-xs line-through">{c.path}</span>
+              ) : (
+                <button type="button" className="min-w-0 flex-1 truncate text-start font-mono text-xs underline-offset-4 hover:underline" onClick={() => setFile(c.path)}>
+                  {c.path}
+                </button>
+              )}
+              <span className="text-muted-foreground shrink-0 text-xs">{t(kindWords[c.kind])}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <FileView sessionId={sessionId} path={file} onClose={() => setFile(null)} />
+      <ConfirmDialog
+        open={confirmDiscard}
+        onOpenChange={setConfirmDiscard}
+        title={t('agent.draft.discardTitle')}
+        description={t('agent.draft.discardText')}
+        confirmLabel={t('agent.draft.discard')}
+        destructive
+        onConfirm={async () => {
+          await discardAgentDraft(sessionId)
+          await refresh()
+        }}
+      />
+    </section>
+  )
+}
+
+/** A read-only look at one file of the draft. */
+function FileView({ sessionId, path, onClose }: { sessionId: string; path: string | null; onClose: () => void }) {
+  const { t } = useI18n()
+  const file = useQuery({
+    queryKey: ['agent', 'draft-file', sessionId, path],
+    queryFn: () => agentDraftFile(sessionId, path ?? ''),
+    enabled: !!path,
+    gcTime: 0,
+  })
+  return (
+    <StackableSheet open={!!path} onOpenChange={(o) => !o && onClose()} title={path ?? ''} subtitle={t('agent.draft.readOnly')} size="lg" loading={file.isPending && !!path}>
+      {file.isError && <p className="text-[var(--status-bad-fg)] text-sm">{errorMessage(t, file.error)}</p>}
+      {file.data?.binary && <p className="text-muted-foreground text-sm">{t('agent.draft.binary', { size: formatBytes(t.lang, file.data.info.size) })}</p>}
+      {file.data?.text !== undefined && <pre className="bg-muted overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre">{file.data.text}</pre>}
+    </StackableSheet>
+  )
+}

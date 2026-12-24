@@ -1,8 +1,9 @@
 // The pieces of the agent chat, in the manner of shadcn-style AI components but written for this
 // panel (ADR-0026): a quiet line per tool step, plain message bubbles, one prompt box.
 import { useRef, useState } from 'react'
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, Paperclip, Square, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
+import { uploadForm } from '@/api/upload'
 import { Button } from '@/components/ui/button'
 import { errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -10,7 +11,7 @@ import type { MessageKey } from '@/i18n/i18n'
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/ui/markdown'
 import { StatusText } from '@/ui/status'
-import type { AgentUsage } from './api'
+import type { AgentUpload, AgentUsage } from './api'
 import type { ChatMessage, ChatPart } from './stream'
 
 type ToolPart = Extract<ChatPart, { toolCallId: string }>
@@ -84,9 +85,11 @@ export function UsageLine({ usage }: { usage: AgentUsage }) {
 export function MessageView({ message }: { message: ChatMessage }) {
   if (message.role === 'user') {
     const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+    const files = message.parts.filter((p) => p.type === 'data-zs-upload').length
     return (
-      <div className="flex justify-end">
-        <div className="bg-muted max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap">{text}</div>
+      <div className="flex flex-col items-end gap-1">
+        {text && <div className="bg-muted max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap">{text}</div>}
+        {files > 0 && <UploadCount count={files} />}
       </div>
     )
   }
@@ -103,59 +106,128 @@ export function MessageView({ message }: { message: ChatMessage }) {
   )
 }
 
+function UploadCount({ count }: { count: number }) {
+  const { t } = useI18n()
+  return <span className="text-muted-foreground text-xs">{t('agent.filesAttached', { count })}</span>
+}
+
 /** A stream or send error, in words. */
 export function ChatError({ code }: { code: string }) {
   const { t } = useI18n()
   return <p className="text-[var(--status-bad-fg)] text-sm">{errorMessage(t, new ApiError(0, code))}</p>
 }
 
-/** The prompt box: Enter sends, Shift+Enter breaks the line; Stop while a turn runs. */
-export function Composer({ busy, disabled, onSend, onStop }: { busy: boolean; disabled?: boolean; onSend: (text: string) => void; onStop: () => void }) {
+type Attachment = { key: string; name: string; state: 'uploading' | 'done' | 'error'; id?: string; error?: string }
+
+/**
+ * The prompt box: Enter sends, Shift+Enter breaks the line; Stop while a turn runs. Files come by
+ * the attach button (on phones it offers the camera and the gallery) or by dropping them on the
+ * box; they upload at once and go with the next message.
+ */
+export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessionId: string; busy: boolean; disabled?: boolean; onSend: (text: string, uploads: string[]) => void; onStop: () => void }) {
   const { t } = useI18n()
   const [text, setText] = useState('')
-  const area = useRef<HTMLTextAreaElement>(null)
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [dragging, setDragging] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const uploading = files.some((f) => f.state === 'uploading')
+  const ready = files.filter((f) => f.state === 'done' && f.id).map((f) => f.id as string)
+
+  const add = (list: FileList | File[]) => {
+    for (const file of Array.from(list).slice(0, 20)) {
+      const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`
+      setFiles((all) => [...all, { key, name: file.name, state: 'uploading' }])
+      const form = new FormData()
+      form.append('files', file)
+      uploadForm<{ uploads: AgentUpload[] }>(`/api/agent/sessions/${encodeURIComponent(sessionId)}/uploads`, form, () => undefined)
+        .then((r) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, state: 'done', id: r.uploads[0]?.id } : f))))
+        .catch((e: unknown) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, state: 'error', error: errorMessage(t, e) } : f))))
+    }
+  }
   const send = () => {
     const v = text.trim()
-    if (!v || busy || disabled) return
-    onSend(v)
+    if ((!v && ready.length === 0) || busy || disabled || uploading) return
+    onSend(v, ready)
     setText('')
+    setFiles([])
   }
   return (
     <form
-      className="bg-background flex items-end gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className={cn('bg-background grid gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]', dragging && 'outline-primary outline-2 -outline-offset-2 outline-dashed')}
       onSubmit={(e) => {
         e.preventDefault()
         send()
       }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        setDragging(false)
+        add(e.dataTransfer.files)
+      }}
     >
-      <label htmlFor="agent-prompt" className="sr-only">
-        {t('agent.prompt')}
-      </label>
-      <textarea
-        ref={area}
-        id="agent-prompt"
-        rows={1}
-        value={text}
-        disabled={disabled}
-        placeholder={t('agent.promptPlaceholder')}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault()
-            send()
-          }
-        }}
-        className={cn('border-input bg-background max-h-40 min-h-10 flex-1 resize-none border px-3 py-2 text-base sm:text-sm', 'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none')}
-      />
-      {busy ? (
-        <Button type="button" variant="outline" size="icon" onClick={onStop} aria-label={t('agent.stop')}>
-          <Square />
-        </Button>
-      ) : (
-        <Button type="submit" size="icon" disabled={!text.trim() || disabled} aria-label={t('agent.send')}>
-          <ArrowUp />
-        </Button>
+      {files.length > 0 && (
+        <ul className="flex flex-wrap gap-2" aria-label={t('agent.attachments')}>
+          {files.map((f) => (
+            <li key={f.key} className="bg-muted flex max-w-full min-w-0 items-center gap-1.5 py-1 ps-2 pe-1 text-xs">
+              <StatusText kind={f.state === 'error' ? 'bad' : f.state === 'uploading' ? 'info' : 'ok'}>
+                <span className="max-w-40 truncate">{f.name}</span>
+              </StatusText>
+              {f.error && <span className="sr-only">{f.error}</span>}
+              <button type="button" className="text-muted-foreground hover:text-foreground p-1" aria-label={t('agent.removeFile', { name: f.name })} onClick={() => setFiles((all) => all.filter((x) => x.key !== f.key))}>
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
+      <div className="flex items-end gap-2">
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files) add(e.target.files)
+            e.target.value = ''
+          }}
+        />
+        <Button type="button" variant="ghost" size="icon" disabled={disabled} onClick={() => input.current?.click()} aria-label={t('agent.attach')}>
+          <Paperclip />
+        </Button>
+        <label htmlFor="agent-prompt" className="sr-only">
+          {t('agent.prompt')}
+        </label>
+        <textarea
+          id="agent-prompt"
+          rows={1}
+          value={text}
+          disabled={disabled}
+          placeholder={t('agent.promptPlaceholder')}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              send()
+            }
+          }}
+          className={cn('border-input bg-background max-h-40 min-h-10 flex-1 resize-none border px-3 py-2 text-base sm:text-sm', 'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none')}
+        />
+        {busy ? (
+          <Button type="button" variant="outline" size="icon" onClick={onStop} aria-label={t('agent.stop')}>
+            <Square />
+          </Button>
+        ) : (
+          <Button type="submit" size="icon" disabled={(!text.trim() && ready.length === 0) || uploading || disabled} aria-label={t('agent.send')}>
+            <ArrowUp />
+          </Button>
+        )}
+      </div>
     </form>
   )
 }
