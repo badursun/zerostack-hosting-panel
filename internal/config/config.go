@@ -73,6 +73,7 @@ type Config struct {
 	HSTS                   bool          `env:"ZEROSTACK_HSTS" default:"true" help:"Send Strict-Transport-Security on panel responses."`
 	DevMode                bool          `env:"ZEROSTACK_DEV" default:"false" help:"Development only: accept http:// origins for a localhost panel host. Refused for any other host."`
 	TestHolds              bool          `env:"ZEROSTACK_TEST_HOLDS" default:"false" help:"Browser tests only: a request may pause a new site's publish for at most 10 seconds. Needs ZEROSTACK_DEV=true; refused otherwise."`
+	AgentShapes            string        `env:"ZEROSTACK_AGENT_SHAPES" help:"Development only: a folder where Test connection of an AI provider writes the shape of the vendor's answers (field names and types, no values). Needs ZEROSTACK_DEV=true; refused otherwise."`
 	AuditRetention         time.Duration `env:"ZEROSTACK_AUDIT_RETENTION" help:"Audit log retention override (e.g. 720h); when set it takes precedence over the panel setting (30/90/180/365 days, default 365)."`
 	MaxUpload              int64         `env:"ZEROSTACK_MAX_UPLOAD" default:"536870912" help:"Largest accepted upload in bytes (ZIP or files), default 512 MiB."`
 	AllowExternalRedirects bool          `env:"ZEROSTACK_ALLOW_EXTERNAL_REDIRECTS" default:"false" help:"Allow site redirects to absolute https:// URLs on other hosts."`
@@ -277,6 +278,9 @@ func (c *Config) validate(mode Mode) []error {
 	}
 	if c.TestHolds && !c.DevMode {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_TEST_HOLDS is only allowed with ZEROSTACK_DEV=true"))
+	}
+	if c.AgentShapes != "" && !c.DevMode {
+		errs = append(errs, fmt.Errorf("ZEROSTACK_AGENT_SHAPES is only allowed with ZEROSTACK_DEV=true"))
 	}
 	if c.SessionIdle <= 0 || c.SessionMax < c.SessionIdle {
 		errs = append(errs, fmt.Errorf("ZEROSTACK_SESSION_IDLE must be positive and not longer than ZEROSTACK_SESSION_MAX"))

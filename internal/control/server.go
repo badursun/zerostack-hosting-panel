@@ -74,6 +74,8 @@ type Server struct {
 	zoneCacheMu sync.Mutex
 	zoneCache   map[string]cfZoneCacheEntry
 	zoneFetches map[string]*cfZoneFetch // one listing in flight per account and token
+	// agentProv holds the site agent's providers: model lists and, in tests, fake vendors.
+	agentProv agentProviderState
 	// mcpLimits holds the per-token rate and concurrency of /mcp.
 	mcpLimits mcpLimiter
 	agent     *session.Runtime // the site agent's sessions (ADR-0028)
@@ -413,6 +415,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 	s.routes = append(s.routes, s.twoFactorRoutes()...)
 	s.routes = append(s.routes, s.mcpTokenRoutes()...)
 	s.routes = append(s.routes, s.mcpConfirmRoutes()...)
+	s.routes = append(s.routes, s.agentProviderRoutes()...)
 	agent, err := s.newAgentRuntime(ctx)
 	if err != nil {
 		return nil, err
