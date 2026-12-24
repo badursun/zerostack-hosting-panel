@@ -2588,6 +2588,7 @@
   "audit.action.draft.discard": "Taslağı atma",
   "audit.action.draft.preview": "Taslağı önizleme",
   "audit.action.draft.publish": "Taslağı yayınlama",
+  "audit.action.draft.update": "Taslağı canlıdan güncelleme",
   "audit.action.file.move": "Dosya veya klasörü taşıma",
   "audit.action.file.place_upload": "Yüklenen dosyayı siteye ekleme",
   "audit.action.images.resize": "Görselleri küçültme",

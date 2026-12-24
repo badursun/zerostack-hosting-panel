@@ -2596,6 +2596,7 @@
   "audit.action.draft.discard": "Discard draft",
   "audit.action.draft.preview": "Preview draft",
   "audit.action.draft.publish": "Publish draft",
+  "audit.action.draft.update": "Update draft from live",
   "audit.action.file.move": "Move file or folder",
   "audit.action.file.place_upload": "Put an uploaded file into the site",
   "audit.action.images.resize": "Resize images",
