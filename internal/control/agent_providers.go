@@ -459,7 +459,9 @@ func (p *pricedProvider) Stream(ctx context.Context, req provider.Request, emit 
 		return provider.Result{}, err
 	}
 	res, err := p.Provider.Stream(ctx, req, emit)
-	if err != nil {
+	// A failed or stopped call counts too, with what the vendor reported until then.
+	u := res.Usage
+	if u.Input+u.Output+u.CacheRead+u.CacheWrite == 0 {
 		return res, err
 	}
 	if up := p.userPrice(req.Model); up != nil && res.Usage.CostSource != provider.PriceAPI {
@@ -467,7 +469,7 @@ func (p *pricedProvider) Stream(ctx context.Context, req provider.Request, emit 
 		provider.Estimate(&res.Usage, req.Model, up)
 	}
 	p.s.addAgentUsage(context.WithoutCancel(ctx), p.ID(), res.Usage)
-	return res, nil
+	return res, err
 }
 
 // agentUsageDay is today's date in the business time zone.

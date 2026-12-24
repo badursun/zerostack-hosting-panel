@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -443,5 +444,46 @@ func TestProbeModelPrefersASmallChatModel(t *testing.T) {
 	}
 	if got := probeModel([]provider.Model{{ID: "x"}}); got != "" {
 		t.Fatalf("no tool model: %q", got)
+	}
+}
+
+// usageModel answers every call with a fixed usage and error.
+type usageModel struct {
+	usage provider.Usage
+	err   error
+}
+
+func (m usageModel) ID() string                                       { return "fake" }
+func (m usageModel) Kind() string                                     { return "fake" }
+func (m usageModel) Models(context.Context) ([]provider.Model, error) { return nil, nil }
+func (m usageModel) Check(context.Context) error                      { return nil }
+func (m usageModel) Quota(context.Context) ([]provider.Meter, error) {
+	return nil, provider.ErrNotProvided
+}
+func (m usageModel) Stream(context.Context, provider.Request, func(provider.Event)) (provider.Result, error) {
+	return provider.Result{Usage: m.usage}, m.err
+}
+
+// A stopped call counts with what the vendor reported until then; a call without any usage adds
+// nothing (not even an unpriced call).
+func TestAgentUsageCountsAStoppedCall(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	stopped := &pricedProvider{Provider: usageModel{usage: provider.Usage{Input: 50}, err: context.Canceled},
+		prices: map[string]agentPrice{"m": {Input: 10, Output: 10, Date: "2026-12-24"}}, s: e.s}
+	if _, err := stopped.Stream(ctx, provider.Request{Model: "m"}, func(provider.Event) {}); err == nil {
+		t.Fatal("the stopped call reported no error")
+	}
+	u, err := e.s.agentUsageToday(ctx, "fake")
+	if err != nil || u.Tokens != 50 || u.USD != 50*10/1e6 || u.UnpricedCalls != 0 {
+		t.Fatalf("usage of the stopped call: %+v %v", u, err)
+	}
+	empty := &pricedProvider{Provider: usageModel{err: errors.New("refused before the stream")}, s: e.s}
+	if _, err := empty.Stream(ctx, provider.Request{Model: "m"}, func(provider.Event) {}); err == nil {
+		t.Fatal("no error")
+	}
+	if u2, _ := e.s.agentUsageToday(ctx, "fake"); u2 != u {
+		t.Fatalf("a call without usage changed the count: %+v", u2)
 	}
 }
