@@ -74,12 +74,13 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
         <button type="button" className="text-sm font-medium underline-offset-4 hover:underline" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
           {t('agent.draft.changes', { count: changes.length })}
         </button>
-        <div className="ms-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void preview()}>
+        {/* On a phone the buttons take the full width under the count, Preview and Publish side by side. */}
+        <div className="flex items-center gap-2 max-sm:w-full sm:ms-auto">
+          <Button variant="outline" size="sm" className="max-sm:flex-1" onClick={() => void preview()}>
             <ExternalLink />
             {t('agent.draft.preview')}
           </Button>
-          <Button size="sm" disabled={busy || publishing} aria-busy={publishing || undefined} onClick={() => void publish()}>
+          <Button size="sm" className="max-sm:flex-1" disabled={busy || publishing} aria-busy={publishing || undefined} onClick={() => void publish()}>
             {t('agent.draft.publish')}
           </Button>
           <DropdownMenu>
@@ -143,7 +144,7 @@ function FileView({ sessionId, path, onClose }: { sessionId: string; path: strin
     <StackableSheet open={!!path} onOpenChange={(o) => !o && onClose()} title={path ?? ''} subtitle={t('agent.draft.readOnly')} size="lg" loading={file.isPending && !!path}>
       {file.isError && <p className="text-[var(--status-bad-fg)] text-sm">{errorMessage(t, file.error)}</p>}
       {file.data?.binary && <p className="text-muted-foreground text-sm">{t('agent.draft.binary', { size: formatBytes(t.lang, file.data.info.size) })}</p>}
-      {file.data?.text !== undefined && <pre className="bg-muted overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre">{file.data.text}</pre>}
+      {file.data?.text !== undefined && <pre className="bg-muted overflow-x-auto p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap sm:break-normal sm:whitespace-pre">{file.data.text}</pre>}
     </StackableSheet>
   )
 }

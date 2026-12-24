@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, MoreHorizontal, Plus, Sparkles } from 'lucide-react'
+import { ChevronLeft, MoreHorizontal, Plus, Sparkles, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { StackableSheet } from '@/components/sheets'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/ui/confirm'
 import { ErrorAlert } from '@/ui/form'
 import { Select } from '@/ui/select'
 import { StatusText } from '@/ui/status'
+import { cn } from '@/lib/utils'
 import {
   agentKeys,
   createAgentSession,
@@ -23,6 +24,7 @@ import {
   useAgentModels,
   useAgentProviders,
   useAgentSession,
+  useAgentDraft,
   useAgentSessions,
   type AgentSession,
 } from './api'
@@ -78,24 +80,54 @@ function stateKind(s: AgentSession['state']) {
 
 function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOpenChange: (o: boolean) => void; view: View; setView: (v: View) => void }) {
   const { t } = useI18n()
-  const title = view.kind === 'new' ? t('agent.new') : t('agent.title')
-  const actions =
-    view.kind !== 'list' ? (
-      <>
-        <Button variant="ghost" size="sm" onClick={() => setView({ kind: 'list' })}>
-          <ChevronLeft />
-          {t('agent.sessions')}
-        </Button>
-        {view.kind === 'chat' && <SessionMenu key={view.id} id={view.id} onDeleted={() => setView({ kind: 'list' })} />}
-      </>
-    ) : null
+  const sessions = useAgentSessions(open)
+  const sites = useSites()
+  const chatId = view.kind === 'chat' ? view.id : null
+  const listed = sessions.data?.find((s) => s.id === chatId)
+  const opened = useAgentSession(listed ? null : chatId).data?.session
+  const session = listed ?? opened
+  const models = useAgentModels(session?.provider_id ?? '')
+  const siteName = (id: string) => sites.data?.find((x) => x.id === id)?.name ?? id
+  const heading =
+    view.kind === 'new' ? t('agent.new') : view.kind === 'chat' && session ? sessionTitle(t, session, siteName(session.site_id)) : t('agent.title')
+  const modelName = session ? (models.data?.find((m) => m.id === session.model)?.name ?? session.model) : ''
+  const sub = view.kind === 'chat' && session ? [siteName(session.site_id), modelName].filter(Boolean).join(' · ') : ''
+  // The sheet's own header (ADR-0026): back on the left, the session as the title, site and model
+  // under it, rare actions in "…".
   return (
-    <StackableSheet open={open} onOpenChange={onOpenChange} title={title} size="md" keepMounted stackId="agent" actions={actions}>
-      {view.kind === 'list' && <SessionList active={open} onOpen={(id) => setView({ kind: 'chat', id })} onNew={() => setView({ kind: 'new' })} />}
-      {view.kind === 'new' && <NewSession key={view.siteId ?? ''} siteId={view.siteId} onCreated={(id) => setView({ kind: 'chat', id })} />}
-      {view.kind === 'chat' && <Chat key={view.id} id={view.id} active={open} />}
+    <StackableSheet open={open} onOpenChange={onOpenChange} title={view.kind === 'new' ? t('agent.new') : t('agent.title')} size="md" keepMounted stackId="agent" layout="custom">
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex min-h-16 shrink-0 items-center gap-1 border-b px-2 py-3 sm:px-4">
+          {view.kind !== 'list' && (
+            <Button variant="ghost" size="icon" onClick={() => setView({ kind: 'list' })} aria-label={t('agent.backToSessions')}>
+              <ChevronLeft />
+            </Button>
+          )}
+          <div className={cn('flex min-w-0 flex-1 flex-col gap-0.5', view.kind === 'list' && 'ps-2')}>
+            <h2 className="truncate text-base font-semibold">{heading}</h2>
+            {sub && <p className="text-muted-foreground truncate text-xs">{sub}</p>}
+          </div>
+          {view.kind === 'chat' && session && <SessionMenu key={session.id} session={session} onDeleted={() => setView({ kind: 'list' })} />}
+          <Button variant="ghost" size="icon" type="button" onClick={() => onOpenChange(false)}>
+            <X size={18} aria-hidden="true" />
+            <span className="sr-only">{t('sheet.close')}</span>
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+          {view.kind === 'list' && <SessionList active={open} onOpen={(id) => setView({ kind: 'chat', id })} onNew={() => setView({ kind: 'new' })} />}
+          {view.kind === 'new' && <NewSession key={view.siteId ?? ''} siteId={view.siteId} onCreated={(id) => setView({ kind: 'chat', id })} />}
+          {view.kind === 'chat' && <Chat key={view.id} id={view.id} active={open} />}
+        </div>
+      </div>
     </StackableSheet>
   )
+}
+
+/** A session's name: its first message, or until then its site and when it was started. */
+function sessionTitle(t: ReturnType<typeof useI18n>['t'], s: AgentSession, site: string): string {
+  if (s.title) return s.title
+  const when = new Intl.DateTimeFormat(t.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(s.created_at))
+  return t('agent.untitledAt', { site, when })
 }
 
 function SessionList({ active, onOpen, onNew }: { active: boolean; onOpen: (id: string) => void; onNew: () => void }) {
@@ -114,7 +146,7 @@ function SessionList({ active, onOpen, onNew }: { active: boolean; onOpen: (id: 
         {sessions.data?.map((s) => (
           <li key={s.id}>
             <button type="button" onClick={() => onOpen(s.id)} className="hover:bg-muted/60 grid w-full gap-0.5 px-1 py-3 text-start">
-              <span className="truncate text-sm font-medium">{s.title || t('agent.untitled')}</span>
+              <span className="truncate text-sm font-medium">{sessionTitle(t, s, siteName(s.site_id))}</span>
               <span className="flex min-w-0 items-center gap-3">
                 <span className="text-muted-foreground truncate text-xs">{siteName(s.site_id)}</span>
                 {s.state === 'idle' && (s.draft_changes ?? 0) > 0 ? (
@@ -145,6 +177,8 @@ function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: st
   const [busy, setBusy] = useState(false)
   // A remembered provider that is gone is not offered.
   const known = providers.data?.some((p) => p.id === provider)
+  // A remembered model that the provider no longer lists does not count as chosen.
+  const modelKnown = !!model && !!models.data?.some((m) => m.id === model && m.tools)
   const noProviders = providers.isSuccess && providers.data.length === 0
   const create = async () => {
     setBusy(true)
@@ -209,7 +243,7 @@ function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: st
         </>
       )}
       <ErrorAlert message={error} />
-      <Button type="submit" className="justify-self-start" disabled={!site || !known || !model || busy}>
+      <Button type="submit" className="justify-self-start" disabled={!site || !known || !modelKnown || busy}>
         <Sparkles />
         {t('agent.start')}
       </Button>
@@ -218,22 +252,36 @@ function NewSession({ siteId, onCreated }: { siteId?: string; onCreated: (id: st
 }
 
 /** What one does with a session now and then, out of the way of the conversation. */
-function SessionMenu({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+function SessionMenu({ session, onDeleted }: { session: AgentSession; onDeleted: () => void }) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const [confirm, setConfirm] = useState(false)
+  const [changeModel, setChangeModel] = useState(false)
+  const running = session.state === 'running' || session.state === 'stopping'
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-8" aria-label={t('agent.more')}>
+          <Button variant="ghost" size="icon" aria-label={t('agent.more')}>
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem disabled={running} onSelect={() => setChangeModel(true)}>
+            {t('agent.changeModel')}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setConfirm(true)}>{t('agent.delete')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <ModelDialog
+        open={changeModel}
+        onOpenChange={setChangeModel}
+        session={session}
+        onChanged={() => {
+          void queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
+          void queryClient.invalidateQueries({ queryKey: agentKeys.session(session.id) })
+        }}
+      />
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
@@ -242,7 +290,7 @@ function SessionMenu({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         confirmLabel={t('agent.delete')}
         destructive
         onConfirm={async () => {
-          await deleteAgentSession(id)
+          await deleteAgentSession(session.id)
           await queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
           onDeleted()
         }}
@@ -261,7 +309,7 @@ function Chat({ id, active }: { id: string; active: boolean }) {
 }
 
 function ChatBody({
-  session: initialSession,
+  session,
   initial,
   lastEventId,
   active,
@@ -274,8 +322,6 @@ function ChatBody({
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const sites = useSites()
-  const [session, setSession] = useState(initialSession)
-  const [changeModel, setChangeModel] = useState(false)
   const running = session.state === 'running' || session.state === 'stopping'
   const chat = useAgentChat(session.id, initial, running, { lastEventId, active })
   const siteName = sites.data?.find((x) => x.id === session.site_id)?.name ?? session.site_id
@@ -295,18 +341,12 @@ function ChatBody({
   }, [fileEvents, turnDone, queryClient, session.id])
   // How the last turn ended: from the stream, or from the session when the chat opened later.
   const unfinished = chat.meta.finishReason ? chat.meta.finishReason !== 'stop' : session.error !== ''
+  // One primary button (ADR-0026): while the draft can be published, Publish is it and Send steps back.
+  const draft = useAgentDraft(session.id).data
+  const publishable = !chat.busy && draft?.draft?.state === 'open' && (draft.changes?.length ?? 0) > 0
   const error = chat.sendError || chat.meta.error || endCode(chat.meta) || (chat.meta.finishReason ? '' : session.error)
   return (
     <div className="-mb-4 flex min-h-full flex-col">
-      {/* Which site this chat changes, and with which model (QA #7). */}
-      <p className="text-muted-foreground mb-4 flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
-        <span className="text-foreground truncate font-medium">{siteName}</span>
-        <span aria-hidden="true">·</span>
-        <span className="truncate">{session.model || t('agent.modelPick')}</span>
-        <button type="button" className="underline-offset-4 hover:underline disabled:opacity-50" disabled={chat.busy} onClick={() => setChangeModel(true)}>
-          {t('agent.changeModel')}
-        </button>
-      </p>
       <div className="flex-1 space-y-5 pb-4" aria-live="polite">
         {chat.messages.length === 0 && !chat.busy && <p className="text-muted-foreground text-sm">{t('agent.emptyChat', { site: siteName })}</p>}
         {chat.messages.map((m) => (
@@ -321,9 +361,8 @@ function ChatBody({
         <div className="bg-background px-4 sm:px-6">
           <DraftBar sessionId={session.id} busy={chat.busy} unfinished={unfinished} />
         </div>
-        <Composer sessionId={session.id} busy={chat.busy} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
+        <Composer sessionId={session.id} busy={chat.busy} quietSend={publishable} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
       </div>
-      <ModelDialog open={changeModel} onOpenChange={setChangeModel} session={session} onChanged={setSession} />
     </div>
   )
 }
