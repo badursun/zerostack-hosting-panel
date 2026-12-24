@@ -13,20 +13,25 @@ beforeEach(() => {
 })
 
 const usage = { input: 12, output: 1200, cache_read: 0, cache_write: 0, reasoning: 0 }
-const line = (u: Partial<Parameters<typeof UsageLine>[0]['usage']>) =>
+const render1 = (u: Partial<Parameters<typeof UsageLine>[0]['usage']>) =>
   render(
     <I18nProvider>
       <UsageLine usage={{ ...usage, ...u }} />
     </I18nProvider>,
-  ).container.textContent
+  ).container.querySelector('p') as HTMLParagraphElement
+// The short line people see, and the exact figures of its tooltip.
+const line = (u: Partial<Parameters<typeof UsageLine>[0]['usage']>) => render1(u).querySelector('[aria-hidden="true"]')?.textContent
+const detail = (u: Partial<Parameters<typeof UsageLine>[0]['usage']>) => render1(u).title
 
 describe('UsageLine', () => {
-  it('names the tokens written to the cache, which are part of the price', () => {
-    expect(line({ cache_write: 38648 })).toBe('12 in, 1,200 out · 38,648 written to cache')
+  it('is one short line; the exact figures, cache writes included, are its tooltip', () => {
+    expect(line({ cache_write: 38648 })).toBe('40K tokens')
+    expect(detail({ cache_write: 38648 })).toBe('12 in, 1,200 out · 38,648 written to cache')
+    expect(line({ cache_read: 51800 })).toBe('1K tokens · 52K from cache')
   })
   it('never rounds a small cost to nothing', () => {
-    expect(line({ cost: 0.0004, cost_source: 'table' })).toContain('less than $0.01 (estimate)')
-    expect(line({ cost: 0.0004, cost_source: 'api' })).toMatch(/less than \$0\.01$/)
+    expect(line({ cost: 0.0004, cost_source: 'table' })).toContain('<$0.01 (estimate)')
+    expect(line({ cost: 0.0004, cost_source: 'api' })).toMatch(/<\$0\.01$/)
     expect(line({ cost: 0.126, cost_source: 'table' })).toContain('about $0.13 (estimate)')
   })
 })
@@ -59,8 +64,10 @@ describe('Composer files', () => {
   it('says why a file was refused, and what to do with a HEIC photo', async () => {
     vi.mocked(uploadForm).mockRejectedValue(new ApiError(422, 'upload.type_not_allowed'))
     open()(['run.php', 'tool.exe', 'IMG_1.HEIC'])
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('run.php, tool.exe: This kind of file cannot be given to the agent.'))
-    expect(screen.getByRole('alert').textContent).toContain('IMG_1.HEIC: HEIC photos do not open in every browser.')
+    // The chips name the files; the reason is said once, without repeating the names.
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('This kind of file cannot be given to the agent.'))
+    expect(screen.getByRole('alert').textContent).toContain('HEIC photos do not open in every browser.')
+    expect(screen.getByRole('alert').textContent).not.toContain('run.php')
   })
 
   it('keeps the files when another view was open, also one that was still on its way', async () => {

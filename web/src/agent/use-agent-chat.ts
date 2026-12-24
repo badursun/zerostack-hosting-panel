@@ -21,13 +21,16 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
   const controller = useRef<AbortController | null>(null)
   const state = useRef({ messages: initial, meta: {} as StreamMeta })
 
-  const onPart = useCallback((part: StreamPart, id?: string) => {
+  // A quiet look only makes the chat busy when it finds a turn that is running (its start, or
+  // anything before its finish); events of a turn that already ended are added as they are.
+  const onPart = useCallback((part: StreamPart, id?: string, quiet = false) => {
     if (id) lastId.current = id
     const next = applyPart(state.current.messages, state.current.meta, part)
     state.current = next
     setMessages(next.messages)
     setMeta(next.meta)
-    setStatus('streaming')
+    if (!quiet || part.type === 'start') setStatus('streaming')
+    else if (part.type === 'finish') setStatus('ready')
   }, [])
 
   // Follows the stream until [DONE], resuming after a drop with Last-Event-ID. A quiet look (the
@@ -61,7 +64,7 @@ export function useAgentChat(sessionId: string, initial: ChatMessage[], running:
         }
         if (res.ok) {
           attempt = 0
-          const result = await readStream(res, onPart, abort.signal)
+          const result = await readStream(res, (part, id) => onPart(part, id, quiet), abort.signal)
           if (result === 'done') {
             setStatus('ready')
             return
