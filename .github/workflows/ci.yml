@@ -15,9 +15,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. A push to develop is never cancelled: its
+# check saves the Go cache the pull requests start from, and a cancelled run saves nothing (merges
+# come quickly one after the other). Pushes to develop wait in line; only the newest waiting one
+# runs.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   hygiene:
