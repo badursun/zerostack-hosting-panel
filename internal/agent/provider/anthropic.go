@@ -120,7 +120,7 @@ func (a *Anthropic) Stream(ctx context.Context, req Request, emit func(Event)) (
 	if err != nil {
 		return Result{}, &Error{Code: CodeFailed, Detail: err.Error()}
 	}
-	res, err := messagesStream(ctx, a.t, "/v1/messages", body, nil, emit)
+	res, err := messagesStream(ctx, a.t, "/v1/messages", body, nil, emit, classifyMessages)
 	if err != nil {
 		return res, err
 	}
