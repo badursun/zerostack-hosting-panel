@@ -81,6 +81,7 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/mail/log",
 		"/api/update",
 		"/api/forms/summary",
+		"/api/agent/sessions",
 	} {
 		rec := bare.do(req{method: "GET", path: path, cookie: bareCookie})
 		assertNoUnexpectedNulls(t, "bare install", path, rec)
@@ -308,6 +309,14 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 	}
 	check("with an archive", "/api/audit/archives")
 
+	// An agent session with one turn (no provider configured: it ends at once).
+	siteForAgent := e.createSite(cookie, csrf, "Agent nulls", "agent-nulls.example.com")
+	rec = e.do(req{method: "POST", path: "/api/agent/sessions", cookie: cookie, csrf: csrf, origin: origin, body: `{"site_id":"` + siteForAgent + `"}`})
+	agentID, _ := decodeBody(t, rec)["id"].(string)
+	e.do(req{method: "POST", path: "/api/agent/sessions/" + agentID + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"hello"}`})
+	check("with an agent session", "/api/agent/sessions")
+	check("with an agent session", "/api/agent/sessions/"+agentID)
+
 	// Every GET route the panel can call is exercised above, except binary downloads.
 	covered := map[string]bool{
 		"/api/health": true, "/api/session": true, "/api/account/sessions": true, "/api/account/2fa": true, "/api/audit": true,
@@ -327,11 +336,13 @@ func TestPanelGETAnswersHaveNoMissingLists(t *testing.T) {
 		"/api/sites/{id}/forms/messages/{mid}": true, "/api/forms/summary": true,
 		"/api/sites/{id}/forms/turnstile": true, "/api/dashboard": true,
 		"/api/sites/{id}/holding": true, "/api/key-backup": true, "/api/mcp/tokens": true, "/api/mcp/confirmations": true,
+		"/api/agent/sessions": true, "/api/agent/sessions/{id}": true,
 	}
 	binary := map[string]string{
-		"/api/sites/{id}/files/raw":  "binary file download",
-		"/api/audit/archives/{name}": "binary archive download",
-		"/api/holding/preview":       "HTML holding page preview",
+		"/api/sites/{id}/files/raw":       "binary file download",
+		"/api/audit/archives/{name}":      "binary archive download",
+		"/api/holding/preview":            "HTML holding page preview",
+		"/api/agent/sessions/{id}/stream": "SSE event stream",
 	}
 	for _, rt := range e.s.routes {
 		if rt.method != http.MethodGet {
