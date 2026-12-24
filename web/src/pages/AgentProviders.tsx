@@ -4,7 +4,7 @@ import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
-import { api } from '@/api/client'
+import { ApiError, api } from '@/api/client'
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
@@ -141,6 +141,9 @@ export function AgentProviders() {
   const [open, setOpen] = useState<{ id: string; models: boolean } | null>(null)
   const [removing, setRemoving] = useState<AgentProvider | null>(null)
   const current = providers.data?.find((p) => p.id === open?.id) ?? null
+  const taken = new Set((providers.data ?? []).map((p) => p.kind))
+  // One account per vendor: with every vendor added there is nothing left to add.
+  const allAdded = kinds.every((k) => taken.has(k))
   return (
     <SettingsCard
       title={t('agentProviders.title')}
@@ -149,6 +152,8 @@ export function AgentProviders() {
         <Button
           type="button"
           className="w-fit max-sm:w-full"
+          disabled={allAdded}
+          aria-describedby={allAdded ? 'agent-providers-all-added' : undefined}
           onClick={() => setAdding(true)}
         >
           <Plus aria-hidden="true" />
@@ -156,6 +161,11 @@ export function AgentProviders() {
         </Button>
       }
     >
+      {allAdded && (
+        <p id="agent-providers-all-added" className="text-muted-foreground text-sm">
+          {t('agentProviders.allAdded')}
+        </p>
+      )}
       {providers.isPending && <Skeleton className="h-12 w-full" />}
       {providers.isError && (
         <ErrorAlert message={errorMessage(t, providers.error)} />
@@ -216,7 +226,7 @@ export function AgentProviders() {
       >
         {adding && (
           <AddProvider
-            taken={new Set((providers.data ?? []).map((p) => p.kind))}
+            taken={taken}
             onAdded={(id, ok) => {
               setAdding(false)
               // A working key shows what it offers at once.
@@ -267,6 +277,10 @@ export function AddProvider({ taken, onAdded }: { taken: ReadonlySet<string>; on
       // Test the new key at once; the answer shows in the provider's sheet.
       const checked = await agentProviderApi.check(p.id).catch(() => undefined)
       return { p, checked }
+    },
+    onError: (e) => {
+      // Added meanwhile in another window: the picker learns it.
+      if (e instanceof ApiError && e.code === 'agent.provider_exists') void qc.invalidateQueries({ queryKey: listKey })
     },
     onSuccess: async ({ p, checked }) => {
       await qc.invalidateQueries({ queryKey: listKey })
