@@ -131,7 +131,13 @@ func (s *Server) loadAgentProvider(ctx context.Context, id string) (agentProvide
 	return p, err
 }
 
-var errAgentProviderNotFound = errors.New(codeAgentProviderNotFound)
+// agentCodeError is an error the agent sessions pass on as their code (AgentCode).
+type agentCodeError string
+
+func (e agentCodeError) Error() string     { return string(e) }
+func (e agentCodeError) AgentCode() string { return string(e) }
+
+var errAgentProviderNotFound error = agentCodeError(codeAgentProviderNotFound)
 
 func (s *Server) listAgentProviders(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.R.QueryContext(r.Context(), `SELECT `+agentProviderColumns+` FROM agent_providers ORDER BY created_at, id`)

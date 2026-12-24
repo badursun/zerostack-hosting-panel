@@ -98,6 +98,7 @@ func TestAgentProvidersAddCheckChangeRemove(t *testing.T) {
 	// Models, with the table price, then the user's own price for one model.
 	rec = e.do(req{method: "GET", path: "/api/agent/providers/" + id + "/models", cookie: cookie})
 	bodies.WriteString(rec.Body.String())
+	assertNoUnexpectedNulls(t, "agent provider", "/api/agent/providers/{id}/models", rec)
 	var list struct {
 		Models []agentModelView `json:"models"`
 	}
@@ -243,6 +244,7 @@ func TestAgentProviderQuotaAndWiresForOpenCode(t *testing.T) {
 		t.Fatalf("wires: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = e.do(req{method: "GET", path: "/api/agent/providers/" + id + "/quota", cookie: cookie})
+	assertNoUnexpectedNulls(t, "opencode quota", "/api/agent/providers/{id}/quota", rec)
 	body := decodeBody(t, rec)
 	meters, _ := body["meters"].([]any)
 	if rec.Code != 200 || body["provided"] != true || len(meters) != 1 || meters[0].(map[string]any)["percent"] != float64(10) {
