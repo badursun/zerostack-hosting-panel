@@ -89,7 +89,7 @@ func TestAnthropicModelsReadsEveryPageAndCapabilities(t *testing.T) {
 	if opus.ID != "claude-opus-5-6" || opus.Context != 1000000 || opus.MaxOutput != 128000 || !opus.Images || !opus.Reasoning || !opus.Tools || opus.Wire != WireMessages {
 		t.Fatalf("opus: %+v", opus)
 	}
-	if opus.Price == nil || opus.Price.Source != PriceTable || opus.Price.Date != priceTableDate || opus.Price.Input != 4 {
+	if opus.Price == nil || opus.Price.Source != PriceTable || opus.Price.Date != anthropicPriceDate || opus.Price.Input != 4 {
 		t.Fatalf("opus price: %+v", opus.Price)
 	}
 	if models[2].Price != nil || models[2].Context != 0 {
@@ -208,7 +208,7 @@ func TestAnthropicStreamEventsResultAndRequest(t *testing.T) {
 		t.Fatalf("usage: %+v", u)
 	}
 	want := (12*4 + 80*20 + 30000*0.20 + 2000*5) / 1e6
-	if u.Cost == nil || *u.Cost != want || u.CostSource != PriceTable || u.CostDate != priceTableDate {
+	if u.Cost == nil || *u.Cost != want || u.CostSource != PriceTable || u.CostDate != anthropicPriceDate {
 		t.Fatalf("cost: %v %s %s, want %v", u.Cost, u.CostSource, u.CostDate, want)
 	}
 

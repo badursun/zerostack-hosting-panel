@@ -14,7 +14,9 @@ const openAIModels = `{"object":"list","data":[{"id":"gpt-6-luna","object":"mode
 {"id":"gpt-4o-mini-audio-preview","object":"model"},{"id":"text-embedding-3-small","object":"model"},
 {"id":"gpt-image-2","object":"model"},{"id":"o4-mini","object":"model"},{"id":"gpt-4.1","object":"model"},
 {"id":"tts-1","object":"model"},{"id":"gpt-realtime","object":"model"},{"id":"gpt-oss-120b","object":"model"},
-{"id":"gpt-live-1.2","object":"model"},{"id":"gpt-5.6-luna","object":"model"},{"id":"gpt-10-nova","object":"model"}]}`
+{"id":"gpt-live-1.2","object":"model"},{"id":"gpt-5.6-luna","object":"model"},{"id":"gpt-10-nova","object":"model"},
+{"id":"gpt-5.4-mini","object":"model"},{"id":"gpt-5.4-mini-2026-03-17","object":"model"},{"id":"gpt-5.4","object":"model"},
+{"id":"gpt-5.4-healthcare","object":"model"},{"id":"gpt-5.2-2026-01-10","object":"model"}]}`
 
 func TestOpenAIModelsKeepsChatModelsWithUnknownLimits(t *testing.T) {
 	f, srv := newFakeVendor(t, func(w http.ResponseWriter, r *http.Request, _ int) { _, _ = io.WriteString(w, openAIModels) })
@@ -24,17 +26,32 @@ func TestOpenAIModelsKeepsChatModelsWithUnknownLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ids []string
+	byID := map[string]Model{}
 	for _, m := range models {
 		ids = append(ids, m.ID)
-		if m.Context != 0 || m.MaxOutput != 0 || m.Price != nil || m.Wire != WireResponses || !m.Tools {
-			t.Fatalf("%s: limits and price are unknown for OpenAI: %+v", m.ID, m)
+		byID[m.ID] = m
+		if m.Context != 0 || m.MaxOutput != 0 || m.Wire != WireResponses || !m.Tools {
+			t.Fatalf("%s: limits are unknown for OpenAI: %+v", m.ID, m)
 		}
 	}
-	if strings.Join(ids, ",") != "o4-mini,gpt-6-luna,gpt-5.6-luna,gpt-4.1,gpt-10-nova" {
-		t.Fatalf("models: %v", ids)
+	// Newest family and version first, the plain model before its variants; a dated snapshot only
+	// when its alias is not listed.
+	want := "gpt-10-nova,gpt-6-luna,gpt-5.6-luna,gpt-5.4,gpt-5.4-healthcare,gpt-5.4-mini,gpt-5.2-2026-01-10,gpt-4.1,o4-mini"
+	if strings.Join(ids, ",") != want {
+		t.Fatalf("models:\n%v\nwant\n%v", strings.Join(ids, ","), want)
 	}
-	if !models[1].Reasoning || !models[2].Reasoning || models[3].Reasoning || !models[4].Reasoning {
+	if !byID["gpt-6-luna"].Reasoning || byID["gpt-4.1"].Reasoning || !byID["gpt-10-nova"].Reasoning || !byID["o4-mini"].Reasoning {
 		t.Fatalf("reasoning: %+v", models)
+	}
+	// Prices from the dated table; a snapshot has its alias's price; an unknown model none.
+	if p := byID["gpt-6-luna"].Price; p == nil || p.Source != PriceTable || p.Date != openAIPriceDate || p.Input != 0.10 {
+		t.Fatalf("gpt-6-luna price: %+v", p)
+	}
+	if p := byID["gpt-5.2-2026-01-10"].Price; p == nil || p.Input != 1.75 {
+		t.Fatalf("snapshot price: %+v", p)
+	}
+	if byID["gpt-10-nova"].Price != nil || byID["gpt-5.4-healthcare"].Price != nil {
+		t.Fatal("models not on the price page have no price")
 	}
 	if f.reqs[0].Header.Get("Authorization") != "Bearer "+testKey || !strings.HasPrefix(f.reqs[0].Header.Get("User-Agent"), "ZeroStack/") {
 		t.Fatalf("headers: %v", f.reqs[0].Header)
@@ -102,8 +119,10 @@ func TestOpenAIStream(t *testing.T) {
 	if res.StopReason != StopToolUse || len(res.Message.Raw) != 3 || res.Message.Wire != WireResponses {
 		t.Fatalf("result: %+v", res)
 	}
-	if u := res.Usage; u.Input != 904 || u.CacheRead != 4096 || u.Output != 120 || u.Reasoning != 64 || u.Cost != nil {
-		t.Fatalf("usage (input excludes cached tokens, no price known): %+v", u)
+	want := (904*0.10 + 120*0.50 + 4096*0.01) / 1e6
+	if u := res.Usage; u.Input != 904 || u.CacheRead != 4096 || u.Output != 120 || u.Reasoning != 64 || u.Cost == nil ||
+		*u.Cost != want || u.CostSource != PriceTable || u.CostDate != openAIPriceDate {
+		t.Fatalf("usage (input excludes cached tokens, the table's estimate): %+v", u)
 	}
 	if res.RateLimit["x-ratelimit-remaining-requests"] != "499" || res.RateLimit["x-ratelimit-remaining-tokens"] != "29000" {
 		t.Fatalf("rate limit: %v", res.RateLimit)
