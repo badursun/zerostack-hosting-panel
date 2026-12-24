@@ -59,6 +59,21 @@ describe('useAgentChat', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'))
   })
 
+  it('shows the whole turn when it opens on a running session', async () => {
+    const ids: (string | null)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit = {}) => {
+        ids.push(new Headers(init.headers).get('Last-Event-ID'))
+        return sse([ev(7, { type: 'start', messageId: 's-1' }), ev(8, { type: 'text-start', id: 't' }), ev(9, { type: 'text-delta', id: 't', delta: 'From the start' }), ev(10, { type: 'finish', finishReason: 'stop' }), 'data: [DONE]\n\n'])
+      }),
+    )
+    const { result } = renderHook(() => useAgentChat('s', [], true, { lastEventId: 9 }))
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(ids[0]).toBeNull()
+    expect(result.current.messages[0]?.parts[0]).toMatchObject({ type: 'text', text: 'From the start' })
+  })
+
   it('takes back a message the server refused', async () => {
     vi.stubGlobal(
       'fetch',

@@ -57,16 +57,16 @@ func (m providerModel) Stream(ctx context.Context, req session.ModelRequest, emi
 			emit(session.ModelEvent{ToolCall: &session.ToolCall{ID: e.ToolCall.ID, Name: e.ToolCall.Name, Input: e.ToolCall.Input}})
 		}
 	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return session.ModelResult{}, ctx.Err()
-		}
-		return session.ModelResult{}, agentCodeError("agent." + provider.CodeOf(err))
-	}
-	out := session.ModelResult{StopReason: res.StopReason, Message: fromProviderMessage(res.Message)}
 	u := res.Usage
-	out.Usage = session.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, Cost: u.Cost, CostSource: u.CostSource}
-	return out, nil
+	usage := session.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, Reasoning: u.Reasoning, Cost: u.Cost, CostSource: u.CostSource}
+	if err != nil {
+		// A call that was stopped or broke off has still used tokens.
+		if ctx.Err() != nil {
+			return session.ModelResult{Usage: usage}, ctx.Err()
+		}
+		return session.ModelResult{Usage: usage}, agentCodeError("agent." + provider.CodeOf(err))
+	}
+	return session.ModelResult{StopReason: res.StopReason, Message: fromProviderMessage(res.Message), Usage: usage}, nil
 }
 
 func toProviderMessages(list []session.Message) []provider.Message {
