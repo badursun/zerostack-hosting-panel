@@ -23,7 +23,7 @@ type Codes = { recovery_codes: string[] }
 
 const key = ['account', '2fa'] as const
 
-function useTwoFactor() {
+export function useTwoFactor() {
   return useQuery({ queryKey: key, queryFn: () => api<TwoFactorState>('GET', '/api/account/2fa') })
 }
 
