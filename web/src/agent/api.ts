@@ -17,6 +17,8 @@ export type AgentSession = {
   error: string
   created_at: number
   updated_at: number
+  /** Files the waiting draft changes (list only). */
+  draft_changes?: number
 }
 
 export type AgentProvider = { id: string; kind: string; name: string; state: string }
@@ -43,7 +45,7 @@ export function useAgentSessions(enabled: boolean) {
 export function useAgentSession(id: string | null) {
   return useQuery({
     queryKey: agentKeys.session(id ?? ''),
-    queryFn: () => api<{ session: AgentSession; messages: ChatMessage[] }>('GET', `/api/agent/sessions/${enc(id ?? '')}`),
+    queryFn: () => api<{ session: AgentSession; messages: ChatMessage[]; last_event_id: number }>('GET', `/api/agent/sessions/${enc(id ?? '')}`),
     enabled: !!id,
     // The chat follows the session over its own stream; this is the picture when it opens.
     staleTime: Infinity,
@@ -74,6 +76,10 @@ export function useAgentModels(provider: string) {
 
 export function createAgentSession(siteId: string, provider: string, model: string) {
   return api<AgentSession>('POST', '/api/agent/sessions', { site_id: siteId, provider_id: provider, model })
+}
+
+export function setAgentModel(id: string, provider: string, model: string) {
+  return api<AgentSession>('PUT', `/api/agent/sessions/${enc(id)}/model`, { provider_id: provider, model })
 }
 
 export function deleteAgentSession(id: string) {

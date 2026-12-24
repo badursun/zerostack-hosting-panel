@@ -68,6 +68,16 @@ describe('applyPart', () => {
   })
 })
 
+describe('data-zs-user', () => {
+  it('adds the user message of a turn started elsewhere, and replaces the local copy here', () => {
+    const user = { id: 's-u3', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }
+    expect(run([{ type: 'data-zs-user', data: user }]).messages).toEqual([user])
+    const local: ChatMessage = { id: 'local-1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }
+    expect(run([{ type: 'data-zs-user', data: user }], [local]).messages).toEqual([user])
+    expect(run([{ type: 'data-zs-user', data: user }], [user as ChatMessage]).messages).toHaveLength(1)
+  })
+})
+
 describe('sseParser', () => {
   it('reads ids and data across chunk borders and skips pings', () => {
     const parse = sseParser()

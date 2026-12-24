@@ -2756,5 +2756,14 @@
   "errors.agent.provider_wire_invalid": "This format cannot be chosen.",
   "preview.preparing": "Preparing the preview…",
   "agent.draft.working": "The agent is working on the draft. Preview and Publish come when it is done.",
-  "agent.draft.unfinished": "The agent stopped before it said it was done. Look at the changes and the preview before you publish."
+  "agent.draft.unfinished": "The agent stopped before it said it was done. Look at the changes and the preview before you publish.",
+  "agent.state.draftWaiting": {
+    "one": "Draft waiting · {count} change",
+    "other": "Draft waiting · {count} changes"
+  },
+  "agent.changeModel": "Change model",
+  "agent.changeModelText": "The next messages of this session use the provider and model you choose here. The conversation and the draft stay.",
+  "agent.changeModelConfirm": "Use this model",
+  "agent.emptyChat": "Say what should change on {site}. You can add files or photos; the agent works in a draft that you publish.",
+  "audit.action.agent.model_changed": "Change the agent's model"
 }

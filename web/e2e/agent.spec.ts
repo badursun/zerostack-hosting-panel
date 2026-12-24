@@ -33,7 +33,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   // With a provider (its settings come with G1, answered here) a session starts and its turn
   // runs on the server; without a real provider it ends with that reason.
   await page.route('**/api/agent/providers', (route) => route.fulfill({ json: { providers: [{ id: 'p1', kind: 'anthropic', name: 'Test provider', state: 'ok' }] } }))
-  await page.route('**/api/agent/providers/p1/models', (route) => route.fulfill({ json: { models: [{ id: 'm1', name: 'Model one', tools: true }] } }))
+  await page.route('**/api/agent/providers/p1/models', (route) => route.fulfill({ json: { models: [{ id: 'm1', name: 'Model one', tools: true }, { id: 'm2', name: 'Model two', tools: true }] } }))
   await page.goto('/audit')
   await open.click()
   await page.getByRole('dialog', { name: 'Site agent' }).getByRole('button', { name: 'New session' }).click()
@@ -47,10 +47,41 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await form.getByRole('button', { name: 'Start' }).click()
 
   const chat = page.getByRole('dialog', { name: 'Site agent' })
+  // The chat says which site it changes and with which model; an empty one says what to do.
+  await expect(chat.getByText(name, { exact: true })).toBeVisible()
+  await expect(chat.getByText('Model one', { exact: false }).or(chat.getByText('m1'))).toBeVisible()
+  await expect(chat.getByText(`Say what should change on ${name}.`, { exact: false })).toBeVisible()
+
+  // Typed text survives going back to the session list (QA #12).
   await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Change the title to Hello')
+  await chat.getByRole('button', { name: 'Sessions' }).click()
+  await chat.getByRole('button', { name: new RegExp(name) }).first().click()
+  await expect(chat.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('Change the title to Hello')
+
+  // A second window of the same panel, open on the session and idle, shows a turn started here.
+  const other = await page.context().newPage()
+  await other.route('**/api/agent/providers', (route) => route.fulfill({ json: { providers: [{ id: 'p1', kind: 'anthropic', name: 'Test provider', state: 'ok' }] } }))
+  await other.goto('/sites')
+  await other.getByRole('button', { name: 'Agent', exact: true }).filter({ visible: true }).click()
+  const otherChat = other.getByRole('dialog', { name: 'Site agent' })
+  await otherChat.getByRole('button', { name: new RegExp(name) }).first().click()
+  await expect(otherChat.getByText(`Say what should change on ${name}.`, { exact: false })).toBeVisible()
+
   await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
   await expect(chat.getByText('Change the title to Hello')).toBeVisible()
   await expect(chat.getByText('The provider of this session was removed.', { exact: false })).toBeVisible()
+  await expect(otherChat.getByText('Change the title to Hello')).toBeVisible({ timeout: 15_000 })
+  await expect(otherChat.getByText('The provider of this session was removed.', { exact: false })).toBeVisible()
+  await other.close()
+
+  // The model of the session can be changed for its next turns (QA #15).
+  await chat.getByRole('button', { name: 'Change model' }).click()
+  const change = page.getByRole('alertdialog', { name: 'Change model' })
+  await change.getByRole('combobox', { name: 'Model' }).click()
+  await page.getByRole('option', { name: 'Model two' }).click()
+  await change.getByRole('button', { name: 'Use this model' }).click()
+  await expect(change).toBeHidden()
+  await expect(chat.getByText('m2', { exact: true })).toBeVisible()
 
   // Files go with a message: chosen with the attach button (or dropped), uploaded at once.
   await chat.locator('input[type=file]').setInputFiles({ name: 'hours.txt', mimeType: 'text/plain', buffer: Buffer.from('Mon-Fri 9-17\n') })

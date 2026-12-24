@@ -110,7 +110,7 @@ export const auditActionGroups: { key: string; label: MessageKey; actions: reado
       'mcp:set_site_state',
     ],
   },
-  { key: 'agent', label: 'audit.filter.agent', actions: ['agent.session_created', 'agent.message', 'agent.turn', 'agent.stopped', 'agent.session_deleted'] },
+  { key: 'agent', label: 'audit.filter.agent', actions: ['agent.session_created', 'agent.message', 'agent.turn', 'agent.stopped', 'agent.model_changed', 'agent.session_deleted'] },
 ]
 
 export const auditResults = ['', 'ok', 'failed', 'denied'] as const
