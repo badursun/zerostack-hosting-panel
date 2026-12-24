@@ -393,8 +393,11 @@ func etagMatches(header, etag string) bool {
 }
 
 // previewClearSiteData is what opening a preview link wipes on the preview origin; cookies stay
-// (the new preview cookie is set in the same answer).
-const previewClearSiteData = `"cache", "storage", "executionContexts"`
+// (the new preview cookie is set in the same answer). Not "cache": every preview answer is
+// private, no-store, so nothing of the preview host is in the HTTP cache, and Chrome clears that
+// directive by walking its whole disk cache. With a full cache that made opening a preview take
+// 5 to 30 seconds (measured with ~4,000 cached entries: 12.7 s and more, against 0.5 s without).
+const previewClearSiteData = `"storage", "executionContexts"`
 
 // servePreview handles the preview host (ADR-0010). /_zs/preview/<token> turns a signed link
 // into a host-only cookie; every other path is served from the cookie's site, whatever its

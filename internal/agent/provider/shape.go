@@ -157,6 +157,16 @@ func shapeOf(v any) any {
 		for k, x := range t {
 			out[k] = shapeOf(x)
 		}
+		// A vendor's error code and type are constants of its API, not content: kept, so a
+		// failed exchange says why (model_not_found, invalid_request_error, ...).
+		if e, ok := t["error"].(map[string]any); ok {
+			kept := out["error"].(map[string]any)
+			for _, k := range []string{"code", "type"} {
+				if s, ok := e[k].(string); ok && vendorConstant(s) {
+					kept[k] = "string: " + s
+				}
+			}
+		}
 		return out
 	case []any:
 		if len(t) == 0 {
@@ -233,4 +243,17 @@ func sseShapes(raw []byte) []any {
 		res[i] = e
 	}
 	return res
+}
+
+// vendorConstant accepts a short identifier such as "model_not_found", never free text.
+func vendorConstant(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '.' || r == '-') {
+			return false
+		}
+	}
+	return true
 }

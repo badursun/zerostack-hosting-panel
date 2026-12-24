@@ -42,7 +42,7 @@ func TestPreviewHost(t *testing.T) {
 		t.Fatalf("open: %d %v", open.Code, open.Header())
 	}
 	// Opening a preview clears what the previously previewed site left on this origin.
-	if got := open.Header().Get("Clear-Site-Data"); got != `"cache", "storage", "executionContexts"` {
+	if got := open.Header().Get("Clear-Site-Data"); got != `"storage", "executionContexts"` {
 		t.Fatalf("Clear-Site-Data on open: %q", got)
 	}
 	cookie := open.Header().Get("Set-Cookie")
@@ -64,6 +64,7 @@ func TestPreviewHost(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "suspended site") {
 		t.Fatalf("preview: %d %q", rec.Code, rec.Body.String())
 	}
+	// Never in the HTTP cache: that is why opening a preview does not clear the cache.
 	if rec.Header().Get("Cache-Control") != "private, no-store" || rec.Header().Get("X-Robots-Tag") == "" {
 		t.Fatalf("preview headers: %v", rec.Header())
 	}
