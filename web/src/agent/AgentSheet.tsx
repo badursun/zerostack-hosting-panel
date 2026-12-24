@@ -28,6 +28,7 @@ import {
   useAgentSessions,
   type AgentSession,
 } from './api'
+import { scrollToEnd, useStickToEnd } from './use-stick-to-end'
 import { DraftBar } from './draft'
 import { ChatError, Composer, MessageView } from './parts'
 import { useAgentChat } from './use-agent-chat'
@@ -326,11 +327,8 @@ function ChatBody({
   const running = session.state === 'running' || session.state === 'stopping'
   const chat = useAgentChat(session.id, initial, running, { lastEventId, active })
   const siteName = sites.data?.find((x) => x.id === session.site_id)?.name ?? session.site_id
-  const end = useRef<HTMLDivElement>(null)
-  // Follows the conversation as it grows.
-  useEffect(() => {
-    if (chat.messages.length > 0) end.current?.scrollIntoView?.({ block: 'end' })
-  }, [chat.messages])
+  const content = useRef<HTMLDivElement>(null)
+  useStickToEnd(content)
   // The session list shows the new state when a turn ends; the draft bar follows the changes.
   useEffect(() => {
     if (chat.status === 'ready') void queryClient.invalidateQueries({ queryKey: agentKeys.sessions })
@@ -346,8 +344,13 @@ function ChatBody({
   const draft = useAgentDraft(session.id).data
   const publishable = !chat.busy && draft?.draft?.state === 'open' && (draft.changes?.length ?? 0) > 0
   const error = chat.sendError || chat.meta.error || endCode(chat.meta) || (chat.meta.finishReason ? '' : session.error)
+  const send = (text: string, uploads: string[]) => {
+    // Your own message brings you back to the end.
+    scrollToEnd(content.current?.parentElement)
+    void chat.send(text, uploads)
+  }
   return (
-    <div className="-mb-4 flex min-h-full flex-col">
+    <div ref={content} className="-mb-4 flex min-h-full flex-col">
       <div className="flex-1 space-y-5 pb-4" aria-live="polite">
         {chat.messages.length === 0 && !chat.busy && <p className="text-muted-foreground text-sm">{t('agent.emptyChat', { site: siteName })}</p>}
         {chat.messages.map((m) => (
@@ -356,13 +359,12 @@ function ChatBody({
         {chat.status === 'reconnecting' && <StatusText kind="info">{t('agent.reconnecting')}</StatusText>}
         {chat.busy && chat.status !== 'reconnecting' && <StatusText kind="info">{t('agent.state.running')}</StatusText>}
         {error && !chat.busy && <ChatError code={error} />}
-        <div ref={end} />
       </div>
       <div className="sticky bottom-0 -mx-4 sm:-mx-6">
         <div className="bg-background px-4 sm:px-6">
           <DraftBar sessionId={session.id} busy={chat.busy} unfinished={unfinished} />
         </div>
-        <Composer sessionId={session.id} busy={chat.busy} quietSend={publishable} onSend={(text, uploads) => void chat.send(text, uploads)} onStop={() => void chat.stop()} />
+        <Composer sessionId={session.id} busy={chat.busy} quietSend={publishable} onSend={send} onStop={() => void chat.stop()} />
       </div>
     </div>
   )

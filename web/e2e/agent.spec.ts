@@ -133,13 +133,19 @@ test('agent sheet: start a session and see the turn end, from any screen', async
       body: sse([{ type: 'start', messageId: 'held-1' }, { type: 'start-step' }, { type: 'data-zs-files', data: { changed: ['/contact.html'] } }], false),
     }),
   )
+  let told = false
   await page.route('**/api/agent/sessions/*/stream', async (route) => {
     await finished
+    // Nothing new when the idle chat looks again.
+    if (told) return route.fulfill({ status: 204 })
+    told = true
     await route.fulfill({
       contentType: 'text/event-stream',
-      body: sse([{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'Done.' }, { type: 'text-end', id: 't' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' }], true),
+      body: sse([{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: `${Array.from({ length: 30 }, (_, i) => `Line ${i + 1}.`).join('\n\n')}\n\nShall I change the title too?` }, { type: 'text-end', id: 't' }, { type: 'finish-step' }, { type: 'finish', finishReason: 'stop' }], true),
     })
   })
+  // Enter does nothing while the turn before is still ending.
+  await expect(chat.getByRole('button', { name: 'Stop' })).toHaveCount(0)
   await chat.getByRole('textbox', { name: 'Message to the agent' }).fill('Thanks')
   await expect(chat.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('Thanks')
   await chat.getByRole('textbox', { name: 'Message to the agent' }).press('Enter')
@@ -148,6 +154,12 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   finish()
   const bar = chat.getByRole('region', { name: 'Draft' })
   await expect(bar.getByRole('button', { name: 'Publish' })).toBeVisible()
+  // The end of the answer stays in view above the bar that just grew.
+  await expect.poll(async () => {
+    const last = await chat.getByText('Shall I change the title too?').boundingBox()
+    const top = await bar.boundingBox()
+    return last !== null && top !== null && last.y + last.height <= top.y
+  }).toBe(true)
   // One primary button: while Publish shows, Send is an outline button.
   await expect(chat.getByRole('button', { name: 'Send' })).toHaveAttribute('data-variant', 'outline')
   await expect(bar.getByText('The agent stopped before it said it was done.', { exact: false })).toHaveCount(0)
