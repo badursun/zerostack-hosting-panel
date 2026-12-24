@@ -1,0 +1,101 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/api/client'
+import type { ChatMessage } from './stream'
+
+export type AgentUsage = { input: number; output: number; cache_read: number; cache_write: number; reasoning: number; cost?: number; cost_source?: string }
+
+export type AgentSession = {
+  id: string
+  site_id: string
+  provider_id: string
+  model: string
+  title: string
+  state: 'idle' | 'running' | 'stopping' | 'interrupted' | 'failed'
+  turn: number
+  draft_id: string
+  usage: AgentUsage
+  error: string
+  created_at: number
+  updated_at: number
+}
+
+export type AgentProvider = { id: string; kind: string; name: string; state: string }
+export type AgentModel = { id: string; name: string; context: number; max_output: number; tools: boolean; images: boolean }
+
+export const agentKeys = {
+  sessions: ['agent', 'sessions'] as const,
+  session: (id: string) => ['agent', 'session', id] as const,
+  providers: ['agent', 'providers'] as const,
+  models: (provider: string) => ['agent', 'models', provider] as const,
+}
+
+const enc = encodeURIComponent
+
+export function useAgentSessions(enabled: boolean) {
+  return useQuery({
+    queryKey: agentKeys.sessions,
+    queryFn: () => api<{ sessions: AgentSession[] }>('GET', '/api/agent/sessions').then((r) => r.sessions),
+    enabled,
+    refetchInterval: (q) => (q.state.data?.some((s) => s.state === 'running' || s.state === 'stopping') ? 3000 : 30_000),
+  })
+}
+
+export function useAgentSession(id: string | null) {
+  return useQuery({
+    queryKey: agentKeys.session(id ?? ''),
+    queryFn: () => api<{ session: AgentSession; messages: ChatMessage[] }>('GET', `/api/agent/sessions/${enc(id ?? '')}`),
+    enabled: !!id,
+    // The chat follows the session over its own stream; this is the picture when it opens.
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+}
+
+/** Configured providers (Settings → AI providers). An empty list until one is added. */
+export function useAgentProviders(enabled: boolean) {
+  return useQuery({
+    queryKey: agentKeys.providers,
+    queryFn: () =>
+      api<{ providers: AgentProvider[] }>('GET', '/api/agent/providers')
+        .then((r) => r.providers ?? [])
+        .catch(() => [] as AgentProvider[]),
+    enabled,
+  })
+}
+
+export function useAgentModels(provider: string) {
+  return useQuery({
+    queryKey: agentKeys.models(provider),
+    queryFn: () => api<{ models: AgentModel[] }>('GET', `/api/agent/providers/${enc(provider)}/models`).then((r) => r.models ?? []),
+    enabled: !!provider,
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function createAgentSession(siteId: string, provider: string, model: string) {
+  return api<AgentSession>('POST', '/api/agent/sessions', { site_id: siteId, provider_id: provider, model })
+}
+
+export function deleteAgentSession(id: string) {
+  return api<void>('DELETE', `/api/agent/sessions/${enc(id)}`)
+}
+
+const lastKey = 'zerostack.agent.last'
+
+/** The provider and model chosen last on this device; there is no default model. */
+export function lastChoice(): { provider: string; model: string } {
+  try {
+    const v = JSON.parse(localStorage.getItem(lastKey) ?? '{}') as { provider?: string; model?: string }
+    return { provider: v.provider ?? '', model: v.model ?? '' }
+  } catch {
+    return { provider: '', model: '' }
+  }
+}
+
+export function rememberChoice(provider: string, model: string) {
+  try {
+    localStorage.setItem(lastKey, JSON.stringify({ provider, model }))
+  } catch {
+    // private mode: nothing to remember
+  }
+}

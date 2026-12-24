@@ -20,6 +20,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/provider"
 	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 	"github.com/badursun/zerostack-hosting-panel/internal/auth"
@@ -77,6 +78,8 @@ type Server struct {
 	// mcpLimits holds the per-token rate and concurrency of /mcp.
 	mcpLimits mcpLimiter
 	agent     *session.Runtime // the site agent's sessions (ADR-0028)
+	// agentProviders finds a configured model provider by id (nil: none configured yet).
+	agentProviders func(ctx context.Context, id string) (provider.Provider, error)
 	// mcpRunners runs a confirmed MCP call from its stored arguments, by tool name.
 	mcpRunnersMu sync.Mutex
 	mcpRunners   map[string]mcpRunner
