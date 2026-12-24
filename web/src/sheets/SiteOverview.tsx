@@ -22,6 +22,7 @@ import { keys, siteApi, useSiteForms } from '@/api/hooks'
 import { putQueryData } from '@/api/cache'
 import { errorMessage } from '@/i18n/errors'
 import { conflictCurrent, objectChanges } from '@/lib/conflict'
+import { openPreviewTab } from '@/lib/preview-tab'
 import { useToast } from '@/ui/toast'
 import type { Site, SiteForms } from '@/api/types'
 import { useI18n } from '@/i18n/provider'
@@ -79,19 +80,12 @@ export function SiteOverview({ site }: { site: Site }) {
   const primary = site.domains.find((d) => d.primary)
   const domain = primary ? domainStatus(primary) : null
   const go = (panel: string, extra: Record<string, string> = {}) => open({ panel, ...extra })
-  // Open the tab synchronously (popup blockers), then send it to the signed preview link.
   async function openPreview() {
-    const tab = window.open('about:blank', '_blank')
     try {
-      const { url } = await siteApi.previewLink(site.id)
-      if (tab) {
-        tab.opener = null
-        tab.location.href = url
-        // Previews share one origin: opening this one resets the other preview tabs.
-        toast(t('site.previewOpened'))
-      } else window.location.assign(url)
+      const where = await openPreviewTab(async () => (await siteApi.previewLink(site.id)).url, t('preview.preparing'))
+      // Previews share one origin: opening this one resets the other preview tabs.
+      if (where === 'tab') toast(t('site.previewOpened'))
     } catch (e) {
-      tab?.close()
       toast(errorMessage(t, e), 'error')
     }
   }
