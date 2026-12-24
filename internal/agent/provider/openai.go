@@ -94,7 +94,7 @@ func (o *OpenAI) Stream(ctx context.Context, req Request, emit func(Event)) (Res
 	if err != nil {
 		return Result{}, &Error{Code: CodeFailed, Detail: err.Error()}
 	}
-	return responsesStream(ctx, o.t, "/v1/responses", body, nil, emit)
+	return responsesStream(ctx, o.t, "/v1/responses", body, nil, emit, classifyOpenAI)
 }
 
 // Quota: OpenAI has no balance endpoint for an inference key; the remaining requests and tokens

@@ -163,8 +163,8 @@ type responsesEvent struct {
 	Message string `json:"message"`
 }
 
-func responsesStream(ctx context.Context, t *transport, path string, body []byte, extra map[string]string, emit func(Event)) (Result, error) {
-	res, err := t.do(ctx, http.MethodPost, path, body, extra, classifyOpenAI)
+func responsesStream(ctx context.Context, t *transport, path string, body []byte, extra map[string]string, emit func(Event), classify classifier) (Result, error) {
+	res, err := t.do(ctx, http.MethodPost, path, body, extra, classify)
 	if err != nil {
 		return Result{}, err
 	}
