@@ -139,18 +139,12 @@ func importSites(ctx context.Context, pub *publish.Publisher, cfg *config.Config
 			fmt.Fprintf(stdout, "would add %s: %q on %s, %d redirects%s\n", label, it.name, domain, len(rules), note)
 			continue
 		}
-		site, rep, err := pub.Create(ctx, publish.CreateInput{Name: it.name, Domain: domain, ExpiresOn: expires, ZipPath: it.zip, Source: label})
+		_, rep, err := pub.Create(ctx, publish.CreateInput{Name: it.name, Domain: domain, ExpiresOn: expires, ZipPath: it.zip, Source: label,
+			Redirects: rules, AllowExternalRedirects: cfg.AllowExternalRedirects})
 		if err != nil {
 			failed++
 			fmt.Fprintf(stdout, "FAILED    %s: %v\n", label, err)
 			continue
-		}
-		if len(rules) > 0 {
-			if err := pub.SetRedirects(ctx, site.ID, rules, cfg.AllowExternalRedirects); err != nil {
-				fmt.Fprintf(stdout, "added     %s: %q on %s, %d files; redirects NOT set: %v\n", label, it.name, domain, rep.Files, err)
-				imported++
-				continue
-			}
 		}
 		imported++
 		fmt.Fprintf(stdout, "added     %s: %q on %s, %d files, %d redirects%s\n", label, it.name, domain, rep.Files, len(rules), note)

@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format follows
 - **Changing the secret key** — `zerostack admin rotate-key` re-encrypts every stored secret and the form messages under a new `ZEROSTACK_SECRET_KEY` (control stopped; `--dry-run` first; an interrupted run is finished by running it again).
 - **A copy of the key** — the first steps after setup and Settings → Security ask you to keep a copy of the secret key and show its ID; the overview reminds you until you confirm it. Secrets saved under a key that is no longer in use are listed and can be entered again.
 - **Sites back without the key** — `zerostack restore --sites-only` brings the sites of a restore point (files, names, domains, dates, redirects) into a new installation when the old key is lost.
-- **Many sites at once** — `zerostack admin import-sites <folder>` creates one site per ZIP (control stopped). The separate site export tool (`tools/siteexport`) turns an old site into a ZIP with a manifest of its name, domain and redirects from the old addresses, which the import reads.
+- **Many sites at once** — Several ZIPs dropped on **New site** become one site each, with name and domain filled in from the export's site.json or the file name, taken and repeated domains marked, and the redirects published with the site. `zerostack admin import-sites <folder>` does the same from a folder on the server (control stopped). The separate site export tool (`tools/siteexport`) turns an old site into a ZIP with a manifest of its name, domain and redirects from the old addresses, which the import reads.
 - **Redirects for old addresses with a query** — a rule's old address can carry a query (`/news.asp?id=7`); it matches that query, with its parameters in any order.
 
 ### Changed

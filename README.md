@@ -117,7 +117,8 @@ The **control** process runs the admin panel and writes a publication manifest. 
   Deleting sites, settings, passwords and form messages are out of its reach. Clients that only start a local program
   use the small `zerostack-mcp` program from the release.
 - **Two-factor sign-in** — Codes from an authenticator app, with ten one-time recovery codes; off until you turn it on.
-- **Many sites at once** — `zerostack admin import-sites` creates a site from every ZIP of a folder. The separate site
+- **Many sites at once** — Drop several ZIPs on **New site** in the panel, or let `zerostack admin import-sites` create a
+  site from every ZIP of a folder. The separate site
   export tool (`tools/siteexport`) turns an old site into such a ZIP, with the redirects from its old addresses,
   `page.asp?id=7` style included.
 - **Keep your key safe** — The panel asks you to keep a copy of the secret key, `zerostack admin rotate-key` changes it,

@@ -18,10 +18,16 @@ export function uploadProgressView(t: Translate, phase: UploadProgressState | un
 }
 
 /** A ZIP picker with drag and drop. */
-export function ZipPicker({ file, onFile, id }: { file: File | null; onFile: (f: File | null) => void; id: string }) {
+export function ZipPicker({ file, onFile, onFiles, id }: { file: File | null; onFile: (f: File | null) => void; onFiles?: (files: File[]) => void; id: string }) {
   const { t, lang } = useI18n()
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
+  // With onFiles, several ZIPs (and the export's site.json files) go there as one batch.
+  const pick = (list: FileList | null | undefined) => {
+    const all = Array.from(list ?? [])
+    if (onFiles && (all.length > 1 || all.some((f) => f.name.toLowerCase().endsWith('.json')))) onFiles(all)
+    else onFile(all[0] ?? null)
+  }
   return (
     <div
       onDragOver={(e) => {
@@ -32,7 +38,7 @@ export function ZipPicker({ file, onFile, id }: { file: File | null; onFile: (f:
       onDrop={(e) => {
         e.preventDefault()
         setOver(false)
-        onFile(e.dataTransfer.files[0] ?? null)
+        pick(e.dataTransfer.files)
       }}
       className={cn(
         'has-[input:focus-visible]:ring-ring/50 grid place-items-center gap-2 rounded-lg border border-dashed p-6 text-center text-sm has-[input:focus-visible]:ring-[3px]',
@@ -54,9 +60,13 @@ export function ZipPicker({ file, onFile, id }: { file: File | null; onFile: (f:
         ref={input}
         id={id}
         type="file"
-        accept=".zip,application/zip"
+        accept={onFiles ? '.zip,application/zip,.json' : '.zip,application/zip'}
+        multiple={!!onFiles}
         className="sr-only"
-        onChange={(e) => onFile(e.target.files?.[0] ?? null)}
+        onChange={(e) => {
+          pick(e.target.files)
+          if (onFiles) e.target.value = '' // the same files can be picked again after going back
+        }}
       />
     </div>
   )
@@ -132,6 +142,7 @@ export function SourcePicker({
   onKind,
   file,
   onFile,
+  onFiles,
   url,
   onUrl,
   id,
@@ -142,6 +153,7 @@ export function SourcePicker({
   onKind: (k: SourceKind) => void
   file: File | null
   onFile: (f: File | null) => void
+  onFiles?: (files: File[]) => void
   url: string
   onUrl: (u: string) => void
   id: string
@@ -186,7 +198,7 @@ export function SourcePicker({
         ))}
       </div>
       {kind === 'zip' ? (
-        <ZipPicker id={id} file={file} onFile={onFile} />
+        <ZipPicker id={id} file={file} onFile={onFile} onFiles={onFiles} />
       ) : kind === 'git' ? (
         git
       ) : (

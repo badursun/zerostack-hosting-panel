@@ -2526,5 +2526,35 @@
   "site.previewOpened": "Önizleme yeni sekmede açıldı. Açık olan diğer önizleme sekmeleri yenilenir ve bu siteyi gösterir.",
   "guide.label.mcp-stdio": "MCP stdio köprüsü rehberi, yeni sekmede açılır",
   "mcp.client.stdio": "Diğer (stdio)",
-  "mcp.client.stdio.where": "zerostack-mcp'yi kurun, sonra terminalde çalıştırın"
+  "mcp.client.stdio.where": "zerostack-mcp'yi kurun, sonra terminalde çalıştırın",
+  "new.zipManyHint": "Birden fazla ZIP seçerseniz her biri ayrı site olur; ad, alan adı ve yönlendirmeler için dışa aktarma aracının site.json dosyalarını da ekleyin.",
+  "bulk.reading": "Dosyalar okunuyor…",
+  "bulk.intro": {
+    "one": "{count} ZIP, bir site. Adı ve alan adını kontrol edip içe aktarın.",
+    "other": "{count} ZIP, her biri ayrı site. Adları ve alan adlarını kontrol edip içe aktarın."
+  },
+  "bulk.noZips": "Dosyalar arasında ZIP yok.",
+  "bulk.import": {
+    "one": "{count} siteyi içe aktar",
+    "other": "{count} siteyi içe aktar"
+  },
+  "bulk.retry": {
+    "one": "{count} siteyi yeniden dene",
+    "other": "{count} siteyi yeniden dene"
+  },
+  "bulk.remove": "Bunu dahil etme",
+  "bulk.waiting": "Sırada",
+  "bulk.published": "{name}, {domain} adresinde yayına alındı.",
+  "bulk.summary": "{done} eklendi, {failed} başarısız.",
+  "bulk.stopped": "Durduruldu. Yayına alınmış siteler kalır; site listesine bakın.",
+  "bulk.fixRows": "Önce işaretli siteleri düzeltin ya da dahil etmeyin.",
+  "bulk.noName": "Site adını girin.",
+  "bulk.noDomain": "Alan adını girin.",
+  "bulk.duplicate": "{domain} bu listede iki kez var.",
+  "bulk.badManifest": "{file}, dışa aktarma aracının site dosyası değil.",
+  "bulk.redirects": {
+    "one": "{count} yönlendirme de eklenir.",
+    "other": "{count} yönlendirme de eklenir."
+  },
+  "bulk.redirectsCut": "{count} yönlendirmenin yalnızca ilk {max} tanesi eklenir."
 }
