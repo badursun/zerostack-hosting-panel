@@ -103,7 +103,8 @@ func (t *transport) do(ctx context.Context, method, path string, body []byte, ex
 		if e.Retry == 0 {
 			e.Retry = retryAfter(res.Header)
 		}
-		if attempt >= maxRetries || !retryable(res) || e.Retry > maxRetryWait {
+		// A refused key or an empty account does not get better by asking again.
+		if attempt >= maxRetries || !retryable(res) || e.Retry > maxRetryWait || e.Code == CodeKeyRefused || e.Code == CodeNoCredit {
 			return nil, e
 		}
 		wait := e.Retry
