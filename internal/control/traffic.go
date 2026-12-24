@@ -32,7 +32,9 @@ func (s *Server) countTraffic(ctx context.Context) {
 	tick := time.NewTicker(trafficEvery)
 	defer tick.Stop()
 	failing := false
-	var lastLoad, lastSize time.Time
+	// The first look at the machine waits a full turn, so that its processor share covers five
+	// minutes and not the moment the panel itself was starting.
+	lastLoad, lastSize := time.Now(), time.Time{}
 	for {
 		now := time.Now()
 		err := s.collectTraffic(ctx, now)

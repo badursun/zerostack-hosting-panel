@@ -49,6 +49,14 @@ func TestHostLoad(t *testing.T) {
 	if !ok || !ok2 || b.percentSince(a) != 50 || a.percentSince(cpuTimes{}) != -1 {
 		t.Errorf("%+v %+v %v", a, b, b.percentSince(a))
 	}
+	// Two readings a moment apart, as when the panel starts, hold a tick or two and say nothing.
+	busy := cpuTimes{idle: a.idle, total: a.total + 2}
+	if got := busy.percentSince(a); got != -1 {
+		t.Errorf("a share of %v from two ticks", got)
+	}
+	if got := (cpuTimes{idle: a.idle, total: a.total + minCPUTicks}).percentSince(a); got != 100 {
+		t.Errorf("one second of work gives %v", got)
+	}
 	if used, total := parseMem("MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 400 kB\n"); used != 600<<10 || total != 1000<<10 {
 		t.Errorf("%d of %d", used, total)
 	}
@@ -211,7 +219,7 @@ func TestHostLoadOnLinux(t *testing.T) {
 	// Work until the machine has counted some ticks, so that there is something to compare.
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		l, now := readHostLoad(t.TempDir(), ticks)
-		if now.total-ticks.total < 20 {
+		if now.total-ticks.total < minCPUTicks {
 			continue
 		}
 		if l.CPU <= 0 || l.CPU > 100 {
