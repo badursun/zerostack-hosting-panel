@@ -2596,6 +2596,7 @@
   "audit.action.draft.discard": "Discard draft",
   "audit.action.draft.preview": "Preview draft",
   "audit.action.draft.publish": "Publish draft",
+  "audit.action.draft.update": "Update draft from live",
   "audit.action.file.move": "Move file or folder",
   "audit.action.file.place_upload": "Put an uploaded file into the site",
   "audit.action.images.resize": "Resize images",
@@ -2692,7 +2693,7 @@
   "agent.draft.discardText": "The agent's changes are deleted. The live site does not change.",
   "agent.draft.published": "Published as release {n}.",
   "agent.draft.expired": "The draft expired after 14 days without changes. The next message starts a new one.",
-  "agent.draft.liveChanged": "The live site changed since the draft started, so it was not published. Ask the agent to make the change again on the current site, or discard the draft.",
+  "agent.draft.liveChanged": "The live site changed since the draft started, so it was not published. Update the draft from the live site, then publish again.",
   "agent.draft.readOnly": "Draft · read only",
   "agent.draft.binary": "Not a text file ({size}).",
   "agent.attach": "Attach files",
@@ -2798,5 +2799,11 @@
   "agentProviders.showModels": "Models and prices",
   "agentProviders.modelsTitle": "Models of {name}",
   "agentProviders.editModel": "{model}: details and price",
-  "agentProviders.pricePer": "Prices in US dollars per million tokens, input / output. Tap a model to enter your own."
+  "agentProviders.pricePer": "Prices in US dollars per million tokens, input / output. Tap a model to enter your own.",
+  "agent.draft.update": "Update the draft from the live site",
+  "agent.draft.updated": "The draft now starts from the live site. Look at the preview, then publish.",
+  "agent.draft.conflicts": {
+    "one": "This file was changed on the live site too, so the draft keeps the live version. Ask the agent to make its change there again:",
+    "other": "These {count} files were changed on the live site too, so the draft keeps the live versions. Ask the agent to make its changes there again:"
+  }
 }

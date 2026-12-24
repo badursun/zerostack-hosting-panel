@@ -333,3 +333,88 @@ func (p *Publisher) openDrafts(ctx context.Context, site string) (map[string]int
 	}
 	return out, rows.Err()
 }
+
+// DraftUpdate is what UpdateDraftFromLive did.
+type DraftUpdate struct {
+	Base int64 `json:"base_generation"` // the live release the draft now starts from
+	// Conflicts are files the draft and live both changed since the draft started, differently.
+	// The draft takes the live version of them; its own change there must be made again.
+	Conflicts []string `json:"conflicts"`
+}
+
+// UpdateDraftFromLive moves a draft onto the current live release (QA: a publish refused for a
+// changed live site was a dead end). Every file the draft changed since its old base is carried
+// over; a file live changed meanwhile as well, to something else, keeps the live version and is
+// listed as a conflict. Nothing live is overwritten.
+func (p *Publisher) UpdateDraftFromLive(ctx context.Context, site, draft string) (DraftUpdate, error) {
+	unlock := p.lock(site)
+	defer unlock()
+	t := Target{Site: site, Draft: draft}
+	dix, base, err := p.targetIndex(ctx, t)
+	if err != nil {
+		return DraftUpdate{}, err
+	}
+	live, cur, err := p.CurrentIndex(ctx, site)
+	if err != nil {
+		return DraftUpdate{}, err
+	}
+	if live == nil {
+		return DraftUpdate{}, ErrNotFound
+	}
+	out := DraftUpdate{Base: cur, Conflicts: []string{}}
+	if cur == base {
+		return out, nil
+	}
+	old, err := p.generationIndex(site, base)
+	if err != nil {
+		return DraftUpdate{}, err
+	}
+	same := func(a, b *content.Entry) bool {
+		return a == nil && b == nil || a != nil && b != nil && a.SHA256 == b.SHA256
+	}
+	files := maps.Clone(live.Files)
+	paths := map[string]bool{}
+	for p := range dix.Files {
+		paths[p] = true
+	}
+	for p := range old.Files {
+		paths[p] = true
+	}
+	for path := range paths {
+		mine, was := dix.Files[path], old.Files[path]
+		if same(mine, was) {
+			continue // the draft did not touch it: live's version stays
+		}
+		theirs := live.Files[path]
+		switch {
+		case same(theirs, was) || same(theirs, mine):
+			if mine == nil {
+				delete(files, path)
+			} else {
+				files[path] = mine
+			}
+		default:
+			out.Conflicts = append(out.Conflicts, path)
+		}
+	}
+	slices.Sort(out.Conflicts)
+	dirs := slices.Clone(live.Dirs)
+	for _, d := range dix.Dirs {
+		if !slices.Contains(old.Dirs, d) && !slices.Contains(dirs, d) {
+			dirs = append(dirs, d)
+		}
+	}
+	now := p.now()
+	nix := &content.Index{Version: content.IndexVersion, Site: site, Generation: cur, CreatedAt: now.UTC(),
+		Files: files, Redirects: live.Redirects, Dirs: pruneDirs(dirs, files)}
+	if err := p.store.WriteDraft(nix, draft); err != nil {
+		return DraftUpdate{}, err
+	}
+	if _, err := p.db.W.ExecContext(ctx, `UPDATE drafts SET base_generation = ?, updated_at = ? WHERE id = ? AND state = 'open'`,
+		cur, now.UnixMilli(), draft); err != nil {
+		// The index must match the recorded base, or the draft could not be read any more.
+		_ = p.store.WriteDraft(dix, draft)
+		return DraftUpdate{}, err
+	}
+	return out, nil
+}

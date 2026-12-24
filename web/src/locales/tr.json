@@ -2588,6 +2588,7 @@
   "audit.action.draft.discard": "Taslağı atma",
   "audit.action.draft.preview": "Taslağı önizleme",
   "audit.action.draft.publish": "Taslağı yayınlama",
+  "audit.action.draft.update": "Taslağı canlıdan güncelleme",
   "audit.action.file.move": "Dosya veya klasörü taşıma",
   "audit.action.file.place_upload": "Yüklenen dosyayı siteye ekleme",
   "audit.action.images.resize": "Görselleri küçültme",
@@ -2684,7 +2685,7 @@
   "agent.draft.discardText": "Ajanın değişiklikleri silinir. Canlı site değişmez.",
   "agent.draft.published": "{n}. sürüm olarak yayınlandı.",
   "agent.draft.expired": "Taslak 14 gün değişmediği için süresi doldu. Sonraki mesaj yeni bir taslak başlatır.",
-  "agent.draft.liveChanged": "Taslak başladıktan sonra canlı site değişti, bu yüzden yayınlanmadı. Ajandan değişikliği güncel site üzerinde yeniden yapmasını isteyin ya da taslağı atın.",
+  "agent.draft.liveChanged": "Taslak başladıktan sonra canlı site değişti, bu yüzden yayına alınmadı. Taslağı canlı siteden güncelleyin, sonra yeniden yayına alın.",
   "agent.draft.readOnly": "Taslak · salt okunur",
   "agent.draft.binary": "Metin dosyası değil ({size}).",
   "agent.attach": "Dosya ekle",
@@ -2790,5 +2791,11 @@
   "agentProviders.showModels": "Modeller ve fiyatlar",
   "agentProviders.modelsTitle": "{name} modelleri",
   "agentProviders.editModel": "{model}: ayrıntılar ve fiyat",
-  "agentProviders.pricePer": "Fiyatlar milyon token başına ABD doları, giriş / çıkış. Kendi fiyatınızı girmek için bir modele dokunun."
+  "agentProviders.pricePer": "Fiyatlar milyon token başına ABD doları, giriş / çıkış. Kendi fiyatınızı girmek için bir modele dokunun.",
+  "agent.draft.update": "Taslağı canlı siteden güncelle",
+  "agent.draft.updated": "Taslak artık canlı siteden başlıyor. Önizlemeye bakıp yayına alın.",
+  "agent.draft.conflicts": {
+    "one": "Bu dosya canlı sitede de değişti; taslakta canlıdaki hâli kaldı. Ajandan değişikliğini orada yeniden yapmasını isteyin:",
+    "other": "Bu {count} dosya canlı sitede de değişti; taslakta canlıdaki hâlleri kaldı. Ajandan değişikliklerini orada yeniden yapmasını isteyin:"
+  }
 }
