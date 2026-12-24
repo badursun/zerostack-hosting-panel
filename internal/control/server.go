@@ -37,6 +37,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 	"github.com/badursun/zerostack-hosting-panel/internal/secrets"
+	"github.com/badursun/zerostack-hosting-panel/internal/siteops"
 	"github.com/badursun/zerostack-hosting-panel/internal/update"
 	"github.com/badursun/zerostack-hosting-panel/internal/webui"
 )
@@ -59,6 +60,7 @@ type Server struct {
 	proxies        netx.Proxies
 	setup          *auth.SetupToken
 	pub            *publish.Publisher
+	ops            *siteops.Layer // shared operation layer of MCP and the site agent (ADR-0028)
 	provider       proxy.Provider
 	fetcher        *fetch.Fetcher
 	backups        atomic.Pointer[backup.Manager] // nil: storage not configured
@@ -314,6 +316,7 @@ func New(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Server, er
 		return nil, err
 	}
 	s.pub.SetClock(s.nowTime)
+	s.ops = s.newSiteOps()
 	formsStore, formsOpenErr := forms.Open(ctx, FormsDBPath(cfg.DataDir))
 	formsOpts := forms.Options{
 		Store: formsStore, Main: d, MasterKey: key, Cats: cats, Log: log,

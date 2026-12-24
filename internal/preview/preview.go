@@ -35,6 +35,9 @@ const (
 	PurposePreview = "preview" // the link that opens a preview
 	PurposeThumb   = "thumb"
 	PurposeCookie  = "cookie" // the preview cookie origin sets after a link was opened
+	// A site agent's draft (ADR-0028): its link and its cookie name the draft as well.
+	PurposeDraft       = "draft"
+	PurposeDraftCookie = "draftcookie"
 )
 
 func mac(key []byte, payload string) string {
@@ -68,4 +71,31 @@ func Verify(key []byte, token, purpose string, now time.Time) (string, time.Time
 		return "", time.Time{}, false
 	}
 	return parts[1], exp, true
+}
+
+// SignDraft returns a token for one draft of a site, for purpose, valid until exp.
+func SignDraft(key []byte, site, draft, purpose string, exp time.Time) string {
+	payload := purpose + "." + site + "." + draft + "." + strconv.FormatInt(exp.Unix(), 10)
+	return payload + "." + mac(key, payload)
+}
+
+// VerifyDraft checks a draft token for purpose and returns its site, draft and expiry.
+func VerifyDraft(key []byte, token, purpose string, now time.Time) (site, draft string, exp time.Time, ok bool) {
+	if len(key) == 0 || len(token) > 200 || purpose == "" {
+		return "", "", time.Time{}, false
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 5 || parts[0] != purpose || !content.ValidSiteID(parts[1]) || !content.ValidDraftID(parts[2]) {
+		return "", "", time.Time{}, false
+	}
+	sec, err := strconv.ParseInt(parts[3], 10, 64)
+	if err != nil {
+		return "", "", time.Time{}, false
+	}
+	exp = time.Unix(sec, 0)
+	want := mac(key, strings.Join(parts[:4], "."))
+	if !hmac.Equal([]byte(want), []byte(parts[4])) || !now.Before(exp) {
+		return "", "", time.Time{}, false
+	}
+	return parts[1], parts[2], exp, true
 }
