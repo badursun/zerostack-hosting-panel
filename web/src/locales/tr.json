@@ -2788,5 +2788,15 @@
   "agentProviders.showModels": "Modeller ve fiyatlar",
   "agentProviders.modelsTitle": "{name} modelleri",
   "agentProviders.editModel": "{model}: ayrıntılar ve fiyat",
-  "agentProviders.pricePer": "Fiyatlar milyon token başına ABD doları, giriş / çıkış. Kendi fiyatınızı girmek için bir modele dokunun."
+  "agentProviders.pricePer": "Fiyatlar milyon token başına ABD doları, giriş / çıkış. Kendi fiyatınızı girmek için bir modele dokunun.",
+  "agentProviders.today": "Bugün: {tokens} · {cost}",
+  "agentProviders.todayTokens": "{tokens} token",
+  "agentProviders.todayTokensLimit": "{tokens} / {limit} token (%{percent})",
+  "agentProviders.todayEstimated": "yaklaşık {amount} (tahmini)",
+  "agentProviders.todayCostLimit": "{cost}, {limit} sınırının %{percent} kadarı",
+  "agentProviders.lessThan": "{amount} altı",
+  "agentProviders.todayUnpriced": {
+    "one": "Fiyatı bilinmeyen {count} çağrı bu tutara dahil değil.",
+    "other": "Fiyatı bilinmeyen {count} çağrı bu tutara dahil değil."
+  }
 }

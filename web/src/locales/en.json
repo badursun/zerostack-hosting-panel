@@ -2796,5 +2796,15 @@
   "agentProviders.showModels": "Models and prices",
   "agentProviders.modelsTitle": "Models of {name}",
   "agentProviders.editModel": "{model}: details and price",
-  "agentProviders.pricePer": "Prices in US dollars per million tokens, input / output. Tap a model to enter your own."
+  "agentProviders.pricePer": "Prices in US dollars per million tokens, input / output. Tap a model to enter your own.",
+  "agentProviders.today": "Today: {tokens} · {cost}",
+  "agentProviders.todayTokens": "{tokens} tokens",
+  "agentProviders.todayTokensLimit": "{tokens} of {limit} tokens ({percent}%)",
+  "agentProviders.todayEstimated": "about {amount} (estimated)",
+  "agentProviders.todayCostLimit": "{cost}, {percent}% of {limit}",
+  "agentProviders.lessThan": "less than {amount}",
+  "agentProviders.todayUnpriced": {
+    "one": "{count} call without a known price is not in the amount.",
+    "other": "{count} calls without a known price are not in the amount."
+  }
 }
