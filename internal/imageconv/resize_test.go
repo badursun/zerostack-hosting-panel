@@ -23,9 +23,10 @@ func TestResizeLongestSide(t *testing.T) {
 		{ResizeOptions{MaxSide: 400}, "jpeg"},
 	}
 	for _, c := range cases {
-		out, format, skip := Resize(ctx, src, c.o)
-		if skip != "" || format != c.format || len(out) >= len(src) {
-			t.Fatalf("%+v: %q %q %d → %d", c.o, skip, format, len(src), len(out))
+		res := Resize(ctx, src, c.o)
+		out, format, skip := res.Data, res.Format, res.Skip
+		if skip != "" || format != c.format || len(out) >= len(src) || res.Width != 400 || res.Height != 225 {
+			t.Fatalf("%+v: %q %q %d → %d, %d×%d", c.o, skip, format, len(src), len(out), res.Width, res.Height)
 		}
 		m, _, err := image.Decode(bytes.NewReader(out))
 		if format == "webp" {
@@ -44,9 +45,10 @@ func TestResizeTurnsUprightAndKeepsSmallImages(t *testing.T) {
 	ctx := context.Background()
 	// EXIF 6: stored landscape, shown portrait; the result is portrait and upright.
 	src := jpegOf(t, photo(800, 400), exif(6))
-	out, format, skip := Resize(ctx, src, ResizeOptions{MaxSide: 200})
-	if skip != "" || format != "jpeg" {
-		t.Fatalf("%q %q", skip, format)
+	res := Resize(ctx, src, ResizeOptions{MaxSide: 200})
+	out, format, skip := res.Data, res.Format, res.Skip
+	if skip != "" || format != "jpeg" || res.Width != 100 || res.Height != 200 {
+		t.Fatalf("%q %q %d×%d", skip, format, res.Width, res.Height)
 	}
 	m, err := jpeg.Decode(bytes.NewReader(out))
 	if err != nil || m.Bounds().Dx() != 100 || m.Bounds().Dy() != 200 {
@@ -58,13 +60,13 @@ func TestResizeTurnsUprightAndKeepsSmallImages(t *testing.T) {
 	}
 	// Already small enough: nothing to do unless WebP is asked for.
 	small := jpegOf(t, photo(300, 200))
-	if _, _, skip := Resize(ctx, small, ResizeOptions{MaxSide: 400}); skip != SkipNoChange {
-		t.Fatalf("small image: %q", skip)
+	if r := Resize(ctx, small, ResizeOptions{MaxSide: 400}); r.Skip != SkipNoChange || r.Width != 300 || r.Height != 200 {
+		t.Fatalf("small image: %+v", r)
 	}
-	if _, format, skip := Resize(ctx, small, ResizeOptions{MaxSide: 400, WebP: true}); skip != "" || format != "webp" {
-		t.Fatalf("small image to WebP: %q %q", skip, format)
+	if r := Resize(ctx, small, ResizeOptions{MaxSide: 400, WebP: true}); r.Skip != "" || r.Format != "webp" || r.Width != 300 {
+		t.Fatalf("small image to WebP: %q %q", r.Skip, r.Format)
 	}
-	if _, _, skip := Resize(ctx, small, ResizeOptions{MaxSide: 10}); skip == "" {
+	if r := Resize(ctx, small, ResizeOptions{MaxSide: 10}); r.Skip == "" {
 		t.Fatal("a side below the minimum was accepted")
 	}
 }
@@ -80,7 +82,8 @@ func TestResizePNGKeepsTransparency(t *testing.T) {
 	}
 	var b bytes.Buffer
 	png.Encode(&b, m)
-	out, format, skip := Resize(context.Background(), b.Bytes(), ResizeOptions{MaxSide: 100})
+	res := Resize(context.Background(), b.Bytes(), ResizeOptions{MaxSide: 100})
+	out, format, skip := res.Data, res.Format, res.Skip
 	if skip != "" || format != "png" {
 		t.Fatalf("%q %q", skip, format)
 	}
