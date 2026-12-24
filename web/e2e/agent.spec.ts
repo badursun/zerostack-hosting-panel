@@ -51,9 +51,9 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   const chat = page.getByRole('dialog', { name: 'Site agent' })
   // The chat says which site it changes and with which model; an empty one says what to do.
   // The header: back on the left, the session as the title (site and time until the first
-  // message), and the site and the model's name under it.
+  // message), and under it the model's name (and the site, once the title is the message).
   await expect(chat.getByRole('heading', { name: new RegExp(`^${name} · `) })).toBeVisible()
-  await expect(chat.getByText(`${name} · Model one`, { exact: true })).toBeVisible()
+  await expect(chat.getByText('Model one', { exact: true })).toBeVisible() // the title already names the site
   await expect(chat.getByText(`Say what should change on ${name}.`, { exact: false })).toBeVisible()
 
   // Typed text survives going back to the session list (QA #12).

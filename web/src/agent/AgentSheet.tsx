@@ -91,7 +91,8 @@ function AgentSheet({ open, onOpenChange, view, setView }: { open: boolean; onOp
   const heading =
     view.kind === 'new' ? t('agent.new') : view.kind === 'chat' && session ? sessionTitle(t, session, siteName(session.site_id)) : t('agent.title')
   const modelName = session ? (models.data?.find((m) => m.id === session.model)?.name ?? session.model) : ''
-  const sub = view.kind === 'chat' && session ? [siteName(session.site_id), modelName].filter(Boolean).join(' · ') : ''
+  // Every fact once: an untitled session already names its site in the title.
+  const sub = view.kind === 'chat' && session ? [session.title ? siteName(session.site_id) : '', modelName].filter(Boolean).join(' · ') : ''
   // The sheet's own header (ADR-0026): back on the left, the session as the title, site and model
   // under it, rare actions in "…".
   return (
@@ -148,7 +149,7 @@ function SessionList({ active, onOpen, onNew }: { active: boolean; onOpen: (id: 
             <button type="button" onClick={() => onOpen(s.id)} className="hover:bg-muted/60 grid w-full gap-0.5 px-1 py-3 text-start">
               <span className="truncate text-sm font-medium">{sessionTitle(t, s, siteName(s.site_id))}</span>
               <span className="flex min-w-0 items-center gap-3">
-                <span className="text-muted-foreground truncate text-xs">{siteName(s.site_id)}</span>
+                {s.title && <span className="text-muted-foreground truncate text-xs">{siteName(s.site_id)}</span>}
                 {s.state === 'idle' && (s.draft_changes ?? 0) > 0 ? (
                   <StatusText kind="info">{t('agent.state.draftWaiting', { count: s.draft_changes ?? 0 })}</StatusText>
                 ) : (
