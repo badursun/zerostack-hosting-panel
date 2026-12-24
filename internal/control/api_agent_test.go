@@ -40,7 +40,7 @@ func TestAgentSessionRoutes(t *testing.T) {
 	rec = e.do(req{method: "POST", path: base + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"Change the title"}`})
 	body := rec.Body.String()
 	if rec.Code != 200 || rec.Header().Get("x-vercel-ai-ui-message-stream") != "v1" ||
-		!strings.Contains(body, `"type":"start"`) || !strings.Contains(body, `"errorText":"agent.no_provider"`) ||
+		!strings.Contains(body, `"type":"start"`) || !strings.Contains(body, `"errorText":"agent.provider_not_found"`) ||
 		!strings.Contains(body, `"finishReason":"error"`) || !strings.HasSuffix(body, "data: [DONE]\n\n") {
 		t.Fatalf("message: %d %v\n%s", rec.Code, rec.Header(), body)
 	}
@@ -60,7 +60,7 @@ func TestAgentSessionRoutes(t *testing.T) {
 	}
 	rec = e.do(req{method: "GET", path: base, cookie: cookie})
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Session.Title != "Change the title" || got.Session.State != "idle" ||
-		got.Session.Error != "agent.no_provider" || got.Session.Turn != 1 || len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+		got.Session.Error != "agent.provider_not_found" || got.Session.Turn != 1 || len(got.Messages) != 1 || got.Messages[0].Role != "user" {
 		t.Fatalf("get: %v %s", err, rec.Body.String())
 	}
 	// Resume after a given event id replays from there.
