@@ -1,9 +1,14 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/provider"
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
 )
 
 // Without a configured provider a turn still runs to its end: the stream reports the reason and
@@ -78,5 +83,94 @@ func TestAgentSessionRoutes(t *testing.T) {
 	// Signed out: nothing.
 	if rec := e.do(req{method: "GET", path: "/api/agent/sessions"}); rec.Code != 401 {
 		t.Fatalf("signed out: %d", rec.Code)
+	}
+}
+
+// fakeProvider answers each model call with the next scripted step.
+type fakeProvider struct {
+	steps []func(req provider.Request) provider.Result
+	reqs  []provider.Request
+}
+
+func (f *fakeProvider) ID() string                                       { return "fake" }
+func (f *fakeProvider) Kind() string                                     { return "fake" }
+func (f *fakeProvider) Models(context.Context) ([]provider.Model, error) { return nil, nil }
+func (f *fakeProvider) Check(context.Context) error                      { return nil }
+func (f *fakeProvider) Quota(context.Context) ([]provider.Meter, error) {
+	return nil, errors.New("not provided")
+}
+
+func (f *fakeProvider) Stream(_ context.Context, req provider.Request, emit func(provider.Event)) (provider.Result, error) {
+	f.reqs = append(f.reqs, req)
+	res := f.steps[min(len(f.reqs), len(f.steps))-1](req)
+	for _, p := range res.Message.Parts {
+		switch {
+		case p.Type == provider.PartText:
+			emit(provider.Event{TextDelta: p.Text})
+		case p.ToolCall != nil:
+			emit(provider.Event{ToolCall: p.ToolCall})
+		}
+	}
+	return res, nil
+}
+
+// A turn with a real tool: the agent writes into its own draft; the live site stays as it was.
+func TestAgentTurnWritesItsDraft(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	site := e.createSite(cookie, csrf, "Agent draft", "agent-draft.example.com")
+	fake := &fakeProvider{steps: []func(provider.Request) provider.Result{
+		func(provider.Request) provider.Result {
+			call := &provider.ToolCall{ID: "c1", Name: "write_file", Input: json.RawMessage(`{"path":"/index.html","content":"<h1>Hello</h1>"}`)}
+			return provider.Result{StopReason: "tool_use", Message: provider.Message{Role: "assistant", Parts: []provider.Part{{Type: provider.PartToolCall, ToolCall: call}}},
+				Usage: provider.Usage{Input: 120, Output: 30}}
+		},
+		func(provider.Request) provider.Result {
+			return provider.Result{StopReason: "end", Message: provider.Message{Role: "assistant", Parts: []provider.Part{{Type: provider.PartText, Text: "The title is Hello now."}}}}
+		},
+	}}
+	e.s.agentProviders = func(_ context.Context, id string) (provider.Provider, error) {
+		if id != "p1" {
+			return nil, errors.New("unknown")
+		}
+		return fake, nil
+	}
+	rec := e.do(req{method: "POST", path: "/api/agent/sessions", cookie: cookie, csrf: csrf, origin: origin, body: `{"site_id":"` + site + `","provider_id":"p1","model":"m1"}`})
+	id := decodeBody(t, rec)["id"].(string)
+	rec = e.do(req{method: "POST", path: "/api/agent/sessions/" + id + "/messages", cookie: cookie, csrf: csrf, origin: origin, body: `{"text":"Make the title Hello"}`})
+	body := rec.Body.String()
+	if !strings.Contains(body, `"type":"tool-output-available"`) || !strings.Contains(body, `{"data":{"changed":["/index.html"]},"type":"data-zs-files"}`) ||
+		!strings.Contains(body, `"delta":"The title is Hello now."`) || !strings.Contains(body, `"finishReason":"stop"`) {
+		t.Fatalf("stream:\n%s", body)
+	}
+	// The model saw the tools and, on the second call, its own tool result.
+	if len(fake.reqs) != 2 || len(fake.reqs[0].Tools) == 0 || fake.reqs[0].SessionID != id || fake.reqs[0].MaxTokens != agentMaxTokens {
+		t.Fatalf("requests: %+v", fake.reqs)
+	}
+	last := fake.reqs[1].Messages[len(fake.reqs[1].Messages)-1]
+	if last.Role != "tool" || last.Parts[0].ToolResult == nil || last.Parts[0].ToolResult.Name != "write_file" || last.Parts[0].ToolResult.IsError {
+		t.Fatalf("tool result sent back: %+v", last)
+	}
+	sess := decodeBody(t, e.do(req{method: "GET", path: "/api/agent/sessions/" + id, cookie: cookie}))["session"].(map[string]any)
+	if sess["draft_id"] == "" {
+		t.Fatalf("no draft: %v", sess)
+	}
+	live := e.do(req{method: "GET", path: "/api/sites/" + site + "/files/text?path=/index.html", cookie: cookie})
+	if strings.Contains(live.Body.String(), "Hello") {
+		t.Fatalf("the live site changed: %s", live.Body.String())
+	}
+	// A tool the layer refuses comes back to the model as an error, not a crash.
+	out := opsTools{e.s.ops}.Run(context.Background(), session.Scope{SessionID: id, SiteID: site, DraftID: sess["draft_id"].(string)},
+		session.ToolCall{ID: "x", Name: "read_file", Input: json.RawMessage(`{"path":"../../etc/passwd"}`)})
+	if !out.IsError || !strings.Contains(out.Output, `"error"`) {
+		t.Fatalf("refused tool: %+v", out)
+	}
+	// Deleting the session takes its draft with it.
+	if rec := e.do(req{method: "DELETE", path: "/api/agent/sessions/" + id, cookie: cookie, csrf: csrf, origin: origin}); rec.Code != 204 {
+		t.Fatalf("delete: %d", rec.Code)
+	}
+	if _, err := e.s.ops.GetDraft(context.Background(), agentPrincipal(id, site), sess["draft_id"].(string)); err == nil {
+		t.Fatal("the draft is still there")
 	}
 }

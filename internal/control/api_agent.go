@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/agent/provider"
 	"github.com/badursun/zerostack-hosting-panel/internal/agent/session"
 	"github.com/badursun/zerostack-hosting-panel/internal/audit"
 )
@@ -23,11 +24,16 @@ const agentSystemPrompt = `You change one static website on request of its owner
 	`change only what the request needs, and keep the site's existing style. Never invent content the owner did not give you. ` +
 	`When you are done, say in a few plain sentences what you changed.`
 
-// noModel answers until the provider gateway is configured (G1).
-type noModel struct{}
-
-func (noModel) Stream(context.Context, session.ModelRequest, func(session.ModelEvent)) (session.ModelResult, error) {
-	return session.ModelResult{}, agentCodeError("agent.no_provider")
+// agentProviderResolver finds a configured provider by id, read at each call (tests set
+// s.agentProviders). Provider settings come with G1 part 4; until then every turn ends with
+// agent.no_provider.
+func (s *Server) agentProviderResolver() func(context.Context, string) (provider.Provider, error) {
+	return func(ctx context.Context, id string) (provider.Provider, error) {
+		if s.agentProviders == nil {
+			return nil, agentCodeError("agent.no_provider")
+		}
+		return s.agentProviders(ctx, id)
+	}
 }
 
 type agentCodeError string
@@ -38,7 +44,7 @@ func (e agentCodeError) AgentCode() string { return string(e) }
 func (s *Server) newAgentRuntime(ctx context.Context) (*session.Runtime, error) {
 	cfg := session.DefaultConfig()
 	cfg.System = agentSystemPrompt
-	rt := session.New(s.db, noModel{}, nil, nil, cfg, s.log)
+	rt := session.New(s.db, providerModel{resolve: s.agentProviderResolver()}, opsTools{s.ops}, opsDrafts{s.ops}, cfg, s.log)
 	rt.OnTurnEnd = func(rep session.TurnReport) {
 		result := audit.OK
 		if rep.Result == "error" {
@@ -144,6 +150,12 @@ func (s *Server) deleteAgentSession(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.agent.Get(r.Context(), id)
 	if err == nil {
 		err = s.agent.Delete(r.Context(), id)
+	}
+	if err == nil {
+		// Its draft and uploads go with it; the live site does not change.
+		if derr := s.ops.DeleteSessionData(r.Context(), id); derr != nil {
+			s.log.Error("cannot delete an agent session's draft and uploads", "session", id, "error", derr)
+		}
 	}
 	s.audited(r, "agent.session_deleted", sess.SiteID, err, map[string]any{"session": id})
 	if err != nil {
