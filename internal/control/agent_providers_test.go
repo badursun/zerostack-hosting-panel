@@ -237,6 +237,26 @@ func TestAgentProviderValidation(t *testing.T) {
 	}
 }
 
+// Without a name a provider is called after its vendor; a second account of it is numbered.
+func TestAgentProviderGetsTheVendorsName(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	var names []string
+	for _, kind := range []string{"openai", "openai", "anthropic", "openai"} {
+		rec := e.do(req{method: "POST", path: "/api/agent/providers", origin: origin, cookie: cookie, csrf: csrf,
+			body: `{"kind":"` + kind + `","key":"sk-test-12345678"}`})
+		var p map[string]any
+		if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &p) != nil {
+			t.Fatalf("add %s: %d %s", kind, rec.Code, rec.Body.String())
+		}
+		names = append(names, p["name"].(string))
+	}
+	if strings.Join(names, ", ") != "OpenAI, OpenAI 2, Anthropic, OpenAI 3" {
+		t.Fatalf("names: %v", names)
+	}
+}
+
 func TestAgentProviderQuotaAndWiresForOpenCode(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
