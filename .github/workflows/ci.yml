@@ -27,6 +27,13 @@ jobs:
         run: scripts/scan-private.sh
       - name: Documentation-only rule
         run: scripts/ci-changes-test.sh
+      - name: What's new rule
+        run: scripts/check-whats-new-test.sh
+      # Towards main the release's list must be there: English and Turkish, 3 to 6 items, none
+      # repeated from the previous release (owner's rule; release.yml checks the tag again).
+      - name: What's new list of the release
+        if: github.base_ref == 'main'
+        run: scripts/check-whats-new.sh --changelog
 
   changes:
     name: changes
