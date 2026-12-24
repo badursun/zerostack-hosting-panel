@@ -1,6 +1,9 @@
 import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
+/** Up to this many steps every name is written out on a wide screen; with more, only the current one. */
+const writeAllUpTo = 5
+
 /** The steps of one task, joined by a line that is filled up to the current one. The labels are
  * translated by the caller. */
 export function Steps({ step, labels }: { step: number; labels: readonly string[] }) {
@@ -18,8 +21,8 @@ export function Steps({ step, labels }: { step: number; labels: readonly string[
             >
               {n < step ? <Check className="size-3.5" /> : n}
             </span>
-            {/* Three names do not fit on a phone: there only the current one is written out. */}
-            <span className={cn('ms-2 min-w-0', !current && labels.length > 2 && 'max-sm:sr-only')}>{label}</span>
+            {/* Many steps or a phone: only the current name is written out. */}
+            <span className={cn('ms-2 min-w-0', current && 'whitespace-nowrap', !current && labels.length > writeAllUpTo && 'sr-only', !current && labels.length > 2 && 'max-sm:sr-only')}>{label}</span>
             {!last && <span aria-hidden="true" className={cn('mx-3 h-0.5 min-w-4 flex-1', labels.length > 3 && 'max-sm:mx-1.5 max-sm:min-w-2', n < step ? 'bg-primary' : 'bg-border')} />}
           </li>
         )

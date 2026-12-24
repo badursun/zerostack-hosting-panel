@@ -31,6 +31,7 @@ test('the first steps after an installation', async ({ page }, info) => {
   // Two-factor sign-in: the same card as in the settings, and it can wait.
   await expect(page.getByRole('heading', { name: 'Turn on two-factor sign-in' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Turn on two-factor sign-in' })).toBeVisible()
+  await fits()
   await page.getByRole('button', { name: 'Later' }).click()
   await expect(page.getByRole('heading', { name: 'Reminders by e-mail' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('02-mail.png'), fullPage: true })
