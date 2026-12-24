@@ -33,7 +33,9 @@ var sameInBothLanguages = map[string]string{
 	"Site": "Turkish word", "Port": "Turkish word", "Plan": "Turkish word", "Plan: ": "Turkish word",
 	"Logo": "Turkish word", "Disk": "Turkish word", "Test": "Turkish word", "Widget": "Turkish usage",
 	"Claude Code": "product", "Claude Desktop": "product", "Cursor": "product",
-	"Claude, ": "product name in the default MCP token name",
+	"Claude, ":  "product name in the default MCP token name",
+	"Anthropic": "AI vendor", "OpenAI": "AI vendor", "OpenCode Go": "AI vendor's service",
+	"Anthropic Messages": "API format name", "OpenAI Responses": "API format name", "Chat Completions": "API format name",
 }
 
 // Placeholders, addresses and signs carry no language.
