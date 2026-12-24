@@ -45,11 +45,22 @@ expect "reason=selected: e2e/mail.spec.ts" web/src/pages/Mail.tsx README.md
 expect "pickers=false" web/src/pages/Mail.tsx
 # A deleted spec runs nothing by itself.
 expect "e2e=none" web/e2e/gone.spec.ts
-# Go code without a screen, tests and documentation: no browser test.
-expect "e2e=none" internal/publish/commit.go internal/control/traffic_test.go
-expect "e2e=none" internal/origin/serve.go cmd/zerostack-mcp/main.go
+# Go code every flow goes through: everything.
+expect "e2e=full" internal/origin/serve.go
+expect "e2e=full" internal/publish/commit.go
+expect "e2e=full" internal/siteops/edit.go
+expect "e2e=full" internal/db/migrations/0040_x.sql
+expect "e2e=full" internal/db/db.go
+expect "e2e=full" internal/auth/session.go
+expect "e2e=full" internal/i18n/mail.go
+expect "e2e=full" internal/content/store.go
+expect "specs=e2e/agent-providers.spec.ts e2e/agent.spec.ts" internal/agent/provider/openai.go
+expect "specs=e2e/performance.spec.ts" internal/loadtest/run.go
+# Go code no flow reaches, tests and documentation: no browser test.
+expect "e2e=none" internal/mcpbridge/bridge.go cmd/zerostack-mcp/main.go
+expect "e2e=none" internal/control/traffic_test.go internal/publish/commit_test.go
 expect "e2e=none" web/src/lib/format.test.ts docs/ROADMAP.md
-expect "reason=none: no change a browser test reads" internal/siteops/edit.go
+expect "reason=none: no change a browser test reads" internal/logging/log.go
 # The picker harness alone.
 expect "e2e=some" web/e2e-pickers/pickers.spec.ts
 expect "pickers=true" web/e2e-pickers/pickers.spec.ts

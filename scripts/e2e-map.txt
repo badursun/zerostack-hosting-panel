@@ -77,6 +77,35 @@ web/src/screens/WhatsNewSheet*             whats-new
 web/src/whatsnew/*                         whats-new
 web/src/lib/whats-new*                     whats-new
 
+# Go packages every browser flow goes through: creating, publishing, serving and previewing a
+# site, the database, sign-in, jobs and files. Everything.
+internal/origin/*                          full
+internal/publish/*                         full
+internal/siteops/*                         full
+internal/db/*                              full
+internal/auth/*                            full
+internal/content/*                         full
+internal/sites/*                           full
+internal/archive/*                         full
+internal/manifest/*                        full
+internal/revision/*                        full
+internal/preview/*                         full
+internal/previewhost/*                     full
+internal/jobs/*                            full
+internal/workerproc/*                      full
+internal/launcher/*                        full
+internal/config/*                          full
+internal/secrets/*                         full
+internal/fsutil/*                          full
+internal/fslock/*                          full
+internal/policy/*                          full
+internal/proxy/*                           full
+internal/audit/*                           full
+internal/textenc/*                         full
+internal/netx/*                            full
+internal/fetch/*                           full
+internal/diskfull/*                        full
+
 # Go packages behind one feature: the browser tests of that feature.
 internal/agent/*                           agent agent-providers
 internal/backup/*                          backup
@@ -87,6 +116,9 @@ internal/holding/*                         holding
 internal/imageconv/*                       images
 internal/mail/*                            mail owner-notice
 internal/update/*                          update
+internal/buildinfo/*                       update
+internal/gitsrc/*                          panel
+internal/loadtest/*                        performance
 
 # Handlers of one feature in the Go API. The shared rest of internal/control (server, routing,
 # middleware, sites, sign-in, settings) runs everything below.
@@ -128,8 +160,9 @@ cmd/zerostack/*                            full
 go.mod                                     full
 go.sum                                     full
 
-# Other Go code has no screen of its own. Its own tests, the integration job and the full suite
-# towards main cover it.
+# Go code no browser flow reaches: the stdio bridge, logging and test helpers (s3fake, tlstest,
+# testsite). A new package lands here too, so give it a rule above when a flow uses it. Its own
+# tests, the integration job and the full suite towards main cover it.
 internal/*                                 none
 cmd/*                                      none
 
