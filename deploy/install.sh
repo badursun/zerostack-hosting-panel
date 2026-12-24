@@ -480,13 +480,18 @@ def sshd_settings():
     return settings
 
 
-def security_advice(env_file, panel_ports, firewall=None, listening=None, sshd=None):
-    """At most six short lines, only what applies; the arguments are for the tests, else read here."""
-    firewall = firewall_active() if firewall is None else firewall
-    if listening is None:
+READ_HERE = object()  # security_advice: read the machine's state instead of a value given by a test
+
+
+def security_advice(env_file, panel_ports, firewall=READ_HERE, listening=READ_HERE, sshd=READ_HERE):
+    """At most six short lines, only what applies. The tests pass the state; firewall None means unknown."""
+    if firewall is READ_HERE:
+        firewall = firewall_active()
+    if listening is READ_HERE:
         p = run(["ss", "-Hltn"]) if shutil.which("ss") else None
         listening = public_listening_ports(p.stdout or "") if p and p.returncode == 0 else set()
-    sshd = sshd_settings() if sshd is None else sshd
+    if sshd is READ_HERE:
+        sshd = sshd_settings()
     ssh_ports = [int(x) for x in sshd.get("port", ["22"]) if x.isdigit()] or [22]
     allowed = sorted(set(ssh_ports) | {80, 443})
     extra = sorted(listening - set(allowed) - set(panel_ports))
