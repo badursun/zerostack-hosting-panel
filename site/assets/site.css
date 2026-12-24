@@ -78,7 +78,6 @@ img, svg, canvas { display: block; }
 .btn:active span { translate: 0 6px; transition-duration: .08s; }
 
 /* ---- what is planned and not released carries this sign ---- */
-.next { display: inline-block; padding: 3px 14px 4px 11px; font: 600 .9375rem/1.4 Geologica, sans-serif; letter-spacing: 0; background: var(--text); color: var(--on-bright); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
 
 /* ---- first section: the picture stays while the text passes ---- */
 .stage { display: grid; --hero: 0; }
@@ -387,7 +386,7 @@ html:not(.js) .stage-still, .no-3d .stage-still { display: block; }
 .end { background: var(--orange); color: var(--on-bright); margin-top: 40px; overflow: clip; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 70px), calc(100% - 70px) 100%, 0 100%); }
 .end-in { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: clamp(36px, 6vw, 88px); padding-block: clamp(80px, 13vh, 150px); }
 .end-mark { width: 100%; max-width: 440px; fill: #fff; overflow: visible; }
-.end h2 { font-size: clamp(2.4rem, 5.6vw, 4.9rem); } .end-mark + div h2 { font-size: clamp(1.9rem, 4vw, 3.45rem); } :lang(tr) .end-mark + div h2 { font-size: clamp(1.75rem, 3.8vw, 3.3rem); } .end h2 span { display: block; } .end h2 .next { margin-top: 18px; } .end p:not(.actions) { margin: 20px 0 34px; font-size: 1.1875rem; max-width: 30em; }
+.end h2 { font-size: clamp(2.4rem, 5.6vw, 4.9rem); } .end-mark + div h2 { font-size: clamp(1.9rem, 4vw, 3.45rem); } :lang(tr) .end-mark + div h2 { font-size: clamp(1.75rem, 3.8vw, 3.3rem); } .end h2 span { display: block; } .end p:not(.actions) { margin: 20px 0 34px; font-size: 1.1875rem; max-width: 30em; }
 .end .btn { --top: var(--on-bright); --side: #6d2509; color: #fff; } .end .btn.quiet { --top: #fff; --side: #f0a88c; color: var(--on-bright); }
 .end :focus-visible { outline-color: #fff; }
 @supports (animation-timeline: view()) {

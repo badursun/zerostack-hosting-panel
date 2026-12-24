@@ -89,7 +89,7 @@ export async function createMachine(canvas, words, font) {
   const control = block({ name: words.control, small: words.controlSmall, colour: COLOUR.orange, ink: '#1a0b04', x: 0, z: -1.9, w: 2.5, d: 1.6, h: 0.56, text: 0.5, light: '#7d2405' })
   const data = block({ name: words.data, colour: COLOUR.yellow, ink: '#1a0b04', x: 3.7, z: -2.45, w: 1.7, d: 1.0, h: 0.4, text: 0.36, light: '#5e3c02' })
   const blocks = [origin, control, data, proxy]
-  // The agent is planned. It comes down when its part of the text is read and leaves again afterwards.
+  // The agent comes down when its part of the text is read and leaves again afterwards.
   const agent = block({ name: words.agent, small: words.agentSmall, colour: COLOUR.white, ink: '#1c1410', x: -0.1, z: -4.35, w: 2.0, d: 1.15, h: 0.42, text: 0.42, light: '#4a3a2e' })
   agent.drop.stiffness = 60
 
