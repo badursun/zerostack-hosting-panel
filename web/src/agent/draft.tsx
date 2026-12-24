@@ -41,11 +41,11 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
 
   const d = draft.data?.draft
   if (!d) return null
-  if (d.state === 'expired') return <p className="text-muted-foreground border-t pt-3 text-sm">{t('agent.draft.expired')}</p>
-  if (d.state === 'published') return <p className="text-muted-foreground border-t pt-3 text-sm">{t('agent.draft.published', { n: d.published_generation ?? 0 })}</p>
+  if (d.state === 'expired') return <p className="text-muted-foreground border-t py-3 text-sm">{t('agent.draft.expired')}</p>
+  if (d.state === 'published') return <p className="text-muted-foreground border-t py-3 text-sm">{t('agent.draft.published', { n: d.published_generation ?? 0 })}</p>
   const changes = draft.data?.changes ?? []
   if (d.state !== 'open' || changes.length === 0) return null
-  if (busy) return <p className="text-muted-foreground border-t pt-3 text-sm" role="status">{t('agent.draft.working')}</p>
+  if (busy) return <p className="text-muted-foreground border-t py-3 text-sm" role="status">{t('agent.draft.working')}</p>
 
   async function preview() {
     try {
@@ -69,7 +69,7 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
   }
 
   return (
-    <section className="grid gap-2 border-t pt-3" aria-label={t('agent.draft.title')}>
+    <section className="grid gap-2 border-t py-3" aria-label={t('agent.draft.title')}>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="text-sm font-medium underline-offset-4 hover:underline" aria-expanded={showList} onClick={() => setShowList((v) => !v)}>
           {t('agent.draft.changes', { count: changes.length })}
@@ -122,6 +122,7 @@ export function DraftBar({ sessionId, busy, unfinished }: { sessionId: string; b
         destructive
         onConfirm={async () => {
           await discardAgentDraft(sessionId)
+          toast(t('agent.draft.discarded'))
           await refresh()
         }}
       />

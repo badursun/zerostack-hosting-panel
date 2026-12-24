@@ -1,6 +1,6 @@
 // The pieces of the agent chat, in the manner of shadcn-style AI components but written for this
 // panel (ADR-0026): a quiet line per tool step, plain message bubbles, one prompt box.
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, Paperclip, Square, X } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { uploadForm } from '@/api/upload'
@@ -61,6 +61,7 @@ function usageOf(message: ChatMessage): AgentUsage | null {
     total.input += u.input
     total.output += u.output
     total.cache_read += u.cache_read
+    total.cache_write += u.cache_write
     if (u.cost !== undefined) {
       total.cost = (total.cost ?? 0) + u.cost
       total.cost_source = total.cost_source && total.cost_source !== 'api' ? total.cost_source : u.cost_source
@@ -75,9 +76,13 @@ export function UsageLine({ usage }: { usage: AgentUsage }) {
   const n = (v: number) => new Intl.NumberFormat(t.lang).format(v)
   const parts = [t('agent.usage.tokens', { input: n(usage.input), output: n(usage.output) })]
   if (usage.cache_read) parts.push(t('agent.usage.cache', { tokens: n(usage.cache_read) }))
+  if (usage.cache_write) parts.push(t('agent.usage.cacheWrite', { tokens: n(usage.cache_write) }))
   if (usage.cost !== undefined) {
-    const money = new Intl.NumberFormat(t.lang, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }).format(usage.cost)
-    parts.push(usage.cost_source === 'api' ? money : t('agent.usage.estimate', { money }))
+    // Most turns cost a fraction of a cent: say so instead of a rounded $0.00.
+    const small = usage.cost > 0 && usage.cost < 0.01
+    const money = new Intl.NumberFormat(t.lang, { style: 'currency', currency: 'USD' }).format(small ? 0.01 : usage.cost)
+    if (usage.cost_source === 'api') parts.push(small ? t('agent.usage.less', { money }) : money)
+    else parts.push(t(small ? 'agent.usage.lessEstimate' : 'agent.usage.estimate', { money }))
   }
   return <p className="text-muted-foreground text-[11px] tabular-nums">{parts.join(' · ')}</p>
 }
@@ -117,6 +122,16 @@ export function ChatError({ code }: { code: string }) {
   return <p className="text-[var(--status-bad-fg)] text-sm">{errorMessage(t, new ApiError(0, code))}</p>
 }
 
+/** The box grows with its text, up to its max height; then it scrolls. */
+function grow(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  el.style.height = ''
+  if (el.value) el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
+}
+
+/** Files that go with one message; the server takes as many in one request. */
+const maxFiles = 20
+
 type Attachment = { key: string; name: string; state: 'uploading' | 'done' | 'error'; id?: string; error?: string }
 
 /**
@@ -129,19 +144,27 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
   const [dragging, setDragging] = useState(false)
+  const [tooMany, setTooMany] = useState(false)
+  const box = useRef<HTMLTextAreaElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const uploading = files.some((f) => f.state === 'uploading')
   const ready = files.filter((f) => f.state === 'done' && f.id).map((f) => f.id as string)
+  const refused = files.filter((f) => f.error)
+
+  // Text that is there when the box opens.
+  useLayoutEffect(() => grow(box.current), [])
 
   const add = (list: FileList | File[]) => {
-    for (const file of Array.from(list).slice(0, 20)) {
+    const room = maxFiles - files.filter((f) => f.state !== 'error').length
+    setTooMany(list.length > room)
+    for (const file of Array.from(list).slice(0, Math.max(room, 0))) {
       const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`
       setFiles((all) => [...all, { key, name: file.name, state: 'uploading' }])
       const form = new FormData()
       form.append('files', file)
       uploadForm<{ uploads: AgentUpload[] }>(`/api/agent/sessions/${encodeURIComponent(sessionId)}/uploads`, form, () => undefined)
         .then((r) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, state: 'done', id: r.uploads[0]?.id } : f))))
-        .catch((e: unknown) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, state: 'error', error: errorMessage(t, e) } : f))))
+        .catch((e: unknown) => setFiles((all) => all.map((f) => (f.key === key ? { ...f, state: 'error', error: /\.hei[cf]$/i.test(file.name) ? t('agent.heic') : errorMessage(t, e) } : f))))
     }
   }
   const send = () => {
@@ -150,6 +173,8 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
     onSend(v, ready)
     setText('')
     setFiles([])
+    setTooMany(false)
+    if (box.current) box.current.style.height = ''
   }
   return (
     <form
@@ -178,13 +203,25 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
               <StatusText kind={f.state === 'error' ? 'bad' : f.state === 'uploading' ? 'info' : 'ok'}>
                 <span className="max-w-40 truncate">{f.name}</span>
               </StatusText>
-              {f.error && <span className="sr-only">{f.error}</span>}
-              <button type="button" className="text-muted-foreground hover:text-foreground p-1" aria-label={t('agent.removeFile', { name: f.name })} onClick={() => setFiles((all) => all.filter((x) => x.key !== f.key))}>
+              <button type="button" className="text-muted-foreground hover:text-foreground p-1" aria-label={t('agent.removeFile', { name: f.name })} onClick={() => {
+                setFiles((all) => all.filter((x) => x.key !== f.key))
+                setTooMany(false)
+              }}>
                 <X className="size-3.5" />
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {(refused.length > 0 || tooMany) && (
+        <div role="alert" className="grid gap-1 text-sm text-[var(--status-bad-fg)]">
+          {[...new Set(refused.map((f) => f.error))].map((reason) => (
+            <p key={reason} className="break-words">
+              {refused.filter((f) => f.error === reason).map((f) => f.name).join(', ')}: {reason}
+            </p>
+          ))}
+          {tooMany && <p>{t('errors.agent.too_many_files', { max: maxFiles })}</p>}
+        </div>
       )}
       <div className="flex items-end gap-2">
         <input
@@ -204,12 +241,16 @@ export function Composer({ sessionId, busy, disabled, onSend, onStop }: { sessio
           {t('agent.prompt')}
         </label>
         <textarea
+          ref={box}
           id="agent-prompt"
           rows={1}
           value={text}
           disabled={disabled}
           placeholder={t('agent.promptPlaceholder')}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            grow(e.target)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
