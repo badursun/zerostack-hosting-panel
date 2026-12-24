@@ -113,6 +113,12 @@ Ajanı panelin herhangi bir ekranından açın, bir site seçin, neyin değişec
 iletişim sayfasına koy") ve gereken dosyaları ya da fotoğrafları ekleyin: birden fazla, sürükleyerek ya da telefonda
 kameradan.
 
+<p align="center">
+  <img src="assets/screenshots/agent-tr.webp" alt="Panelin yanında site ajanı: istek, ajanın okuduğu ve değiştirdiği dosyalar, yanıtı ve üç değişiklikli taslak ile Önizle ve Yayınla düğmeleri" width="70%">
+  <img src="assets/screenshots/agent-phone-tr.webp" alt="Aynı ajan konuşması telefonda, değişen dosyaların listesi ve Yayınla düğmesiyle" width="25%">
+  <br><sub>Site ajanı masaüstünde ve telefonda, örnek bir konuşmayla</sub>
+</p>
+
 - **Yalnızca taslakta** — ajan sitenin dosyalarını kendi taslağında okur ve değiştirir, canlı siteye hiç dokunmaz. Başka
   sitelere, ayarlara, parolalara ve form mesajlarına erişemez; komut satırı yoktur.
 - **Yayını siz yaparsınız** — sohbetin altında değişen dosyaları görür, birini salt okunur açar ve taslağı önizleme

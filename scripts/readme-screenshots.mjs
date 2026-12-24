@@ -1,7 +1,7 @@
 // Takes the README screenshots; started by readme-screenshots.sh, which runs the panel.
 // The sample data and its rules are in screenshot-sample.mjs.
 import { readFileSync, writeFileSync } from 'node:fs'
-import { account, base, checkPrivacy, chromium, expect, fillPanel, main, password, toWebp, useSampleData } from './screenshot-sample.mjs'
+import { account, base, checkPrivacy, chromium, expect, fillPanel, main, password, toWebp, useSampleAgent, useSampleData } from './screenshot-sample.mjs'
 
 const outDir = new URL('../assets/screenshots/', import.meta.url)
 
@@ -73,6 +73,21 @@ try {
     await turnstile.getByRole('button', { name: t('forms.turnstile.cloudflare.preview') }).click()
     await expect(turnstile.getByRole('region', { name: t('forms.turnstile.plan.title') })).toContainText('ZeroStack 1')
     await shoot('forms-turnstile')
+
+    // The agent: a finished conversation with its list of changed files, on a desktop and a phone.
+    const agentTitle = await useSampleAgent(page, lang)
+    for (const [name, width, height] of [['agent', 1080, 844], ['agent-phone', 390, 844]]) {
+      await page.setViewportSize({ width, height })
+      await page.goto('/')
+      await heading('nav.dashboard')
+      await page.getByRole('button', { name: t('agent.open'), exact: true }).click()
+      const agent = dialog(t('agent.title'))
+      await agent.getByRole('button', { name: agentTitle }).click()
+      await agent.getByRole('region', { name: t('agent.draft.title') }).getByRole('button', { expanded: false }).first().click()
+      await expect(agent.getByRole('button', { name: 'images/bread.webp' })).toBeVisible()
+      await expect(agent.getByRole('button', { name: t('agent.draft.publish'), exact: true })).toBeVisible()
+      await shoot(name)
+    }
     await context.close()
   }
 } finally {

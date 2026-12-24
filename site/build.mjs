@@ -37,7 +37,7 @@ const css = (name) => hashed(`${name}.css`, read(`site/assets/${name}.css`))
 const files = { ...made, css: css('site'), architectureCss: css('architecture'), demandCss: css('demand') }
 cpSync(join(here, 'assets/fonts'), join(out, 'assets/fonts'), { recursive: true })
 cpSync(join(here, 'assets/img'), join(out, 'assets/img'), { recursive: true })
-cpSync(join(root, 'assets/screenshots'), join(out, 'assets/screenshots'), { recursive: true, filter: (f) => !/login-/.test(f) })
+cpSync(join(root, 'assets/screenshots'), join(out, 'assets/screenshots'), { recursive: true, filter: (f) => !/(login|agent)-/.test(f) })
 cpSync(join(root, 'assets/brand/social-preview.png'), join(out, 'assets/social-preview.png'))
 cpSync(join(here, 'vendor/three.LICENSE'), join(out, 'assets/three.LICENSE.txt'))
 cpSync(join(root, 'web/public/favicon.svg'), join(out, 'favicon.svg'))
