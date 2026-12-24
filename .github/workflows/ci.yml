@@ -69,8 +69,10 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
+      # Dependabot cannot refresh THIRD_PARTY_NOTICES. Towards develop it is enough that the file can
+      # be made; a pull request to main and the release (release.yml) need the current one.
       - name: make ci-check
-        run: make ci-check
+        run: make ci-check NOTICES=${{ github.base_ref != 'main' && 'buildable' || 'current' }}
       - name: systemd units
         run: make systemd-check
 

@@ -62,8 +62,12 @@ notices: ## Regenerate THIRD_PARTY_NOTICES from the Go and web dependencies
 	mv THIRD_PARTY_NOTICES.tmp THIRD_PARTY_NOTICES
 
 .PHONY: notices-check
-notices-check: ## Fail if THIRD_PARTY_NOTICES is out of date
+notices-check: ## Fail if THIRD_PARTY_NOTICES is out of date (NOTICES=buildable: only if it cannot be made)
+ifeq ($(NOTICES),buildable)
+	@scripts/third-party-notices.py > /dev/null
+else
 	@scripts/third-party-notices.py | diff -u THIRD_PARTY_NOTICES - || { echo "THIRD_PARTY_NOTICES is stale; run: make notices"; exit 1; }
+endif
 
 .PHONY: systemd-check
 systemd-check: ## Verify the systemd units with systemd-analyze (Linux)

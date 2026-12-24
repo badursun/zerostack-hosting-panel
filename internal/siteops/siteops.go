@@ -7,11 +7,13 @@ package siteops
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/badursun/zerostack-hosting-panel/internal/imageconv"
 	"github.com/badursun/zerostack-hosting-panel/internal/preview"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
 )
@@ -493,4 +495,88 @@ func (l *Layer) PreviewLink(ctx context.Context, p Principal, draftID string) (s
 	link := l.previewURL + preview.OpenPath + preview.SignDraft(key, d.SiteID, d.ID, preview.PurposeDraft, exp)
 	l.audit(ctx, p, "draft.preview", Target{SiteID: d.SiteID, DraftID: d.ID}, nil, nil)
 	return link, exp.UTC(), nil
+}
+
+// Upload is a file given to an agent session.
+type Upload = publish.SessionFile
+
+// ImageOpts says what ResizeImages makes.
+type ImageOpts = imageconv.ResizeOptions
+
+// ImageResult is what ResizeImages did with one image.
+type ImageResult = publish.ImageResize
+
+// sessionAllowed: the administrator acts for any session; an agent only for its own.
+func sessionAllowed(p Principal, session string) bool {
+	return session != "" && (p.Kind == KindAdmin || p.Kind == KindAgent && p.ID == session)
+}
+
+// AddUpload stores a file for a session on a site (the panel's upload route, for the
+// administrator). It stays private to that session until the agent places it in its draft.
+func (l *Layer) AddUpload(ctx context.Context, p Principal, siteID, sessionID, name string, r io.Reader) (Upload, error) {
+	if !sessionAllowed(p, sessionID) || !p.seesSite(siteID) {
+		return Upload{}, ErrDenied
+	}
+	u, err := l.pub.AddUpload(ctx, siteID, sessionID, name, r)
+	l.audit(ctx, p, "agent.upload", Target{SiteID: siteID}, err, map[string]any{"session": sessionID, "name": u.Name, "size": u.Size})
+	return u, err
+}
+
+// Uploads lists a session's files.
+func (l *Layer) Uploads(ctx context.Context, p Principal, sessionID string) ([]Upload, error) {
+	if !sessionAllowed(p, sessionID) {
+		return nil, ErrDenied
+	}
+	return l.pub.Uploads(ctx, sessionID)
+}
+
+// PlaceUpload puts one of the session's files into its draft at path.
+func (l *Layer) PlaceUpload(ctx context.Context, p Principal, t Target, uploadID, path string) (Change, error) {
+	if err := l.allow(ctx, p, t, writeAccess); err != nil || p.Kind == KindMCP {
+		if err == nil {
+			err = ErrDenied
+		}
+		l.audit(ctx, p, "file.place_upload", t, err, map[string]any{"path": path, "upload": uploadID})
+		return Change{}, err
+	}
+	u, err := l.pub.GetUpload(ctx, uploadID)
+	if err != nil || u.SiteID != t.SiteID || p.Kind == KindAgent && u.SessionID != p.ID {
+		return Change{}, publish.ErrUploadNotFound
+	}
+	kind := "created"
+	if f, _, err := l.pub.OpenFileIn(ctx, t.pub(), path); err == nil {
+		f.Close()
+		kind = "changed"
+	}
+	fi, err := l.pub.PlaceUpload(actorCtx(ctx, p), t.pub(), u, path)
+	l.audit(ctx, p, "file.place_upload", t, err, map[string]any{"path": path, "upload": uploadID})
+	if err != nil {
+		return Change{}, err
+	}
+	return Change{Path: fi.Path, Kind: kind, Size: fi.Size}, nil
+}
+
+// ResizeImages makes images of a target at most o.MaxSide pixels on their longest side.
+func (l *Layer) ResizeImages(ctx context.Context, p Principal, t Target, paths []string, o ImageOpts) ([]ImageResult, error) {
+	if err := l.allow(ctx, p, t, writeAccess); err != nil || p.Kind == KindMCP {
+		if err == nil {
+			err = ErrDenied
+		}
+		l.audit(ctx, p, "images.resize", t, err, map[string]any{"count": len(paths)})
+		return nil, err
+	}
+	if len(paths) == 0 || len(paths) > MaxResizeImages {
+		return nil, &publish.Error{Code: "images.count", Params: map[string]any{"max": MaxResizeImages}}
+	}
+	res, err := l.pub.ResizeImages(actorCtx(ctx, p), t.pub(), paths, o)
+	l.audit(ctx, p, "images.resize", t, err, map[string]any{"count": len(paths), "max_side": o.MaxSide, "webp": o.WebP})
+	return res, err
+}
+
+// MaxResizeImages bounds one ResizeImages call; the worker does one image at a time.
+const MaxResizeImages = 50
+
+// DeleteSessionData removes an agent session's open draft and its files (session delete).
+func (l *Layer) DeleteSessionData(ctx context.Context, sessionID string) error {
+	return l.pub.DeleteSessionData(ctx, sessionID)
 }
