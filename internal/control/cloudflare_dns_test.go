@@ -858,3 +858,62 @@ func TestDomainTwin(t *testing.T) {
 		t.Fatalf("unauthenticated: %d", rec.Code)
 	}
 }
+
+// A site moved from another server: its apex already points here through Cloudflare's proxy,
+// while www is still a CNAME to the old host. The plan keeps the apex record untouched and
+// replaces only the www CNAME with this server's record, each name keeping its own proxy
+// setting: a proxied CNAME becomes a proxied A, a DNS-only one stays DNS-only.
+func TestCloudflareDNSMigratedSiteKeepsApexAndReplacesWWW(t *testing.T) {
+	t.Parallel()
+	for _, wwwProxied := range []bool{true, false} {
+		fake := newFakeCloudflare(t)
+		fake.add("tok-valid", &fakeCFAccount{
+			zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+			records: map[string][]fakeCFRecord{
+				"z1": {
+					{ID: "apex", Type: "A", Name: "example.com", Content: "192.0.2.10", TTL: 1, Proxied: true},
+					{ID: "www", Type: "CNAME", Name: "www.example.com", Content: "old-host.example.net", TTL: 1, Proxied: wwwProxied},
+				},
+			},
+		})
+		e := newCFEnv(t, fake)
+		e.s.cfg.PublicIPs = "192.0.2.10"
+		cookie, csrf := e.login()
+		connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+		siteID := siteWithDomains(t, e, cookie, csrf, "example.com", "www.example.com")
+
+		_, pv := cfDNSPreviewReq(t, e, cookie, siteID, "example.com")
+		if len(pv.Changes) != 2 {
+			t.Fatalf("www proxied=%v: changes: %+v", wwwProxied, pv.Changes)
+		}
+		del, add := pv.Changes[0], pv.Changes[1]
+		if add.Op == "delete" {
+			del, add = add, del
+		}
+		if del.Op != "delete" || del.RecordID != "www" || del.Type != "CNAME" ||
+			add.Op != "create" || add.New == nil || add.New.Type != "A" || add.New.Name != "www.example.com" ||
+			add.New.Content != "192.0.2.10" || add.New.Proxied != wwwProxied {
+			t.Fatalf("www proxied=%v: changes: %+v / %+v", wwwProxied, del, add.New)
+		}
+		r := cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/dns/apply", `{"domain":"example.com","confirm":"`+pv.Confirm+`"}`)
+		if r.Code != 200 {
+			t.Fatalf("apply: %d %s", r.Code, r.Body.String())
+		}
+		for _, w := range fake.dnsWriteLog() {
+			if w.ID == "apex" {
+				t.Fatalf("the apex record was written: %+v", w)
+			}
+		}
+		fake.mu.Lock()
+		recs := append([]fakeCFRecord(nil), fake.accounts["tok-valid"].records["z1"]...)
+		fake.mu.Unlock()
+		got := map[string]fakeCFRecord{}
+		for _, rec := range recs {
+			got[rec.Type+" "+rec.Name] = rec
+		}
+		apex, www := got["A example.com"], got["A www.example.com"]
+		if len(recs) != 2 || apex.ID != "apex" || !apex.Proxied || www.Content != "192.0.2.10" || www.Proxied != wwwProxied {
+			t.Fatalf("www proxied=%v: records after apply: %+v", wwwProxied, recs)
+		}
+	}
+}
