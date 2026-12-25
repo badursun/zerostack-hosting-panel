@@ -28,7 +28,7 @@
 <p align="center"><sub>The ZeroStack panel — Overview with the side menu (sample data).</sub></p>
 
 > [!IMPORTANT]
-> `v0.2.1` is the current stable release of ZeroStack. This list says what has been tried outside our own tests and what
+> `v0.2.2` is the current stable release of ZeroStack. This list says what has been tried outside our own tests and what
 > has not, so you can judge it for your own sites.
 >
 > Tried on a real server or with a real account: installation behind Traefik; signed updates from the panel between
@@ -230,7 +230,7 @@ Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deplo
 
 ### Is ZeroStack ready for production?
 
-`v0.2.1` is the current stable release: you can use it for your own static websites, with its limits in mind. It has one administrator account and no customer accounts. It is a young project that has run on few real servers; the list at the top of this page says what has not been tried yet. Until `v1.0.0`, only the latest release receives security fixes, so keep it up to date, and connect a backup before you rely on it. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases. More: [Running ZeroStack](deploy/OPERATIONS.md) and [SECURITY.md](SECURITY.md).
+`v0.2.2` is the current stable release: you can use it for your own static websites, with its limits in mind. It has one administrator account and no customer accounts. It is a young project that has run on few real servers; the list at the top of this page says what has not been tried yet. Until `v1.0.0`, only the latest release receives security fixes, so keep it up to date, and connect a backup before you rely on it. In this release, publish only site content and Git repositories prepared by people you trust; additional limits for untrusted content will arrive in later releases. More: [Running ZeroStack](deploy/OPERATIONS.md) and [SECURITY.md](SECURITY.md).
 
 ### Do contact forms work on a static site?
 
