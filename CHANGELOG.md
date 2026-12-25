@@ -12,15 +12,26 @@ A small release of fixes from the first days of v0.2.0 on a live panel.
 
 ### Changed
 
-- **Site agent without a provider** — when no AI provider is set up, the agent sheet says so up front, with a button to Settings → AI, instead of offering a session that cannot run. Earlier sessions stay readable and their drafts can still be published; a provider added meanwhile shows when the sheet opens again.
-- **One account per AI provider** — the add picker shows a provider that is already added as added, and the server refuses a second one of the same kind (`agent.provider_exists`); another key goes into the provider's own entry. Installations that already have two of one kind keep both.
-- **Release notes** — the update page shows a short summary of the notes, and "What changes" opens them in full in a sheet. "What's new" is a sheet as well, and after an update it opens by itself, because closing the update sheet loads the new version's panel.
+- **Site agent without a provider** — when no AI provider is set up, the agent sheet says so up front, with a "Go to AI settings" button, instead of offering a session that cannot run. Earlier sessions stay readable and their drafts can still be published; a provider added meanwhile shows when the sheet opens again.
+- **One account per AI provider** — the add picker shows a provider that is already added as added, and the server refuses a second one of the same kind (`agent.provider_exists`); another key goes into the provider's own entry. With every provider added, Add provider is off and a line says why. Installations that already have two of one kind keep both.
+- **Release notes** — the update page shows a short summary of the notes, and "What changes" opens them in full in a sheet. "What's new" is a sheet as well, and after an update it opens by itself, because closing the update sheet loads the new version's panel. Headings lose their brackets and indented items show as a nested list.
 - **The reminder to copy the secret key** can be closed for good; it stays closed on every device. Settings → Security keeps the key's information and the confirmation.
-- **Notifications** now appear at the top of the screen, right below the top bar or a sheet's header, clear of its close button.
+- **Notifications** now appear at the top of the screen, right below the top bar or a sheet's header, clear of its close button. They let clicks and taps through to what is underneath; only their close button takes the pointer.
+- **Dashboard server card** shows when its last values were taken.
+- **Saved keys** — the placeholder of a saved key is shorter ("••••123 · saved") so it fits on phones; a line under the empty field says that typing a new value replaces it.
 
 ### Fixed
 
 - The overview showed a full processor right after the panel restarted: the first load sample now covers a real interval.
+- Picking a provider in a new agent session right after opening Settings → AI left a blank page.
+- A second MCP connection on the same day failed because the default name already existed; the dated name now gets a number ("Claude, 25 Dec (2)").
+- AI providers: a vendor added meanwhile in another window is refreshed and marked as added after the refusal, and choosing another vendor clears the error.
+- The MCP client tabs stay on one line on phones and scroll sideways.
+- Select fields start their text at the left; the model price line wraps instead of being cut off; an empty agent session list no longer draws a double line; audit details of an agent turn show readable labels.
+
+### Development
+
+- CI runs only the browser tests a pull request to develop needs, runs integration and install in parallel parts (skipped for screen-only changes), and `make clean-local` removes local build and test leftovers.
 
 ## [0.2.0] - 2026-12-24
 
