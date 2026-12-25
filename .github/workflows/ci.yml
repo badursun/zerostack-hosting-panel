@@ -41,6 +41,8 @@ jobs:
         run: scripts/ci-e2e-select-test.sh
       - name: Integration skip rule
         run: scripts/ci-integration-changes-test.sh
+      - name: No install target is left out
+        run: scripts/check-install-parts.sh
       - name: What's new rule
         run: scripts/check-whats-new-test.sh
       # Towards main the release's list must be there: English and Turkish, 3 to 6 items, none
@@ -197,15 +199,27 @@ jobs:
       - name: ${{ matrix.part }}
         run: ${{ matrix.run }}
 
+  # Installations from scratch, alone and beside Traefik, Caddy and nginx, in two parts beside each
+  # other. Every target of scripts/install-smoke.sh is in exactly one part (hygiene checks it).
   install:
-    name: install
+    name: install (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: own-proxy
+            targets: caddy traefik standalone
+          - part: existing-proxy
+            targets: existing-traefik existing-traefik-missing existing-traefik-workingdir existing-traefik-env existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Installations from scratch, alone and beside Traefik and Caddy
+      - name: Installations from scratch (${{ matrix.part }})
         run: make install-smoke
+        env:
+          SMOKE_ONLY: ${{ matrix.targets }}
 
   # In parts beside each other, each with a server of its own. All projects of playwright.config.ts are in
   # exactly one part; the first step fails when one is missing. With a selection every part runs
