@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/badursun/zerostack-hosting-panel/internal/cloudflare"
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/sites"
 )
 
 // P11.3 Cloudflare DNS record preview and explicit-confirmation apply.
@@ -161,12 +163,14 @@ func parseCFProxied(raw string) (bool, error) {
 	}
 }
 
-// cfDNSPlanInputs reads the live Cloudflare state needed for one domain, which the caller has
-// checked to be a site's own or free for a new site: the matched zone, the exact-name A/AAAA/CNAME records (nothing else) and the desired records.
-// New records inherit proxied from any existing managed record at this name (so replacing a
-// proxied CNAME keeps Cloudflare in front); when there are no managed records at all, the
-// optional requestedProxied parameter decides (default false).
-func (s *Server) cfDNSPlanInputs(ctx context.Context, domain string, requestedProxied bool) (cfZoneRef, []cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
+// cfDNSPlanInputs reads the live Cloudflare state needed for a domain, which the caller has
+// checked to be a site's own or free for a new site, and for its www twin when twin is not
+// empty: the matched zone, the exact-name A/AAAA/CNAME records (nothing else) and the desired
+// records. A twin in another zone is left out. New records inherit proxied from any existing
+// managed record at their name (so replacing a proxied CNAME keeps Cloudflare in front); when
+// a name has no managed records at all, the optional requestedProxied parameter decides
+// (default false).
+func (s *Server) cfDNSPlanInputs(ctx context.Context, domain, twin string, requestedProxied bool) (cfZoneRef, []cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
 	accounts, err := s.cloudflareAccounts(ctx)
 	if err != nil {
 		return cfZoneRef{}, nil, nil, err
@@ -174,8 +178,7 @@ func (s *Server) cfDNSPlanInputs(ctx context.Context, domain string, requestedPr
 	if len(accounts) == 0 {
 		return cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNotConfigured}
 	}
-	desired, err := s.cfPublicDNSRecords(domain)
-	if err != nil {
+	if _, err := s.cfPublicDNSRecords(domain); err != nil {
 		return cfZoneRef{}, nil, nil, err
 	}
 	zones, missing, problems := s.collectCFZones(ctx, accounts)
@@ -193,9 +196,30 @@ func (s *Server) cfDNSPlanInputs(ctx context.Context, domain string, requestedPr
 		}
 		return cfZoneRef{}, nil, nil, &cloudflare.Error{Code: cloudflare.CodeNoZone, Params: map[string]any{"unmatched": []string{domain}}}
 	}
-	recs, err := s.cf.ListDNSRecords(ctx, z.Token, z.ID, domain)
+	names := []string{domain}
+	if tz, ok := matchCFZone(twin, zones); twin != "" && ok && tz.ID == z.ID {
+		names = append(names, twin)
+	}
+	existing, desired := []cloudflare.DNSRecord{}, []cloudflare.DNSRecord{}
+	for _, name := range names {
+		e, d, err := s.cfNameRecords(ctx, z, name, requestedProxied)
+		if err != nil {
+			return cfZoneRef{}, nil, nil, err
+		}
+		existing, desired = append(existing, e...), append(desired, d...)
+	}
+	return z, existing, desired, nil
+}
+
+// cfNameRecords returns the managed records at one exact name and the ones it should have.
+func (s *Server) cfNameRecords(ctx context.Context, z cfZoneRef, name string, requestedProxied bool) ([]cloudflare.DNSRecord, []cloudflare.DNSRecord, error) {
+	desired, err := s.cfPublicDNSRecords(name)
 	if err != nil {
-		return cfZoneRef{}, nil, nil, err
+		return nil, nil, err
+	}
+	recs, err := s.cf.ListDNSRecords(ctx, z.Token, z.ID, name)
+	if err != nil {
+		return nil, nil, err
 	}
 	existing := []cloudflare.DNSRecord{}
 	for _, r := range recs {
@@ -203,7 +227,7 @@ func (s *Server) cfDNSPlanInputs(ctx context.Context, domain string, requestedPr
 		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
 			continue // other record types at this name are never touched
 		}
-		if !strings.EqualFold(r.Name, domain) {
+		if !strings.EqualFold(r.Name, name) {
 			continue
 		}
 		existing = append(existing, r)
@@ -222,7 +246,41 @@ func (s *Server) cfDNSPlanInputs(ctx context.Context, domain string, requestedPr
 	for i := range desired {
 		desired[i].Proxied = desiredProxied
 	}
-	return z, existing, desired, nil
+	return existing, desired, nil
+}
+
+// cfSiteTwin returns the site's own www twin of domain (www.<apex> or the apex), or "".
+func cfSiteTwin(site publish.Site, domain string) string {
+	twin, err := cfOwnedDomain(site, sites.WWWTwin(domain))
+	if err != nil {
+		return ""
+	}
+	return twin
+}
+
+// cfDNSPlanChanges builds the plan name by name (a domain and its www twin): each name's
+// records are compared only with what that name should have.
+func cfDNSPlanChanges(existing, desired []cloudflare.DNSRecord) []cfDNSChange {
+	changes := []cfDNSChange{}
+	var names []string
+	for _, d := range desired {
+		if !slices.Contains(names, d.Name) {
+			names = append(names, d.Name)
+		}
+	}
+	at := func(records []cloudflare.DNSRecord, name string) []cloudflare.DNSRecord {
+		out := []cloudflare.DNSRecord{}
+		for _, r := range records {
+			if strings.EqualFold(r.Name, name) {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	for _, name := range names {
+		changes = append(changes, cfDNSChanges(at(existing, name), at(desired, name))...)
+	}
+	return changes
 }
 
 // cfDNSChanges builds the plan from the exact-name managed records and the desired records.
@@ -313,7 +371,7 @@ func (s *Server) previewSiteCloudflareDNS(w http.ResponseWriter, r *http.Request
 		s.writeCloudflareError(w, r, err)
 		return
 	}
-	s.writeCFDNSPreview(w, r, domain, requestedProxied)
+	s.writeCFDNSPreview(w, r, domain, cfSiteTwin(site, domain), requestedProxied)
 }
 
 // previewNewSiteDNS shows what a new site would change in DNS before the site exists. It only
@@ -330,16 +388,24 @@ func (s *Server) previewNewSiteDNS(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	s.writeCFDNSPreview(w, r, domain, requestedProxied)
+	// With "Also answer www" the new site's twin (when free) is fixed in the same change.
+	twin := ""
+	if v := r.URL.Query().Get("www"); v == "1" || v == "true" {
+		if twin, err = s.pub.FreeTwin(r.Context(), domain); err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+	}
+	s.writeCFDNSPreview(w, r, domain, twin, requestedProxied)
 }
 
-func (s *Server) writeCFDNSPreview(w http.ResponseWriter, r *http.Request, domain string, requestedProxied bool) {
-	z, existing, desired, err := s.cfDNSPlanInputs(r.Context(), domain, requestedProxied)
+func (s *Server) writeCFDNSPreview(w http.ResponseWriter, r *http.Request, domain, twin string, requestedProxied bool) {
+	z, existing, desired, err := s.cfDNSPlanInputs(r.Context(), domain, twin, requestedProxied)
 	if err != nil {
 		s.writeCloudflareError(w, r, err)
 		return
 	}
-	changes := cfDNSChanges(existing, desired)
+	changes := cfDNSPlanChanges(existing, desired)
 	writeJSON(w, http.StatusOK, cfDNSPreview{
 		Domain: domain, Zone: cfDNSZone(z), Current: existing, Desired: desired,
 		Changes: changes, HasChanges: len(changes) > 0,
@@ -380,14 +446,14 @@ func (s *Server) applySiteCloudflareDNS(w http.ResponseWriter, r *http.Request) 
 	var z cfZoneRef
 	var existing, desired []cloudflare.DNSRecord
 	if err == nil {
-		z, existing, desired, err = s.cfDNSPlanInputs(ctx, domain, requestedProxied)
+		z, existing, desired, err = s.cfDNSPlanInputs(ctx, domain, cfSiteTwin(site, domain), requestedProxied)
 	}
 	if err != nil {
 		s.audited(r, "cloudflare.dns_apply", site.ID, err, map[string]any{"domain": strings.TrimSpace(in.Domain)})
 		s.writeCloudflareError(w, r, err)
 		return
 	}
-	changes := cfDNSChanges(existing, desired)
+	changes := cfDNSPlanChanges(existing, desired)
 	details := map[string]any{"domain": domain, "zone_id": z.ID, "zone_name": z.Name, "account_id": z.AccountID, "changes": changes}
 	if confirm != cfDNSConfirmToken(domain, z, existing, desired) {
 		err = &cloudflare.Error{Code: cloudflare.CodeDNSChanged}

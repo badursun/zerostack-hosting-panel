@@ -3,6 +3,8 @@ export type Domain = {
   display: string
   primary: boolean
   redirect: boolean
+  /** A registrable name (example.com): the panel offers www.<apex> beside it. */
+  apex?: boolean
   proxy_state: string
   tls_state: string
   dns_state?: string

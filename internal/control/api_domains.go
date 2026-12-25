@@ -10,6 +10,7 @@ import (
 
 	"github.com/badursun/zerostack-hosting-panel/internal/proxy"
 	"github.com/badursun/zerostack-hosting-panel/internal/publish"
+	"github.com/badursun/zerostack-hosting-panel/internal/sites"
 )
 
 // retryPause limits certificate requests per domain: certificate authorities allow only a
@@ -38,6 +39,7 @@ func (g *retryGate) take(domain string, now time.Time) time.Duration {
 
 func (s *Server) domainRoutes() []route {
 	return []route{
+		{http.MethodGet, "/api/domains/twin", true, s.domainTwin},
 		{http.MethodPost, "/api/sites/{id}/domains/check", true, s.checkDomains},
 		{http.MethodPost, "/api/sites/{id}/domains/{domain}/certificate", true, s.retryCertificate},
 	}
@@ -168,4 +170,24 @@ func (s *Server) withdrawDomain(ctx context.Context, id, domain string) error {
 		time.Sleep(s.proxySettle) // Traefik batches file changes; let it see the removal
 	}
 	return nil
+}
+
+// domainTwin tells the forms whether a name has a www twin (www.<apex> for an apex, the apex for
+// www.<apex>) and whether that twin is still free, so they can offer "Also answer www". A name
+// that is not valid simply has no twin here; the form explains the name itself.
+func (s *Server) domainTwin(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"domain": "", "twin": "", "twin_display": "", "twin_free": false}
+	d, err := sites.NormalizeDomain(r.URL.Query().Get("domain"))
+	if err == nil {
+		out["domain"] = d
+		if twin := sites.WWWTwin(d); twin != "" {
+			free, err := s.pub.FreeTwin(r.Context(), d)
+			if err != nil {
+				s.writeDomainError(w, r, err)
+				return
+			}
+			out["twin"], out["twin_display"], out["twin_free"] = twin, sites.DisplayDomain(twin), free != ""
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
