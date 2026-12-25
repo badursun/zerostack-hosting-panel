@@ -179,7 +179,7 @@ test('turnstile: set up a shared widget with Cloudflare, then enter manual keys 
     await forms.getByRole('button', { name: /Turnstile protection/ }).click()
     const secretInput = sheet.getByLabel('Secret key')
     await expect(secretInput).toHaveValue('')
-    await expect(secretInput).toHaveAttribute('placeholder', '•••••••••••• · saved')
+    await expect(secretInput).toHaveAttribute('placeholder', '•••• · saved')
     await expect(sheet.getByText('Type a new value to replace it.')).toBeVisible()
     // The placeholder fits the input on every size; nothing of it is cut off.
     const fits = await secretInput.evaluate((el: HTMLInputElement) => {

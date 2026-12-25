@@ -44,7 +44,7 @@ export function SecretField({ stored, storedHint, hint, placeholder, value, ...p
       {...props}
       type="password"
       value={value}
-      placeholder={saved ? t('secret.savedPlaceholder', { hint: storedHint || '••••••••••••' }) : placeholder}
+      placeholder={saved ? t('secret.savedPlaceholder', { hint: storedHint || '••••' }) : placeholder}
       hint={stored ? (saved ? t('secret.savedHint') : undefined) : hint}
     />
   )

@@ -35,7 +35,7 @@ it('uses a generic mask when the API has no hint and keeps the normal hint befor
       <SecretField id="new-key" label="New API key" hint="Stored encrypted and never shown again." placeholder="sk-…" value="" onChange={() => {}} />
     </I18nProvider>,
   )
-  expect(screen.getByLabelText('API key')).toHaveAttribute('placeholder', '•••••••••••• · saved')
+  expect(screen.getByLabelText('API key')).toHaveAttribute('placeholder', '•••• · saved')
   expect(screen.getByLabelText('New API key')).toHaveAttribute('placeholder', 'sk-…')
   expect(screen.getByText('Stored encrypted and never shown again.')).toBeInTheDocument()
 })
