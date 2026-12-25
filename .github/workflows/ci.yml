@@ -349,8 +349,19 @@ jobs:
           args=($(printf -- '--project=%s ' $PROJECTS))
           # shellcheck disable=SC2206 # the specs are a space-separated list of paths
           [ "$E2E" = full ] || args+=(--pass-with-no-tests $SPECS)
-          [ "$TOTAL" = 1 ] || args+=(--shard="$SHARD/$TOTAL")
-          pnpm --dir web exec playwright test "${args[@]}"
+          if [ "$TOTAL" = 1 ]; then
+            pnpm --dir web exec playwright test "${args[@]}"
+            exit 0
+          fi
+          # Sharded: each project is split on its own. Playwright splits the tests of all the given
+          # projects in order, so one shard would get most of a part's long project. A project with
+          # a single spec file has nothing in the other shard.
+          status=0
+          for project in $PROJECTS; do
+            PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$project" pnpm --dir web exec playwright test \
+              --project="$project" --shard="$SHARD/$TOTAL" --pass-with-no-tests || status=1
+          done
+          exit "$status"
         env:
           CI: "1"
           PROJECTS: ${{ matrix.projects }}
