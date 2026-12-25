@@ -4,6 +4,7 @@
 # A push to develop runs hygiene and check only: the merged pull request ran the rest.
 # Towards develop the browser tests run only the specs the change needs (scripts/e2e-map.txt via
 # scripts/ci-e2e-select.sh; unknown or shared paths run them all); towards main they all run.
+# The full browser suite is split into shards, each part on two machines; a selection runs whole.
 # Towards develop the integration and install jobs are skipped when only panel screens, their
 # browser tests or documentation changed (scripts/ci-integration-changes.sh); towards main they run.
 # Towards develop, check reuses Go's cached test results for packages whose inputs did not change
@@ -62,6 +63,8 @@ jobs:
       specs: ${{ steps.paths.outputs.specs }}
       pickers: ${{ steps.paths.outputs.pickers }}
       integration: ${{ steps.paths.outputs.integration }}
+      shards: ${{ steps.shards.outputs.list }}
+      shard_total: ${{ steps.shards.outputs.total }}
     steps:
       # A pull request is checked out as its merge commit: the first parent is the target branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,6 +105,16 @@ jobs:
           fi
           printf '%s\n' "$integration" | grep -v '^reason=' | tee -a "$GITHUB_OUTPUT"
           echo "Integration and install: $(printf '%s\n' "$integration" | sed -n 's/^reason=//p')" >> "$GITHUB_STEP_SUMMARY"
+      # The full suite takes the longest, so each part runs it split over this many machines
+      # (Playwright --shard, by spec file). A selection is short: one machine per part.
+      - name: Browser test shards
+        id: shards
+        env:
+          E2E: ${{ steps.paths.outputs.e2e }}
+        run: |
+          if [ "$E2E" = full ]; then total=2; else total=1; fi
+          echo "total=$total" >> "$GITHUB_OUTPUT"
+          echo "list=[$(seq -s, 1 "$total")]" >> "$GITHUB_OUTPUT"
 
   check:
     name: check
@@ -227,7 +240,7 @@ jobs:
   # exactly one part; the first step fails when one is missing. With a selection every part runs
   # the selected specs; a part none of them has tests for passes.
   e2e:
-    name: e2e (${{ matrix.part }})
+    name: e2e (${{ matrix.part }} ${{ matrix.shard }}/${{ needs.changes.outputs.shard_total }})
     needs: changes
     if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.e2e != 'none'
     runs-on: ubuntu-latest
@@ -235,8 +248,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.shards) }}
+        part: [desktop, phone, webkit]
         include:
-          # The picker tests run in the desktop part, with every project of their own config.
+          # The picker tests run in the desktop part's first shard, with every project of their own config.
           - part: desktop
             projects: desktop tablet
             pickers: true
@@ -334,20 +349,34 @@ jobs:
           args=($(printf -- '--project=%s ' $PROJECTS))
           # shellcheck disable=SC2206 # the specs are a space-separated list of paths
           [ "$E2E" = full ] || args+=(--pass-with-no-tests $SPECS)
-          pnpm --dir web exec playwright test "${args[@]}"
+          if [ "$TOTAL" = 1 ]; then
+            pnpm --dir web exec playwright test "${args[@]}"
+            exit 0
+          fi
+          # Sharded: each project is split on its own. Playwright splits the tests of all the given
+          # projects in order, so one shard would get most of a part's long project. A project with
+          # a single spec file has nothing in the other shard.
+          status=0
+          for project in $PROJECTS; do
+            PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$project" pnpm --dir web exec playwright test \
+              --project="$project" --shard="$SHARD/$TOTAL" --pass-with-no-tests || status=1
+          done
+          exit "$status"
         env:
           CI: "1"
           PROJECTS: ${{ matrix.projects }}
           E2E: ${{ needs.changes.outputs.e2e }}
           SPECS: ${{ needs.changes.outputs.specs }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ needs.changes.outputs.shard_total }}
       - name: Picker browser tests
-        if: matrix.pickers && needs.changes.outputs.pickers == 'true'
+        if: matrix.pickers && matrix.shard == 1 && needs.changes.outputs.pickers == 'true'
         run: pnpm --dir web exec playwright test -c playwright.pickers.config.ts
         env:
           CI: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report-${{ matrix.part }}
+          name: playwright-report-${{ matrix.part }}-${{ matrix.shard }}
           path: web/playwright-report
           retention-days: 7
