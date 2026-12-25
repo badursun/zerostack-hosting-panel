@@ -1,13 +1,12 @@
 # Troubleshooting
 
 What you see, why it happens and what to do. Quoted panel texts are the English ones; the
-[Turkish page](TROUBLESHOOTING.tr.md) quotes the Turkish ones. Run the commands in the folder that has
-`compose.yml` and `.env` (after `deploy/install.sh` that is `/opt/zerostack`). They are for Docker Compose; without
-Docker see [systemd](systemd/README.md). Everything else about running ZeroStack: [OPERATIONS.md](OPERATIONS.md).
+[Turkish page](TROUBLESHOOTING.tr.md) quotes the Turkish ones. Most fixes are in the panel. Where
+a command is needed, run it in the folder that has `compose.yml` and `.env` (after `deploy/install.sh` that is
+`/opt/zerostack`). The commands are for Docker Compose; without Docker see [systemd](systemd/README.md). Everything else about running ZeroStack: [OPERATIONS.md](OPERATIONS.md).
 
 | What you see | |
 |---|---|
-| Settings > Update says the image is still an older version | [Fix](#image-still-old) |
 | No "What's new" after the update from v0.2.0 | [Fix](#whats-new-missing) |
 | "The update did not finish." and the old version runs again | [Fix](#update-rolled-back) |
 | Settings > Update shows a command instead of an update button | [Fix](#update-shows-command) |
@@ -17,34 +16,6 @@ Docker see [systemd](systemd/README.md). Everything else about running ZeroStack
 | `curl` on the server gets a Cloudflare challenge page | [Fix](#cloudflare-challenge) |
 | "431 Request Header Fields Too Large" | [Fix](#error-431) |
 | The panel does not open, the sites do | [Fix](#panel-down) |
-
-<a id="image-still-old"></a>
-## The image is still an older version
-
-**Symptom.** After an update from the panel, Settings > Update shows: "The image/base binary is still v0.2.0; the panel
-is running v0.2.1 from an in-app update. Update the image too so admin commands such as rollback use the current
-release."
-
-**Cause.** This is how updates from the panel work: the new release is installed in the data folder, under
-`releases/`, and `ZEROSTACK_IMAGE` in `.env` keeps pointing to the image you installed. The sites are not affected. The
-message comes back after every update from the panel, until the image is updated too.
-
-**Fix.** Set `TAG` to the version the panel runs now (Settings > Update > Version), then:
-
-```sh
-TAG=vX.Y.Z
-digest=$(curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")
-case "$digest" in sha256:*) ;; *) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
-hex=${digest#sha256:}
-case "$hex" in ""|*[!0-9a-f]*) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
-[ "${#hex}" -eq 64 ] || { echo "invalid IMAGE_DIGEST" >&2; exit 1; }
-cp .env .env.bak
-sed -i "s|^ZEROSTACK_IMAGE=.*|ZEROSTACK_IMAGE=ghcr.io/badursun/zerostack@$digest|" .env
-docker compose pull control origin
-docker compose up -d control origin
-```
-
-The last command recreates both containers, so the panel and the sites are away for a moment.
 
 <a id="whats-new-missing"></a>
 ## No "What's new" after the update from v0.2.0
@@ -64,11 +35,8 @@ Later Settings > Update says: "Version v0.2.1 did not start before and is not of
 **Cause.** The new version did not pass its test of up to two minutes after the restart. ZeroStack went back to the old
 version and to the database as it was before the update. Changes made in the panel during the test are lost.
 
-**Fix.** Nothing has to be repaired. The log says why it failed; the next release is offered as usual.
-
-```sh
-docker compose logs --tail 100 control
-```
+**Fix.** Nothing has to be repaired and there is nothing to run. Wait for the next release; Settings > Update offers it as
+usual.
 
 <a id="update-shows-command"></a>
 ## Settings > Update shows a command instead of an update button
@@ -93,7 +61,8 @@ docker compose up -d control
 **Cause.** Five wrong passwords came from your address, or twenty from its range. The wait grows up to an hour. When
 the panel's address goes through a CDN such as Cloudflare's proxy, all its visitors can count as one address.
 
-**Fix.** Wait, or set a new password. That ends every wait and signs out everyone:
+**Fix.** Wait until the time shown is over, then sign in. If you forgot the password, set a new one on the server; that
+ends every wait and signs out everyone:
 
 ```sh
 docker compose exec control zerostack admin reset-password
@@ -110,15 +79,16 @@ again."
 
 **Cause.** `ZEROSTACK_SECRET_KEY` in `.env` is not the key they were stored with.
 
-**Fix.** If you still have the old key, put it back into `.env` and run:
+**Fix.** Settings > Security lists them; enter each one again where it is set.
+
+If there are many and you still have the old key, put it back into `.env` instead and run the command below. What you
+entered with the other key since then has to be entered again.
 
 ```sh
 docker compose up -d
 ```
 
-What you entered since then with the other key has to be entered again. If the old key is lost, enter the marked ones
-again; Settings > Security lists which ones. To change the key without losing anything, use
-[`admin rotate-key`](OPERATIONS.md#changing-the-secret-key).
+To change the key without losing anything, use [`admin rotate-key`](OPERATIONS.md#changing-the-secret-key).
 
 <a id="no-certificate"></a>
 ## A domain has no SSL certificate
@@ -129,11 +99,7 @@ few minutes after DNS starts pointing here."
 **Cause.** Most often the domain's DNS does not point to this server yet, or only since a moment ago.
 
 **Fix.** Compare the domain's DNS record with the one the panel shows, wait a few minutes and select "Check now". If
-it stays, the log says what went wrong:
-
-```sh
-docker compose logs --tail 100 control
-```
+it stays, open Settings > Server > "Open the setup steps": it checks the web server.
 
 <a id="cloudflare-challenge"></a>
 ## `curl` on the server gets a Cloudflare challenge page

@@ -9,22 +9,17 @@ import (
 	"testing"
 )
 
-// The troubleshooting pages are found by what the panel says and linked from it, so they quote
-// its texts exactly, keep their anchors, and show the same image commands as OPERATIONS.md.
+// People find the troubleshooting pages by what the panel says, so the pages quote its texts
+// exactly, and both languages have the same entries.
 func TestTroubleshootingPagesMatchThePanel(t *testing.T) {
 	root := filepath.Join("..", "..")
-	params := strings.NewReplacer("{image}", "v0.2.0", "{version}", "v0.2.1", "{retry_after}", "60", "{count}", "3")
+	params := strings.NewReplacer("{version}", "v0.2.1", "{retry_after}", "60", "{count}", "3")
 	keys := []string{
-		"update.imageOutdated", "update.result.rolledBackTitle", "update.result.rolledBackBody", "update.reason.blocked",
-		"update.imageHint", "errors.auth.rate_limited", "keyBackup.otherKeyNotice", "domains.title", "domain.detail.tlsPending", "domains.checkNow",
+		"update.result.rolledBackTitle", "update.result.rolledBackBody", "update.reason.blocked",
+		"update.imageHint", "errors.auth.rate_limited", "keyBackup.otherKeyNotice", "domains.title", "domain.detail.tlsPending", "domains.checkNow", "onboarding.openAgain",
 	}
 	anchor := regexp.MustCompile(`<a id="([^"]+)"></a>\n## `)
-	commands := regexp.MustCompile(`(?s)\nTAG=v[^\n]+\n(.*?)` + "```")
 	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	want := commands.FindStringSubmatch(string(readText(t, filepath.Join(root, "deploy", "OPERATIONS.md"))))
-	if want == nil {
-		t.Fatal("OPERATIONS.md: the image commands were not found")
-	}
 	var anchors [][]string
 	for lang, name := range map[string]string{"en": "TROUBLESHOOTING.md", "tr": "TROUBLESHOOTING.tr.md"} {
 		page := string(readText(t, filepath.Join(root, "deploy", name)))
@@ -44,9 +39,6 @@ func TestTroubleshootingPagesMatchThePanel(t *testing.T) {
 				t.Errorf("%s does not quote %s: %q", name, key, text)
 			}
 		}
-		if got := commands.FindStringSubmatch(page); got == nil || got[1] != want[1] {
-			t.Errorf("%s: the image commands differ from OPERATIONS.md", name)
-		}
 		var ids []string
 		for _, m := range anchor.FindAllStringSubmatch(page, -1) {
 			ids = append(ids, m[1])
@@ -54,8 +46,8 @@ func TestTroubleshootingPagesMatchThePanel(t *testing.T) {
 				t.Errorf("%s: #%s is missing in the table", name, m[1])
 			}
 		}
-		if len(ids) == 0 || ids[0] != "image-still-old" { // the panel links to it
-			t.Errorf("%s: the first entry must be #image-still-old, got %q", name, ids)
+		if len(ids) == 0 {
+			t.Errorf("%s: no entries found", name)
 		}
 		anchors = append(anchors, ids)
 	}
