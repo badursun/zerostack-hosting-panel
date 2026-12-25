@@ -22,8 +22,8 @@ import { showSite } from './common'
 /** How long to wait before looking at DNS again after the lookup itself failed. */
 export const dnsRetryDelayMs = 3000
 
-/** After a site was created: whether its domain reaches this server, what is missing for that, and
- * its certificate. The check starts by itself, and keeps trying by itself while the DNS lookup
+/** After a site was created: whether each of its addresses (the main one first, then e.g. the www
+ * that forwards to it) reaches this server, what is missing for that, and its certificate. The check starts by itself, and keeps trying by itself while the DNS lookup
  * cannot be answered at all (a temporary resolver failure, not a domain without records). */
 export function DomainSetup({ site: created, dnsUpdated = false }: { site: Site; dnsUpdated?: boolean }) {
   const { t } = useI18n()
@@ -31,7 +31,8 @@ export function DomainSetup({ site: created, dnsUpdated = false }: { site: Site;
   const system = useSystem()
   const cloudflare = useCloudflareSite(created.id)
   const site = useSite(created.id).data ?? created
-  const domain = site.domains.find((d) => d.primary) ?? site.domains[0]
+  // Every address needs its own record: a www that forwards stays dead without one.
+  const domains = site.domains.toSorted((a, b) => Number(b.primary) - Number(a.primary))
   const hideUpdated = site.domains.some((d) => {
     const kind = dnsKind(d)
     return kind === 'bad' || kind === 'warn' || d.dns_state === 'error' || d.tls_edge_state === 'error' || d.tls_state === 'error'
@@ -47,8 +48,9 @@ export function DomainSetup({ site: created, dnsUpdated = false }: { site: Site;
     const timer = window.setTimeout(() => start(), dnsRetryDelayMs)
     return () => window.clearTimeout(timer)
   }, [failedCheck, start])
-  if (!domain || !system.data) return null
+  if (!domains.length || !system.data) return null
   const managed = system.data.proxy !== 'none'
+  const ips = system.data.public_ips
   const failed = check.error ?? retry.error
   return (
     <section aria-label={t('new.step.dns')} className="grid grid-cols-[minmax(0,1fr)] gap-3 border p-4">
@@ -57,8 +59,20 @@ export function DomainSetup({ site: created, dnsUpdated = false }: { site: Site;
           {t('new.dnsUpdated')}
         </p>
       )}
-      <span className="min-w-0 text-sm font-medium break-all">{domain.display}</span>
-      <DomainState siteId={site.id} domain={domain} ips={system.data.public_ips} managed={managed} cloudflare={cloudflare.data} busy={retry.isPending} onRetry={() => retry.mutate(domain.name)} />
+      {domains.map((domain) => (
+        <div key={domain.name} className="grid grid-cols-[minmax(0,1fr)] gap-3">
+          <span className="min-w-0 text-sm font-medium break-all">{domain.display}</span>
+          <DomainState
+            siteId={site.id}
+            domain={domain}
+            ips={ips}
+            managed={managed}
+            cloudflare={cloudflare.data}
+            busy={retry.isPending && retry.variables === domain.name}
+            onRetry={() => retry.mutate(domain.name)}
+          />
+        </div>
+      ))}
       {!managed && <p className="text-muted-foreground text-xs">{t('domains.noProxy')}</p>}
       <ErrorAlert message={failed ? errorMessage(t, failed) : ''} />
       <Button type="button" variant="outline" size="sm" className="w-fit" disabled={check.isPending} aria-busy={check.isPending || undefined} onClick={() => check.mutate()}>
