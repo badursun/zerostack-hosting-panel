@@ -132,4 +132,8 @@ it('a vendor added meanwhile in another window: the 409 reads the list again, an
   await waitFor(() => expect(lists).toBeGreaterThan(before))
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Vendor' }).textContent).toContain('Anthropic · added'))
   expect((screen.getByRole('button', { name: 'Save and test' }) as HTMLButtonElement).disabled).toBe(true)
+  // Picking another vendor clears the error about the old one.
+  fireEvent.click(screen.getByRole('combobox', { name: 'Vendor' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'OpenAI' }))
+  await waitFor(() => expect(screen.queryByText('This vendor is already added. To use another key, set a new API key in its entry.')).toBeNull())
 })

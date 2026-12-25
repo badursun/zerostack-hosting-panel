@@ -53,6 +53,9 @@ test('settings: AI access (MCP) tokens', async ({ page }, info) => {
   expect(body.name).toMatch(/^Claude, /)
   expect(body).toMatchObject({ scopes: ['read', 'content', 'publish', 'lifecycle'], sites: [], expires_in_days: 90, confirm_publish: false })
   await expectNoOverflow(sheet, `mcp secret ${info.project.name}`)
+  // The client tabs stay on one line on every size.
+  const tops = await sheet.getByRole('tab').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+  expect(new Set(tops).size).toBe(1)
   await page.screenshot({ path: info.outputPath('03-created.png') })
   await sheet.getByRole('tab', { name: 'Cursor' }).click()
   await expect(sheet.locator('pre')).toContainText('"Authorization": "Bearer ' + secret + '"')

@@ -211,7 +211,7 @@ function NewToken({ taken, onDone }: { taken: string[]; onDone: () => void }) {
     return (
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <p className="text-sm">{t('mcp.created.once')}</p>
-        <div role="tablist" aria-label={t('mcp.created.client')} className="flex flex-wrap gap-1 border-b">
+        <div role="tablist" data-slot="scroll-row" aria-label={t('mcp.created.client')} className="shadow-border flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0] [scrollbar-width:none]">
           {CLIENTS.map((c) => (
             <button
               key={c}
@@ -221,7 +221,7 @@ function NewToken({ taken, onDone }: { taken: string[]; onDone: () => void }) {
               aria-selected={client === c}
               aria-controls="mcp-snippet"
               onClick={() => setClient(c)}
-              className="focus-visible:ring-ring/50 -mb-px border-b-2 border-transparent px-3 py-2 text-sm outline-none focus-visible:ring-[3px] aria-selected:border-primary aria-selected:font-medium pointer-coarse:min-h-11"
+              className="focus-visible:ring-ring/50 shrink-0 border-b-2 whitespace-nowrap border-transparent px-3 py-2 text-sm outline-none focus-visible:ring-[3px] aria-selected:border-primary aria-selected:font-medium pointer-coarse:min-h-11"
             >
               {t(`mcp.client.${c}` as MessageKey)}
             </button>

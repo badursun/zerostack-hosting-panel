@@ -33,8 +33,8 @@ type SecretFieldProps = Omit<FieldProps, 'type'> & {
   storedHint?: string
 }
 
-/** A write-only secret. A stored value shows on the empty input itself as a masked placeholder,
- * without a second line of text below it. */
+/** A write-only secret. A stored value shows on the empty input itself as a short masked
+ * placeholder; a small line below says how to replace it, and goes away once typing starts. */
 export function SecretField({ stored, storedHint, hint, placeholder, value, ...props }: SecretFieldProps) {
   const { t } = useI18n()
   const empty = value === undefined || value === ''
@@ -44,8 +44,8 @@ export function SecretField({ stored, storedHint, hint, placeholder, value, ...p
       {...props}
       type="password"
       value={value}
-      placeholder={saved ? t('secret.savedPlaceholder', { hint: storedHint || '••••••••••••' }) : placeholder}
-      hint={stored ? undefined : hint}
+      placeholder={saved ? t('secret.savedPlaceholder', { hint: storedHint || '••••' }) : placeholder}
+      hint={stored ? (saved ? t('secret.savedHint') : undefined) : hint}
     />
   )
 }

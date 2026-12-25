@@ -264,7 +264,7 @@ it('shows a stored secret on the field itself instead of below it', async () => 
   const secret = await sheet.findByLabelText('Secret key')
   expect(secret).toHaveValue('')
   expect(secret).toHaveAttribute('type', 'password')
-  expect(secret).toHaveAttribute('placeholder', '•••••••••••• (saved — enter a new value to change it)')
+  expect(secret).toHaveAttribute('placeholder', '•••• · saved')
   expect(sheet.queryByText('A secret key is saved. Leave empty to keep it.')).not.toBeInTheDocument()
 })
 
