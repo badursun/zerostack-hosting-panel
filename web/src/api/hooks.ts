@@ -71,6 +71,17 @@ export const keys = {
   formMessages: (siteId: string) => ['forms', siteId, 'messages'] as const,
 }
 
+/** Whether a name has a www twin (www.<apex> for an apex, the apex for www.<apex>), and whether
+ * no site has that twin yet. An empty name asks nothing. */
+export function useDomainTwin(domain: string) {
+  return useQuery({
+    queryKey: ['domains', 'twin', domain],
+    queryFn: () => api<{ domain: string; twin: string; twin_display: string; twin_free: boolean }>('GET', `/api/domains/twin?domain=${encodeURIComponent(domain)}`),
+    enabled: !!domain,
+    staleTime: 10_000,
+  })
+}
+
 export function useSites() {
   return useQuery({
     queryKey: keys.sites,
@@ -268,7 +279,8 @@ export const cloudflareApi = {
   checkPermission: (id: string, permission: string, zone: { zone_id: string; zone: string; account_id?: string }) => api<CloudflarePermission>('POST', `/api/cloudflare/accounts/${enc(id)}/check/${enc(permission)}`, zone),
   zones: () => api<CloudflareZones>('GET', '/api/cloudflare/zones'),
   /** What a site that does not exist yet would change in DNS. */
-  dnsPreviewNew: (domain: string, proxied: boolean) => api<CloudflareDnsPreview>('GET', `/api/cloudflare/dns/preview?domain=${enc(domain)}&proxied=${proxied}`),
+  dnsPreviewNew: (domain: string, proxied: boolean, www = false) =>
+    api<CloudflareDnsPreview>('GET', `/api/cloudflare/dns/preview?domain=${enc(domain)}&proxied=${proxied}${www ? '&www=1' : ''}`),
   site: (siteId: string) => api<CloudflareSiteStatus>('GET', `/api/sites/${enc(siteId)}/cloudflare`),
   setAutoPurge: (siteId: string, auto_purge: boolean) =>
     api<{ auto_purge: boolean }>('PUT', `/api/sites/${enc(siteId)}/cloudflare`, { auto_purge }),
