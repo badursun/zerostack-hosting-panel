@@ -78,12 +78,13 @@ export function watchConsole(page: Page) {
  * a card, a table cell/row, the side menu, a sheet or a dialog. Intentional scroll areas and drag
  * handles are left alone: the code editor and the side menu's edge rail are skipped, and a table's
  * own scroll container is a boundary so cells and their contents are still checked against the
- * cell/row while a wide table may scroll as a whole. */
+ * cell/row while a wide table may scroll as a whole. A row marked data-slot="scroll-row" (tabs
+ * that scroll sideways on a phone) is a boundary the same way. */
 function auditOverflowDOM(root?: Element | Document): string[] {
   const doc = root && root.nodeType === 9 ? (root as Document) : (root?.ownerDocument ?? document)
   const scope = root && root.nodeType === 1 ? (root as Element) : (doc.documentElement as Element)
   const SKIP = '[data-testid="monaco"], .monaco-editor, [data-slot="sidebar-rail"]'
-  const BOUNDARY = '[data-slot="table-container"]'
+  const BOUNDARY = '[data-slot="table-container"], [data-slot="scroll-row"]'
   const BOX = '[data-slot="card"], [data-slot="settings-card"], [data-slot="table-row"], [data-slot="table-cell"], [data-slot="table-head"], [data-slot="sidebar-inner"], [role="dialog"], [role="alertdialog"], td, th, tr'
   const label = (el: Element) => {
     const cls = (el.getAttribute('class') ?? '')

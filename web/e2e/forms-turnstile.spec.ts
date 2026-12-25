@@ -179,8 +179,19 @@ test('turnstile: set up a shared widget with Cloudflare, then enter manual keys 
     await forms.getByRole('button', { name: /Turnstile protection/ }).click()
     const secretInput = sheet.getByLabel('Secret key')
     await expect(secretInput).toHaveValue('')
-    await expect(secretInput).toHaveAttribute('placeholder', '•••••••••••• (saved — enter a new value to change it)')
+    await expect(secretInput).toHaveAttribute('placeholder', '•••••••••••• · saved')
+    await expect(sheet.getByText('Type a new value to replace it.')).toBeVisible()
+    // The placeholder fits the input on every size; nothing of it is cut off.
+    const fits = await secretInput.evaluate((el: HTMLInputElement) => {
+      const css = getComputedStyle(el)
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.font = css.font
+      const room = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+      return { text: ctx.measureText(el.placeholder).width, room }
+    })
+    expect(fits.text, `placeholder ${JSON.stringify(fits)}`).toBeLessThanOrEqual(fits.room)
     await expect(sheet.getByText('A secret key is saved. Leave empty to keep it.')).toHaveCount(0)
+    await secretInput.scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('turnstile-saved-key.png'), animations: 'disabled' })
     await page.keyboard.press('Escape')
     await expect(sheet).toBeHidden()
