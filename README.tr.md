@@ -226,7 +226,7 @@ Kurulum aracı compose dosyalarını ve imajı seçilen GitHub sürümünden ind
 
 Sunucuda Docker içinde Traefik veya Caddy çalışıyorsa kurulum aracı onu tanır, ayarını değiştirmeden ve yeniden başlatmadan ZeroStack'i yanına kurar; diğer web sunucularını yalnızca bildirir. `--check` ne bulduğunu ve ne yapacağını gösterir, hiçbir şeyi değiştirmez. Onsuz da önce bunu gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [boş sunucuda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
 
-Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletmek](deploy/OPERATIONS.md). Bütün ayarlar: [CONFIGURATION.md](deploy/CONFIGURATION.md).
+Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletmek](deploy/OPERATIONS.md). Ters giden bir şey varsa: [Sorun giderme](deploy/TROUBLESHOOTING.tr.md). Bütün ayarlar: [CONFIGURATION.md](deploy/CONFIGURATION.md).
 
 ## SSS
 
