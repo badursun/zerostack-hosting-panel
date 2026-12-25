@@ -4,6 +4,8 @@
 # A push to develop runs hygiene and check only: the merged pull request ran the rest.
 # Towards develop the browser tests run only the specs the change needs (scripts/e2e-map.txt via
 # scripts/ci-e2e-select.sh; unknown or shared paths run them all); towards main they all run.
+# Towards develop the integration and install jobs are skipped when only panel screens, their
+# browser tests or documentation changed (scripts/ci-integration-changes.sh); towards main they run.
 # Towards develop, check reuses Go's cached test results for packages whose inputs did not change
 # and runs only the unit tests related to the change; towards main every test runs.
 name: CI
@@ -37,6 +39,10 @@ jobs:
         run: scripts/ci-changes-test.sh
       - name: Browser test selection rule
         run: scripts/ci-e2e-select-test.sh
+      - name: Integration skip rule
+        run: scripts/ci-integration-changes-test.sh
+      - name: No install target is left out
+        run: scripts/check-install-parts.sh
       - name: What's new rule
         run: scripts/check-whats-new-test.sh
       - name: Local cleanup script
@@ -55,6 +61,7 @@ jobs:
       e2e: ${{ steps.paths.outputs.e2e }}
       specs: ${{ steps.paths.outputs.specs }}
       pickers: ${{ steps.paths.outputs.pickers }}
+      integration: ${{ steps.paths.outputs.integration }}
     steps:
       # A pull request is checked out as its merge commit: the first parent is the target branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,8 +79,9 @@ jobs:
           fi
           # When the list cannot be read, everything runs.
           if ! paths="$(git diff --name-only HEAD^1 HEAD)"; then
-            printf 'heavy=true\ne2e=full\npickers=true\n' >> "$GITHUB_OUTPUT"
+            printf 'heavy=true\ne2e=full\npickers=true\nintegration=true\n' >> "$GITHUB_OUTPUT"
             echo "Browser tests: full: the changed paths could not be read" >> "$GITHUB_STEP_SUMMARY"
+            echo "Integration and install: run: the changed paths could not be read" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           printf '%s\n' "$paths"
@@ -84,8 +92,16 @@ jobs:
           else
             selection="$(printf '%s\n' "$paths" | BASE=HEAD^1 scripts/ci-e2e-select.sh)"
           fi
-          printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "$selection" | grep -v '^reason=' | tee -a "$GITHUB_OUTPUT"
           echo "Browser tests: $(printf '%s\n' "$selection" | sed -n 's/^reason=//p')" >> "$GITHUB_STEP_SUMMARY"
+          # Towards main the integration and install jobs always run.
+          if [ "$TARGET" = main ]; then
+            integration=$'integration=true\nreason=run: towards main'
+          else
+            integration="$(printf '%s\n' "$paths" | scripts/ci-integration-changes.sh)"
+          fi
+          printf '%s\n' "$integration" | grep -v '^reason=' | tee -a "$GITHUB_OUTPUT"
+          echo "Integration and install: $(printf '%s\n' "$integration" | sed -n 's/^reason=//p')" >> "$GITHUB_STEP_SUMMARY"
 
   check:
     name: check
@@ -154,36 +170,58 @@ jobs:
       - name: systemd units
         run: make systemd-check
 
+  # In parts beside each other, each on a runner of its own: the parts share nothing, and one after
+  # the other they set the pull request's wall-clock time. Every part builds its own image, as the
+  # rehearsals did before (each with its own throwaway keys).
   integration:
-    name: integration
+    name: integration (${{ matrix.part }})
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: proxies
+            run: make itest disk-full-test
+          - part: update
+            run: make update-rehearsal
+          - part: recovery
+            run: make recovery-rehearsal
+          - part: compose
+            run: make e2e-compose
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Caddy and Traefik integration tests
-        run: make itest
-      - name: Full-disk site delete and garbage collection (tmpfs)
-        run: make disk-full-test
-      - name: Update rehearsal (Docker Compose)
-        run: make update-rehearsal
-      - name: Server-loss recovery rehearsal (Docker Compose + MinIO)
-        run: make recovery-rehearsal
-      - name: Writing paths of the panel (Docker Compose + MinIO)
-        run: make e2e-compose
+      # proxies: Caddy and Traefik integration tests, then full-disk delete and garbage collection
+      # (tmpfs). update: Docker Compose update rehearsal. recovery: server-loss recovery rehearsal
+      # (Compose + MinIO). compose: writing paths of the panel (Compose + MinIO).
+      - name: ${{ matrix.part }}
+        run: ${{ matrix.run }}
 
+  # Installations from scratch, alone and beside Traefik, Caddy and nginx, in two parts beside each
+  # other. Every target of scripts/install-smoke.sh is in exactly one part (hygiene checks it).
   install:
-    name: install
+    name: install (${{ matrix.part }})
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: own-proxy
+            targets: caddy traefik standalone
+          - part: existing-proxy
+            targets: existing-traefik existing-traefik-missing existing-traefik-workingdir existing-traefik-env existing-traefik-flags existing-traefik-filename existing-traefik-conflict existing-traefik-resolver existing-caddy existing-nginx
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Installations from scratch, alone and beside Traefik and Caddy
+      - name: Installations from scratch (${{ matrix.part }})
         run: make install-smoke
+        env:
+          SMOKE_ONLY: ${{ matrix.targets }}
 
   # In parts beside each other, each with a server of its own. All projects of playwright.config.ts are in
   # exactly one part; the first step fails when one is missing. With a selection every part runs
