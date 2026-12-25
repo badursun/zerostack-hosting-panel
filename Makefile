@@ -202,3 +202,7 @@ image: ## Build a local development image (never pushed)
 .PHONY: clean
 clean: ## Remove build output
 	rm -rf bin web/dist internal/webui/dist
+
+.PHONY: clean-local
+clean-local: ## List ZeroStack's local build/test leftovers, temp dirs, images and merged worktrees (APPLY=1 removes)
+	scripts/clean-local.sh $(if $(APPLY),--apply)
