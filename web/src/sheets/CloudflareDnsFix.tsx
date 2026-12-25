@@ -25,13 +25,22 @@ function apiCode(error: unknown): string {
 
 function RecordChanges({ changes, current }: { changes: CloudflareDnsChange[]; current?: CloudflareDnsRecord[] }) {
   const { t } = useI18n()
-  const value = (r: CloudflareDnsRecord | null) => r && <RecordValue type={r.type} content={r.content} proxied={r.proxied} ttl={r.ttl} />
+  const pairs = recordPairs(changes, current)
+  // A domain and its www twin are fixed together: then each line says which name it is.
+  const named = new Set(pairs.map((p) => p.name)).size > 1
+  const value = (r: CloudflareDnsRecord | null) =>
+    r && (
+      <span className="grid min-w-0 gap-0.5">
+        {named && <span className="text-muted-foreground text-xs break-all">{r.name}</span>}
+        <RecordValue type={r.type} content={r.content} proxied={r.proxied} ttl={r.ttl} />
+      </span>
+    )
   return (
     <BeforeAfter
       label={t('cloudflare.dns.changes')}
       before={t('change.now')}
       after={t('change.after')}
-      rows={recordPairs(changes, current).map((pair) => ({ key: pair.key, from: value(pair.from), to: value(pair.to), same: pair.same }))}
+      rows={pairs.map((pair) => ({ key: pair.key, from: value(pair.from), to: value(pair.to), same: pair.same }))}
     />
   )
 }

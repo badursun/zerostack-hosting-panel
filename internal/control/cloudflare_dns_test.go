@@ -751,3 +751,169 @@ func TestCloudflareDNSApprovedBeforeTheSiteExists(t *testing.T) {
 		t.Fatalf("taken domain: %s", rec.Body.String())
 	}
 }
+
+// An apex site also answers www (a forwarding address): one confirmed change fixes both names,
+// replacing a www CNAME that still points to the old server.
+func TestCloudflareDNSFixesTheWWWTwinToo(t *testing.T) {
+	t.Parallel()
+	fake := newFakeCloudflare(t)
+	fake.add("tok-valid", &fakeCFAccount{
+		zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+		records: map[string][]fakeCFRecord{
+			"z1": {
+				{ID: "old-apex", Type: "A", Name: "example.com", Content: "203.0.113.7", TTL: 1},
+				{ID: "old-www", Type: "CNAME", Name: "www.example.com", Content: "old-server.example.net", TTL: 1},
+				{ID: "mx", Type: "MX", Name: "example.com", Content: "mail.example.com"},
+			},
+		},
+	})
+	e := newCFEnv(t, fake)
+	e.s.cfg.PublicIPs = "192.0.2.10"
+	cookie, csrf := e.login()
+	connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+
+	// Before the site exists, the preview already shows the www it will get.
+	rec := e.do(req{method: "GET", path: "/api/cloudflare/dns/preview?domain=example.com&www=1", cookie: cookie})
+	var before cfDNSPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &before); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("new-site preview: %d %s", rec.Code, rec.Body.String())
+	}
+	created := e.multipart("POST", "/api/sites", cookie, csrf, map[string]string{"name": "Apex", "domain": "example.com", "expires_on": "2030-01-01", "www": "1"},
+		zipBytes(t, map[string]string{"index.html": "<h1>apex</h1>"}))
+	var out struct {
+		Site struct{ ID string } `json:"site"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &out); err != nil || out.Site.ID == "" {
+		t.Fatalf("create: %s", created.Body.String())
+	}
+	siteID := out.Site.ID
+	// The forwarding www is routed (and so gets its certificate) like every address.
+	routes, err := e.s.desiredRoutes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(routes) == 0 || routes[0].Site != siteID || strings.Join(routes[0].Domains, ",") != "example.com,www.example.com" {
+		t.Fatalf("routes: %+v", routes)
+	}
+	_, pv := cfDNSPreviewReq(t, e, cookie, siteID, "example.com")
+	if pv.Confirm != before.Confirm {
+		t.Fatal("the change approved before the site existed differs from the site's")
+	}
+	byName := map[string][]string{}
+	for _, ch := range pv.Changes {
+		byName[ch.Name] = append(byName[ch.Name], ch.Op+" "+ch.Type)
+	}
+	if strings.Join(byName["example.com"], ",") != "update A" || strings.Join(byName["www.example.com"], ",") != "create A,delete CNAME" {
+		t.Fatalf("changes: %+v", byName)
+	}
+	// The plan is the same from the www address.
+	if _, fromWWW := cfDNSPreviewReq(t, e, cookie, siteID, "www.example.com"); len(fromWWW.Changes) != 3 {
+		t.Fatalf("www preview: %+v", fromWWW.Changes)
+	}
+	r := cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/dns/apply", `{"domain":"example.com","confirm":"`+pv.Confirm+`"}`)
+	if r.Code != 200 {
+		t.Fatalf("apply: %d %s", r.Code, r.Body.String())
+	}
+	fake.mu.Lock()
+	recs := append([]fakeCFRecord(nil), fake.accounts["tok-valid"].records["z1"]...)
+	fake.mu.Unlock()
+	got := map[string]string{}
+	for _, rec := range recs {
+		got[rec.Type+" "+rec.Name] = rec.Content
+	}
+	if len(recs) != 3 || got["A example.com"] != "192.0.2.10" || got["A www.example.com"] != "192.0.2.10" || got["MX example.com"] != "mail.example.com" {
+		t.Fatalf("records after apply: %+v", recs)
+	}
+}
+
+func TestDomainTwin(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie, csrf := e.login()
+	e.createSite(cookie, csrf, "Taken", "www.example.org")
+	twin := func(domain string) map[string]any {
+		rec := e.do(req{method: "GET", path: "/api/domains/twin?domain=" + url.QueryEscape(domain), cookie: cookie})
+		var out map[string]any
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+			t.Fatalf("twin %s: %d %s", domain, rec.Code, rec.Body.String())
+		}
+		return out
+	}
+	if got := twin("Example.com"); got["domain"] != "example.com" || got["twin"] != "www.example.com" || got["twin_free"] != true {
+		t.Fatalf("apex: %v", got)
+	}
+	if got := twin("www.example.net"); got["twin"] != "example.net" || got["twin_free"] != true {
+		t.Fatalf("www: %v", got)
+	}
+	if got := twin("example.org"); got["twin"] != "www.example.org" || got["twin_free"] != false {
+		t.Fatalf("taken twin: %v", got)
+	}
+	if got := twin("shop.example.com"); got["twin"] != "" {
+		t.Fatalf("subdomain: %v", got)
+	}
+	if got := twin("not a domain"); got["twin"] != "" || got["domain"] != "" {
+		t.Fatalf("invalid: %v", got)
+	}
+	if rec := e.do(req{method: "GET", path: "/api/domains/twin?domain=example.com"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated: %d", rec.Code)
+	}
+}
+
+// A site moved from another server: its apex already points here through Cloudflare's proxy,
+// while www is still a CNAME to the old host. The plan keeps the apex record untouched and
+// replaces only the www CNAME with this server's record, each name keeping its own proxy
+// setting: a proxied CNAME becomes a proxied A, a DNS-only one stays DNS-only.
+func TestCloudflareDNSMigratedSiteKeepsApexAndReplacesWWW(t *testing.T) {
+	t.Parallel()
+	for _, wwwProxied := range []bool{true, false} {
+		fake := newFakeCloudflare(t)
+		fake.add("tok-valid", &fakeCFAccount{
+			zones: []cloudflare.Zone{{ID: "z1", Name: "example.com"}},
+			records: map[string][]fakeCFRecord{
+				"z1": {
+					{ID: "apex", Type: "A", Name: "example.com", Content: "192.0.2.10", TTL: 1, Proxied: true},
+					{ID: "www", Type: "CNAME", Name: "www.example.com", Content: "old-host.example.net", TTL: 1, Proxied: wwwProxied},
+				},
+			},
+		})
+		e := newCFEnv(t, fake)
+		e.s.cfg.PublicIPs = "192.0.2.10"
+		cookie, csrf := e.login()
+		connectDNSAccount(t, e, cookie, csrf, "tok-valid")
+		siteID := siteWithDomains(t, e, cookie, csrf, "example.com", "www.example.com")
+
+		_, pv := cfDNSPreviewReq(t, e, cookie, siteID, "example.com")
+		if len(pv.Changes) != 2 {
+			t.Fatalf("www proxied=%v: changes: %+v", wwwProxied, pv.Changes)
+		}
+		del, add := pv.Changes[0], pv.Changes[1]
+		if add.Op == "delete" {
+			del, add = add, del
+		}
+		if del.Op != "delete" || del.RecordID != "www" || del.Type != "CNAME" ||
+			add.Op != "create" || add.New == nil || add.New.Type != "A" || add.New.Name != "www.example.com" ||
+			add.New.Content != "192.0.2.10" || add.New.Proxied != wwwProxied {
+			t.Fatalf("www proxied=%v: changes: %+v / %+v", wwwProxied, del, add.New)
+		}
+		r := cfPost(e, cookie, csrf, "/api/sites/"+siteID+"/cloudflare/dns/apply", `{"domain":"example.com","confirm":"`+pv.Confirm+`"}`)
+		if r.Code != 200 {
+			t.Fatalf("apply: %d %s", r.Code, r.Body.String())
+		}
+		for _, w := range fake.dnsWriteLog() {
+			if w.ID == "apex" {
+				t.Fatalf("the apex record was written: %+v", w)
+			}
+		}
+		fake.mu.Lock()
+		recs := append([]fakeCFRecord(nil), fake.accounts["tok-valid"].records["z1"]...)
+		fake.mu.Unlock()
+		got := map[string]fakeCFRecord{}
+		for _, rec := range recs {
+			got[rec.Type+" "+rec.Name] = rec
+		}
+		apex, www := got["A example.com"], got["A www.example.com"]
+		if len(recs) != 2 || apex.ID != "apex" || !apex.Proxied || www.Content != "192.0.2.10" || www.Proxied != wwwProxied {
+			t.Fatalf("www proxied=%v: records after apply: %+v", wwwProxied, recs)
+		}
+	}
+}

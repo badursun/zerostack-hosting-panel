@@ -13,21 +13,31 @@ export function sslKind(d: Domain): Kind {
   return d.tls_state === 'ready' ? 'ok' : d.tls_state === 'error' ? 'bad' : 'off'
 }
 
-export type RecordPair = { key: string; from: CloudflareDnsRecord | null; to: CloudflareDnsRecord | null; same: boolean }
+export type RecordPair = { key: string; name: string; from: CloudflareDnsRecord | null; to: CloudflareDnsRecord | null; same: boolean }
 
-/** The changes as lines of "this becomes that". A record that is deleted stands beside one that is
- * created in its place (a CNAME makes way for an A); records nobody touches come last. */
+/** The changes as lines of "this becomes that", name by name (a domain and its www twin). A record
+ * that is deleted stands beside one that is created in its place at the same name (a CNAME makes way
+ * for an A); records nobody touches come last. */
 export function recordPairs(changes: CloudflareDnsChange[], current: CloudflareDnsRecord[] = []): RecordPair[] {
-  const updates = changes.filter((c) => c.op === 'update').map((c) => ({ from: c.old ?? null, to: c.new ?? null }))
-  const deleted = changes.flatMap((c) => (c.op === 'delete' && c.old ? [c.old] : []))
-  const created = changes.flatMap((c) => (c.op === 'create' && c.new ? [c.new] : []))
-  const replaced = Array.from({ length: Math.max(deleted.length, created.length) }, (_, i) => ({ from: deleted[i] ?? null, to: created[i] ?? null }))
+  const nameOf = (c: CloudflareDnsChange) => (c.new?.name ?? c.old?.name ?? c.name ?? '').toLowerCase()
+  const names = [...new Set([...changes.map(nameOf), ...current.map((r) => r.name.toLowerCase())])]
   const touched = new Set(changes.map((c) => c.record_id).filter(Boolean))
-  const kept = current.filter((r) => !r.id || !touched.has(r.id))
-  return [
-    ...[...updates, ...replaced].map((pair, i) => ({ ...pair, key: `change-${i}`, same: false })),
-    ...kept.map((r, i) => ({ from: r, to: r, key: `kept-${r.id ?? i}`, same: true })),
-  ]
+  const pairs: RecordPair[] = []
+  const kept: RecordPair[] = []
+  for (const name of names) {
+    const mine = changes.filter((c) => nameOf(c) === name)
+    const updates = mine.filter((c) => c.op === 'update').map((c) => ({ from: c.old ?? null, to: c.new ?? null }))
+    const deleted = mine.flatMap((c) => (c.op === 'delete' && c.old ? [c.old] : []))
+    const created = mine.flatMap((c) => (c.op === 'create' && c.new ? [c.new] : []))
+    const replaced = Array.from({ length: Math.max(deleted.length, created.length) }, (_, i) => ({ from: deleted[i] ?? null, to: created[i] ?? null }))
+    pairs.push(...[...updates, ...replaced].map((pair, i) => ({ ...pair, name, key: `change-${name}-${i}`, same: false })))
+    kept.push(
+      ...current
+        .filter((r) => r.name.toLowerCase() === name && (!r.id || !touched.has(r.id)))
+        .map((r, i) => ({ from: r, to: r, name, key: `kept-${r.id ?? `${name}-${i}`}`, same: true })),
+    )
+  }
+  return [...pairs, ...kept]
 }
 
 /** The addresses a name has now beside those it needs. */

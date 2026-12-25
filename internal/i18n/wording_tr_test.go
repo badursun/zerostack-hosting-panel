@@ -66,7 +66,7 @@ func TestTurkishTextsUseTheSameWords(t *testing.T) {
 		}
 		texts[name] = strings.Join(entry.TR, "\n")
 	}
-	files := []string{filepath.Join(root, "README.tr.md")}
+	files := []string{filepath.Join(root, "README.tr.md"), filepath.Join(root, "deploy", "TROUBLESHOOTING.tr.md")}
 	guides, err := filepath.Glob(filepath.Join(root, "deploy", "guides", "*.tr.md"))
 	if err != nil || len(guides) == 0 {
 		t.Fatalf("no Turkish guides found: %v", err)

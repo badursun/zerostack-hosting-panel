@@ -96,3 +96,22 @@ func TestDates(t *testing.T) {
 		}
 	}
 }
+
+func TestWWWTwin(t *testing.T) {
+	for in, want := range map[string]string{
+		"example.com":                  "www.example.com",
+		"www.example.com":              "example.com",
+		"example.co.uk":                "www.example.co.uk",
+		"www.example.co.uk":            "example.co.uk",
+		"xn--trke-rnek-s3a1oqc.com.tr": "www.xn--trke-rnek-s3a1oqc.com.tr",
+		"shop.example.com":             "",
+		"www.shop.example.com":         "",
+		"co.uk":                        "",
+		"www.co.uk":                    "",
+		"com":                          "",
+	} {
+		if got := WWWTwin(in); got != want {
+			t.Errorf("WWWTwin(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

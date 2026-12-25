@@ -28,7 +28,7 @@
 <p align="center"><sub>ZeroStack paneli — yan menüyle Genel bakış (örnek veriler).</sub></p>
 
 > [!IMPORTANT]
-> `v0.2.1`, ZeroStack'in güncel kararlı sürümüdür. Testlerimizin dışında nelerin denendiğini ve nelerin denenmediğini
+> `v0.2.2`, ZeroStack'in güncel kararlı sürümüdür. Testlerimizin dışında nelerin denendiğini ve nelerin denenmediğini
 > burada yazıyoruz; kendi siteleriniz için kararı buna göre verin.
 >
 > Gerçek bir sunucuda veya gerçek bir hesapla denenenler: Traefik arkasında kurulum; sürüm adayları arasında (rc.1'den
@@ -226,13 +226,13 @@ Kurulum aracı compose dosyalarını ve imajı seçilen GitHub sürümünden ind
 
 Sunucuda Docker içinde Traefik veya Caddy çalışıyorsa kurulum aracı onu tanır, ayarını değiştirmeden ve yeniden başlatmadan ZeroStack'i yanına kurar; diğer web sunucularını yalnızca bildirir. `--check` ne bulduğunu ve ne yapacağını gösterir, hiçbir şeyi değiştirmez. Onsuz da önce bunu gösterir, sonra sorar. Ayrıntılar ve elle kurulum (İngilizce): [boş sunucuda](deploy/compose/standalone/README.md) · mevcut bir [Caddy](deploy/compose/caddy/README.md) veya [Traefik](deploy/compose/traefik/README.md) arkasında · [Docker olmadan](deploy/systemd/README.md).
 
-Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletmek](deploy/OPERATIONS.md). Bütün ayarlar: [CONFIGURATION.md](deploy/CONFIGURATION.md).
+Güncelleme, yedekler, kaybedilen sunucu, unutulan parola: [ZeroStack'i işletmek](deploy/OPERATIONS.md). Ters giden bir şey varsa: [Sorun giderme](deploy/TROUBLESHOOTING.tr.md). Bütün ayarlar: [CONFIGURATION.md](deploy/CONFIGURATION.md).
 
 ## SSS
 
 ### ZeroStack üretim için hazır mı?
 
-`v0.2.1` güncel kararlı sürümdür: sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği bu sayfanın başındaki listede yazar. `v1.0.0`'a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır; bu yüzden güncel tutun ve ona güvenmeden önce bir yedek deposu bağlayın. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek. Ayrıntılar (İngilizce): [ZeroStack'i işletmek](deploy/OPERATIONS.md) ve [SECURITY.md](SECURITY.md).
+`v0.2.2` güncel kararlı sürümdür: sınırlarını bilerek kendi statik siteleriniz için kullanabilirsiniz. Tek yönetici hesabı vardır, müşteri hesabı yoktur. Henüz az sayıda gerçek sunucuda çalışmış genç bir projedir; nelerin denenmediği bu sayfanın başındaki listede yazar. `v1.0.0`'a kadar güvenlik düzeltmelerini yalnızca en son sürüm alır; bu yüzden güncel tutun ve ona güvenmeden önce bir yedek deposu bağlayın. Bu sürümde yalnız güvendiğiniz kişilerin hazırladığı site içeriğini ve Git depolarını yayınlayın; güvenilmeyen içeriğe karşı ek sınırlar sonraki sürümlere gelecek. Ayrıntılar (İngilizce): [ZeroStack'i işletmek](deploy/OPERATIONS.md) ve [SECURITY.md](SECURITY.md).
 
 ### Statik sitede iletişim formu çalışır mı?
 

@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
+Small fixes after v0.2.1, and a troubleshooting guide.
+
+### Added
+
+- **www with one switch** — a new site on an apex domain such as `example.com` also answers `www.example.com`, as a domain that forwards visitors to the main address (301); the switch is on by default and can be turned off. A `www` name typed next to its apex defaults to forwarding, a subdomain gets no switch, a site that has no `www` yet shows an "Also answer www" button, and the Cloudflare DNS fix lists both names.
+- **Troubleshooting guide** — [deploy/TROUBLESHOOTING.md](deploy/TROUBLESHOOTING.md) ([Türkçe](deploy/TROUBLESHOOTING.tr.md)): what you see, why it happens and what to do, symptom by symptom.
+
+### Changed
+
+- **No image warning after an in-app update** — Settings > Update no longer shows the image version or asks for an image update. Admin and recovery commands hand over to the installed release from v0.1.0-rc.4 on, so an older image needs no action; `/api/update` still reports `image_version`.
+
+### Fixed
+
+- Site analysis reported `url(%23id)` inside a CSS data: URI (an embedded SVG filter, for example) as a link to a missing file. A quoted `url(…)` is now read up to its own closing quote, and an encoded fragment (`%23…`) is ignored like `#…`.
+- The DNS step of a new site lists the `www` record too, when the www switch is on.
+- The www switch is honoured even when Create is pressed early, before the form has settled.
+
+### Development
+
+- The full browser test suite in CI runs in parallel shards (8m25s → 5m06s).
+
 ## [0.2.1] - 2026-12-25
 
 A small release of fixes from the first days of v0.2.0 on a live panel.
