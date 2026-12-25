@@ -61,6 +61,7 @@ let abortSites: (typeof site)[] = []
 let requestOrder: string[] | null = null
 let progressGate: Promise<void> | null = null
 let createGate: Promise<Response> | null = null
+let twinGate: Promise<void> | null = null
 let createRequests: { path: string; headers: Record<string, string>; body?: Record<string, unknown> }[] = []
 const site = {
   id: 's_1', name: 'Alpha', state: 'active', opens_on: '2026-12-19', expires_on: '2027-12-19',
@@ -116,6 +117,7 @@ beforeEach(() => {
   progressGate = null
   createGate = null
   createRequests = []
+  twinGate = null
   FakeUploadXHR.instances = []
   vi.stubGlobal(
     'fetch',
@@ -166,6 +168,7 @@ beforeEach(() => {
       }
       if (path === '/api/sites/s_1/domains/check') return json({ site })
       if (path.startsWith('/api/domains/twin?')) {
+        if (twinGate) await twinGate
         const d = new URL(path, 'http://x').searchParams.get('domain') ?? ''
         const twin = d === 'example.com' ? 'www.example.com' : ''
         return json({ domain: d, twin, twin_display: twin, twin_free: !!twin })
@@ -380,4 +383,17 @@ it('sends no www when the switch is off, and offers none for a subdomain', async
   fireEvent.click(screen.getByRole('button', { name: 'Create site' }))
   await waitFor(() => expect(createRequests).toHaveLength(1))
   expect(createRequests[0]!.body).toMatchObject({ domain: 'example.com', www: false })
+})
+
+it('asks for www even when Create comes before the twin lookup answers', async () => {
+  twinGate = new Promise<void>(() => undefined) // never answers
+  renderSheet()
+  fireEvent.change(screen.getByLabelText(/Site name/), { target: { value: 'Quick' } })
+  fireEvent.change(screen.getByLabelText(/^Domain/), { target: { value: 'example.com' } })
+  fireEvent.click(screen.getByRole('radio', { name: 'From a URL' }))
+  fireEvent.change(screen.getByLabelText('From a URL'), { target: { value: 'https://example.com/site.zip' } })
+  expect(screen.queryByRole('checkbox', { name: /Also answer/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Create site' }))
+  await waitFor(() => expect(createRequests).toHaveLength(1))
+  expect(createRequests[0]!.body).toMatchObject({ domain: 'example.com', www: true })
 })

@@ -252,3 +252,14 @@ it('shows a clear Cloudflare edge error with the one-level rule for a deep subdo
   expect(screen.queryByRole('button', { name: 'Request again' })).toBeNull()
   expect(screen.queryByText(/DNS was updated at Cloudflare\./)).toBeNull()
 })
+
+it('shows the record for every address, the forwarding www included', async () => {
+  const base = siteWith('nxdomain', 20)
+  const apex = { ...base.domains[0]!, name: 'example.com', display: 'example.com' }
+  const site: Site = { ...base, domains: [{ ...apex, name: 'www.example.com', display: 'www.example.com', primary: false, redirect: true }, apex] }
+  stubDomainFetch(site)
+  renderSetup(site)
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'DNS: The domain has no DNS records yet.' })).toHaveLength(2))
+  const names = screen.getAllByText(/^(www\.)?example\.com$/).map((el) => el.textContent)
+  expect(names.slice(0, 2)).toEqual(['example.com', 'www.example.com'])
+})
