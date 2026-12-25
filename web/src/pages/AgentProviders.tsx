@@ -304,7 +304,11 @@ export function AddProvider({ taken, onAdded }: { taken: ReadonlySet<string>; on
         <Select
           id="agent-provider-kind"
           value={kind}
-          onChange={(v) => setKind(v as Kind)}
+          onChange={(v) => {
+            setKind(v as Kind)
+            // A failed add was about the vendor that was picked then.
+            add.reset()
+          }}
           options={kinds.map((k) => ({
             value: k,
             label: taken.has(k) ? t('agentProviders.kindAdded', { name: t(`agentProviders.kind.${k}`) }) : t(`agentProviders.kind.${k}`),
