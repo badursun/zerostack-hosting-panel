@@ -22,6 +22,12 @@ Small fixes after v0.2.1, and a troubleshooting guide.
 ### Fixed
 
 - Site analysis reported `url(%23id)` inside a CSS data: URI (an embedded SVG filter, for example) as a link to a missing file. A quoted `url(…)` is now read up to its own closing quote, and an encoded fragment (`%23…`) is ignored like `#…`.
+- The DNS step of a new site lists the `www` record too, when the www switch is on.
+- The www switch is honoured even when Create is pressed early, before the form has settled.
+
+### Development
+
+- The full browser test suite in CI runs in parallel shards (8m25s → 5m06s).
 
 ## [0.2.1] - 2026-12-25
 
