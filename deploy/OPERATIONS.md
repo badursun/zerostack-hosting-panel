@@ -267,6 +267,8 @@ code or this command gets in.
 
 ## When something is wrong
 
+Known symptoms and their fixes: [Troubleshooting](TROUBLESHOOTING.md) ([Türkçe](TROUBLESHOOTING.tr.md)). First look:
+
 ```sh
 docker compose ps                         # both must be "healthy"
 docker compose logs --tail 100 control    # panel, jobs, backups, updates

@@ -224,7 +224,7 @@ The installer downloads the compose files and image from the chosen GitHub relea
 
 When Traefik or Caddy already runs there in Docker, the installer recognises it and sets ZeroStack up beside it without changing its configuration or restarting it; other web servers it only reports. `--check` shows what it found and would do, and changes nothing. Otherwise it shows that first and asks. Details and the steps by hand: [a server of its own](deploy/compose/standalone/README.md) · behind an existing [Caddy](deploy/compose/caddy/README.md) or [Traefik](deploy/compose/traefik/README.md) · [without Docker](deploy/systemd/README.md).
 
-Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deploy/OPERATIONS.md). All settings: [CONFIGURATION.md](deploy/CONFIGURATION.md).
+Updates, backups, a lost server, a forgotten password: [Running ZeroStack](deploy/OPERATIONS.md). Something looks wrong: [Troubleshooting](deploy/TROUBLESHOOTING.md). All settings: [CONFIGURATION.md](deploy/CONFIGURATION.md).
 
 ## FAQ
 
