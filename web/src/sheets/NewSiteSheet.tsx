@@ -150,11 +150,13 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
   const suggestion = domainSuggestion(error)
 
   const address = bareDomain(domain)
-  // An apex (or www.<apex>) also answers its twin, forwarding: on unless switched off.
+  // An apex (or www.<apex>) also answers its twin, forwarding: on unless switched off. The lookup
+  // only decides whether the switch shows; the wish is always sent, and the server adds the twin
+  // only when there is a free one, so a quick Create never loses it.
   const twin = useDomainTwin(!problem && address ? address : '')
   const offerWww = !!twin.data?.twin_free
   const [alsoWww, setAlsoWww] = useState(true)
-  const www = offerWww && alsoWww
+  const www = alsoWww
   const system = useSystem()
   const cloudflare = useCloudflareAccounts()
   const zones = useQuery({ queryKey: keys.cloudflareZones, queryFn: cloudflareApi.zones, enabled: !!cloudflare.data?.length })
