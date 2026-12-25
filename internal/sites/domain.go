@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"golang.org/x/net/idna"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/badursun/zerostack-hosting-panel/internal/manifest"
 )
@@ -72,4 +73,26 @@ func DisplayDomain(ascii string) string {
 		return u
 	}
 	return ascii
+}
+
+// IsApex reports whether a stored domain is a registrable name: its public suffix plus one
+// label (example.com, example.co.uk), the name a "www." usually goes in front of.
+func IsApex(ascii string) bool {
+	d, err := publicsuffix.EffectiveTLDPlusOne(ascii)
+	return err == nil && d == ascii
+}
+
+// WWWTwin returns the other spelling of a registrable name: www.<apex> for an apex and the
+// apex for www.<apex>. Every other name has none ("").
+func WWWTwin(ascii string) string {
+	if rest, ok := strings.CutPrefix(ascii, "www."); ok {
+		if IsApex(rest) {
+			return rest
+		}
+		return "" // never www.www.
+	}
+	if IsApex(ascii) {
+		return "www." + ascii
+	}
+	return ""
 }

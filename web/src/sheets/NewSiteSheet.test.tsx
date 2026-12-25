@@ -61,7 +61,7 @@ let abortSites: (typeof site)[] = []
 let requestOrder: string[] | null = null
 let progressGate: Promise<void> | null = null
 let createGate: Promise<Response> | null = null
-let createRequests: { path: string; headers: Record<string, string> }[] = []
+let createRequests: { path: string; headers: Record<string, string>; body?: Record<string, unknown> }[] = []
 const site = {
   id: 's_1', name: 'Alpha', state: 'active', opens_on: '2026-12-19', expires_on: '2027-12-19',
   renewal: 'ok', days_left: 365, generation: 1, created_at: 1, updated_at: 1, owner_email: '', owner_notice: false,
@@ -149,7 +149,7 @@ beforeEach(() => {
       }
       if ((path === '/api/sites/from-url' || path === '/api/sites/from-git') && method === 'POST') {
         const headers = Object.fromEntries(new Headers(init?.headers as HeadersInit).entries())
-        createRequests.push({ path, headers })
+        createRequests.push({ path, headers, body: JSON.parse(String(init?.body ?? '{}')) })
         if (createGate) {
           const gate = createGate
           return await new Promise<Response>((resolve, reject) => {
@@ -165,6 +165,11 @@ beforeEach(() => {
         return json({ site, report: { files: 1, bytes: 10, skipped: {}, skipped_total: 0 } })
       }
       if (path === '/api/sites/s_1/domains/check') return json({ site })
+      if (path.startsWith('/api/domains/twin?')) {
+        const d = new URL(path, 'http://x').searchParams.get('domain') ?? ''
+        const twin = d === 'example.com' ? 'www.example.com' : ''
+        return json({ domain: d, twin, twin_display: twin, twin_free: !!twin })
+      }
       return json({ error: { code: 'request.not_found' } })
     }),
   )
@@ -342,4 +347,37 @@ it('waits for a late URL create commit after cancel and reports the created site
 
 it('waits for a late Git create commit after cancel and reports the created site', async () => {
   await testDeferredSourceCreate('git')
+})
+
+it('also answers www for an apex unless the switch is turned off', async () => {
+  renderSheet()
+  const create = async (alsoWww: boolean) => {
+    fireEvent.change(screen.getByLabelText(/Site name/), { target: { value: 'Apex' } })
+    fireEvent.change(screen.getByLabelText(/^Domain/), { target: { value: 'example.com' } })
+    const box = await screen.findByRole('checkbox', { name: /Also answer www\.example\.com/ })
+    expect(box).toBeChecked()
+    if (!alsoWww) fireEvent.click(box)
+    fireEvent.click(screen.getByRole('radio', { name: 'From a URL' }))
+    fireEvent.change(screen.getByLabelText('From a URL'), { target: { value: 'https://example.com/site.zip' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create site' }))
+    await waitFor(() => expect(createRequests).toHaveLength(1))
+    return createRequests[0]!.body
+  }
+  expect(await create(true)).toMatchObject({ domain: 'example.com', www: true })
+})
+
+it('sends no www when the switch is off, and offers none for a subdomain', async () => {
+  renderSheet()
+  fireEvent.change(screen.getByLabelText(/Site name/), { target: { value: 'Sub' } })
+  fireEvent.change(screen.getByLabelText(/^Domain/), { target: { value: 'shop.example.com' } })
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([p]) => String(p).startsWith('/api/domains/twin?domain=shop.example.com'))).toBe(true))
+  expect(screen.queryByRole('checkbox', { name: /Also answer/ })).toBeNull()
+
+  fireEvent.change(screen.getByLabelText(/^Domain/), { target: { value: 'example.com' } })
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Also answer www\.example\.com/ }))
+  fireEvent.click(screen.getByRole('radio', { name: 'From a URL' }))
+  fireEvent.change(screen.getByLabelText('From a URL'), { target: { value: 'https://example.com/site.zip' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create site' }))
+  await waitFor(() => expect(createRequests).toHaveLength(1))
+  expect(createRequests[0]!.body).toMatchObject({ domain: 'example.com', www: false })
 })

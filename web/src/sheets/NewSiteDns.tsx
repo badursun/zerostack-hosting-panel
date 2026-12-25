@@ -13,12 +13,25 @@ export type DnsApproval = { confirm: string; proxied: boolean }
 
 /** The last question before a site is created: these records change at Cloudflare. Nothing is
  * changed here; the approval is used once the site exists. */
-export function NewSiteDns({ domain, open, onCancel, onContinue }: { domain: string; open: boolean; onCancel: () => void; onContinue: (approval: DnsApproval | null) => void }) {
+export function NewSiteDns({
+  domain,
+  www = false,
+  open,
+  onCancel,
+  onContinue,
+}: {
+  domain: string
+  /** The site also answers its www twin: its records change in the same step. */
+  www?: boolean
+  open: boolean
+  onCancel: () => void
+  onContinue: (approval: DnsApproval | null) => void
+}) {
   const { t } = useI18n()
   const [proxied, setProxied] = useState(false)
   const preview = useQuery({
-    queryKey: ['cloudflare', 'dns', 'new', domain, proxied],
-    queryFn: () => cloudflareApi.dnsPreviewNew(domain, proxied),
+    queryKey: ['cloudflare', 'dns', 'new', domain, proxied, www],
+    queryFn: () => cloudflareApi.dnsPreviewNew(domain, proxied, www),
     enabled: open,
     staleTime: 0,
     gcTime: 0,
