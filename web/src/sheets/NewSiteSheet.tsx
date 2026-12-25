@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { StackableSheet } from '@/components/sheets'
 import { api, ApiError } from '@/api/client'
-import { cloudflareApi, keys, useCloudflareAccounts, useGitAccounts, useSites, useSystem, type CreateResult } from '@/api/hooks'
+import { cloudflareApi, keys, useCloudflareAccounts, useDomainTwin, useGitAccounts, useSites, useSystem, type CreateResult } from '@/api/hooks'
 import { newUploadProgressId, uploadForm, waitUploadSettled } from '@/api/upload'
 import { domainSuggestion, errorMessage } from '@/i18n/errors'
 import { useI18n } from '@/i18n/provider'
@@ -21,6 +21,7 @@ import { Notice } from '@/ui/notice'
 import { Steps } from '@/ui/steps'
 import { useToast } from '@/ui/toast'
 import { BulkImport } from './BulkImport'
+import { AlsoWww } from './DomainsSheet'
 import { DomainSetup } from './DomainSetup'
 import { NewSiteDns, type DnsApproval } from './NewSiteDns'
 import { RepoPicker, type RepoChoice } from './RepoPicker'
@@ -149,6 +150,11 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
   const suggestion = domainSuggestion(error)
 
   const address = bareDomain(domain)
+  // An apex (or www.<apex>) also answers its twin, forwarding: on unless switched off.
+  const twin = useDomainTwin(!problem && address ? address : '')
+  const offerWww = !!twin.data?.twin_free
+  const [alsoWww, setAlsoWww] = useState(true)
+  const www = offerWww && alsoWww
   const system = useSystem()
   const cloudflare = useCloudflareAccounts()
   const zones = useQuery({ queryKey: keys.cloudflareZones, queryFn: cloudflareApi.zones, enabled: !!cloudflare.data?.length })
@@ -231,13 +237,13 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
     const controller = new AbortController()
     controllerRef.current = controller
     setProgress(kind === 'zip' ? 0 : null)
-    const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '', owner_email: ownerEmail.trim() }
+    const site = { name, domain: address, expires_on: expires, opens_on: changeOpens ? opens : '', owner_email: ownerEmail.trim(), www }
     const run = (async () => {
       try {
         let r: CreateResult
         if (kind === 'zip' && file) {
           const form = new FormData()
-          for (const [key, value] of Object.entries(site)) if (value) form.set(key, value)
+          for (const [key, value] of Object.entries(site)) if (value) form.set(key, value === true ? '1' : String(value))
           form.set('file', file)
           r = await uploadForm<CreateResult>('/api/sites', form, (f) => setProgress(f < 1 ? f : null), {
             signal: controller.signal,
@@ -331,6 +337,7 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
             {t('new.useSuggestion', { domain: suggestion })}
           </Button>
         )}
+        {offerWww && twin.data && <AlsoWww domain={twin.data.twin_display} checked={alsoWww} disabled={busy} onChange={setAlsoWww} />}
       </div>
       <Field
         id="site-owner-email"
@@ -391,7 +398,7 @@ function NewSiteForm({ onClose, guardRef }: { onClose: () => void; guardRef: Clo
         </Button>
       </div>
       {/* Keyed by the domain: its answers never belong to another one. */}
-      <NewSiteDns key={address} domain={address} open={confirming} onCancel={() => setConfirming(false)} onContinue={(approval) => void create(approval)} />
+      <NewSiteDns key={address} domain={address} www={www} open={confirming} onCancel={() => setConfirming(false)} onContinue={(approval) => void create(approval)} />
     </form>
   )
 }

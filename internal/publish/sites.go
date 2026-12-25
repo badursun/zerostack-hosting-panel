@@ -24,9 +24,11 @@ type Domain struct {
 	Display  string `json:"display"` // Unicode for display
 	Primary  bool   `json:"primary"`
 	Redirect bool   `json:"redirect"` // answers with 301 to the primary domain
-	Proxy    string `json:"proxy_state"`
-	TLS      string `json:"tls_state"`
-	DNS      string `json:"dns_state"`
+	// Apex marks a registrable name (example.com): the panel offers www.<apex> next to it.
+	Apex  bool   `json:"apex,omitempty"`
+	Proxy string `json:"proxy_state"`
+	TLS   string `json:"tls_state"`
+	DNS   string `json:"dns_state"`
 	// DNSDetail lists the addresses the domain resolves to.
 	DNSDetail string `json:"dns_detail,omitempty"`
 	// DNSPropagatingSince is when the active Cloudflare-correct record was first seen when
@@ -169,6 +171,23 @@ func (p *Publisher) FreeDomain(ctx context.Context, raw string) (string, error) 
 	return d, nil
 }
 
+// FreeTwin returns the stored form of a name's www twin (www.<apex> for an apex, the apex for
+// www.<apex>), or "" when it has none or the twin already has a site.
+func (p *Publisher) FreeTwin(ctx context.Context, name string) (string, error) {
+	tw := sites.WWWTwin(name)
+	if tw == "" {
+		return "", nil
+	}
+	n, err := p.normalizeDomain(tw)
+	if err != nil {
+		return "", nil // a reserved name (the panel's own) is simply not added
+	}
+	if taken, err := p.domainTaken(ctx, n, ""); err != nil || taken {
+		return "", err
+	}
+	return n, nil
+}
+
 func (p *Publisher) domainTaken(ctx context.Context, domain, exceptSite string) (bool, error) {
 	var site string
 	err := p.db.R.QueryRowContext(ctx, `SELECT site_id FROM site_domains WHERE domain = ?`, domain).Scan(&site)
@@ -208,6 +227,9 @@ type CreateInput struct {
 	// published with its content (the bulk import brings them from the export's site.json).
 	Redirects              []content.Redirect
 	AllowExternalRedirects bool
+	// WWW also adds the other spelling of a registrable name (www.<apex> for an apex, the apex
+	// for www.<apex>) as an address that forwards to the main one, when no site has it.
+	WWW bool
 }
 
 // Create publishes a new site from a ZIP. Nothing is visible until everything succeeded;
@@ -247,6 +269,12 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 	} else if taken {
 		return Site{}, Report{}, refuse("domain.taken", nil)
 	}
+	twin := ""
+	if in.WWW {
+		if twin, err = p.FreeTwin(ctx, domain); err != nil {
+			return Site{}, Report{}, err
+		}
+	}
 
 	id := newSiteID()
 	unlock := p.lock(id)
@@ -283,6 +311,12 @@ func (p *Publisher) Create(ctx context.Context, in CreateInput) (Site, Report, e
 				return refuse("domain.taken", nil)
 			}
 			return err
+		}
+		if twin != "" {
+			// Taken meanwhile by another site: the new site simply goes without it.
+			if _, err := t.ExecContext(commitCtx, `INSERT OR IGNORE INTO site_domains (domain, site_id, is_primary, redirect) VALUES (?, ?, 0, 1)`, twin, id); err != nil {
+				return err
+			}
 		}
 		return insertRedirects(commitCtx, t, id, redirects)
 	}})
@@ -406,6 +440,7 @@ func (p *Publisher) query(ctx context.Context, where string, args ...any) ([]Sit
 		}
 		if i, ok := idx[site]; ok {
 			d.Display = sites.DisplayDomain(d.Name)
+			d.Apex = sites.IsApex(d.Name)
 			out[i].Domains = append(out[i].Domains, d)
 		}
 	}
@@ -509,7 +544,7 @@ func (p *Publisher) updateDetails(ctx context.Context, id string, in DetailsInpu
 			}
 			domains = append(domains, DomainInput{Name: n, Primary: d.Primary, Redirect: d.Redirect})
 		}
-		if primaries != 1 || len(domains) > 20 {
+		if primaries != 1 || len(domains) > maxDomains {
 			return Site{}, refuse("domain.primary_required", nil)
 		}
 	}
@@ -564,6 +599,9 @@ func (p *Publisher) updateDetails(ctx context.Context, id string, in DetailsInpu
 	}
 	return p.Get(ctx, id)
 }
+
+// maxDomains is how many addresses one site may have.
+const maxDomains = 20
 
 // Extension describes the effect of "extend by one year".
 type Extension struct {

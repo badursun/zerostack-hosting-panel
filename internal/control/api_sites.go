@@ -248,7 +248,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request) {
 	site, rep, err := s.pub.Create(r.Context(), publish.CreateInput{Name: fields["name"], Domain: fields["domain"],
 		OpensOn: fields["opens_on"], ExpiresOn: fields["expires_on"], ZipPath: zipPath, Source: fields["_file"],
 		OwnerEmail: fields["owner_email"], OwnerNotice: ownerNotice, OnProgress: onProgress,
-		Redirects: redirects, AllowExternalRedirects: s.cfg.AllowExternalRedirects})
+		Redirects: redirects, AllowExternalRedirects: s.cfg.AllowExternalRedirects, WWW: fields["www"] == "1" || fields["www"] == "true"})
 	s.audited(r, "site.create", site.ID, err, map[string]any{"files": rep.Files, "skipped": rep.SkippedTotal})
 	if err != nil {
 		s.writeDomainError(w, r, err)

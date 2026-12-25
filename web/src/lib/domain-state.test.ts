@@ -28,6 +28,23 @@ it('puts what goes beside what comes in its place', () => {
   ])
 })
 
+it('pairs records name by name when a domain and its www are fixed together', () => {
+  const at = (name: string, id: string, type: string, content: string): CloudflareDnsRecord => ({ id, type, name, content, ttl: 1, proxied: false })
+  const oldWww = at('www.example.com', '9', 'CNAME', 'old.example.net')
+  const pairs = recordPairs(
+    [
+      { op: 'create', type: 'A', name: 'example.com', new: at('example.com', '', 'A', '192.0.2.1') },
+      { op: 'delete', record_id: '9', type: 'CNAME', name: 'www.example.com', old: oldWww },
+      { op: 'create', type: 'A', name: 'www.example.com', new: at('www.example.com', '', 'A', '192.0.2.1') },
+    ],
+    [oldWww],
+  )
+  expect(pairs.map((p) => [p.name, p.from?.content ?? null, p.to?.content ?? null])).toEqual([
+    ['example.com', null, '192.0.2.1'],
+    ['www.example.com', 'old.example.net', '192.0.2.1'],
+  ])
+})
+
 it('compares the addresses a name has with those it needs', () => {
   const of = (now: string, needed: string[]) => addressPairs(now, needed).map((p) => [p.from, p.to, p.same])
   expect(of('', ['192.0.2.1'])).toEqual([[null, '192.0.2.1', false]])
