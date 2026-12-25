@@ -6,9 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
+Small fixes after v0.2.1, and a troubleshooting guide.
+
+### Added
+
+- **www with one switch** — a site on an apex domain such as `example.com` can also answer `www.example.com`, when the site is created or later on its domains. *(Wording to be confirmed when the www change is merged.)*
+- **Troubleshooting guide** — [deploy/TROUBLESHOOTING.md](deploy/TROUBLESHOOTING.md) ([Türkçe](deploy/TROUBLESHOOTING.tr.md)): what you see, why it happens and what to do, symptom by symptom.
+
 ### Changed
 
 - **No image warning after an in-app update** — Settings > Update no longer shows the image version or asks for an image update. Admin and recovery commands hand over to the installed release from v0.1.0-rc.4 on, so an older image needs no action; `/api/update` still reports `image_version`.
+
+### Fixed
+
+- Site analysis reported `url(%23id)` inside a CSS data: URI (an embedded SVG filter, for example) as a link to a missing file. A quoted `url(…)` is now read up to its own closing quote, and an encoded fragment (`%23…`) is ignored like `#…`.
 
 ## [0.2.1] - 2026-12-25
 

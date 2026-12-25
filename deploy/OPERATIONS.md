@@ -122,7 +122,7 @@ Sites stay online all the time.
 Update it to a release with:
 
 ```sh
-TAG=v0.2.1
+TAG=v0.2.2
 digest=$(curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/badursun/zerostack-hosting-panel/releases/download/$TAG/IMAGE_DIGEST")
 case "$digest" in sha256:*) ;; *) echo "invalid IMAGE_DIGEST" >&2; exit 1 ;; esac
 hex=${digest#sha256:}
