@@ -12,7 +12,7 @@ Small fixes after v0.2.1, and a troubleshooting guide.
 
 ### Added
 
-- **www with one switch** — a site on an apex domain such as `example.com` can also answer `www.example.com`, when the site is created or later on its domains. *(Wording to be confirmed when the www change is merged.)*
+- **www with one switch** — a new site on an apex domain such as `example.com` also answers `www.example.com`, as a domain that forwards visitors to the main address (301); the switch is on by default and can be turned off. A `www` name typed next to its apex defaults to forwarding, a subdomain gets no switch, a site that has no `www` yet shows an "Also answer www" button, and the Cloudflare DNS fix lists both names.
 - **Troubleshooting guide** — [deploy/TROUBLESHOOTING.md](deploy/TROUBLESHOOTING.md) ([Türkçe](deploy/TROUBLESHOOTING.tr.md)): what you see, why it happens and what to do, symptom by symptom.
 
 ### Changed

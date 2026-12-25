@@ -1,13 +1,13 @@
 {
   "en": [
     "After an in-app update, Settings → Update no longer asks for an image update; nothing needs to be done for an older image.",
-    "A site on example.com can also answer www.example.com with one switch, when the site is created or later on its domains.",
+    "A new site on example.com also answers www.example.com and forwards visitors to the main address; the switch is on by default. Sites without www get an \"Also answer www\" button.",
     "Site analysis no longer lists url(#id) inside an embedded SVG, such as a noise filter in CSS, as a link to a missing file.",
     "A new troubleshooting guide lists what you may see, why it happens and what to do, in English and Turkish."
   ],
   "tr": [
     "Uygulama içinden güncellemeden sonra Ayarlar → Güncelleme artık imaj güncellemesi istemez; eski imaj için bir şey yapmanız gerekmez.",
-    "example.com üzerindeki bir site, tek bir anahtarla www.example.com adresine de cevap verebilir; site oluşturulurken ya da sonra alan adlarında.",
+    "example.com için yeni bir site www.example.com adresine de cevap verir ve ziyaretçiyi ana alan adına yönlendirir; anahtar açık gelir. www'si olmayan sitelerde \"www adresini de ekle\" düğmesi çıkar.",
     "Site analizi, gömülü bir SVG içindeki url(#id) bağlantısını (CSS'teki bir gürültü filtresi gibi) artık olmayan bir dosyaya bağlantı diye göstermez.",
     "Yeni sorun giderme rehberi, ne görebileceğinizi, neden olduğunu ve ne yapacağınızı İngilizce ve Türkçe anlatır."
   ]
