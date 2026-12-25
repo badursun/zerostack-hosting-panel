@@ -72,8 +72,6 @@ export function UpdatePage() {
   }
 
   const data = info.data
-  const imageVersion = data.image_version ?? ''
-  const imageOutdated = imageVersion !== '' && imageVersion !== data.version
   const changelog = changelogFor(data.release.changelog, data.version, data.release.version)
   const summary = changelogSummary(changelog)
   const unavailableKind =
@@ -98,21 +96,10 @@ export function UpdatePage() {
             <Row label={t('update.current')}>
               <span className="font-mono tabular-nums">{data.version}</span>
             </Row>
-            {imageOutdated && (
-              <Row label={t('update.imageVersion')}>
-                <span className="font-mono tabular-nums">{imageVersion}</span>
-              </Row>
-            )}
             <Row label={t('update.lastCheck')}>
               {data.checked_at > 0 ? formatDateTime(lang, data.checked_at) : t('update.never')}
             </Row>
           </div>
-
-          {imageOutdated && (
-            <Notice kind="warn">
-              <p>{t('update.imageOutdated', { image: imageVersion, version: data.version })}</p>
-            </Notice>
-          )}
 
           {!data.supported ? (
             <Notice kind="warn">

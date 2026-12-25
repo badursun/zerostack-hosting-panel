@@ -45,7 +45,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 var execInstalled = func(d launcher.Decision, args, env []string) error { return d.Run(args, env) }
 
 // withImageVersionEnv keeps the original image/base binary version when an installed release
-// takes over, so the panel can report when the image is older than the running release.
+// takes over, so /api/update can still report the image version for diagnostics.
 func withImageVersionEnv(env []string) []string {
 	image := ""
 	clean := make([]string, 0, len(env)+1)

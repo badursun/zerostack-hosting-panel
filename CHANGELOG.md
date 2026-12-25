@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **No image warning after an in-app update** — Settings > Update no longer shows the image version or asks for an image update. Admin and recovery commands hand over to the installed release from v0.1.0-rc.4 on, so an older image needs no action; `/api/update` still reports `image_version`.
+
 ## [0.2.1] - 2026-12-25
 
 A small release of fixes from the first days of v0.2.0 on a live panel.
