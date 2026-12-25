@@ -7,7 +7,7 @@
   ],
   "tr": [
     "Uygulama içinden güncellemeden sonra Ayarlar → Güncelleme artık imaj güncellemesi istemez; eski imaj için bir şey yapmanız gerekmez.",
-    "example.com için yeni bir site www.example.com adresine de cevap verir ve ziyaretçiyi ana alan adına yönlendirir; anahtar açık gelir. www'si olmayan sitelerde \"www adresini de ekle\" düğmesi çıkar.",
+    "example.com için yeni bir site www.example.com adresine de cevap verir ve ziyaretçiyi ana alan adına yönlendirir; seçenek açık gelir. www'si olmayan sitelerde \"www adresini de ekle\" düğmesi çıkar.",
     "Site analizi, gömülü bir SVG içindeki url(#id) bağlantısını (CSS'teki bir gürültü filtresi gibi) artık olmayan bir dosyaya bağlantı diye göstermez.",
     "Yeni sorun giderme rehberi, ne görebileceğinizi, neden olduğunu ve ne yapacağınızı İngilizce ve Türkçe anlatır."
   ]
