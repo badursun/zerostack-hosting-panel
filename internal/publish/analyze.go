@@ -130,8 +130,10 @@ var (
 	htmlAttrRe   = regexp.MustCompile(`(?i)\s(?:src|href|poster|data-src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
 	formActionRe = regexp.MustCompile(`(?i)<form\b[^>]*\saction\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
 	srcsetRe     = regexp.MustCompile(`(?i)\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	cssURLRe     = regexp.MustCompile(`(?i)url\(\s*["']?([^"')]+)["']?\s*\)`)
-	metaCharset  = regexp.MustCompile(`(?i)<meta[^>]+charset\s*=`)
+	// A quoted url("…") / url('…') is taken whole up to its own closing quote, so the other quote
+	// kind and an inner url(…) inside a data: value (an SVG filter, say) are never read as links.
+	cssURLRe    = regexp.MustCompile(`(?i)url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'()\s]+))\s*\)`)
+	metaCharset = regexp.MustCompile(`(?i)<meta[^>]+charset\s*=`)
 )
 
 // Known paths of the panel's own contact form listener. They are served by ZeroStack when
@@ -607,7 +609,7 @@ func scanReferences(text []byte, isHTML, isCSS bool) ([]string, bool) {
 		}
 	}
 	if isHTML || isCSS {
-		scan(cssURLRe, func(m [][]byte) string { return string(m[1]) })
+		scan(cssURLRe, func(m [][]byte) string { return string(firstNonNil(m[1], m[2], m[3])) })
 	}
 	return out, limited || len(out) >= maxAnalyzeRefsPerPage
 }
@@ -624,7 +626,8 @@ func firstNonNil(b ...[]byte) []byte {
 // External URLs, data/mailto/javascript links and protocol-relative URLs are ignored.
 func resolveReference(fromPath, ref string) (string, bool) {
 	ref = strings.TrimSpace(ref)
-	if ref == "" || strings.HasPrefix(ref, "#") {
+	// "#id" and its encoded form "%23id" (url(%23noise) in SVG) point into the page itself.
+	if ref == "" || strings.HasPrefix(ref, "#") || len(ref) >= 3 && strings.EqualFold(ref[:3], "%23") {
 		return "", false
 	}
 	lower := strings.ToLower(ref)
