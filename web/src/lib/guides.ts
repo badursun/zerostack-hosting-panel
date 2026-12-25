@@ -26,3 +26,9 @@ export function guideFile(name: GuideName, lang: Language): string {
 export function guideUrl(name: GuideName, lang: Language, version?: string): string {
   return `${REPOSITORY_URL}/blob/${guideRef(version)}/${GUIDES_DIR}/${guideFile(name, lang)}`
 }
+
+/** A section of the troubleshooting page (deploy/TROUBLESHOOTING.md) on main, where its fixes are kept current for
+ * every installed version. */
+export function troubleshootingUrl(lang: Language, anchor: string): string {
+  return `${REPOSITORY_URL}/blob/main/deploy/TROUBLESHOOTING${lang === 'en' ? '' : `.${lang}`}.md#${anchor}`
+}

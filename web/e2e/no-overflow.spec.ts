@@ -434,6 +434,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
         body: JSON.stringify({
           mode: 'in-app',
           version: 'v0.1.0',
+          image_version: 'v0.1.0-rc.1',
           platform: 'linux/amd64',
           supported: true,
           reason: '',
@@ -460,6 +461,7 @@ test('every page and sheet holds a 60-character name and long domain in Turkish'
     })
     await page.goto('/settings/update')
     await expect(page.getByText('Yeni sürüm v0.2.0')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Nasıl düzeltilir' })).toBeVisible()
     await audit('settings update')
     await page.getByRole('button', { name: /v0\.2\.0 sürümüne güncelle/ }).click()
     const updateSheet = page.getByRole('dialog', { name: 'v0.2.0 sürümüne güncelle', exact: true })

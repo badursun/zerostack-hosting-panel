@@ -7,6 +7,7 @@ import { keys, updateApi, useUpdateInfo } from '@/api/hooks'
 import { putQueryData } from '@/api/cache'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
+import { troubleshootingUrl } from '@/lib/guides'
 import { changelogFor, changelogSummary, updateCodeText, updateErrorText, updateImageCommand, updateSupportText, updateUnavailableText } from '@/lib/update'
 import { ReleaseNotesSheet } from '@/sheets/ReleaseNotesSheet'
 import { UpdateSheet } from '@/sheets/UpdateSheet'
@@ -109,8 +110,18 @@ export function UpdatePage() {
           </div>
 
           {imageOutdated && (
-            <Notice kind="warn">
+            <Notice kind="info">
               <p>{t('update.imageOutdated', { image: imageVersion, version: data.version })}</p>
+              <p>{t('update.imageOutdatedFix')}</p>
+              <Copyable label={t('update.imageCommand')} value={updateImageCommand(data.version)} block />
+              <a
+                href={troubleshootingUrl(lang, 'image-still-old')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-fit text-xs underline underline-offset-4 pointer-coarse:min-h-11"
+              >
+                {t('update.imageOutdatedGuide')}
+              </a>
             </Notice>
           )}
 
