@@ -9,7 +9,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -174,30 +173,8 @@ func validAgentName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= 60 && !strings.ContainsAny(name, "\r\n\t")
 }
 
-// freeAgentProviderName returns base, or "base 2", "base 3", … when that name is taken.
-func freeAgentProviderName(ctx context.Context, tx *sql.Tx, base string) (string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT name FROM agent_providers`)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	taken := map[string]bool{}
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			return "", err
-		}
-		taken[n] = true
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	name := base
-	for i := 2; taken[name]; i++ {
-		name = base + " " + strconv.Itoa(i)
-	}
-	return name, nil
-}
+// errAgentProviderExists: one account per vendor; another key goes into the existing entry.
+var errAgentProviderExists = errors.New("agent provider of this kind exists")
 
 func validAgentKey(key string) bool {
 	return len(key) >= 8 && len(key) <= 500 && !strings.ContainsAny(key, " \t\r\n")
@@ -232,13 +209,18 @@ func (s *Server) addAgentProvider(w http.ResponseWriter, r *http.Request) {
 	id := "ap_" + hex.EncodeToString(b)
 	now := time.Now().UnixMilli()
 	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
+		// One account per vendor: a second key for it is changed in the existing entry. Duplicates
+		// from before this rule keep working; only new ones are refused.
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_providers WHERE kind = ?`, in.Kind).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return errAgentProviderExists
+		}
 		if in.Name == "" {
-			// The vendor is the name; a second account of the same vendor is numbered.
-			name, err := freeAgentProviderName(ctx, tx, agentKindNames[in.Kind])
-			if err != nil {
-				return err
-			}
-			in.Name, details["name"] = name, name
+			// The vendor is the name.
+			in.Name, details["name"] = agentKindNames[in.Kind], agentKindNames[in.Kind]
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_providers (id, kind, name, key_hint, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?)`, id, in.Kind, in.Name, secrets.Hint(in.Key), now, now); err != nil {
@@ -247,6 +229,10 @@ func (s *Server) addAgentProvider(w http.ResponseWriter, r *http.Request) {
 		return s.secrets.SetTx(ctx, tx, agentKeySecret(id), in.Key)
 	})
 	s.audited(r, "agent.provider_added", id, err, details)
+	if errors.Is(err, errAgentProviderExists) {
+		writeError(w, http.StatusConflict, "agent.provider_exists", nil)
+		return
+	}
 	if err != nil {
 		s.writeInternal(w, r, err)
 		return

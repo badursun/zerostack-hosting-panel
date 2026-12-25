@@ -45,7 +45,7 @@ test('site health signs, list filter, check now and daily mail setting', async (
   const queued = page.waitForResponse((r) => r.url().endsWith('/api/health/check'))
   await strip.getByRole('button', { name: 'Check now' }).click()
   expect((await queued).status()).toBe(202)
-  // The toast starts below the header and never covers the page action at the top right.
+  // The toast sits right below the header (owner's choice: near the top, not lower down).
   const toast = page.locator('[aria-live="polite"] [role="status"]').filter({ hasText: 'Checking sites…' })
   await expect(toast).toBeVisible()
   const geometry = await page.evaluate(() => {
@@ -62,10 +62,15 @@ test('site health signs, list filter, check now and daily mail setting', async (
   expect(geometry.toast).not.toBeNull()
   expect(geometry.header).not.toBeNull()
   expect(geometry.toast!.y).toBeGreaterThanOrEqual(geometry.header!.bottom - 1)
-  const action = await page.getByRole('button', { name: 'New site' }).first().boundingBox()
-  if (action) {
-    const horizontally = geometry.toast!.x < action.x + action.width && geometry.toast!.right > action.x
-    if (horizontally) expect(geometry.toast!.y).toBeGreaterThanOrEqual(action.y + action.height - 1)
+  expect(geometry.toast!.y).toBeLessThanOrEqual(geometry.header!.bottom + 24)
+  // It may lie over the page's top actions: a click or tap goes through it.
+  {
+    const through = await page.evaluate(() => {
+      const el = document.querySelector('[aria-live="polite"] [role="status"]')!
+      const r = el.getBoundingClientRect()
+      return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })
+    expect(through, 'a click on the toast reaches the page').toBe(true)
   }
   await expect
     .poll(

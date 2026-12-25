@@ -72,10 +72,18 @@ it('shows version, last check and a signed release with safe notes; opens the pl
   expect(await screen.findByText('v0.1.0')).toBeInTheDocument()
   expect(screen.getByText(formatDateTime('en', info.checked_at))).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'New version v0.2.0' })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
+  // A short summary on the page; the full notes in their own sheet.
   expect(screen.getByRole('link', { name: 'notes' })).toHaveAttribute('href', 'https://example.com/notes')
-  expect(screen.getByText('<script>alert(1)</script>')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Release notes' })).toBeNull()
+  expect(screen.queryByText('<script>alert(1)</script>')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'What changes' }))
+  const notes = await screen.findByRole('dialog', { name: 'What changes in v0.2.0' })
+  expect(within(notes).getByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
+  expect(within(notes).getByText('<script>alert(1)</script>')).toBeInTheDocument()
   expect(container.querySelector('script')).toBeNull()
+  expect(document.querySelector('script')).toBeNull()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'What changes in v0.2.0' })).toBeNull())
 
   fireEvent.click(screen.getByRole('button', { name: /Update to v0\.2\.0/ }))
   const sheet = await screen.findByRole('dialog', { name: 'Update to v0.2.0' })
@@ -117,6 +125,11 @@ it('shows only the versions after the installed one from a multi-section changel
   expect(await screen.findByText('Latest fix')).toBeInTheDocument()
   expect(screen.getByText('Earlier feature')).toBeInTheDocument()
   expect(screen.queryByText('Installed feature')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'What changes' }))
+  const notes = await screen.findByRole('dialog', { name: 'What changes in v0.1.0-rc.3' })
+  expect(within(notes).getByText('Latest fix')).toBeInTheDocument()
+  expect(within(notes).getByText('Earlier feature')).toBeInTheDocument()
+  expect(within(notes).queryByText('Installed feature')).toBeNull()
 })
 
 it('checks now and saves the pre-release setting with feedback', async () => {
@@ -144,7 +157,8 @@ it('image mode shows only the image update command', async () => {
   expect(await screen.findByText('Command on the server')).toBeInTheDocument()
   expect(screen.getByText(/TAG=v0\.2\.0/).textContent).toBe(updateImageCommand('v0.2.0'))
   expect(screen.queryByRole('button', { name: /Update to v0\.2\.0/ })).toBeNull()
-  expect(screen.getByRole('heading', { name: 'Release notes' })).toBeInTheDocument()
+  expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Fixed things.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'What changes' })).toBeInTheDocument()
 })
 
 it('explains why updates are off without offering a check or install', async () => {

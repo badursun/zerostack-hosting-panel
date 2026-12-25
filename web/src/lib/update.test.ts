@@ -3,7 +3,7 @@ import en from '@/locales/en.json'
 import { ApiError } from '@/api/client'
 import { createTranslator, type Catalog } from '@/i18n/i18n'
 import { updateInfo, updateRelease } from '@/test/update-fixtures'
-import { changelogFor, updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from './update'
+import { changelogFor, changelogSummary, updateCodeText, updateErrorText, updateSupportText, updateUnavailableText } from './update'
 
 const t = createTranslator('en', en as Catalog)
 
@@ -75,4 +75,39 @@ it('shows only changelog sections newer than the installed version', () => {
   // Plain notes and notes without version headings stay intact.
   expect(changelogFor('## Release notes\n\nFixed things.', 'v0.1.0', 'v0.2.0')).toBe('## Release notes\n\nFixed things.')
   expect(changelogFor('## [Unreleased]\n\n- Unversioned', 'v0.1.0', 'v0.2.0')).toBe('## [0.2.0]\n\n- Unversioned')
+})
+
+it('summarises release notes: the opening paragraph, else the item names, else the first item', () => {
+  const notes = [
+    '## [0.3.0] - 2027-01-10',
+    '',
+    'v0.3.0 makes the panel faster.',
+    'It also fixes **two** things.',
+    '',
+    '### Added',
+    '',
+    '- **Ignored** because there is an opening paragraph',
+    '',
+    '## [0.2.1]',
+    '',
+    '### Fixed',
+    '',
+    '- **Previews** — open faster.',
+    '  - a nested line',
+    '- **Forms** — fewer errors.',
+    '',
+    '## [0.2.0]',
+    '',
+    '- A plain first item',
+    '- A second one',
+  ].join('\n')
+  expect(changelogSummary(notes)).toEqual([
+    { title: '0.3.0', text: 'v0.3.0 makes the panel faster. It also fixes **two** things.' },
+    { title: '0.2.1', text: 'Previews, Forms' },
+    { title: '0.2.0', text: 'A plain first item' },
+  ])
+  const many = ['## [1.0.0]', ...Array.from({ length: 8 }, (_, i) => `- **N${i}** x`)].join('\n')
+  expect(changelogSummary(many)[0]!.text).toBe('N0, N1, N2, N3, N4, N5, …')
+  expect(changelogSummary('Just a sentence.\n\n- item')).toEqual([{ title: '', text: 'Just a sentence.' }])
+  expect(changelogSummary('')).toEqual([])
 })

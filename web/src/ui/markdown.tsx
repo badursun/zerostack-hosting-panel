@@ -153,7 +153,8 @@ function renderBlocks(source: string): ReactNode[] {
     const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/)
     if (heading) {
       const level = heading[1]!.length
-      const content = inline(heading[2]!, `h${key}`)
+      // Keep a Changelog writes "## [0.2.0] - 2026-12-24": the brackets are a link label, not text.
+      const content = inline(heading[2]!.replace(/^\[([^\]]+)\](?![([])/, '$1'), `h${key}`)
       out.push(
         level <= 2 ? (
           <h3 key={`b${key++}`} className="text-base font-semibold tracking-tight">
@@ -176,32 +177,41 @@ function renderBlocks(source: string): ReactNode[] {
     }
 
     if (/^\s*[-*+]\s+/.test(line)) {
-      const items: string[] = []
+      // Items indented under an item are its own list, one level deeper.
+      type Item = { text: string; indent: number; children: Item[] }
+      const roots: Item[] = []
+      const path: Item[] = []
       while (i < lines.length) {
         const current = lines[i]!
-        const m = current.match(/^\s*[-*+]\s+(.*)$/)
+        const m = current.match(/^(\s*)[-*+]\s+(.*)$/)
         if (m) {
-          items.push(m[1]!)
+          const item: Item = { text: m[2]!, indent: m[1]!.replace(/\t/g, '    ').length, children: [] }
+          while (path.length > 0 && path[path.length - 1]!.indent >= item.indent) path.pop()
+          ;(path.length > 0 ? path[path.length - 1]!.children : roots).push(item)
+          path.push(item)
           i++
           continue
         }
-        if (current.trim() && /^\s+/.test(current) && items.length > 0) {
-          items[items.length - 1] = `${items[items.length - 1]} ${current.trim()}`
+        if (current.trim() && /^\s+/.test(current) && path.length > 0) {
+          const last = path[path.length - 1]!
+          last.text = `${last.text} ${current.trim()}`
           i++
           continue
         }
         break
       }
       const k = key++
-      out.push(
-        <ul key={`b${k}`} className="ms-5 grid list-disc gap-1">
+      const list = (items: Item[], prefix: string, depth: number): ReactNode => (
+        <ul key={prefix} className={cn('ms-5 grid gap-1', depth === 0 ? 'list-disc' : 'mt-1 list-[circle]')}>
           {items.map((item, idx) => (
             <li key={idx} className="ps-0.5 break-words marker:text-[var(--muted-foreground)]">
-              {inline(item, `ul${k}-${idx}`)}
+              {inline(item.text, `${prefix}-${idx}`)}
+              {item.children.length > 0 && list(item.children, `${prefix}-${idx}c`, depth + 1)}
             </li>
           ))}
-        </ul>,
+        </ul>
       )
+      out.push(list(roots, `ul${k}`, 0))
       continue
     }
 

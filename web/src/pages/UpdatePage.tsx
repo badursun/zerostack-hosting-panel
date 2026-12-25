@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CircleArrowUp, RefreshCw } from 'lucide-react'
+import { ChevronRight, CircleArrowUp, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { keys, updateApi, useUpdateInfo } from '@/api/hooks'
 import { putQueryData } from '@/api/cache'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { changelogFor, updateCodeText, updateErrorText, updateImageCommand, updateSupportText, updateUnavailableText } from '@/lib/update'
+import { changelogFor, changelogSummary, updateCodeText, updateErrorText, updateImageCommand, updateSupportText, updateUnavailableText } from '@/lib/update'
+import { ReleaseNotesSheet } from '@/sheets/ReleaseNotesSheet'
 import { UpdateSheet } from '@/sheets/UpdateSheet'
 import { Copyable } from '@/ui/copyable'
 import { ErrorAlert, Row } from '@/ui/form'
@@ -24,6 +25,7 @@ export function UpdatePage() {
   const qc = useQueryClient()
   const info = useUpdateInfo()
   const [selected, setSelected] = useState<{ from: string; to: string } | null>(null)
+  const [notesOpen, setNotesOpen] = useState(false)
 
   const check = useMutation({
     mutationFn: () => updateApi.check(),
@@ -73,6 +75,7 @@ export function UpdatePage() {
   const imageVersion = data.image_version ?? ''
   const imageOutdated = imageVersion !== '' && imageVersion !== data.version
   const changelog = changelogFor(data.release.changelog, data.version, data.release.version)
+  const summary = changelogSummary(changelog)
   const unavailableKind =
     data.available_reason === 'update.not_newer'
       ? 'ok'
@@ -172,7 +175,16 @@ export function UpdatePage() {
               {changelog && (
                 <div className="grid gap-2">
                   <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{t('update.changelog')}</h4>
-                  <Markdown source={changelog} />
+                  {summary.map((s, i) => (
+                    <div key={i} className="grid gap-1 text-sm">
+                      {summary.length > 1 && s.title && <p className="font-medium">{s.title}</p>}
+                      <Markdown source={s.text} className="text-muted-foreground [&>p]:line-clamp-3" />
+                    </div>
+                  ))}
+                  <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setNotesOpen(true)}>
+                    {t('update.notes.open')}
+                    <ChevronRight aria-hidden="true" />
+                  </Button>
                 </div>
               )}
             </section>
@@ -211,8 +223,10 @@ export function UpdatePage() {
           )}
         </div>
       </SettingsCard>
+      <ReleaseNotesSheet open={notesOpen} onClose={() => setNotesOpen(false)} version={data.release.version} notes={changelog} />
       <UpdateSheet
         open={!!selected}
+        onUpdated={() => window.location.reload()}
         onClose={() => setSelected(null)}
         from={selected?.from ?? data.version}
         target={selected?.to ?? data.release.version}

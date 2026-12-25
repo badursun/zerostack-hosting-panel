@@ -32,18 +32,19 @@ afterEach(() => vi.unstubAllGlobals())
 
 function renderSheet(target = 'v0.2.0') {
   const onClose = vi.fn()
+  const onUpdated = vi.fn()
   render(
     <I18nProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ToastProvider>
           <SheetStackProvider>
-            <UpdateSheet open onClose={onClose} from="v0.1.0" target={target} pollMs={5} timeoutMs={2000} />
+            <UpdateSheet open onClose={onClose} onUpdated={onUpdated} from="v0.1.0" target={target} pollMs={5} timeoutMs={2000} />
           </SheetStackProvider>
         </ToastProvider>
       </QueryClientProvider>
     </I18nProvider>,
   )
-  return { onClose }
+  return { onClose, onUpdated }
 }
 
 it('asks for the password, follows the update through restart, and reports the result', async () => {
@@ -84,7 +85,7 @@ it('asks for the password, follows the update through restart, and reports the r
     }
     return new Response('{}', { status: 404 })
   }
-  const { onClose } = renderSheet()
+  const { onClose, onUpdated } = renderSheet()
   const sheet = await screen.findByRole('dialog', { name: 'Update to v0.2.0' })
   expect(within(sheet).getByText('Update to v0.2.0?')).toBeInTheDocument()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }))
@@ -115,8 +116,11 @@ it('asks for the password, follows the update through restart, and reports the r
   expect(screen.getByRole('status')).toHaveTextContent('Update installed. The panel is running v0.2.0.')
   expect(healthCalls).toBe(1)
 
+  // The browser still runs the old version's code: closing loads the new panel.
+  expect(onUpdated).not.toHaveBeenCalled()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
   expect(onClose).toHaveBeenCalled()
+  expect(onUpdated).toHaveBeenCalledTimes(1)
 })
 
 it('asks again with the new version when the release changed', async () => {
@@ -171,7 +175,7 @@ it('reports when the old version came back after an interruption', async () => {
     }
     return new Response('{}', { status: 404 })
   }
-  renderSheet()
+  const { onClose, onUpdated } = renderSheet()
   const sheet = await screen.findByRole('dialog', { name: 'Update to v0.2.0' })
   fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }))
   fireEvent.change(within(sheet).getByLabelText('Your password'), { target: { value: 'pw' } })
@@ -179,6 +183,9 @@ it('reports when the old version came back after an interruption', async () => {
   expect(await within(sheet).findByText('The update did not finish.')).toBeInTheDocument()
   expect(within(sheet).getByText('The previous version v0.1.0 is running again; sites stayed online.')).toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent('The update did not finish.')
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }))
+  expect(onClose).toHaveBeenCalled()
+  expect(onUpdated).not.toHaveBeenCalled()
 })
 
 it('does not call it done while the new version may still be taken back', async () => {
