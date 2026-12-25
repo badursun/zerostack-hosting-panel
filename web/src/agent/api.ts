@@ -66,7 +66,11 @@ export function useAgentProviders(enabled: boolean) {
 export function useAgentModels(provider: string) {
   return useQuery({
     queryKey: agentKeys.models(provider),
-    queryFn: () => api<{ models: AgentModel[] }>('GET', `/api/agent/providers/${enc(provider)}/models`).then((r) => r.models ?? []),
+    // The settings' model list shares this key and keeps the answer as it came ({ models,
+    // listed_at }); keeping the same shape here and picking the list per reader means neither
+    // screen breaks when the other filled the cache first.
+    queryFn: () => api<{ models: AgentModel[] | null; listed_at?: number }>('GET', `/api/agent/providers/${enc(provider)}/models`),
+    select: (r) => r.models ?? [],
     enabled: !!provider,
     staleTime: 5 * 60_000,
   })

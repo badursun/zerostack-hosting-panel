@@ -28,7 +28,7 @@ test('agent sheet: start a session and see the turn end, from any screen', async
   await expect(sheet).toBeVisible()
   await expect(sheet.getByText('No AI provider is set up yet.', { exact: false })).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'New session' })).toHaveCount(0)
-  await sheet.getByRole('button', { name: 'Open AI settings' }).click()
+  await sheet.getByRole('button', { name: 'Go to AI settings' }).click()
   await expect(sheet).toBeHidden()
   await expect(page).toHaveURL(/\/settings\/ai$/)
 

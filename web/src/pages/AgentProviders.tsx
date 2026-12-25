@@ -4,7 +4,7 @@ import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StackableSheet } from '@/components/sheets'
-import { api } from '@/api/client'
+import { ApiError, api } from '@/api/client'
 import { errorMessage } from '@/i18n/errors'
 import type { MessageKey } from '@/i18n/i18n'
 import { useI18n } from '@/i18n/provider'
@@ -141,6 +141,9 @@ export function AgentProviders() {
   const [open, setOpen] = useState<{ id: string; models: boolean } | null>(null)
   const [removing, setRemoving] = useState<AgentProvider | null>(null)
   const current = providers.data?.find((p) => p.id === open?.id) ?? null
+  const taken = new Set((providers.data ?? []).map((p) => p.kind))
+  // One account per vendor: with every vendor added there is nothing left to add.
+  const allAdded = kinds.every((k) => taken.has(k))
   return (
     <SettingsCard
       title={t('agentProviders.title')}
@@ -149,6 +152,8 @@ export function AgentProviders() {
         <Button
           type="button"
           className="w-fit max-sm:w-full"
+          disabled={allAdded}
+          aria-describedby={allAdded ? 'agent-providers-all-added' : undefined}
           onClick={() => setAdding(true)}
         >
           <Plus aria-hidden="true" />
@@ -156,6 +161,11 @@ export function AgentProviders() {
         </Button>
       }
     >
+      {allAdded && (
+        <p id="agent-providers-all-added" className="text-muted-foreground text-sm">
+          {t('agentProviders.allAdded')}
+        </p>
+      )}
       {providers.isPending && <Skeleton className="h-12 w-full" />}
       {providers.isError && (
         <ErrorAlert message={errorMessage(t, providers.error)} />
@@ -216,7 +226,7 @@ export function AgentProviders() {
       >
         {adding && (
           <AddProvider
-            taken={new Set((providers.data ?? []).map((p) => p.kind))}
+            taken={taken}
             onAdded={(id, ok) => {
               setAdding(false)
               // A working key shows what it offers at once.
@@ -268,6 +278,10 @@ export function AddProvider({ taken, onAdded }: { taken: ReadonlySet<string>; on
       const checked = await agentProviderApi.check(p.id).catch(() => undefined)
       return { p, checked }
     },
+    onError: (e) => {
+      // Added meanwhile in another window: the picker learns it.
+      if (e instanceof ApiError && e.code === 'agent.provider_exists') void qc.invalidateQueries({ queryKey: listKey })
+    },
     onSuccess: async ({ p, checked }) => {
       await qc.invalidateQueries({ queryKey: listKey })
       if (checked) applyCheck(qc, p.id, checked)
@@ -290,7 +304,11 @@ export function AddProvider({ taken, onAdded }: { taken: ReadonlySet<string>; on
         <Select
           id="agent-provider-kind"
           value={kind}
-          onChange={(v) => setKind(v as Kind)}
+          onChange={(v) => {
+            setKind(v as Kind)
+            // A failed add was about the vendor that was picked then.
+            add.reset()
+          }}
           options={kinds.map((k) => ({
             value: k,
             label: taken.has(k) ? t('agentProviders.kindAdded', { name: t(`agentProviders.kind.${k}`) }) : t(`agentProviders.kind.${k}`),
@@ -485,13 +503,13 @@ function ModelList({ provider, models, pending }: { provider: AgentProvider; mod
                 type="button"
                 onClick={() => setEditing(m)}
                 aria-label={t('agentProviders.editModel', { model: m.name })}
-                className="hover:bg-muted/50 focus-visible:ring-ring/50 flex w-full min-w-0 items-baseline justify-between gap-3 px-1 py-2 text-start text-sm outline-none focus-visible:ring-[3px] pointer-coarse:min-h-11"
+                className="hover:bg-muted/50 focus-visible:ring-ring/50 flex w-full min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-1 py-2 text-start text-sm outline-none focus-visible:ring-[3px] pointer-coarse:min-h-11"
               >
                 <span className="min-w-0 truncate font-medium">{m.name}</span>
                 {own ? (
                   <span className="shrink-0 text-xs tabular-nums">{pair(own)}</span>
                 ) : (
-                  <span className="text-muted-foreground min-w-0 shrink truncate text-xs tabular-nums">{source}</span>
+                  <span className="text-muted-foreground ms-auto min-w-0 text-xs tabular-nums">{source}</span>
                 )}
               </button>
             </li>

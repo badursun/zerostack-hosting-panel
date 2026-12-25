@@ -193,6 +193,7 @@ function SessionList({
         </Button>
       )}
       {!noProvider && sessions.data?.length === 0 && <p className="text-muted-foreground text-sm">{t('agent.empty')}</p>}
+      {(sessions.data?.length ?? 0) > 0 && (
       <ul className="divide-y border-y">
         {sessions.data?.map((s) => (
           <li key={s.id}>
@@ -210,6 +211,7 @@ function SessionList({
           </li>
         ))}
       </ul>
+      )}
     </div>
   )
 }

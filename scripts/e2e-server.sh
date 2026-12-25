@@ -3,7 +3,7 @@
 # webServer). Uses a development key and the dev-mode panel host "localhost".
 set -euo pipefail
 BIN=${BIN:-./bin/zerostack}
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/zerostack-e2e-server.XXXXXX")
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 export ZEROSTACK_DATA_DIR="$WORK/data"
 export ZEROSTACK_PANEL_HOST=localhost

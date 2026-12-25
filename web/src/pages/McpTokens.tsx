@@ -114,7 +114,7 @@ export function McpTokens() {
         </div>
       </SettingsCard>
       <StackableSheet open={adding} onOpenChange={setAdding} title={t('mcp.connect')} size="md">
-        {adding && <NewToken onDone={() => setAdding(false)} />}
+        {adding && <NewToken taken={list.map((tk) => tk.name)} onDone={() => setAdding(false)} />}
       </StackableSheet>
       <ConfirmDialog
         open={!!revoking}
@@ -164,16 +164,24 @@ export function clientSnippets(endpoint: string, secret: string): Record<Client,
     ].join('\n'),
   }
 }
+/** The dated default name, numbered when a token of the same day already has it, so a second
+ * connection on one day is still one click. */
+export function freeName(base: string, taken: string[]): string {
+  const used = new Set(taken.map((n) => n.trim().toLowerCase()))
+  if (!used.has(base.toLowerCase())) return base
+  for (let i = 2; ; i++) if (!used.has(`${base} (${i})`.toLowerCase())) return `${base} (${i})`
+}
+
 type Client = 'code' | 'desktop' | 'cursor' | 'stdio'
 const CLIENTS: Client[] = ['code', 'desktop', 'cursor', 'stdio']
 
 /** One click by default: a dated name, full management, every site, 90 days. Everything else
  * waits under Advanced. */
-function NewToken({ onDone }: { onDone: () => void }) {
+function NewToken({ taken, onDone }: { taken: string[]; onDone: () => void }) {
   const { t, lang } = useI18n()
   const qc = useQueryClient()
   const sites = useSites()
-  const [name, setName] = useState(() => t('mcp.defaultName', { date: new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date()) }))
+  const [name, setName] = useState(() => freeName(t('mcp.defaultName', { date: new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(new Date()) }), taken))
   const [preset, setPreset] = useState<Preset>('operator')
   const [custom, setCustom] = useState<Set<McpScope>>(new Set(['read']))
   const [someSites, setSomeSites] = useState(false)
@@ -203,7 +211,7 @@ function NewToken({ onDone }: { onDone: () => void }) {
     return (
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <p className="text-sm">{t('mcp.created.once')}</p>
-        <div role="tablist" aria-label={t('mcp.created.client')} className="flex flex-wrap gap-1 border-b">
+        <div role="tablist" data-slot="scroll-row" aria-label={t('mcp.created.client')} className="shadow-border flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0] [scrollbar-width:none]">
           {CLIENTS.map((c) => (
             <button
               key={c}
@@ -213,7 +221,7 @@ function NewToken({ onDone }: { onDone: () => void }) {
               aria-selected={client === c}
               aria-controls="mcp-snippet"
               onClick={() => setClient(c)}
-              className="focus-visible:ring-ring/50 -mb-px border-b-2 border-transparent px-3 py-2 text-sm outline-none focus-visible:ring-[3px] aria-selected:border-primary aria-selected:font-medium pointer-coarse:min-h-11"
+              className="focus-visible:ring-ring/50 shrink-0 border-b-2 whitespace-nowrap border-transparent px-3 py-2 text-sm outline-none focus-visible:ring-[3px] aria-selected:border-primary aria-selected:font-medium pointer-coarse:min-h-11"
             >
               {t(`mcp.client.${c}` as MessageKey)}
             </button>

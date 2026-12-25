@@ -1,0 +1,179 @@
+# Which browser tests a changed path needs, read by scripts/ci-e2e-select.sh on pull requests to
+# develop. One rule per line: a shell pattern (`*` also crosses `/`), then what it needs.
+# The first rule that matches a path decides it.
+#
+#   <spec names>  these files of web/e2e (without .spec.ts)
+#   pickers       only the picker tests (web/e2e-pickers)
+#   none          no browser test: the Go and unit tests cover it
+#   locale        a locale file: nothing when keys are only added, the full suite when one changes
+#   full          the full suite
+#
+# A path no rule matches runs the full suite. So does a shared part (components, ui, api, layout,
+# e2e helpers, the Go API): add a narrow rule above a broad one only when it is really narrow.
+
+# Unit tests and Go tests run in the check job.
+*_test.go                                  none
+*/testdata/*                               none
+web/src/*.test.ts                          none
+web/src/*.test.tsx                         none
+web/src/test/*                             none
+
+# A browser test that changed runs itself; its helpers are shared.
+web/e2e/*.spec.ts                          self
+web/e2e-pickers/*                          pickers
+web/vite.pickers.config.ts                 pickers
+web/pickers.html                           pickers
+web/scripts/pickers-server.mjs             pickers
+
+web/src/locales/*.json                     locale
+
+# Panel screens and the sheets of one feature.
+web/src/agent/*                            agent
+web/src/pages/AgentProviders*              agent-providers
+web/src/pages/Audit*                       audit
+web/src/sheets/AuditEntrySheet*            audit
+web/src/lib/audit.ts                       audit
+web/src/pages/Backups*                     backup
+web/src/sheets/RestoreSheet*               backup
+web/src/pages/KeyBackup*                   key-backup-notice
+web/src/sheets/BulkImport*                 bulk-import
+web/src/lib/bulk-import*                   bulk-import
+web/src/sheets/CloudflareProtection*       cloudflare-protection
+web/src/lib/cloudflare-protection*         cloudflare-protection
+web/src/sheets/CloudflareShortcuts*        cloudflare-shortcuts
+web/src/pages/Cloudflare*                  cloudflare
+web/src/sheets/Cloudflare*                 cloudflare
+web/src/lib/cloudflare*                    cloudflare
+web/src/lib/conflict.ts                    conflicts
+web/src/pages/DashboardPage*               dashboard
+web/src/sheets/DomainSetup*                domain-dns
+web/src/sheets/DomainsSheet*               domain-dns
+web/src/sheets/NewSiteDns*                 domain-dns
+web/src/lib/domain*                        domain-dns
+web/src/sheets/*Forms*                     forms forms-turnstile form-helper forms-browsers
+web/src/sheets/FormMessagesSheet*          forms
+web/src/sheets/TurnstileSheet*             forms-turnstile
+web/src/lib/form-snippet*                  form-helper
+web/src/sheets/Holding*                    holding
+web/src/pages/HoldingSettings*             holding
+web/src/lib/holding.ts                     holding
+web/src/sheets/ImagesSheet*                images
+web/src/sheets/useImageProgress*           images
+web/src/screens/LoginScreen*               login
+web/src/pages/Mail*                        mail
+web/src/pages/Mcp*                         mcp-tokens
+web/src/sheets/MinifySheet*                minify
+web/src/sheets/useMinifyProgress*          minify
+web/src/screens/OnboardingScreen*          onboarding
+web/src/screens/SetupScreen*               onboarding
+web/src/sheets/Performance*                performance
+web/src/lib/performance*                   performance
+web/src/pages/TwoFactor*                   two-factor
+web/src/sheets/UpdateSheet*                update
+web/src/sheets/ReleaseNotesSheet*          update
+web/src/layout/UpdateIndicator*            update
+web/src/lib/update*                        update
+web/src/screens/WhatsNewSheet*             whats-new
+web/src/whatsnew/*                         whats-new
+web/src/lib/whats-new*                     whats-new
+
+# Go packages every browser flow goes through: creating, publishing, serving and previewing a
+# site, the database, sign-in, jobs and files. Everything.
+internal/origin/*                          full
+internal/publish/*                         full
+internal/siteops/*                         full
+internal/db/*                              full
+internal/auth/*                            full
+internal/content/*                         full
+internal/sites/*                           full
+internal/archive/*                         full
+internal/manifest/*                        full
+internal/revision/*                        full
+internal/preview/*                         full
+internal/previewhost/*                     full
+internal/jobs/*                            full
+internal/workerproc/*                      full
+internal/launcher/*                        full
+internal/config/*                          full
+internal/secrets/*                         full
+internal/fsutil/*                          full
+internal/fslock/*                          full
+internal/policy/*                          full
+internal/proxy/*                           full
+internal/audit/*                           full
+internal/textenc/*                         full
+internal/netx/*                            full
+internal/fetch/*                           full
+internal/diskfull/*                        full
+
+# Go packages behind one feature: the browser tests of that feature.
+internal/agent/*                           agent agent-providers
+internal/backup/*                          backup
+internal/cloudflare/*                      cloudflare cloudflare-protection cloudflare-shortcuts
+internal/forms/*                           forms forms-turnstile forms-browsers
+internal/formhelper/*                      form-helper
+internal/holding/*                         holding
+internal/imageconv/*                       images
+internal/mail/*                            mail owner-notice
+internal/update/*                          update
+internal/buildinfo/*                       update
+internal/gitsrc/*                          panel
+internal/loadtest/*                        performance
+
+# Handlers of one feature in the Go API. The shared rest of internal/control (server, routing,
+# middleware, sites, sign-in, settings) runs everything below.
+internal/control/agent_*                   agent agent-providers
+internal/control/api_agent*                agent agent-providers
+internal/control/api_audit*                audit
+internal/control/audit_*                   audit
+internal/control/api_backups*              backup
+internal/control/backup_storage*           backup
+internal/control/key_backup*               key-backup-notice backup
+internal/control/api_cloudflare*           cloudflare cloudflare-protection cloudflare-shortcuts
+internal/control/cloudflare_*              cloudflare cloudflare-protection cloudflare-shortcuts
+internal/control/api_dashboard*            dashboard
+internal/control/hostload*                 dashboard
+internal/control/traffic*                  dashboard
+internal/control/api_domains*              domain-dns
+internal/control/domain_dns*               domain-dns
+internal/control/api_forms*                forms forms-turnstile form-helper forms-browsers
+internal/control/quarantine*               forms
+internal/control/api_holding*              holding
+internal/control/api_images*               images
+internal/control/image_version*            images
+internal/control/api_mail*                 mail
+internal/control/api_minify*               minify
+internal/control/api_onboarding*           onboarding
+internal/control/api_perf*                 performance
+internal/control/api_twofactor*            two-factor
+internal/control/api_update*               update
+internal/control/update_*                  update
+internal/control/api_whatsnew*             whats-new
+internal/control/health*                   health
+internal/control/mcp*                      mcp-tokens
+
+# The Go API, the panel's server, its texts and the binary: everything.
+internal/control/*                         full
+internal/webui/*                           full
+internal/i18n/*                            full
+cmd/zerostack/*                            full
+go.mod                                     full
+go.sum                                     full
+
+# Go code no browser flow reaches: the stdio bridge, logging and test helpers (s3fake, tlstest,
+# testsite). A new package lands here too, so give it a rule above when a flow uses it. Its own
+# tests, the integration job and the full suite towards main cover it.
+internal/*                                 none
+cmd/*                                      none
+
+# Workflows that do not run the browser tests, and pictures for the README.
+.github/workflows/build.yml                none
+.github/workflows/release.yml              none
+.github/workflows/fuzz.yml                 none
+.github/workflows/branch-guard.yml         none
+assets/*                                   none
+
+# Documentation never needs a browser (scripts/ci-changes.sh skips the e2e job for it).
+*.md                                       none
+docs/*                                     none
+site/*                                     none

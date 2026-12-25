@@ -12,7 +12,7 @@ export E2E_ADMIN_PORT=${E2E_ADMIN_PORT:-19691}
 export E2E_PASSWORD=${E2E_PASSWORD:-e2e test password}
 export ZEROSTACK_BUSINESS_TZ=UTC
 
-work=$(mktemp -d)
+work=$(mktemp -d "${TMPDIR:-/tmp}/zerostack-sample-panel.XXXXXX")
 server=
 trap '[ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; } || true; rm -rf "$work"' EXIT
 
