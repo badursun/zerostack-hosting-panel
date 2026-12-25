@@ -138,9 +138,10 @@ The digest is the release's `IMAGE_DIGEST` asset, over the same HTTPS release tr
 `docker compose up -d` recreates the changed containers. `ZEROSTACK_UPDATE_MODE=off` makes no requests for
 updates at all.
 
-An in-app update installs a newer release under `releases/` while the container image stays as it was. Settings >
-Update shows the image version when it differs from the running version; update the image as above when
-convenient so `docker compose run control …` and the panel run the same release.
+An in-app update installs a newer release under `releases/` while the container image stays as it was. Nothing
+needs to be done on the server: `docker compose run control admin …` and `restore` hand over to the newest
+installed release, so they run the same release as the panel. Updating the image as above is optional, for example
+before moving the installation to a new server.
 
 **Back to the version before**, also when the panel does not start. Run the commands in this order:
 
@@ -157,11 +158,11 @@ undoes an update made from the panel and records the rollback in the audit log; 
 again, while a version blocked by a failed trial stays blocked. When the new version changed the structure of the
 database, the command says so and needs `--restore-database`, which loses what was changed since the update.
 
-**Images older than the running release:** `docker compose run … control admin …` starts the binary embedded in
-the image. `admin` and `restore` switch to the active installed release when it is newer, but an image from before
-this guard contains an old binary that knows neither the lock nor the activity lease and can modify the database
-while control is running. Update the image first (see **With the image**), or do not run its admin or restore
-commands against a running control.
+**Images from before v0.1.0-rc.4:** `docker compose run … control admin …` starts the binary embedded in the
+image. From v0.1.0-rc.4 on, `admin` and `restore` switch to the active installed release when it is newer. An image
+from v0.1.0-rc.3 or earlier contains an old binary that knows neither the lock nor the activity lease and can modify
+the database while control is running. On such an installation update the image first (see **With the image**), or
+do not run its admin or restore commands against a running control.
 
 ## Backups
 

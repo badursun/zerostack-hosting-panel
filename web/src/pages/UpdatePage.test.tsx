@@ -192,37 +192,12 @@ it('shows a transient message while an update channel is being replaced', async 
   expect(screen.queryByRole('button', { name: /Update to/ })).toBeNull()
 })
 
-it('shows the image version when the running release was installed in-app', async () => {
+it('does not ask for an image update after an in-app update', async () => {
   info = updateInfo({ version: 'v0.3.0', image_version: 'v0.1.0-rc.1' })
   renderPage()
   expect(await screen.findByText('v0.3.0')).toBeInTheDocument()
-  expect(screen.getByText('Image version')).toBeInTheDocument()
-  expect(screen.getByText('v0.1.0-rc.1')).toBeInTheDocument()
-  const notice = screen.getByText(/The container image is still v0.1.0-rc.1/).closest('[data-kind]') as HTMLElement
-  expect(notice).toHaveAttribute('data-kind', 'info')
-  expect(within(notice).getByText(/Sites are not affected/)).toBeInTheDocument()
-  expect(within(notice).getByText(/TAG=v0\.3\.0/).textContent).toBe(updateImageCommand('v0.3.0'))
-  expect(within(notice).getByRole('link', { name: 'How to fix' })).toHaveAttribute(
-    'href',
-    'https://github.com/badursun/zerostack-hosting-panel/blob/main/deploy/TROUBLESHOOTING.md#image-still-old',
-  )
-})
-
-it('links the Turkish troubleshooting page in Turkish', async () => {
-  localStorage.setItem('zerostack.language', 'tr')
-  info = updateInfo({ version: 'v0.3.0', image_version: 'v0.1.0-rc.1' })
-  renderPage()
-  expect(await screen.findByRole('link', { name: 'Nasıl düzeltilir' })).toHaveAttribute(
-    'href',
-    'https://github.com/badursun/zerostack-hosting-panel/blob/main/deploy/TROUBLESHOOTING.tr.md#image-still-old',
-  )
-})
-
-it('shows no image notice when the image runs the same release', async () => {
-  renderPage()
-  expect(await screen.findByText('v0.1.0')).toBeInTheDocument()
-  expect(screen.queryByText(/The container image is still/)).toBeNull()
-  expect(screen.queryByRole('link', { name: 'How to fix' })).toBeNull()
+  expect(screen.queryByText('v0.1.0-rc.1')).toBeNull()
+  expect(screen.queryByText(/image/i)).toBeNull()
 })
 
 it('explains when the selected update channel has no published release yet', async () => {

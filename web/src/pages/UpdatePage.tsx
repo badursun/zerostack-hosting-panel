@@ -7,7 +7,6 @@ import { keys, updateApi, useUpdateInfo } from '@/api/hooks'
 import { putQueryData } from '@/api/cache'
 import { useI18n } from '@/i18n/provider'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { troubleshootingUrl } from '@/lib/guides'
 import { changelogFor, changelogSummary, updateCodeText, updateErrorText, updateImageCommand, updateSupportText, updateUnavailableText } from '@/lib/update'
 import { ReleaseNotesSheet } from '@/sheets/ReleaseNotesSheet'
 import { UpdateSheet } from '@/sheets/UpdateSheet'
@@ -73,8 +72,6 @@ export function UpdatePage() {
   }
 
   const data = info.data
-  const imageVersion = data.image_version ?? ''
-  const imageOutdated = imageVersion !== '' && imageVersion !== data.version
   const changelog = changelogFor(data.release.changelog, data.version, data.release.version)
   const summary = changelogSummary(changelog)
   const unavailableKind =
@@ -99,31 +96,10 @@ export function UpdatePage() {
             <Row label={t('update.current')}>
               <span className="font-mono tabular-nums">{data.version}</span>
             </Row>
-            {imageOutdated && (
-              <Row label={t('update.imageVersion')}>
-                <span className="font-mono tabular-nums">{imageVersion}</span>
-              </Row>
-            )}
             <Row label={t('update.lastCheck')}>
               {data.checked_at > 0 ? formatDateTime(lang, data.checked_at) : t('update.never')}
             </Row>
           </div>
-
-          {imageOutdated && (
-            <Notice kind="info">
-              <p>{t('update.imageOutdated', { image: imageVersion, version: data.version })}</p>
-              <p>{t('update.imageOutdatedFix')}</p>
-              <Copyable label={t('update.imageCommand')} value={updateImageCommand(data.version)} block />
-              <a
-                href={troubleshootingUrl(lang, 'image-still-old')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-fit text-xs underline underline-offset-4 pointer-coarse:min-h-11"
-              >
-                {t('update.imageOutdatedGuide')}
-              </a>
-            </Notice>
-          )}
 
           {!data.supported ? (
             <Notice kind="warn">
