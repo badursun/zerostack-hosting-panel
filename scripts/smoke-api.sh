@@ -8,7 +8,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/api-version.sh
 . "$ROOT/scripts/api-version.sh"
 BIN=${BIN:-./bin/zerostack}
-WORK=$(mktemp -d)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/zerostack-smoke.XXXXXX")
 CONTROL_PORT=${CONTROL_PORT:-18480}
 ORIGIN_PORT=${ORIGIN_PORT:-18481}
 ADMIN_PORT=${ADMIN_PORT:-18491}
