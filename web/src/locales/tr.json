@@ -1255,6 +1255,8 @@
   "performance.fix.formsDisabled": "Ziyaretçiler bu formu gönderebilsin diye Formlar ve e-posta bölümünden formları açın.",
   "performance.finding.caseLinks": "Büyük/küçük harfi farklı bağlantılar",
   "performance.fix.caseLinks": "Çalışıyorlar: ziyaretçi doğru dosyaya yönlendirilir. Düzeltirseniz bu fazladan adım kalkar.",
+  "performance.finding.doublePages": "Bir adres için iki dosya",
+  "performance.fix.doublePages": "Sonu eğik çizgisiz adres .html dosyasını, eğik çizgili adres klasördeki index.html dosyasını gösterir. Her ziyaretçi aynı sayfayı görsün diye birini bırakın.",
   "performance.finding.wrongCharset": "Kodlamasını yanlış yazan sayfalar",
   "performance.fix.wrongCharset": "UTF-8 yazıyor ama değiller, bu yüzden harfler bozuk görünür. Sayfanın charset değerine doğru adı yazın.",
   "performance.finding.encodings": "UTF-8 olmayan dosyalar",

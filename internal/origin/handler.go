@@ -197,6 +197,14 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 		h.serveEntry(w, r, s, e, http.StatusOK, snap.publicLang, private)
 		return
 	}
+	// An extensionless address (/about) is served from its .html file, so an exported site keeps its
+	// addresses; one more lookup, and only on a miss.
+	if file := content.HTMLFile(p); file != "" {
+		if e, ok := files[file]; ok {
+			h.serveEntry(w, r, s, e, http.StatusOK, snap.publicLang, private)
+			return
+		}
+	}
 	if !strings.HasSuffix(p, "/") {
 		if _, ok := files[p+"/index.html"]; ok {
 			redirect(w, r, withQuery(p+"/", r.URL.RawQuery), http.StatusMovedPermanently)
