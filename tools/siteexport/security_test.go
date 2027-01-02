@@ -405,7 +405,7 @@ func TestSecurityFixtureBlocksRequestsMasksOutputAndLimits(t *testing.T) {
 			if strings.Contains(e.From, "alice@example.com") || !strings.Contains(e.From, "REDACTED") {
 				t.Errorf("masked redirect leaked: %+v", e)
 			}
-			if _, ok := fs.files[strings.TrimPrefix(e.To, "/")]; !ok {
+			if _, ok := fs.files[strings.TrimPrefix(e.To, "/")+"index.html"]; !ok {
 				t.Errorf("masked redirect target missing: %+v", e)
 			}
 		}

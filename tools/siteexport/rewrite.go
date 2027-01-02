@@ -17,6 +17,7 @@ import (
 var (
 	metaCharsetRe = regexp.MustCompile(`(?is)<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9_.:-]+)`)
 	charsetRuleRe = regexp.MustCompile(`(?is)^@charset\s+"([^"]+)"`)
+	ogURLRe       = regexp.MustCompile(`(?is)\bproperty\s*=\s*["']?og:url\b`)
 	baseHrefRe    = regexp.MustCompile(`(?is)<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
 )
 
@@ -95,6 +96,9 @@ type htmlScan struct {
 type pageRefSink interface {
 	// local returns the output path for a same-site URL, if the crawler saved it.
 	local(u *url.URL) (string, bool)
+	// address returns a page's root-relative address ("/about", "/haber/x/"), or "" for a file
+	// that is linked by its relative path.
+	address(file string) string
 	external(u *url.URL)
 	unresolved(u *url.URL)
 }
@@ -136,7 +140,10 @@ func (s *scopedURL) rewrite(raw string, attr string) (string, bool) {
 		s.sink.unresolved(abs)
 		return "", false
 	}
-	rel := relativePath(s.from, target)
+	rel := s.sink.address(target)
+	if rel == "" {
+		rel = relativePath(s.from, target)
+	}
 	if ref.Fragment != "" || strings.HasSuffix(decoded, "#") {
 		rel += "#" + ref.EscapedFragment()
 	}
@@ -314,6 +321,7 @@ func scanHTML(doc []byte, pageURL *url.URL, from string, enc encoding.Encoding, 
 			continue
 		}
 		tag := strings.ToLower(string(doc[nameStart:j]))
+		ogURL := false
 		// Find the tag end, respecting quoted attributes.
 		attrStart := j
 		quote := byte(0)
@@ -338,6 +346,9 @@ func scanHTML(doc []byte, pageURL *url.URL, from string, enc encoding.Encoding, 
 			break
 		}
 		tagEnd := j + 1
+		if tag == "meta" {
+			ogURL = ogURLRe.Match(doc[i:tagEnd])
+		}
 		// Rebuild the tag into a scratch buffer only if something is rewritten.
 		var tagBuf bytes.Buffer
 		changed := false
@@ -474,6 +485,13 @@ func scanHTML(doc []byte, pageURL *url.URL, from string, enc encoding.Encoding, 
 				}
 			case attrName == "action" && tag == "form":
 				// handled above
+			case ogURL && attrName == "content":
+				// og:url must stay absolute: the page's new address on the site's host.
+				if sink != nil {
+					if v, ok := su.rewrite(decoded, attrName); ok && strings.HasPrefix(v, "/") {
+						replacement, replace = pageURL.Scheme+"://"+pageURL.Host+v, true
+					}
+				}
 			case isURLAttr(tag, attrName) || isLazyAttr(attrName):
 				if attrName == "href" && (tag == "a" || tag == "area") && collect != nil {
 					ref, err := url.Parse(strings.TrimSpace(decoded))

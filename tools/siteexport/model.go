@@ -25,6 +25,8 @@ type Options struct {
 	Chrome       string
 	UserAgent    string
 	IgnoreRobots bool
+	KeepDynamic  bool
+	URLMap       string
 }
 
 func defaultOptions() Options {
@@ -96,7 +98,7 @@ func (s scope) allows(u *url.URL) bool {
 // query is sorted so parameter order does not create a second copy.
 func canonicalKey(u *url.URL) string {
 	p := cleanPath(u.EscapedPath())
-	q := sortedQuery(u.RawQuery)
+	q := sortedQuery(withoutTracking(u.RawQuery))
 	p = strings.ToLower(p)
 	if q != "" {
 		return p + "?" + q

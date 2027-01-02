@@ -211,8 +211,9 @@ func (s testSink) local(u *url.URL) (string, bool) {
 	p, ok := s.mapping[canonicalKey(u)]
 	return p, ok
 }
-func (s testSink) external(*url.URL)   {}
-func (s testSink) unresolved(*url.URL) {}
+func (s testSink) address(string) string { return "" }
+func (s testSink) external(*url.URL)     {}
+func (s testSink) unresolved(*url.URL)   {}
 
 func TestDedupeAndReportLimit(t *testing.T) {
 	page := mustURL(t, "https://example.com/")

@@ -25,6 +25,31 @@ Options:
 - `-chrome`, `-user-agent`
 - `-ignore-robots`: export your own site even when `robots.txt` disallows crawling; the report
   states that it was used.
+- `-keep-dynamic`: name dynamic pages after their query (`haber-id-7.html`) instead of giving them
+  clean addresses.
+- `-url-map FILE`: a CSV of `old,new` addresses that override the chosen ones. Its format is the
+  report's `urls.csv`: edit that file and export again.
+
+Addresses:
+
+- A static-looking address stays exactly as it is, with no redirect: `/a.htm` is saved as `a.htm`,
+  `/about/` as `about/index.html`, and `/about` as `about.html`. ZeroStack answers `/about` with
+  `about.html`.
+- A dynamic page (a `.asp`, `.aspx`, `.php`, `.jsp` or `.cfm` script, or a page with a query) gets a
+  clean address, and its old address gets a 301 to it. The address is made of the script name and
+  the page title: `/haber.asp?id=7` becomes `/haber/fair-days/`. The title is transliterated to
+  ASCII and lower case (Turkish letters included), and a suffix every page shares (` | Company`) is
+  left out. `default.asp` and `index.php` stand for the root, and `/iletisim.asp` becomes
+  `/iletisim/`.
+- List and pagination pages (`sayfa`, `page`, `kat`, `sort`, `q` … parameters), pages without a
+  title and pages whose title another page also has are named after their parameters:
+  `/urun/kat-5/sayfa-2/`. A name that is taken gets `-2`, `-3`.
+- The same site always gets the same addresses. Tracking parameters (`utm_*`, `fbclid`, `gclid`)
+  do not make another page.
+- Links between pages, `<link rel="canonical">` and `og:url` are written with the new address.
+  Page links are root-relative (`/haber/fair-days/`) and other files relative. A page whose
+  address is not its file name (`/about`, `/haber/fair-days/`) gets a canonical link when it has
+  none.
 
 The site means the start address's host without `www`, both http and https; other subdomains are
 external. The export only requests addresses inside the site scope; every request and redirect hop
@@ -35,8 +60,9 @@ rejected. `robots.txt` is fetched through the same address policy with a 512 KiB
 JavaScript, images, fonts and AJAX responses are saved once: first by canonical address (path
 compared without case, as on IIS), then by SHA-256 of the content. Bodies are streamed to disk
 and the per-file and total limits are enforced while downloading; only one file at a time is held
-in memory for HTML/CSS rewriting. Only URL-bearing attributes and CSS `url()`/`@import` values are
-rewritten, to relative ASCII paths; all other bytes stay as the server sent them. E-mail and
+in memory for HTML/CSS rewriting. Only URL-bearing attributes, `og:url` and CSS `url()`/`@import` values are
+rewritten (see Addresses), plus a canonical link where one is missing; all other bytes stay as
+the server sent them. E-mail and
 token-like query values (including fragments and camelCase parameter names such as
 `accessToken`), and e-mail/token-like path segments are redacted from reports and redirects;
 long or sensitive query values and path segments become a short digest in output file names.
@@ -56,6 +82,8 @@ Output:
 - `BASE.report.md` and `BASE.report.json`: pages, files, failed downloads, external domains,
   forms (never submitted), skipped URLs (robots/limits), dynamic endpoints and links that could
   not be saved locally.
+- `BASE.urls.csv`: every page's old address and its address now; edit it and pass it to `-url-map`.
+  Values that are redacted in the report (e-mail addresses, tokens) are redacted here too.
 - `BASE.redirects.json`: old path (with its query) to new path, for setting up redirects.
 - `BASE.site.json`: what ZeroStack's site import reads next to the ZIP: a suggested name and
   domain (the start address's host without `www`) and the redirects as rules. A rule for an old

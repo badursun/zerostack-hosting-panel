@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -86,6 +87,7 @@ type collector struct {
 	crawlDelay       time.Duration
 	robotsCrawlDelay time.Duration
 	crawlDelayCapped bool
+	urls             urlPolicy
 }
 
 func newCollector(s scope) *collector {
@@ -314,6 +316,8 @@ type finalStore struct {
 	pathsByKey   map[string]string // canonical URL key -> canonical output path
 	spellings    map[string]*url.URL
 	redirects    map[string]string // old path+query -> new path
+	addresses    map[string]string // page file -> the address visitors use ("/about", "/haber/x/")
+	urls         []urlEntry        // every page: old address -> new address
 	reportPages  []pageResult
 	reportFiles  []fileReport
 	duplicateCnt int
@@ -350,6 +354,7 @@ func (c *collector) finalize() *finalStore {
 		pathsByKey:  map[string]string{},
 		spellings:   map[string]*url.URL{},
 		redirects:   map[string]string{},
+		addresses:   map[string]string{},
 		reportPages: append([]pageResult(nil), c.pages...),
 	}
 
@@ -365,6 +370,7 @@ func (c *collector) finalize() *finalStore {
 		return keys[i] < keys[j]
 	})
 
+	plans := c.planPages(keys)
 	alloc := newPathAllocator()
 	digestToPath := map[string]string{}
 	digestToURL := map[string]string{}
@@ -375,12 +381,16 @@ func (c *collector) finalize() *finalStore {
 			continue
 		}
 		var candidate string
-		if r.IsMainDoc {
-			candidate = pagePath(r.FinalURL)
+		plan, isPage := plans[k]
+		if isPage {
+			candidate = plan.file
 		} else {
 			candidate = assetPath(r.FinalURL)
 		}
 		r.Path = alloc.take(candidate)
+		if isPage && r.Path != candidate {
+			plan = planForFile(r.Path, path.Ext(plan.address) == "" && !strings.HasSuffix(plan.address, "/"))
+		}
 		if r.Digest == "" {
 			digest, size, err := fileDigest(r.BodyPath)
 			if err != nil {
@@ -398,12 +408,15 @@ func (c *collector) finalize() *finalStore {
 					old = p
 				}
 				// A duplicate page points to the first page with the same bytes.
-				addRedirect(fs.redirects, old, "/"+existing)
+				addRedirect(fs.redirects, old, fs.address(existing))
 			}
 			continue
 		}
 		digestToPath[r.Digest] = r.Path
 		digestToURL[r.Digest] = r.FinalURL.String()
+		if isPage {
+			fs.addresses[r.Path] = plan.address
+		}
 		fs.pathsByKey[k] = r.Path
 		fs.files[r.Path] = r.BodyPath
 		fs.reportFiles = append(fs.reportFiles, fileReport{
@@ -421,15 +434,21 @@ func (c *collector) finalize() *finalStore {
 				continue
 			}
 		}
-		old := ""
+		old, same := "", ""
 		if u, err := url.Parse(pg.RequestedURL); err == nil {
 			old = oldPathAndQuery(u)
+			// Tracking parameters do not make another address.
+			same = cleanPath(u.EscapedPath())
+			if q := withoutTracking(u.RawQuery); q != "" {
+				same += "?" + q
+			}
 		}
 		if old == "" {
 			continue
 		}
-		to := "/" + strings.TrimPrefix(target, "/")
-		if old != to && !defaultIndexRedirect(old, target) {
+		to := fs.address(target)
+		fs.urls = append(fs.urls, urlEntry{Old: same, New: to})
+		if same != to {
 			addRedirect(fs.redirects, old, to)
 		}
 		if pg.Path == "" {
@@ -473,6 +492,13 @@ func (c *collector) finalize() *finalStore {
 				c.failures[r.FinalURL.String()] = failure{URL: r.FinalURL.String(), Reason: err.Error(), Kind: r.Type}
 				continue
 			}
+			if addr := fs.address(r.Path); addr != "/"+r.Path {
+				// The page is also reachable at its file name; tell search engines which one counts.
+				if out == nil {
+					out = data
+				}
+				out = ensureCanonical(out, addr)
+			}
 			// Keep the original server HTML bytes, changing only the URL attributes.
 			if out != nil {
 				rewritten = out
@@ -502,6 +528,125 @@ func (c *collector) finalize() *finalStore {
 	return fs
 }
 
+// address is the address of an exported file: a page's clean address, else its path.
+func (fs *finalStore) address(file string) string {
+	if a, ok := fs.addresses[file]; ok {
+		return a
+	}
+	return "/" + strings.TrimPrefix(file, "/")
+}
+
+type urlEntry struct {
+	Old string `json:"old"`
+	New string `json:"new"`
+}
+
+// urlList is the old -> new address table of every page, sorted, with sensitive values masked.
+func (fs *finalStore) urlList() []urlEntry {
+	seen := map[string]bool{}
+	out := make([]urlEntry, 0, len(fs.urls))
+	for _, e := range fs.urls {
+		e = urlEntry{Old: maskPathQuery(e.Old), New: maskPathQuery(e.New)}
+		if !seen[e.Old] {
+			seen[e.Old] = true
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Old < out[j].Old })
+	return out
+}
+
+// planPages decides the file and address of every saved page (see urls.go).
+func (c *collector) planPages(keys []string) map[string]pagePlan {
+	plans := map[string]pagePlan{}
+	taken := map[string]bool{}
+	var dynamic []dynamicPage
+	var fixed []string
+	for _, k := range keys {
+		r := c.resources[k]
+		if !r.IsMainDoc || r.BodyPath == "" {
+			continue
+		}
+		if addr, ok := c.urlOverride(k); ok {
+			if plan, err := planForAddress(addr); err == nil {
+				plans[k] = plan
+				taken[strings.ToLower(plan.file)] = true
+				continue
+			}
+		}
+		if isDynamicPage(r.FinalURL) && !c.urls.keepDynamic {
+			dynamic = append(dynamic, dynamicPage{key: k, url: r.FinalURL, title: c.savedTitle(r)})
+			continue
+		}
+		fixed = append(fixed, k)
+	}
+	for _, k := range fixed {
+		r := c.resources[k]
+		plan, ok := pagePlan{}, false
+		if !isDynamicPage(r.FinalURL) {
+			plan, ok = staticPlan(r.FinalURL)
+		}
+		if !ok {
+			plan = planForFile(pagePath(r.FinalURL), false)
+		}
+		plans[k] = plan
+		taken[strings.ToLower(plan.file)] = true
+	}
+	for k, plan := range planDynamic(dynamic, taken) {
+		plans[k] = plan
+	}
+	return plans
+}
+
+// urlOverride finds a -url-map address for a page, by its final or requested address.
+func (c *collector) urlOverride(key string) (string, bool) {
+	if len(c.urls.overrides) == 0 {
+		return "", false
+	}
+	if a, ok := c.urls.overrides[key]; ok {
+		return a, true
+	}
+	for _, pg := range c.pages {
+		if pg.FinalKey == key {
+			if a, ok := c.urls.overrides[pg.RequestedKey]; ok {
+				return a, true
+			}
+		}
+	}
+	return "", false
+}
+
+// savedTitle reads the title of a saved page from the start of its body.
+func (c *collector) savedTitle(r *resource) string {
+	f, err := os.Open(r.BodyPath)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	head, _ := io.ReadAll(io.LimitReader(f, 256<<10))
+	return pageTitle(head, r.Headers["content-type"])
+}
+
+var canonicalLinkRe = regexp.MustCompile(`(?is)<link\b[^>]*\brel\s*=\s*["']?canonical\b`)
+var headEndRe = regexp.MustCompile(`(?i)</head\s*>`)
+
+// ensureCanonical adds <link rel="canonical"> with the page's address before </head> when the
+// page has none. An existing one is left to the link rewriting.
+func ensureCanonical(doc []byte, address string) []byte {
+	if canonicalLinkRe.Match(doc) {
+		return doc
+	}
+	loc := headEndRe.FindIndex(doc)
+	if loc == nil {
+		return doc
+	}
+	tag := `<link rel="canonical" href="` + escapeAttrValue(address, '"') + `">`
+	out := make([]byte, 0, len(doc)+len(tag))
+	out = append(out, doc[:loc[0]]...)
+	out = append(out, tag...)
+	return append(out, doc[loc[0]:]...)
+}
+
 func fileDigest(path string) (string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -525,16 +670,6 @@ func (c *collector) requestedPath(key string) string {
 		}
 	}
 	return ""
-}
-
-// defaultIndexRedirect reports whether the old address already serves the file under its
-// usual directory index without a redirect.
-func defaultIndexRedirect(old, target string) bool {
-	trimmed := strings.TrimPrefix(old, "/")
-	if strings.HasSuffix(old, "/") {
-		return strings.HasSuffix(target, "index.html") && strings.TrimSuffix(target, "index.html") == trimmed
-	}
-	return old == "/" && target == "index.html"
 }
 
 func addRedirect(m map[string]string, from, to string) {
@@ -569,6 +704,13 @@ type storeSink struct {
 func (s *storeSink) local(u *url.URL) (string, bool) {
 	key := canonicalKey(u)
 	return s.c.resolveKeyPath(key, s.fs.pathsByKey)
+}
+
+func (s *storeSink) address(file string) string {
+	if a, ok := s.fs.addresses[file]; ok {
+		return a
+	}
+	return ""
 }
 
 func (s *storeSink) external(u *url.URL) {
