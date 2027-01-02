@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -39,6 +40,7 @@ type reportDocument struct {
 	Skipped             []skippedURL     `json:"skipped,omitempty"`
 	DynamicEndpoints    []string         `json:"dynamic_endpoints,omitempty"`
 	UnresolvedLinks     []string         `json:"unresolved_links,omitempty"`
+	Addresses           []urlEntry       `json:"addresses"`
 	DuplicatesCollapsed int              `json:"duplicates_collapsed"`
 	Retries             []retryRecord    `json:"retries,omitempty"`
 	CrawlDelayMs        int64            `json:"crawl_delay_ms,omitempty"`
@@ -56,6 +58,7 @@ func buildReport(opts Options, c *collector, fs *finalStore) reportDocument {
 		StartURL:            opts.StartURL,
 		RobotsIgnored:       opts.IgnoreRobots,
 		DuplicatesCollapsed: fs.duplicateCnt,
+		Addresses:           fs.urlList(),
 		Retries:             append([]retryRecord(nil), c.retries...),
 		CrawlDelayMs:        c.crawlDelay.Milliseconds(),
 		RobotsCrawlDelayMs:  c.robotsCrawlDelay.Milliseconds(),
@@ -156,6 +159,9 @@ func writeReportFiles(base string, rep reportDocument, redirects []redirectEntry
 	if err := writeSiteManifest(base+".site.json", rep.StartURL, redirects); err != nil {
 		return err
 	}
+	if err := writeURLCSV(base+".urls.csv", rep.Addresses); err != nil {
+		return err
+	}
 	return os.WriteFile(base+".report.md", []byte(markdownReport(rep)), 0o644)
 }
 
@@ -240,6 +246,16 @@ func markdownReport(rep reportDocument) string {
 			fmt.Fprintf(&b, "| %s | %s | %d |\n", mdEscape(p.URL), mdEscape(p.Path), p.Depth)
 		}
 	}
+	b.WriteString("\n## Addresses\n\n")
+	if len(rep.Addresses) == 0 {
+		b.WriteString("None.\n")
+	} else {
+		b.WriteString("Old address and the address the page has now. A changed one gets a 301 from the old. To choose another, edit `urls.csv` and export again with `-url-map`.\n\n")
+		b.WriteString("| Old | New |\n| --- | --- |\n")
+		for _, e := range rep.Addresses {
+			fmt.Fprintf(&b, "| %s | %s |\n", mdEscape(e.Old), mdEscape(e.New))
+		}
+	}
 	b.WriteString("\n## Failed downloads\n\n")
 	if len(rep.Failures) == 0 {
 		b.WriteString("None.\n")
@@ -307,4 +323,19 @@ func mdEscape(s string) string {
 	s = strings.ReplaceAll(s, "|", "\\|")
 	s = strings.ReplaceAll(s, "\n", " ")
 	return s
+}
+
+// writeURLCSV writes the old -> new address table; edit it and pass it back with -url-map.
+func writeURLCSV(file string, urls []urlEntry) error {
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	_ = w.Write([]string{"old", "new"})
+	for _, e := range urls {
+		_ = w.Write([]string{e.Old, e.New})
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return err
+	}
+	return os.WriteFile(file, []byte(b.String()), 0o644)
 }

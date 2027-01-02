@@ -29,6 +29,8 @@ func main() {
 	flag.StringVar(&opts.Chrome, "chrome", "", "path to Chrome or Chromium (default: found by chromedp)")
 	flag.StringVar(&opts.UserAgent, "user-agent", opts.UserAgent, "User-Agent sent by the browser and robots.txt client")
 	flag.BoolVar(&opts.IgnoreRobots, "ignore-robots", false, "ignore robots.txt (report says so)")
+	flag.BoolVar(&opts.KeepDynamic, "keep-dynamic", false, "keep x-id-1.html names for dynamic pages instead of clean addresses")
+	flag.StringVar(&opts.URLMap, "url-map", "", "CSV of old,new addresses that override the chosen ones (the report's urls.csv format)")
 	flag.Parse()
 
 	if opts.StartURL == "" || opts.Out == "" {
@@ -50,6 +52,14 @@ func main() {
 		os.Exit(2)
 	}
 
+	policy := urlPolicy{keepDynamic: opts.KeepDynamic}
+	if opts.URLMap != "" {
+		if policy.overrides, err = readURLMap(opts.URLMap); err != nil {
+			fmt.Fprintln(os.Stderr, "siteexport: -url-map:", err)
+			os.Exit(2)
+		}
+	}
+
 	ctx := context.Background()
 	col, _, err := runCrawl(ctx, opts)
 	if err != nil {
@@ -57,6 +67,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer col.cleanup()
+	col.urls = policy
 	fs := col.finalize()
 	base := strings.TrimSuffix(opts.Out, filepath.Ext(opts.Out))
 	if base == "" {
@@ -88,7 +99,7 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("saved %s (%s)\n", opts.Out, zipSummary(fs.files))
-	fmt.Printf("report %s.report.md / %s.report.json, redirects %s.redirects.json, for the import %s.site.json\n", base, base, base, base)
+	fmt.Printf("report %s.report.md / %s.report.json, addresses %s.urls.csv, redirects %s.redirects.json, for the import %s.site.json\n", base, base, base, base, base)
 	if rep.LimitReached {
 		fmt.Fprintln(os.Stderr, "siteexport: warning: export stopped at a limit; see the report")
 	}

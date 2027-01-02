@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **Addresses without `.html`** — a site answers `/about` with `about.html` (200, no redirect) when there is no file `/about`; `/about/` still shows `about/index.html`. Exported sites keep their friendly addresses. Site analysis no longer reports such links as missing, and warns when an address has both `about.html` and `about/index.html`.
+- **siteexport keeps addresses** — static-looking addresses are saved under their own names (`/a.htm`, `/about`, `/about/`) with no redirect. Dynamic pages (`.asp`, `.php` … or a query) get clean addresses from their titles (`/haber.asp?id=7` → `/haber/fair-days/`, list pages `/urun/kat-5/sayfa-2/`), and the old address gets a 301. Links, canonical and `og:url` use the new address. New `-url-map` to choose addresses, `-keep-dynamic` for the old names, and a `urls.csv` address table next to the report.
 
 ## [0.2.2] - 2026-12-25
 
