@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -227,6 +228,33 @@ func SortQuery(query string) string {
 	params := strings.Split(query, "&")
 	slices.Sort(params)
 	return strings.Join(params, "&")
+}
+
+// isTracking reports query parameters that do not make another page.
+func isTracking(key string) bool {
+	k := strings.ToLower(key)
+	return strings.HasPrefix(k, "utm_") || k == "fbclid" || k == "gclid"
+}
+
+// WithoutTracking drops the parameters that mail and social networks add to a link (?utm_source=…,
+// fbclid). The site export tool (tools/siteexport, a module of its own) decides with the same
+// function which addresses are one page; a test keeps the two alike.
+func WithoutTracking(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	parts := strings.Split(raw, "&")
+	out := parts[:0]
+	for _, p := range parts {
+		k, _, _ := strings.Cut(p, "=")
+		if k, err := url.QueryUnescape(k); err == nil && isTracking(k) {
+			continue
+		}
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, "&")
 }
 
 // Validate checks a redirect rule for safe use in a Location header.

@@ -178,7 +178,7 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 	// cost one map lookup, requests without one nothing.
 	queryRule := r.URL.RawQuery != "" && s.queryPaths != nil && s.queryPaths[strings.ToLower(p)]
 	if queryRule {
-		if rule, ok := s.redirects[p+"?"+content.SortQuery(r.URL.RawQuery)]; ok {
+		if rule, ok := s.queryRedirect(p, r.URL.RawQuery, nil); ok {
 			follow(w, r, rule)
 			return
 		}
@@ -214,7 +214,7 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 	// Not there as it is written. Addresses from a Windows server often differ in upper and lower case.
 	folded := s.folded()
 	if queryRule {
-		if rule, ok := s.redirects[folded.Redirect(p+"?"+content.SortQuery(r.URL.RawQuery))]; ok {
+		if rule, ok := s.queryRedirect(p, r.URL.RawQuery, folded); ok {
 			follow(w, r, rule)
 			return
 		}
@@ -232,6 +232,27 @@ func (h *Handler) serveSite(w http.ResponseWriter, r *http.Request, snap *snapsh
 		return
 	}
 	h.pages.write(w, r, pageNotFound, snap.publicLang)
+}
+
+// queryRedirect finds the rule for an old address with this query, else the one for the query
+// without tracking parameters: shared links carry a ?fbclid=… the old address never had. With
+// folded, upper and lower case do not count.
+func (s *site) queryRedirect(p, query string, folded *content.Folded) (content.Redirect, bool) {
+	find := func(q string) (content.Redirect, bool) {
+		key := p + "?" + content.SortQuery(q)
+		if folded != nil {
+			key = folded.Redirect(key)
+		}
+		rule, ok := s.redirects[key]
+		return rule, ok
+	}
+	if rule, ok := find(query); ok {
+		return rule, true
+	}
+	if clean := content.WithoutTracking(query); clean != query && clean != "" {
+		return find(clean)
+	}
+	return content.Redirect{}, false
 }
 
 // normalizeHost lowercases, strips the port and a trailing dot. ok is false for hosts that
