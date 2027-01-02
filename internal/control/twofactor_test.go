@@ -211,7 +211,8 @@ func TestTwoFactorOffAndNewRecoveryCodes(t *testing.T) {
 	c, csrf := e.login()
 	secret, codes := e.turnOn2FA(c, csrf)
 	// New codes need the password and a code; the old ones stop working.
-	rec := e.do(req{method: "POST", path: "/api/account/2fa/recovery", origin: origin, cookie: c, csrf: csrf, body: `{"password":"` + password + `","code":"` + totpAt(t, secret, 1) + `"}`})
+	code := totpAt(t, secret, 1) // once: computed again after the 30 seconds roll over, it is a new code
+	rec := e.do(req{method: "POST", path: "/api/account/2fa/recovery", origin: origin, cookie: c, csrf: csrf, body: `{"password":"` + password + `","code":"` + code + `"}`})
 	if rec.Code != 200 {
 		t.Fatalf("new codes: %d %s", rec.Code, rec.Body.String())
 	}
@@ -220,7 +221,7 @@ func TestTwoFactorOffAndNewRecoveryCodes(t *testing.T) {
 		t.Fatalf("old recovery code still works: %d", rec.Code)
 	}
 	// Turning it off: password and a recovery code (the app's code was just used).
-	rec = e.do(req{method: "POST", path: "/api/account/2fa/disable", origin: origin, cookie: c, csrf: csrf, body: `{"password":"` + password + `","code":"` + totpAt(t, secret, 1) + `"}`})
+	rec = e.do(req{method: "POST", path: "/api/account/2fa/disable", origin: origin, cookie: c, csrf: csrf, body: `{"password":"` + password + `","code":"` + code + `"}`})
 	if rec.Code != 422 || errCode(t, rec) != "auth.invalid_code" {
 		t.Fatalf("replayed code for disable: %d %s", rec.Code, rec.Body.String())
 	}
