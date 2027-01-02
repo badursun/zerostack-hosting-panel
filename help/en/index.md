@@ -16,6 +16,8 @@ Find your task and follow its link. Each one is explained step by step, with the
 - [Create a site from a ZIP file](sites.md#create-zip)
 - [Create a site from a ZIP at a web address](sites.md#create-url)
 - [Create a site from a Git repository](git.md#create-from-git)
+- [Move a site that is live elsewhere](move.md#move-site)
+- [Keep the old addresses of a moved site working](move.md#old-addresses)
 - [Bring in many sites at once](sites.md#import-many)
 
 ## Change a site
@@ -122,6 +124,7 @@ Find your task and follow its link. Each one is explained step by step, with the
 - [Getting started](getting-started.md): Install ZeroStack, create the administrator, go through the first steps.
 - [Overview and the menus](overview.md): What the first page, the side menu and the sites list tell you.
 - [Sites](sites.md): Create, import, rename, suspend and delete sites; dates and owner notices.
+- [Moving a site here](move.md): Bring a site that is live elsewhere, also a dynamic one, as static files, and keep its old addresses working.
 - [Files, preview and releases](content.md): Change what a site shows, look at it first, and go back when it was a mistake.
 - [Domains, DNS and SSL](domains.md): Addresses of a site, www, the DNS records they need and their certificates.
 - [Cloudflare](cloudflare.md): Connect an account to correct DNS, clear the cache and protect a site.

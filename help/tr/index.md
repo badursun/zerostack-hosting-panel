@@ -16,6 +16,8 @@ Yapmak istediğinizi bulun ve bağlantısını açın. Her iş, panelde gördü�
 - [ZIP dosyasından site oluştur](sites.md#create-zip)
 - [İnternetteki bir ZIP dosyasından site oluştur](sites.md#create-url)
 - [Git deposundan site oluştur](git.md#create-from-git)
+- [Başka bir yerde yayında olan siteyi taşı](move.md#move-site)
+- [Taşınan sitenin eski adreslerini çalışır tut](move.md#old-addresses)
 - [Birçok siteyi bir arada içe aktar](sites.md#import-many)
 
 ## Bir siteyi değiştir
@@ -122,6 +124,7 @@ Yapmak istediğinizi bulun ve bağlantısını açın. Her iş, panelde gördü�
 - [Başlangıç](getting-started.md): ZeroStack'i kurun, yöneticiyi oluşturun, ilk adımları tamamlayın.
 - [Genel bakış ve menüler](overview.md): İlk sayfanın, yan menünün ve site listesinin size ne söylediği.
 - [Siteler](sites.md): Site oluşturma, içe aktarma, askıya alma ve silme; tarihler ve site sahibi bildirimleri.
+- [Siteyi buraya taşıma](move.md): Başka bir yerde yayında olan siteyi, dinamik olsa bile, statik dosyalar olarak getirin; eski adresleri çalışmaya devam etsin.
 - [Dosyalar, önizleme ve sürümler](content.md): Sitenin içeriğini değiştirin, önce önizleyin, hata olursa önceki sürüme dönün.
 - [Alan adları, DNS ve SSL](domains.md): Sitenin adresleri, www, gereken DNS kayıtları ve SSL sertifikaları.
 - [Cloudflare](cloudflare.md): Hesabınızı bağlayın; DNS'i düzeltin, önbelleği temizleyin, siteyi koruyun.

@@ -46,6 +46,15 @@ Create, import, rename, suspend and delete sites; dates and owner notices.
 
 Takes in: deploy/OPERATIONS.md (bringing many sites in at once).
 
+## Moving a site here (`move.md`)
+
+Bring a site that is live elsewhere, also a dynamic one, as static files, and keep its old addresses working.
+
+- `#move-site` Move a site that is live elsewhere
+- `#old-addresses` Keep the old addresses of a moved site working
+
+Takes in: the guide of the site export tool (tools/siteexport).
+
 ## Files, preview and releases (`content.md`)
 
 Change what a site shows, look at it first, and go back when it was a mistake.
