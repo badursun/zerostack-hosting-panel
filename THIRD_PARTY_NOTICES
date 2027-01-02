@@ -124,8 +124,8 @@ The open-source Go standard library is distributed under the BSD-3-Clause licens
 | `@radix-ui/react-visually-hidden` | 1.2.17 | MIT |
 | `@radix-ui/utils` | 0.0.6 | MIT |
 | `@remix-run/route-pattern` | 0.22.1 | MIT |
-| `@tanstack/query-core` | 5.108.9 | MIT |
-| `@tanstack/react-query` | 5.108.9 | MIT |
+| `@tanstack/query-core` | 5.109.0 | MIT |
+| `@tanstack/react-query` | 5.109.0 | MIT |
 | `@types/react` | 19.3.4 | MIT |
 | `@types/react-dom` | 19.3.0 | MIT |
 | `@types/trusted-types` | 2.0.7 | MIT |
@@ -139,7 +139,7 @@ The open-source Go standard library is distributed under the BSD-3-Clause licens
 | `detect-node-es` | 1.1.0 | MIT |
 | `dompurify` | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
 | `get-nonce` | 1.0.1 | MIT |
-| `lucide-react` | 1.94.0 | ISC |
+| `lucide-react` | 1.96.0 | ISC |
 | `marked` | 14.0.0 | MIT |
 | `monaco-editor` | 0.58.0 | MIT |
 | `radix-ui` | 1.9.1 | MIT |
@@ -8357,7 +8357,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @tanstack/query-core 5.108.9
+### @tanstack/query-core 5.109.0
 
 License: MIT
 
@@ -8387,7 +8387,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @tanstack/react-query 5.108.9
+### @tanstack/react-query 5.109.0
 
 License: MIT
 
@@ -9534,7 +9534,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### lucide-react 1.94.0
+### lucide-react 1.96.0
 
 License: ISC
 
