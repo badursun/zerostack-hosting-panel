@@ -93,7 +93,7 @@ test('backups: connect storage, back up, restore a changed site, disconnect', as
     const remove = page.getByRole('alertdialog')
     await remove.getByLabel(/^Type .* to confirm/).fill('bkt')
     await remove.getByRole('button', { name: 'Disconnect storage' }).click()
-    await expect(page.getByRole('button', { name: 'Connect storage' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Connect storage', exact: true })).toBeVisible()
   } finally {
     s3.stop()
   }
