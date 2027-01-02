@@ -472,7 +472,16 @@ function ModelsSection({ provider, startOpen }: { provider: AgentProvider; start
       </Button>
       {models.isError && <ErrorAlert message={errorMessage(t, models.error)} />}
       <StackableSheet open={open} onOpenChange={setOpen} title={t('agentProviders.modelsTitle', { name: provider.name })} size="md">
-        {open && <ModelList provider={provider} models={models.data?.models} pending={models.isPending} />}
+        {open && (
+          <ModelList
+            provider={provider}
+            models={models.data?.models}
+            pending={models.isPending}
+            error={models.isError ? models.error : null}
+            retrying={models.isFetching}
+            onRetry={() => void models.refetch()}
+          />
+        )}
       </StackableSheet>
     </section>
   )
@@ -480,10 +489,37 @@ function ModelsSection({ provider, startOpen }: { provider: AgentProvider; start
 
 /** Model — price, one compact line each. A price the user set is plain; otherwise its source is
  * muted: from the vendor, estimated with its date, or none. Tapping a line sets a price. */
-function ModelList({ provider, models, pending }: { provider: AgentProvider; models?: AgentModel[]; pending: boolean }) {
+function ModelList({
+  provider,
+  models,
+  pending,
+  error = null,
+  retrying = false,
+  onRetry,
+}: {
+  provider: AgentProvider
+  models?: AgentModel[]
+  pending: boolean
+  error?: unknown
+  retrying?: boolean
+  onRetry?: () => void
+}) {
   const { t, lang } = useI18n()
   const [editing, setEditing] = useState<AgentModel | null>(null)
   const vendor = t(`agentProviders.kind.${provider.kind}`)
+  // A failed list shows why and a way to try again, not a skeleton that never ends.
+  if (error && !models) {
+    return (
+      <div className="grid gap-3">
+        <ErrorAlert message={errorMessage(t, error)} />
+        {onRetry && (
+          <Button type="button" variant="outline" size="sm" className="w-fit" disabled={retrying} onClick={onRetry}>
+            {t('common.retry')}
+          </Button>
+        )}
+      </div>
+    )
+  }
   if (pending || !models) return <Skeleton className="h-40 w-full" />
   const pair = (p: { input: number; output: number }) => `${money(lang, p.input)} / ${money(lang, p.output)}`
   return (
