@@ -38,6 +38,7 @@ type Analysis struct {
 	FormsDisabled         []ReferenceProblem    `json:"forms_disabled"`
 	CaseLinks             []CaseProblem         `json:"case_links"`
 	MissingCharset        []string              `json:"missing_charset"`
+	DoublePages           []DoublePage          `json:"double_pages"`
 	Encodings             []EncodingFile        `json:"encodings"`
 	WrongCharset          []string              `json:"wrong_charset"`
 	MixedContent          []URLProblem          `json:"mixed_content"`
@@ -84,6 +85,14 @@ type ReferenceProblem struct {
 }
 
 // CaseProblem is a link whose file exists in another spelling of upper and lower case.
+// DoublePage is an address with two files: /about shows about.html, /about/ shows
+// about/index.html. Visitors can land on either, so one of them should go.
+type DoublePage struct {
+	Path  string `json:"path"`
+	HTML  string `json:"html"`
+	Index string `json:"index"`
+}
+
 type CaseProblem struct {
 	From   string `json:"from"`
 	Target string `json:"target"`
@@ -201,6 +210,7 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		FormsDisabled:         []ReferenceProblem{},
 		CaseLinks:             []CaseProblem{},
 		MissingCharset:        []string{},
+		DoublePages:           []DoublePage{},
 		Encodings:             []EncodingFile{},
 		WrongCharset:          []string{},
 		MixedContent:          []URLProblem{},
@@ -223,6 +233,11 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 		}
 	}
 	slices.Sort(knownNames)
+	for _, pth := range paths {
+		if dir, ok := strings.CutSuffix(pth, "/index.html"); ok && dir != "" && ix.Files[dir+".html"] != nil {
+			a.DoublePages = appendCapped(a.DoublePages, DoublePage{Path: dir, HTML: dir + ".html", Index: pth})
+		}
+	}
 	deadline := time.Now().Add(analyzeTotalBudget)
 	textSkipped := false
 	seenMissing := map[[32]byte]bool{}
@@ -325,6 +340,12 @@ func (p *Publisher) Analyze(ctx context.Context, site string) (Analysis, error) 
 					continue
 				}
 				actual := folded.File(resolved)
+				htmlFile := content.HTMLFile(resolved)
+				if htmlFile != "" && ix.Files[resolved] == nil && ix.Files[htmlFile] != nil {
+					// /about is served from about.html.
+					files.use(pth, htmlFile)
+					continue
+				}
 				if ix.Files[resolved] != nil || (actual != "" && ix.Files[actual] != nil) {
 					target := resolved
 					if ix.Files[resolved] == nil {

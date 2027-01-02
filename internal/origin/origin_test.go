@@ -189,6 +189,12 @@ func TestPathsRedirectsAndNotFound(t *testing.T) {
 		{testsite.AlphaHost, "/about", 301, "/about/", ""},
 		{testsite.AlphaHost, "/about?x=1", 301, "/about/?x=1", ""},
 		{testsite.AlphaHost, "/about/", 200, "", "About Alpha"},
+		// An extensionless address is served from its .html file, with no redirect.
+		{testsite.AlphaHost, "/hakkimizda", 200, "", "Hakkimizda"},
+		{testsite.AlphaHost, "/hakkimizda?x=1", 200, "", "Hakkimizda"},
+		{testsite.AlphaHost, "/hakkimizda.html", 200, "", "Hakkimizda"},
+		{testsite.AlphaHost, "/Hakkimizda", 301, "/hakkimizda", ""},
+		{testsite.AlphaHost, "/hakkimizda/", 404, "", "alpha custom 404"},
 		{testsite.AlphaHost, "/hakkimizda.asp", 301, "/hakkimizda.html", ""},
 		{testsite.AlphaHost, "/hakkimizda.asp?id=3", 301, "/hakkimizda.html?id=3", ""},
 		// A rule for an exact query: the query does not go along; another query is not matched.

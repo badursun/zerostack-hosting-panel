@@ -193,3 +193,21 @@ func TestOpenRefusesPlantedSymlink(t *testing.T) {
 		t.Fatal("symlinked index opened")
 	}
 }
+
+func TestHTMLFileAndFold(t *testing.T) {
+	for in, want := range map[string]string{
+		"/about": "/about.html", "/a/b": "/a/b.html", "/about/": "", "/": "", "/a.htm": "", "/v1.2": "", "/dir.d/page": "/dir.d/page.html",
+	} {
+		if got := HTMLFile(in); got != want {
+			t.Errorf("HTMLFile(%q) = %q, want %q", in, got, want)
+		}
+	}
+	f := Fold(&Index{Files: map[string]*Entry{"/About.html": {}, "/team/index.html": {}, "/team.html": {}}})
+	for in, want := range map[string]string{
+		"/about": "/About", "/ABOUT.HTML": "/About.html", "/Team": "/team", "/TEAM/": "/team/", "/missing": "",
+	} {
+		if got := f.File(in); got != want {
+			t.Errorf("Fold.File(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

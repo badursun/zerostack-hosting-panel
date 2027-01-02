@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Addresses without `.html`** — a site answers `/about` with `about.html` (200, no redirect) when there is no file `/about`; `/about/` still shows `about/index.html`. Exported sites keep their friendly addresses. Site analysis no longer reports such links as missing, and warns when an address has both `about.html` and `about/index.html`.
+
 ## [0.2.2] - 2026-12-25
 
 Small fixes after v0.2.1, and a troubleshooting guide.

@@ -1260,6 +1260,8 @@
   "performance.fix.formsDisabled": "Turn forms on under Forms and e-mail so visitors can send this form.",
   "performance.finding.caseLinks": "Links in another upper or lower case",
   "performance.fix.caseLinks": "They work: visitors are sent on to the right file. Correct them to save that step.",
+  "performance.finding.doublePages": "Two files for one address",
+  "performance.fix.doublePages": "The address without a slash at the end shows the .html file, the one with a slash shows the folder's index.html. Keep one of them so every visitor sees the same page.",
   "performance.finding.wrongCharset": "Pages that name the wrong encoding",
   "performance.fix.wrongCharset": "They say UTF-8 but are not, so letters look wrong. Put the right name into the charset of the page.",
   "performance.finding.encodings": "Files that are not UTF-8",
