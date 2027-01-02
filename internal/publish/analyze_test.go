@@ -53,3 +53,31 @@ func TestResolveReferenceIgnoresEncodedFragments(t *testing.T) {
 		t.Fatalf("encoded # in a file name: %q %v", got, ok)
 	}
 }
+
+// /about is served from about.html, so a link to it is no missing file; an address with both
+// about.html and about/index.html is reported once.
+func TestAnalyzeExtensionlessLinksAndDoublePages(t *testing.T) {
+	f := newFx(t)
+	site, _, err := f.p.Create(context.Background(), CreateInput{
+		Name: "Clean URLs", Domain: "clean.example.com", ExpiresOn: "2030-01-01",
+		ZipPath: f.zip(map[string]string{
+			"index.html":      `<!doctype html><html><head><meta charset="utf-8"></head><body><a href="/about">a</a><a href="team">t</a><a href="/gone">g</a></body></html>`,
+			"about.html":      `<!doctype html><html><head><meta charset="utf-8"></head><body>About</body></html>`,
+			"team.html":       `<!doctype html><html><head><meta charset="utf-8"></head><body>Team</body></html>`,
+			"team/index.html": `<!doctype html><html><head><meta charset="utf-8"></head><body>Team folder</body></html>`,
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := f.p.Analyze(context.Background(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.MissingReferences) != 1 || a.MissingReferences[0].Path != "/gone" {
+		t.Fatalf("missing references: %+v, want only /gone", a.MissingReferences)
+	}
+	if len(a.DoublePages) != 1 || a.DoublePages[0] != (DoublePage{Path: "/team", HTML: "/team.html", Index: "/team/index.html"}) {
+		t.Fatalf("double pages: %+v", a.DoublePages)
+	}
+}

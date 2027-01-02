@@ -47,4 +47,11 @@ describe('analysisFindings', () => {
     const turkish = analysisFindings(createTranslator('tr', tr as Catalog), 'tr', withSkipped).find((f) => f.id === 'skipped')
     expect(turkish?.items[0]?.detail).toBe('atlandı: okunması için çok büyük')
   })
+
+  it('reports an address with two files as a warning in the files sheet', () => {
+    const withDouble = { ...analysis, double_pages: [{ path: '/team', html: '/team.html', index: '/team/index.html' }] }
+    const finding = analysisFindings(createTranslator('en', en as Catalog), 'en', withDouble).find((f) => f.id === 'doublePages')
+    expect(finding).toMatchObject({ level: 'warn', place: 'files', title: 'Two files for one address' })
+    expect(finding?.items[0]).toMatchObject({ title: '/team', detail: '/team.html · /team/index.html' })
+  })
 })
