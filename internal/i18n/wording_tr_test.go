@@ -72,6 +72,11 @@ func TestTurkishTextsUseTheSameWords(t *testing.T) {
 		t.Fatalf("no Turkish guides found: %v", err)
 	}
 	files = append(files, guides...)
+	help, err := filepath.Glob(filepath.Join(root, "help", "tr", "*.md"))
+	if err != nil || len(help) == 0 {
+		t.Fatalf("no Turkish help found: %v", err)
+	}
+	files = append(files, help...)
 	mails := 0
 	err = filepath.WalkDir(filepath.Join("mail", "tr"), func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
