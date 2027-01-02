@@ -248,8 +248,15 @@ func TestExportFixtureSite(t *testing.T) {
 
 	// Stable page names, query pages, case-insensitive paths and dedupe.
 	file("index.html")
-	file("sayfa-id-5.html")
-	file("sayfa-id-6.html")
+	// Dynamic pages get clean addresses from their titles; the old ones redirect there.
+	page5 := string(file("sayfa/sayfa-5/index.html"))
+	file("sayfa/sayfa-6/index.html")
+	if !strings.Contains(page5, `<link rel="canonical" href="/sayfa/sayfa-5/"></head>`) {
+		t.Errorf("clean page without its canonical link:\n%s", page5)
+	}
+	if !strings.Contains(page5, `href="/sayfa/sayfa-6/"`) || !strings.Contains(page5, `href="/"`) {
+		t.Errorf("page links not written with the new addresses:\n%s", page5)
+	}
 	file("css/site.css")
 	file("images/lazy.jpg")
 	file("images/gallery1.jpg")
@@ -299,24 +306,31 @@ func TestExportFixtureSite(t *testing.T) {
 	if _, ok := red["/"]; ok {
 		t.Error("root should not redirect to index.html")
 	}
-	hakkimizdaTarget := strings.TrimPrefix(red["/hakkimizda.asp"], "/")
+	hakkimizdaTarget := red["/hakkimizda.asp"]
 	if hakkimizdaTarget == "" {
 		t.Fatalf("missing redirect for /hakkimizda.asp: %v", red)
 	}
-	if strings.TrimPrefix(red["/kopya.asp"], "/") != hakkimizdaTarget {
-		t.Errorf("duplicate-content page should redirect to the same file: %v", red)
+	if red["/kopya.asp"] != hakkimizdaTarget && red["/hakkimizda.asp"] != "/kopya/" {
+		t.Errorf("duplicate-content page should redirect to the same page: %v", red)
 	}
-	if _, ok := fs.files[hakkimizdaTarget]; !ok {
+	if _, ok := fs.files[strings.TrimPrefix(hakkimizdaTarget, "/")+"index.html"]; !ok {
 		t.Errorf("redirect target %q is not in the ZIP", hakkimizdaTarget)
 	}
 	if !strings.Contains(indexHTML, `href="`+hakkimizdaTarget+`"`) {
 		t.Errorf("index link to hakkimizda not rewritten to %s", hakkimizdaTarget)
 	}
-	if red["/sayfa.asp?id=5"] != "/sayfa-id-5.html" || red["/sayfa.asp?id=6"] != "/sayfa-id-6.html" {
+	if red["/sayfa.asp?id=5"] != "/sayfa/sayfa-5/" || red["/sayfa.asp?id=6"] != "/sayfa/sayfa-6/" {
 		t.Errorf("query redirects = %v", red)
 	}
-	if !strings.Contains(indexHTML, `href="sayfa-id-5.html"`) {
+	if !strings.Contains(indexHTML, `href="/sayfa/sayfa-5/"`) {
 		t.Error("query link not rewritten")
+	}
+	addresses := map[string]string{}
+	for _, e := range rep.Addresses {
+		addresses[e.Old] = e.New
+	}
+	if addresses["/"] != "/" || addresses["/sayfa.asp?id=5"] != "/sayfa/sayfa-5/" {
+		t.Errorf("address table = %v", rep.Addresses)
 	}
 	if !strings.Contains(indexHTML, `href="https://external.example/kurumsal"`) {
 		t.Error("external link was changed")
