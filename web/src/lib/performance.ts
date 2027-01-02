@@ -11,6 +11,7 @@ export type FindingId =
   | 'missingReferences'
   | 'formsDisabled'
   | 'caseLinks'
+  | 'doublePages'
   | 'wrongCharset'
   | 'encodings'
   | 'missingCharset'
@@ -37,6 +38,7 @@ const kinds: Record<FindingId, { level: FindingLevel; place?: 'files' | 'redirec
   missingCharset: { level: 'warn', place: 'files' },
   wrongCharset: { level: 'bad', place: 'files' },
   caseLinks: { level: 'info', place: 'files' },
+  doublePages: { level: 'warn', place: 'files' },
   encodings: { level: 'info' },
   compressible: { level: 'info' },
   unfingerprinted: { level: 'info' },
@@ -136,6 +138,12 @@ export function analysisFindings(t: Translate, lang: Language, a: PerformanceAna
       title: t('performance.item.reference', { from: item.from, target: item.target }),
       detail: item.actual,
     })),
+  )
+  push(
+    'doublePages',
+    'performance.finding.doublePages',
+    'performance.fix.doublePages',
+    (a.double_pages ?? []).map((item) => ({ key: item.path, title: item.path, detail: `${item.html} · ${item.index}` })),
   )
   push(
     'wrongCharset',
