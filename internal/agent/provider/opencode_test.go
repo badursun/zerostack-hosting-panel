@@ -67,6 +67,42 @@ func TestOpenCodeModelsPricesAndWires(t *testing.T) {
 	}
 }
 
+// A price in a shape this code does not read (tiers as an object) leaves that model without a
+// price instead of failing the whole list or showing 0; one broken entry is skipped.
+func TestOpenCodeModelsToleratePriceShapes(t *testing.T) {
+	const list = `{"data":[
+{"id":"number","type":"chat","cost":{"text":{"input":{"price":1,"cache":{"read":0.1,"write":1.25}},"output":{"price":5}}}},
+{"id":"tiers","type":"chat","cost":{"text":{"input":{"price":1,"cache":{"read":0.1,"write":{"5m":1.25,"1h":2}}},"output":{"price":5}}}},
+{"id":"price-object","type":"chat","cost":{"text":{"input":{"price":1,"cache":{"read":0.1,"write":{"price":3.75}}},"output":{"price":5}}}},
+{"id":"missing","type":"chat","cost":{"text":{"input":{"price":1,"cache":{"read":0.1}},"output":{"price":5}}}},
+{"id":"cost-string","type":"chat","cost":"see pricing page"},
+{"id":"broken","type":"chat","limit":{"context":"large"}}]}`
+	_, srv := newFakeVendor(t, func(w http.ResponseWriter, r *http.Request, _ int) { _, _ = io.WriteString(w, list) })
+	models, err := NewOpenCode("p3", testKey, srv.URL, nil, nil).Models(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*Price{}
+	for _, m := range models {
+		got[m.ID] = m.Price
+	}
+	if _, ok := got["broken"]; ok || len(models) != 5 {
+		t.Fatalf("the broken entry is skipped, the others listed: %+v", models)
+	}
+	if p := got["number"]; p == nil || p.Input != 1 || p.Output != 5 || p.CacheRead != 0.1 || p.CacheWrite != 1.25 || p.Source != PriceAPI {
+		t.Fatalf("number: %+v", p)
+	}
+	if p := got["price-object"]; p == nil || p.CacheWrite != 3.75 {
+		t.Fatalf("an object's price: %+v", p)
+	}
+	if p := got["missing"]; p == nil || p.CacheWrite != 0 || p.Input != 1 {
+		t.Fatalf("missing cache write is not reported: %+v", p)
+	}
+	if got["tiers"] != nil || got["cost-string"] != nil {
+		t.Fatalf("an unread price shape is no price, not 0: tiers %+v, string %+v", got["tiers"], got["cost-string"])
+	}
+}
+
 func TestOpenCodeCheckAndQuotaReadTheUsageMeters(t *testing.T) {
 	f, o := openCodeVendor(t, nil)
 	if err := o.Check(context.Background()); err != nil {

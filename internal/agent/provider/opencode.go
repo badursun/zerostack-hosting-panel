@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -65,11 +66,36 @@ func (s *supported) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// openCodeNumber reads a price that is a JSON number, or an object whose "price" is one. Any other
+// shape (tiers, say) is unknown, not zero; a missing or null price stays 0 (not reported).
+type openCodeNumber struct {
+	v       float64
+	unknown bool
+}
+
+func (n *openCodeNumber) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
+	}
+	if json.Unmarshal(b, &n.v) == nil {
+		return nil
+	}
+	var o struct {
+		Price *float64 `json:"price"`
+	}
+	if json.Unmarshal(b, &o) == nil && o.Price != nil {
+		n.v = *o.Price
+		return nil
+	}
+	n.v, n.unknown = 0, true
+	return nil
+}
+
 type openCodePrice struct {
-	Price float64 `json:"price"`
+	Price openCodeNumber `json:"price"`
 	Cache struct {
-		Read  float64 `json:"read"`
-		Write float64 `json:"write"`
+		Read  openCodeNumber `json:"read"`
+		Write openCodeNumber `json:"write"`
 	} `json:"cache"`
 }
 
@@ -88,13 +114,29 @@ type openCodeModel struct {
 		Context int `json:"context"`
 		Output  int `json:"output"`
 	} `json:"limit"`
-	Cost *struct {
+	Cost           json.RawMessage `json:"cost"` // read by openCodeCost: an odd price must not drop the model
+	RecommendedAPI string          `json:"recommended_api"`
+}
+
+// openCodeCost is a model's price from the list, or nil when the list has none or gives it in a
+// shape this code does not read: then the panel says "no price" and the user's own figure applies,
+// rather than showing a made-up 0.
+func openCodeCost(raw json.RawMessage) *Price {
+	var c struct {
 		Text struct {
 			Input  openCodePrice `json:"input"`
 			Output openCodePrice `json:"output"`
 		} `json:"text"`
-	} `json:"cost"`
-	RecommendedAPI string `json:"recommended_api"`
+	}
+	if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &c) != nil {
+		return nil
+	}
+	in, out := c.Text.Input, c.Text.Output
+	if slices.ContainsFunc([]openCodeNumber{in.Price, out.Price, in.Cache.Read, in.Cache.Write},
+		func(n openCodeNumber) bool { return n.unknown }) {
+		return nil
+	}
+	return &Price{Input: in.Price.v, Output: out.Price.v, CacheRead: in.Cache.Read.v, CacheWrite: in.Cache.Write.v, Source: PriceAPI}
 }
 
 // openCodeWire maps the list's format names onto ours; others (Gemini's own formats) fall back to
@@ -116,14 +158,18 @@ func (o *OpenCode) Models(ctx context.Context) ([]Model, error) {
 		return nil, err
 	}
 	var list struct {
-		Data []openCodeModel `json:"data"`
+		Data []json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
 		return nil, &Error{Code: CodeFailed, Detail: "models list: " + err.Error()}
 	}
 	wires := map[string]string{}
 	var out []Model
-	for _, m := range list.Data {
+	for _, raw := range list.Data {
+		var m openCodeModel
+		if json.Unmarshal(raw, &m) != nil || m.ID == "" {
+			continue // one odd entry must not hide the others
+		}
 		if m.Type != "" && m.Type != "chat" {
 			continue
 		}
@@ -139,10 +185,7 @@ func (o *OpenCode) Models(ctx context.Context) ([]Model, error) {
 				model.Images = true
 			}
 		}
-		if c := m.Cost; c != nil {
-			model.Price = &Price{Input: c.Text.Input.Price, Output: c.Text.Output.Price,
-				CacheRead: c.Text.Input.Cache.Read, CacheWrite: c.Text.Input.Cache.Write, Source: PriceAPI}
-		}
+		model.Price = openCodeCost(m.Cost)
 		out = append(out, model)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })

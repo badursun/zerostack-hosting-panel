@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { resetLayerStack } from '@/components/sheets/layer-stack'
@@ -136,4 +136,30 @@ it('a vendor added meanwhile in another window: the 409 reads the list again, an
   fireEvent.click(screen.getByRole('combobox', { name: 'Vendor' }))
   fireEvent.click(await screen.findByRole('option', { name: 'OpenAI' }))
   await waitFor(() => expect(screen.queryByText('This vendor is already added. To use another key, set a new API key in its entry.')).toBeNull())
+})
+
+it('a models list that fails shows the error and Try again in its sheet, not an endless skeleton', async () => {
+  let modelCalls = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      const url = String(input)
+      if (url === '/api/agent/providers') return json({ providers: [provider({ kind: 'opencode', name: 'OpenCode Go' })] })
+      if (url === '/api/agent/providers/ap_1/models') {
+        modelCalls++
+        if (modelCalls === 1) return json({ error: { code: 'agent.failed' } }, 502)
+        return json({ models: [{ id: 'kimi-k3', name: 'Kimi K3', context: 0, max_output: 0, tools: true, reasoning: false, images: false, price: null, wire: 'chat' }] })
+      }
+      return json({})
+    }),
+  )
+  renderList()
+  fireEvent.click(await screen.findByRole('button', { name: 'Open OpenCode Go' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Models and prices' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Models of OpenCode Go' })
+  const retry = await within(sheet).findByRole('button', { name: 'Try again' })
+  expect(within(sheet).getByRole('alert')).toBeTruthy()
+  fireEvent.click(retry)
+  expect(await within(sheet).findByText('Kimi K3')).toBeTruthy()
+  expect(within(sheet).queryByRole('button', { name: 'Try again' })).toBeNull()
 })
