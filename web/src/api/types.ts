@@ -538,6 +538,8 @@ export type PerformanceAnalysis = {
   encodings?: { path: string; encoding: string }[]
   wrong_charset?: string[]
   missing_charset: string[]
+  /** Addresses with both x.html (served at /x) and x/index.html (served at /x/). Absent in older results. */
+  double_pages?: { path: string; html: string; index: string }[]
   mixed_content: { from: string; url: string }[]
   absolute_links: { from: string; url: string; host: string; self: boolean }[]
   asp_links: { from: string; target: string; path: string }[]
